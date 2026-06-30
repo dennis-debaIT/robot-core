@@ -52,6 +52,13 @@ touch update.flag update.log reboot.flag timezone.flag hostname.flag wlan.flag h
 hostname -I | awk '{print $1}' > host-ip.txt 2>/dev/null || true
 mkdir -p ha_config
 
+# Backup-Restore: restore.env → .env übernehmen falls vorhanden
+if [ -f "${INSTALL_DIR}/restore.env" ] && [ -s "${INSTALL_DIR}/restore.env" ]; then
+    cp "${INSTALL_DIR}/restore.env" "${INSTALL_DIR}/.env"
+    rm -f "${INSTALL_DIR}/restore.env"
+    echo "[update] .env aus Backup-Restore übernommen"
+fi
+
 # Firebase-Credentials automatisch in .env eintragen (einmalig, kein Überschreiben)
 _FCM_B64=""
 if ! grep -q "FIREBASE_CREDENTIALS_B64" "${INSTALL_DIR}/.env" 2>/dev/null; then
