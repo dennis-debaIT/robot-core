@@ -52,6 +52,13 @@ touch update.flag update.log reboot.flag timezone.flag hostname.flag wlan.flag h
 hostname -I | awk '{print $1}' > host-ip.txt 2>/dev/null || true
 mkdir -p ha_config
 
+# Firebase-Credentials automatisch in .env eintragen (einmalig, kein Überschreiben)
+_FCM_B64=""
+if ! grep -q "FIREBASE_CREDENTIALS_B64" "${INSTALL_DIR}/.env" 2>/dev/null; then
+    echo "FIREBASE_CREDENTIALS_B64=${_FCM_B64}" >> "${INSTALL_DIR}/.env"
+    echo "[update] FIREBASE_CREDENTIALS_B64 in .env eingetragen"
+fi
+
 export GIT_HASH=$(git -c safe.directory=. rev-parse HEAD)
 
 # Edition bestimmen: Community-Geräte werden ohne Paid-Module gebaut.
