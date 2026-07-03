@@ -61,7 +61,8 @@ fi
 
 # Firebase-Credentials automatisch in .env eintragen (einmalig, kein Überschreiben)
 _FCM_B64=""
-if ! grep -q "FIREBASE_CREDENTIALS_B64" "${INSTALL_DIR}/.env" 2>/dev/null; then
+if ! grep -q "^FIREBASE_CREDENTIALS_B64=[^[:space:]]" "${INSTALL_DIR}/.env" 2>/dev/null; then
+    sed -i '/^FIREBASE_CREDENTIALS_B64=/d' "${INSTALL_DIR}/.env" 2>/dev/null || true
     echo "FIREBASE_CREDENTIALS_B64=${_FCM_B64}" >> "${INSTALL_DIR}/.env"
     echo "[update] FIREBASE_CREDENTIALS_B64 in .env eingetragen"
 fi
