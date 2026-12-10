@@ -7,6 +7,9 @@ Format: neueste Einträge oben.
 
 ## [Unreleased]
 
+### Behoben
+- **Sync: Verbindungsflut zum Sync Server beseitigt** — jeder Sync-Request öffnete bisher eine eigene TCP+TLS-Verbindung inkl. DNS-Lookup (urllib), bei den Sekundentakt-Loops (Lichtbefehle, Nachrichten-Stream, Einkaufsliste, PV) mehrere neue Verbindungen pro Sekunde (auf erika gemessen: >190/min allein zum Sync Server). Das kann das Verbindungslimit eines CGNAT-Anschlusses ausreizen. `sync_service` nutzt jetzt einen Keep-Alive-Verbindungspool (`http.client`, keine neue Abhängigkeit) mit einmaligem Retry bei serverseitig geschlossener Verbindung (nach dem Update auf erika: ~6–9/min). Zusätzlich werden Personen, Aufgaben, Abfall, Kalender, Lichter/Szenen und PV nur noch bei Änderung hochgeladen (spätestens alle 30 Min bzw. 5 Min/60 s als Sicherheitsnetz).
+
 ### Neu
 - **Auth-System: E-Mail/Passwort-Login + Tenant/Lizenz-Verwaltung** (Sync Server v3.0.0):
   - Benutzer melden sich mit E-Mail + Passwort an statt mit einem statischen Lizenz-Token. Die Lizenz ist unsichtbar und wird dem Account zugeordnet.
