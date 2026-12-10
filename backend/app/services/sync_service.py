@@ -22,15 +22,18 @@ Sync-Protokoll:
 """
 from __future__ import annotations
 
+import hashlib
+import http.client
 import json
 import os
 import ssl
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib import request as _req
+from urllib.parse import urlsplit
 
 from app.database.db import get_connection
 
@@ -40,6 +43,161 @@ _ITEMS_WATERMARK_FILE = Path("/data/sync_items_watermark.txt")
 _SSL_CTX = ssl.create_default_context()
 _SSL_CTX.check_hostname = False
 _SSL_CTX.verify_mode    = ssl.CERT_NONE
+
+
+# ── HTTP-Verbindungspool (Keep-Alive) ──────────────────────────────────────
+#
+# Früher öffnete jeder Sync-Request per urllib.urlopen eine eigene TCP+TLS-
+# Verbindung (inkl. DNS-Lookup) und schloss sie sofort wieder. Bei den
+# Poll-Loops (Lichtbefehle 1 s, Nachrichten-Stream 1 s je Client, Einkaufsliste
+# 3 s, PV 5 s, …) ergab das mehrere neue Verbindungen pro Sekunde — genug, um
+# das Verbindungs-/NAT-Limit eines CGNAT-Anschlusses auszureizen.
+# Jetzt werden Verbindungen wiederverwendet: ein Request leiht sich eine freie
+# Verbindung aus dem Pool und gibt sie danach zurück.
+
+class SyncHTTPError(Exception):
+    """HTTP-Status >= 400 vom Sync-Server."""
+
+    def __init__(self, code: int, reason: str, body: bytes = b"") -> None:
+        super().__init__(f"HTTP {code} {reason}")
+        self.code = code
+        self.reason = reason
+        self.body = body
+
+
+# uvicorn (Sync-Server) schließt Keep-Alive-Verbindungen standardmäßig nach 5 s
+# Leerlauf. Ältere Verbindungen gar nicht erst wiederverwenden, um nicht in
+# genau diesem Moment auf eine serverseitig geschlossene Verbindung zu senden.
+_POOL_IDLE_MAX_SECONDS = 4.0
+_POOL_MAX_IDLE_PER_HOST = 4
+_pool_lock = threading.Lock()
+_pool_idle: dict[tuple[str, str, int], list[tuple[http.client.HTTPConnection, float]]] = {}
+
+
+def _pool_acquire(key: tuple[str, str, int], timeout: float) -> tuple[http.client.HTTPConnection, bool]:
+    now = time.monotonic()
+    stale: list[http.client.HTTPConnection] = []
+    conn: http.client.HTTPConnection | None = None
+    with _pool_lock:
+        idle = _pool_idle.get(key) or []
+        while idle:
+            candidate, last_used = idle.pop()  # LIFO: die zuletzt benutzte ist am "wärmsten"
+            if now - last_used <= _POOL_IDLE_MAX_SECONDS:
+                conn = candidate
+                break
+            stale.append(candidate)
+        # Alles, was jetzt noch übrig ist, ist älter als die gerade gezogene
+        stale.extend(c for c, ts in idle if now - ts > _POOL_IDLE_MAX_SECONDS)
+        idle[:] = [(c, ts) for c, ts in idle if now - ts <= _POOL_IDLE_MAX_SECONDS]
+    for c in stale:
+        c.close()
+    if conn is not None:
+        conn.timeout = timeout
+        if conn.sock is not None:
+            conn.sock.settimeout(timeout)
+        return conn, True
+    scheme, host, port = key
+    if scheme == "https":
+        return http.client.HTTPSConnection(host, port, timeout=timeout, context=_SSL_CTX), False
+    return http.client.HTTPConnection(host, port, timeout=timeout), False
+
+
+def _pool_release(key: tuple[str, str, int], conn: http.client.HTTPConnection) -> None:
+    with _pool_lock:
+        idle = _pool_idle.setdefault(key, [])
+        if len(idle) < _POOL_MAX_IDLE_PER_HOST:
+            idle.append((conn, time.monotonic()))
+            return
+    conn.close()
+
+
+def close_pool() -> None:
+    """Alle Leerlauf-Verbindungen schließen (z.B. nach Wechsel des Sync-Servers)."""
+    with _pool_lock:
+        conns = [c for idle in _pool_idle.values() for c, _ in idle]
+        _pool_idle.clear()
+    for c in conns:
+        c.close()
+
+
+def _http_request(
+    method: str,
+    url: str,
+    body: bytes | None = None,
+    headers: dict[str, str] | None = None,
+    timeout: float = 8,
+) -> tuple[int, http.client.HTTPMessage, bytes]:
+    """Führt einen HTTP-Request über eine (wiederverwendete) Pool-Verbindung aus.
+
+    Gibt (status, headers, body) zurück; wirft SyncHTTPError bei Status >= 400.
+    War eine wiederverwendete Verbindung inzwischen serverseitig geschlossen,
+    wird genau einmal mit einer frischen Verbindung wiederholt.
+    """
+    parts = urlsplit(url)
+    scheme = parts.scheme or "https"
+    host = parts.hostname or ""
+    port = parts.port or (443 if scheme == "https" else 80)
+    target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+    key = (scheme, host, port)
+
+    for attempt in (0, 1):
+        conn, reused = _pool_acquire(key, timeout)
+        try:
+            conn.request(method, target, body=body, headers=headers or {})
+            resp = conn.getresponse()
+            data = resp.read()
+        except (ConnectionError, http.client.BadStatusLine, http.client.CannotSendRequest):
+            conn.close()
+            if reused and attempt == 0:
+                continue
+            raise
+        except BaseException:
+            conn.close()
+            raise
+        if resp.will_close:
+            conn.close()
+        else:
+            _pool_release(key, conn)
+        if resp.status >= 400:
+            raise SyncHTTPError(resp.status, resp.reason, data)
+        return resp.status, resp.headers, data
+    raise ConnectionError("unreachable")  # pragma: no cover
+
+
+# ── Änderungserkennung für Voll-Pushes ─────────────────────────────────────
+#
+# Personen, Aufgaben, Kalender, Abfall, Lichtszenen usw. wurden jede Minute
+# vollständig neu hochgeladen — auch wenn sich nichts geändert hatte. Jetzt
+# wird ein Payload nur gesendet, wenn er sich seit dem letzten erfolgreichen
+# Push geändert hat, spätestens aber nach `refresh` Sekunden (Sicherheitsnetz,
+# falls der Server Daten verloren hat).
+
+_PUSH_REFRESH_SECONDS = 1800.0
+_push_cache: dict[str, tuple[str, float]] = {}
+_push_cache_lock = threading.Lock()
+
+
+def _push_if_changed(
+    key: str, method: str, path: str, body: dict, refresh: float = _PUSH_REFRESH_SECONDS
+) -> dict | None:
+    digest = hashlib.sha256(
+        json.dumps([method, path, body], sort_keys=True, default=str).encode()
+    ).hexdigest()
+    now = time.monotonic()
+    with _push_cache_lock:
+        prev = _push_cache.get(key)
+    if prev and prev[0] == digest and now - prev[1] < refresh:
+        return {"skipped": True}
+    result = _sync_request(method, path, body)
+    if result is not None and not (isinstance(result, dict) and result.get("error")):
+        with _push_cache_lock:
+            _push_cache[key] = (digest, now)
+    return result
+
+
+def reset_push_cache() -> None:
+    with _push_cache_lock:
+        _push_cache.clear()
 
 # Token-Cache für email/password Auth (verhindert Login-Spam)
 _token_cache: dict[str, Any] = {
@@ -55,6 +213,8 @@ def reset_token_cache() -> None:
     """Token-Cache leeren — sofort neuen Login erzwingen (z.B. nach Credential-Änderung)."""
     with _token_lock:
         _token_cache.update({"access_token": "", "refresh_token": "", "expires_at": None, "base_url": ""})
+    reset_push_cache()
+    close_pool()
 
 
 def push_device_heartbeat() -> None:
@@ -77,11 +237,11 @@ def _now() -> str:
 def _do_login(url: str, email: str, password: str) -> tuple[str, str] | None:
     """Führt POST /auth/login aus. Gibt (access_token, refresh_token) zurück."""
     body = json.dumps({"email": email, "password": password}).encode()
-    req  = _req.Request(f"{url}/auth/login", data=body, method="POST")
-    req.add_header("Content-Type", "application/json")
     try:
-        with _req.urlopen(req, timeout=10, context=_SSL_CTX) as resp:
-            data = json.loads(resp.read())
+        _, _, raw = _http_request(
+            "POST", f"{url}/auth/login", body, {"Content-Type": "application/json"}, timeout=10
+        )
+        data = json.loads(raw)
         return data["access_token"], data.get("refresh_token", "")
     except Exception as exc:
         from app.audit.service import AuditService
@@ -92,11 +252,11 @@ def _do_login(url: str, email: str, password: str) -> tuple[str, str] | None:
 def _do_refresh(url: str, refresh_token: str) -> tuple[str, str] | None:
     """Führt POST /auth/refresh aus. Gibt (access_token, refresh_token) zurück."""
     body = json.dumps({"refresh_token": refresh_token}).encode()
-    req  = _req.Request(f"{url}/auth/refresh", data=body, method="POST")
-    req.add_header("Content-Type", "application/json")
     try:
-        with _req.urlopen(req, timeout=10, context=_SSL_CTX) as resp:
-            data = json.loads(resp.read())
+        _, _, raw = _http_request(
+            "POST", f"{url}/auth/refresh", body, {"Content-Type": "application/json"}, timeout=10
+        )
+        data = json.loads(raw)
         return data["access_token"], data.get("refresh_token", "")
     except Exception as exc:
         from app.audit.service import AuditService
@@ -107,11 +267,11 @@ def _do_refresh(url: str, refresh_token: str) -> tuple[str, str] | None:
 def _do_issue_device_token(url: str, access_token: str) -> str | None:
     """Führt POST /auth/device-token aus (authentifiziert mit einem frischen
     persönlichen Access-Token). Gibt den neuen Geräte-Token zurück oder None."""
-    req = _req.Request(f"{url}/auth/device-token", data=b"", method="POST")
-    req.add_header("Authorization", f"Bearer {access_token}")
     try:
-        with _req.urlopen(req, timeout=10, context=_SSL_CTX) as resp:
-            data = json.loads(resp.read())
+        _, _, raw = _http_request(
+            "POST", f"{url}/auth/device-token", b"", {"Authorization": f"Bearer {access_token}"}, timeout=10
+        )
+        data = json.loads(raw)
         return str(data.get("device_token") or "") or None
     except Exception as exc:
         from app.audit.service import AuditService
@@ -281,14 +441,11 @@ def _sync_request(method: str, path: str, body: dict | None = None) -> dict | No
     url_base, token = get_credentials()
     if not url_base or not token:
         return None
-    url  = f"{url_base}{path}"
     data = json.dumps(body).encode() if body else None
-    req  = _req.Request(url, data=data, method=method)
-    req.add_header("Authorization", f"Bearer {token}")
-    req.add_header("Content-Type", "application/json")
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     try:
-        with _req.urlopen(req, timeout=8, context=_SSL_CTX) as resp:
-            return json.loads(resp.read())
+        _, _, raw = _http_request(method, f"{url_base}{path}", data, headers, timeout=8)
+        return json.loads(raw)
     except Exception as exc:
         from app.audit.service import AuditService
         AuditService().log_warn(source="sync", message=f"Sync-Request {method} {path} fehlgeschlagen: {type(exc).__name__}: {exc}")
@@ -303,13 +460,12 @@ def _sync_request_bytes(
     url_base, token = get_credentials()
     if not url_base or not token:
         return None
-    req = _req.Request(f"{url_base}{path}", data=body, method=method)
-    req.add_header("Authorization", f"Bearer {token}")
+    headers = {"Authorization": f"Bearer {token}"}
     if content_type:
-        req.add_header("Content-Type", content_type)
+        headers["Content-Type"] = content_type
     try:
-        with _req.urlopen(req, timeout=8, context=_SSL_CTX) as resp:
-            return resp.read(), resp.headers.get("Content-Type", "image/jpeg")
+        _, resp_headers, raw = _http_request(method, f"{url_base}{path}", body, headers, timeout=8)
+        return raw, resp_headers.get("Content-Type", "image/jpeg")
     except Exception as exc:
         from app.audit.service import AuditService
         AuditService().log_warn(source="sync", message=f"Sync-Request (binär) {method} {path} fehlgeschlagen: {type(exc).__name__}: {exc}")
@@ -430,7 +586,7 @@ def push_persons() -> int:
         rows = conn.execute("SELECT id, name FROM persons").fetchall()
     count = 0
     for r in rows:
-        result = _sync_request("POST", "/persons", {
+        result = _push_if_changed(f"person:{r['id']}", "POST", "/persons", {
             "id":   str(r["id"]),
             "name": r["name"],
         })
@@ -604,17 +760,15 @@ def _push_dismissal(sync_id: str, local_id: int) -> None:
     url_base, token = get_credentials()
     if not url_base or not token:
         return
-    req = _req.Request(
-        f"{url_base}/reminders/{sync_id}",
-        data=json.dumps({"dismissed": True}).encode(),
-        method="PATCH",
-    )
-    req.add_header("Authorization", f"Bearer {token}")
-    req.add_header("Content-Type", "application/json")
     try:
-        with _req.urlopen(req, timeout=8, context=_SSL_CTX) as resp:
-            resp.read()
-    except _req.HTTPError as exc:
+        _http_request(
+            "PATCH",
+            f"{url_base}/reminders/{sync_id}",
+            json.dumps({"dismissed": True}).encode(),
+            {"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            timeout=8,
+        )
+    except SyncHTTPError as exc:
         if exc.code == 404:
             with get_connection() as conn:
                 conn.execute("UPDATE reminders SET sync_server_id=NULL WHERE id=?", (local_id,))
@@ -745,7 +899,7 @@ def push_chore_tasks() -> int:
         ).fetchall()
     count = 0
     for r in rows:
-        result = _sync_request("POST", "/chores/tasks", {
+        result = _push_if_changed(f"chore_task:{r['id']}", "POST", "/chores/tasks", {
             "id":         str(r["id"]),
             "name":       r["name"],
             "icon":       r["icon"],
@@ -928,7 +1082,7 @@ def push_waste() -> bool:
                         })
                     break
         result_events.sort(key=lambda e: e["date"])
-        _sync_request("POST", "/waste", {"events": result_events})
+        _push_if_changed("waste", "POST", "/waste", {"events": result_events})
         return True
     except Exception as exc:
         from app.audit.service import AuditService
@@ -1098,7 +1252,8 @@ def push_pv() -> bool:
             "house_w":            _val("house_consumption"),
             **cached,
         }
-        _sync_request("POST", "/pv", {"data": data})
+        # Unveränderte Werte (z.B. nachts) nur noch jede Minute erneut senden
+        _push_if_changed("pv", "POST", "/pv", {"data": data}, refresh=60)
         return True
     except Exception as exc:
         from app.audit.service import AuditService
@@ -1122,7 +1277,9 @@ def push_lights() -> bool:
         for light in lights:
             member_ids.update(str(m) for m in (light.get("members") or []))
         top_level = [l for l in lights if l.get("entity_id") not in member_ids]
-        _sync_request("POST", "/lights", {"lights": top_level})
+        # HA meldet auch Attribut-Änderungen ohne sichtbare Auswirkung — nur
+        # tatsächlich geänderte Zustände hochladen
+        _push_if_changed("lights", "POST", "/lights", {"lights": top_level}, refresh=300)
         return True
     except Exception as exc:
         from app.audit.service import AuditService
@@ -1143,7 +1300,7 @@ def push_light_scenes() -> bool:
                 "SELECT id, name FROM light_scenes ORDER BY created_at ASC"
             ).fetchall()
         scenes = [{"id": r["id"], "name": r["name"]} for r in rows]
-        _sync_request("POST", "/lights/scenes", {"scenes": scenes})
+        _push_if_changed("light_scenes", "POST", "/lights/scenes", {"scenes": scenes})
         return True
     except Exception as exc:
         from app.audit.service import AuditService
@@ -1243,7 +1400,7 @@ def push_calendar() -> bool:
                 "calendar":    ev.get("_calendar", ""),
             })
 
-        _sync_request("POST", "/calendar", {"events": events})
+        _push_if_changed("calendar", "POST", "/calendar", {"events": events})
         return True
     except Exception as exc:
         from app.audit.service import AuditService
