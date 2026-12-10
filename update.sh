@@ -137,6 +137,9 @@ fi
 # damit sie den von der Admin-Oberfläche sichtbaren Update-Status nicht mehr blockiert. ──
 
 # Verwaiste Images + Build-Cache aufräumen
-docker image prune -f
+# -a: auch unbenutzte Images MIT Namen (z.B. ein altes robot-core-test-Image,
+# 2 GB) — "prune -f" allein löscht nur namenlose. Laufende Container behalten
+# ihr Image immer; die 7-Tage-Grenze schützt frisch gebaute Images.
+docker image prune -af --filter "until=168h"
 docker builder prune --reserved-space=1GB -f 2>/dev/null || true
 docker system df 2>/dev/null || true

@@ -36,6 +36,9 @@ wlan.flag
 ha-install.flag
 components.flag
 printer-start.flag
+# Fehlte bisher → update.sh sah jede Nacht "uncommitted Änderungen" und legte
+# einen auto-update-safety-Stash an (die Liste wuchs täglich)
+tts-model.flag
 wifi-scan.json
 host-ip.txt
 ha_config/

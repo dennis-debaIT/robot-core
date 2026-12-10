@@ -2832,11 +2832,16 @@
     }
   }
 
+  // Untertitel-Polling: 400 ms nur, solange eine Antwort läuft oder erwartet
+  // wird (siehe _replyPollLoop) — sonst 1,5 s, im unsichtbaren Tab gar nicht.
+  let _replyFastUntil = 0;
+
   async function pollReplyText() {
     try {
       const d = await fetch('/reply/latest').then(r => r.json());
       const text = d?.text || null;
       const done = d?.done !== false;
+      if (text) _replyFastUntil = Date.now() + 30000;  // Antwort aktiv → schnell weiter
       if (text && text !== _lastReplyText) {
         // Neuer Text → anzeigen und als "gezeigt" merken
         _lastReplyText = text;
@@ -7993,9 +7998,25 @@
   // Update (localStorage von applyAppHash() geleert) zeigte Home sonst kurz den
   // falschen Modul-Zustand (_enabledModules-Defaults) bis der erste Poll eintraf.
   pollDisplayState();
-  setInterval(pollDisplayState, 2000);
-  setInterval(pollReplyText, 400);
-  setInterval(pollDoorbellState, 3000);
+  // Unsichtbare Tabs (z.B. ein Display-Tab im Hintergrund am PC) fragen nicht ab.
+  // Der Kiosk ist immer sichtbar → dort ändert sich nichts.
+  setInterval(() => { if (!document.hidden) pollDisplayState(); }, 2000);
+  setInterval(() => { if (!document.hidden) pollDoorbellState(); }, 3000);
+
+  // Untertitel: 400 ms während einer Interaktion (Zuhören, Denken, Sprechen,
+  // laufende Antwort, 60 s nach dem Zuhören), sonst 1,5 s. Vorher dauerhaft
+  // 400 ms = 150 Requests/Minute je Display, auch im Leerlauf.
+  (function _replyPollLoop() {
+    if (_listening) _replyFastUntil = Math.max(_replyFastUntil, Date.now() + 60000);
+    const active = currentMode !== 'idle' || _listening || Date.now() < _replyFastUntil;
+    const run = document.hidden ? Promise.resolve() : pollReplyText();
+    run.finally(() => setTimeout(_replyPollLoop, document.hidden ? 2000 : (active ? 400 : 1500)));
+  })();
+
+  // Wieder sichtbar → sofort aktualisieren statt auf den nächsten Tick zu warten
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) { pollDisplayState(); pollReplyText(); }
+  });
 
   // Layout/Theme-Änderungen aus dem Admin übernehmen (max. ~10s Verzögerung,
   // wendet nur bei tatsächlicher Änderung an → kein Flackern)

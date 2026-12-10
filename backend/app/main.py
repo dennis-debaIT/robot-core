@@ -56,7 +56,9 @@ async def _robot_error_history_loop(interval_seconds: int = 15) -> None:
     service = RobotService()
     while True:
         try:
-            service.list_robots()
+            # Netzwerkzugriff auf die Roboter — im Thread, damit ein hängender
+            # Roboter (Timeout) nicht die ganze Event-Loop blockiert
+            await asyncio.to_thread(service.list_robots)
         except Exception as exc:
             _audit.log_warn(source="robot_error_history_loop", message=f"Roboter-Fehlerhistorie konnte nicht aktualisiert werden: {type(exc).__name__}: {exc}")
         await asyncio.sleep(interval_seconds)
@@ -108,7 +110,9 @@ async def _reminder_watcher_loop() -> None:
     from app.database.db import get_connection
     from app.audit.service import AuditService
     _audit = AuditService()
-    while True:
+
+    # HA-Aufrufe und Push-Versand blockieren — läuft komplett im Thread
+    def _tick() -> None:
         try:
             from datetime import datetime, timezone
             now_iso = datetime.now(timezone.utc).isoformat()
@@ -174,6 +178,9 @@ async def _reminder_watcher_loop() -> None:
                 )
         except Exception as exc:
             _audit.log_error(source="reminder_watcher_loop", message=str(exc))
+
+    while True:
+        await asyncio.to_thread(_tick)
         await asyncio.sleep(5)
 
 
@@ -218,7 +225,9 @@ async def _appointment_announce_loop() -> None:
     from app.audit.service import AuditService
     _audit = AuditService()
     await asyncio.sleep(60)
-    while True:
+
+    # HA-Kalender + LLM (bis 8 s) — im Thread
+    def _tick() -> None:
         try:
             from datetime import datetime, timezone
             from app.database.db import get_connection, read_state, write_state
@@ -273,6 +282,9 @@ async def _appointment_announce_loop() -> None:
                         write_state(conn, "appointment_announcements_sent", sent[-200:])
         except Exception as exc:
             _audit.log_error(source="appointment_announce_loop", message=str(exc))
+
+    while True:
+        await asyncio.to_thread(_tick)
         await asyncio.sleep(120)
 
 
@@ -288,7 +300,7 @@ async def _proactive_insights_loop() -> None:
     while True:
         try:
             from app.services.insight_service import InsightService
-            InsightService().run_checks()
+            await asyncio.to_thread(lambda: InsightService().run_checks())
         except Exception as exc:
             _audit.log_error(source="proactive_insights_loop", message=str(exc))
         await asyncio.sleep(900)
@@ -301,7 +313,10 @@ async def _waste_push_loop() -> None:
     _audit = AuditService()
     last_notified_date: str | None = None
     await asyncio.sleep(60)
-    while True:
+
+    # Abfallkalender (HA) + Push-Versand — im Thread
+    def _tick() -> None:
+        nonlocal last_notified_date
         try:
             from datetime import datetime, timezone, date as _date
             from app.services.integration_config_service import IntegrationConfigService
@@ -312,8 +327,7 @@ async def _waste_push_loop() -> None:
             waste_cfg   = cfg.get("waste") or {}
             push_cfg    = waste_cfg.get("push_notifications") or {}
             if not push_cfg.get("enabled", True):
-                await asyncio.sleep(60)
-                continue
+                return
 
             notify_time = str(push_cfg.get("notify_time", "18:00"))
             now_local   = datetime.now()
@@ -342,6 +356,9 @@ async def _waste_push_loop() -> None:
                     last_notified_date = today_str
         except Exception as exc:
             _audit.log_error(source="waste_push_loop", message=str(exc))
+
+    while True:
+        await asyncio.to_thread(_tick)
         await asyncio.sleep(60)
 
 
@@ -353,7 +370,7 @@ async def _notification_check_loop(interval_seconds: int = 30) -> None:
     _audit = AuditService()
     while True:
         try:
-            triggered = svc.check_rules()
+            triggered = await asyncio.to_thread(svc.check_rules)
             if triggered:
                 with get_connection() as conn:
                     existing = read_state(conn, "pending_notifications") or []
@@ -368,7 +385,9 @@ async def _memory_maintenance_loop() -> None:
     from app.audit.service import AuditService
     _audit = AuditService()
     await asyncio.sleep(300)  # 5min Startup-Verzögerung
-    while True:
+
+    # Zusammenfassungen laufen über das LLM — im Thread
+    def _tick() -> None:
         try:
             svc = MemoryService()
             for person_name in svc.get_all_person_names():
@@ -381,6 +400,9 @@ async def _memory_maintenance_loop() -> None:
                     _audit.log_error(source="memory_maintenance", message=str(exc), details={"person": person_name})
         except Exception as exc:
             _audit.log_error(source="memory_maintenance_loop", message=str(exc))
+
+    while True:
+        await asyncio.to_thread(_tick)
         await asyncio.sleep(3600)
 
 
@@ -389,12 +411,16 @@ async def _vehicle_location_history_loop(interval_seconds: int = 30) -> None:
     _audit = AuditService()
     config_service = IntegrationConfigService()
     vehicle_service = VehicleService()
+    def _tick() -> int:
+        config = config_service.get_config()
+        vehicle_service.record_locations(config)
+        vehicle_service.record_charging(config)
+        return int((config.get("vehicles") or {}).get("poll_seconds", interval_seconds))
+
     while True:
         try:
-            config = config_service.get_config()
-            vehicle_service.record_locations(config)
-            vehicle_service.record_charging(config)
-            interval_seconds = int((config.get("vehicles") or {}).get("poll_seconds", interval_seconds))
+            # Fahrzeugdaten kommen über HA/Netz — im Thread
+            interval_seconds = await asyncio.to_thread(_tick)
         except Exception as exc:
             _audit.log_warn(source="vehicle_location_history_loop", message=f"Fahrzeug-Standort/Ladehistorie konnte nicht aktualisiert werden: {type(exc).__name__}: {exc}")
         await asyncio.sleep(max(10, min(interval_seconds, 300)))
@@ -408,7 +434,10 @@ async def _sync_loop(interval_seconds: int = 60) -> None:
     from app.audit.service import AuditService
     _audit = AuditService()
     await asyncio.sleep(30)
-    while True:
+
+    # Alle Sync-Aufrufe gehen übers Internet (Timeout bis 8 s je Request) —
+    # im Thread, damit ein Aussetzer nicht das ganze Backend einfriert
+    def _tick() -> None:
         try:
             url, tok = _sync.get_credentials()
             if url and tok:
@@ -449,6 +478,9 @@ async def _sync_loop(interval_seconds: int = 60) -> None:
                     _sync.push_light_scenes()
         except Exception as exc:
             _audit.log_warn(source="sync_loop", message=f"Sync mit Sync Server fehlgeschlagen: {type(exc).__name__}: {exc}")
+
+    while True:
+        await asyncio.to_thread(_tick)
         await asyncio.sleep(interval_seconds)
 
 
@@ -463,7 +495,8 @@ async def _shopping_fast_sync_loop(interval_seconds: int = 3) -> None:
     from app.audit.service import AuditService
     _audit = AuditService()
     await asyncio.sleep(20)
-    while True:
+
+    def _tick() -> None:
         try:
             url, tok = _sync.get_credentials()
             if url and tok:
@@ -475,6 +508,9 @@ async def _shopping_fast_sync_loop(interval_seconds: int = 3) -> None:
                     _sync.pull_and_merge(since)
         except Exception as exc:
             _audit.log_warn(source="shopping_fast_sync_loop", message=f"Einkaufslisten-Sync fehlgeschlagen: {type(exc).__name__}: {exc}")
+
+    while True:
+        await asyncio.to_thread(_tick)
         await asyncio.sleep(interval_seconds)
 
 
@@ -485,7 +521,8 @@ async def _pv_fast_sync_loop(interval_seconds: int = 5) -> None:
     from app.audit.service import AuditService
     _audit = AuditService()
     await asyncio.sleep(35)
-    while True:
+
+    def _tick() -> None:
         try:
             url, tok = _sync.get_credentials()
             if url and tok:
@@ -495,6 +532,9 @@ async def _pv_fast_sync_loop(interval_seconds: int = 5) -> None:
                     _sync.push_pv()
         except Exception as exc:
             _audit.log_warn(source="pv_fast_sync_loop", message=f"PV-Schnell-Sync fehlgeschlagen: {type(exc).__name__}: {exc}")
+
+    while True:
+        await asyncio.to_thread(_tick)
         await asyncio.sleep(interval_seconds)
 
 
@@ -505,17 +545,23 @@ async def _light_command_poll_loop(interval_seconds: int = 1) -> None:
     from app.audit.service import AuditService
     _audit = AuditService()
     await asyncio.sleep(38)
+
+    def _poll() -> int:
+        url, tok = _sync.get_credentials()
+        if not (url and tok):
+            return 0
+        cfg = _ICS().get_config()
+        if not (cfg.get("sync") or {}).get("modules", {}).get("lights", False):
+            return 0
+        return _sync.poll_light_commands()
+
     while True:
         try:
-            url, tok = _sync.get_credentials()
-            if url and tok:
-                cfg = _ICS().get_config()
-                if (cfg.get("sync") or {}).get("modules", {}).get("lights", False):
-                    executed = _sync.poll_light_commands()
-                    if executed:
-                        # Sofort nach Befehlsausführung Status pushen — nicht auf HA-WS warten
-                        await asyncio.sleep(0.3)
-                        _sync.push_lights()
+            executed = await asyncio.to_thread(_poll)
+            if executed:
+                # Sofort nach Befehlsausführung Status pushen — nicht auf HA-WS warten
+                await asyncio.sleep(0.3)
+                await asyncio.to_thread(_sync.push_lights)
         except Exception as exc:
             _audit.log_warn(source="light_command_poll_loop", message=f"Licht-Befehl-Polling fehlgeschlagen: {type(exc).__name__}: {exc}")
         await asyncio.sleep(interval_seconds)
@@ -534,7 +580,8 @@ async def _ha_lights_ws_loop() -> None:
 
     while True:
         try:
-            url, tok = _sync.get_credentials()
+            # get_credentials kann einen Login am Sync Server auslösen — im Thread
+            url, tok = await asyncio.to_thread(_sync.get_credentials)
             if not (url and tok):
                 await asyncio.sleep(60)
                 continue
@@ -598,7 +645,7 @@ async def _license_renewal_loop(interval_hours: int = 24) -> None:
     await asyncio.sleep(120)  # Startup-Verzögerung (Netzwerk/HA erst hochfahren)
     while True:
         try:
-            renew_license()
+            await asyncio.to_thread(renew_license)
         except Exception as exc:
             _audit.log_warn(source="license_renewal_loop", message=f"Lizenz-Erneuerung fehlgeschlagen: {type(exc).__name__}: {exc}")
         await asyncio.sleep(max(3600, interval_hours * 3600))
@@ -681,6 +728,13 @@ def _migrate_deprecated_llm_models() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> Any:
+    # Die Hintergrund-Loops lagern Netzwerkzugriffe per asyncio.to_thread aus.
+    # Der Standard-Pool (CPU-Kerne + 4) wäre bei einem Internet-Aussetzer schnell
+    # mit wartenden Timeouts belegt — dann stauen sich auch die SSE-Streams.
+    from concurrent.futures import ThreadPoolExecutor
+    asyncio.get_running_loop().set_default_executor(
+        ThreadPoolExecutor(max_workers=32, thread_name_prefix="bg")
+    )
     init_db()
     _migrate_deprecated_llm_models()
     settings_service = SettingsService()
