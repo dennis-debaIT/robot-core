@@ -8,6 +8,11 @@ Format: neueste Einträge oben.
 ## [Unreleased]
 
 ### Behoben
+- **Backend friert bei Internet-Aussetzern nicht mehr ein**: Die Hintergrund-Loops (Sync, Lichtbefehle, PV, Einkaufsliste, Roboter, Erinnerungen, Termine, Abfall, Benachrichtigungen, Fahrzeuge, Gedächtnis, Lizenz) riefen Netzwerk-/LLM-Funktionen direkt in der Event-Loop auf — jeder Timeout (bis 8 s) blockierte Display, Sprache und Timer. Die Arbeit läuft jetzt per `asyncio.to_thread`; der Thread-Pool ist auf 32 vergrößert.
+- **Home Assistant: Keep-Alive statt neuer Verbindung pro Abfrage** — der Verbindungspool liegt jetzt in `app/services/http_pool.py` und wird von Sync Server und HA-Provider gemeinsam genutzt (HA mit regulärer Zertifikatsprüfung). Auf erika: neue Verbindungen von ~437/min auf ~91/min.
+- **Display: weniger Polling** — `/reply/latest` nur noch während einer Interaktion im 400-ms-Takt (sonst 1,5 s), unsichtbare Tabs fragen Display-Status, Klingel und Untertitel nicht mehr ab.
+- **Update: keine täglichen Stashes mehr** — `tts-model.flag` fehlte in `.gitignore`, `update.sh` legte deshalb jede Nacht einen `auto-update-safety`-Stash an.
+- **Update: unbenutzte Images werden aufgeräumt** — `docker image prune -af --filter until=168h` entfernt auch benannte, unbenutzte Images (z.B. altes `robot-core-test`, ~2 GB).
 - **Sync: Verbindungsflut zum Sync Server beseitigt** — jeder Sync-Request öffnete bisher eine eigene TCP+TLS-Verbindung inkl. DNS-Lookup (urllib), bei den Sekundentakt-Loops (Lichtbefehle, Nachrichten-Stream, Einkaufsliste, PV) mehrere neue Verbindungen pro Sekunde (auf erika gemessen: >190/min allein zum Sync Server). Das kann das Verbindungslimit eines CGNAT-Anschlusses ausreizen. `sync_service` nutzt jetzt einen Keep-Alive-Verbindungspool (`http.client`, keine neue Abhängigkeit) mit einmaligem Retry bei serverseitig geschlossener Verbindung (nach dem Update auf erika: ~6–9/min). Zusätzlich werden Personen, Aufgaben, Abfall, Kalender, Lichter/Szenen und PV nur noch bei Änderung hochgeladen (spätestens alle 30 Min bzw. 5 Min/60 s als Sicherheitsnetz).
 
 ### Neu

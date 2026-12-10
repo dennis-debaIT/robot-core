@@ -48,76 +48,12 @@ _SSL_CTX.verify_mode    = ssl.CERT_NONE
 # ── HTTP-Verbindungspool (Keep-Alive) ──────────────────────────────────────
 #
 # Früher öffnete jeder Sync-Request per urllib.urlopen eine eigene TCP+TLS-
-# Verbindung (inkl. DNS-Lookup) und schloss sie sofort wieder. Bei den
-# Poll-Loops (Lichtbefehle 1 s, Nachrichten-Stream 1 s je Client, Einkaufsliste
-# 3 s, PV 5 s, …) ergab das mehrere neue Verbindungen pro Sekunde — genug, um
-# das Verbindungs-/NAT-Limit eines CGNAT-Anschlusses auszureizen.
-# Jetzt werden Verbindungen wiederverwendet: ein Request leiht sich eine freie
-# Verbindung aus dem Pool und gibt sie danach zurück.
+# Verbindung (inkl. DNS-Lookup). Der Pool liegt in app.services.http_pool und
+# wird auch vom Home-Assistant-Provider genutzt; hier nur der Sync-spezifische
+# Aufruf mit dem (selbstsignierten) Server-Zertifikat.
 
-class SyncHTTPError(Exception):
-    """HTTP-Status >= 400 vom Sync-Server."""
-
-    def __init__(self, code: int, reason: str, body: bytes = b"") -> None:
-        super().__init__(f"HTTP {code} {reason}")
-        self.code = code
-        self.reason = reason
-        self.body = body
-
-
-# uvicorn (Sync-Server) schließt Keep-Alive-Verbindungen standardmäßig nach 5 s
-# Leerlauf. Ältere Verbindungen gar nicht erst wiederverwenden, um nicht in
-# genau diesem Moment auf eine serverseitig geschlossene Verbindung zu senden.
-_POOL_IDLE_MAX_SECONDS = 4.0
-_POOL_MAX_IDLE_PER_HOST = 4
-_pool_lock = threading.Lock()
-_pool_idle: dict[tuple[str, str, int], list[tuple[http.client.HTTPConnection, float]]] = {}
-
-
-def _pool_acquire(key: tuple[str, str, int], timeout: float) -> tuple[http.client.HTTPConnection, bool]:
-    now = time.monotonic()
-    stale: list[http.client.HTTPConnection] = []
-    conn: http.client.HTTPConnection | None = None
-    with _pool_lock:
-        idle = _pool_idle.get(key) or []
-        while idle:
-            candidate, last_used = idle.pop()  # LIFO: die zuletzt benutzte ist am "wärmsten"
-            if now - last_used <= _POOL_IDLE_MAX_SECONDS:
-                conn = candidate
-                break
-            stale.append(candidate)
-        # Alles, was jetzt noch übrig ist, ist älter als die gerade gezogene
-        stale.extend(c for c, ts in idle if now - ts > _POOL_IDLE_MAX_SECONDS)
-        idle[:] = [(c, ts) for c, ts in idle if now - ts <= _POOL_IDLE_MAX_SECONDS]
-    for c in stale:
-        c.close()
-    if conn is not None:
-        conn.timeout = timeout
-        if conn.sock is not None:
-            conn.sock.settimeout(timeout)
-        return conn, True
-    scheme, host, port = key
-    if scheme == "https":
-        return http.client.HTTPSConnection(host, port, timeout=timeout, context=_SSL_CTX), False
-    return http.client.HTTPConnection(host, port, timeout=timeout), False
-
-
-def _pool_release(key: tuple[str, str, int], conn: http.client.HTTPConnection) -> None:
-    with _pool_lock:
-        idle = _pool_idle.setdefault(key, [])
-        if len(idle) < _POOL_MAX_IDLE_PER_HOST:
-            idle.append((conn, time.monotonic()))
-            return
-    conn.close()
-
-
-def close_pool() -> None:
-    """Alle Leerlauf-Verbindungen schließen (z.B. nach Wechsel des Sync-Servers)."""
-    with _pool_lock:
-        conns = [c for idle in _pool_idle.values() for c, _ in idle]
-        _pool_idle.clear()
-    for c in conns:
-        c.close()
+from app.services import http_pool as _http_pool
+from app.services.http_pool import HTTPError as SyncHTTPError, close_pool  # noqa: F401  (Re-Export)
 
 
 def _http_request(
@@ -127,41 +63,7 @@ def _http_request(
     headers: dict[str, str] | None = None,
     timeout: float = 8,
 ) -> tuple[int, http.client.HTTPMessage, bytes]:
-    """Führt einen HTTP-Request über eine (wiederverwendete) Pool-Verbindung aus.
-
-    Gibt (status, headers, body) zurück; wirft SyncHTTPError bei Status >= 400.
-    War eine wiederverwendete Verbindung inzwischen serverseitig geschlossen,
-    wird genau einmal mit einer frischen Verbindung wiederholt.
-    """
-    parts = urlsplit(url)
-    scheme = parts.scheme or "https"
-    host = parts.hostname or ""
-    port = parts.port or (443 if scheme == "https" else 80)
-    target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
-    key = (scheme, host, port)
-
-    for attempt in (0, 1):
-        conn, reused = _pool_acquire(key, timeout)
-        try:
-            conn.request(method, target, body=body, headers=headers or {})
-            resp = conn.getresponse()
-            data = resp.read()
-        except (ConnectionError, http.client.BadStatusLine, http.client.CannotSendRequest):
-            conn.close()
-            if reused and attempt == 0:
-                continue
-            raise
-        except BaseException:
-            conn.close()
-            raise
-        if resp.will_close:
-            conn.close()
-        else:
-            _pool_release(key, conn)
-        if resp.status >= 400:
-            raise SyncHTTPError(resp.status, resp.reason, data)
-        return resp.status, resp.headers, data
-    raise ConnectionError("unreachable")  # pragma: no cover
+    return _http_pool.request(method, url, body, headers, timeout, context=_SSL_CTX)
 
 
 # ── Änderungserkennung für Voll-Pushes ─────────────────────────────────────

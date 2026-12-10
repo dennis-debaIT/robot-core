@@ -17,6 +17,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from app.services import http_pool
 from app.services.homeassistant_runtime_config_service import HomeAssistantRuntimeConfigService
 
 _DE_WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
@@ -43,15 +44,14 @@ class HomeAssistantProvider:
         mark_attempt("ha")
         url = f"{self._base_url}/api{path}"
         try:
-            req = urllib.request.Request(
-                url,
-                headers={
-                    "Authorization": f"Bearer {self._token}",
-                    "Content-Type": "application/json",
-                },
+            # Keep-Alive-Pool statt einer neuen Verbindung pro Abfrage
+            # (Display-Polling erzeugte sonst hunderte Verbindungen pro Minute)
+            _, _, raw = http_pool.request(
+                "GET", url, None,
+                {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"},
+                timeout=8,
             )
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                result = json.loads(resp.read().decode())
+            result = json.loads(raw.decode())
             mark_success("ha")
             return result
         except Exception as exc:
@@ -65,17 +65,12 @@ class HomeAssistantProvider:
         url = f"{self._base_url}/api{path}"
         try:
             data = json.dumps(payload).encode()
-            req = urllib.request.Request(
-                url,
-                data=data,
-                headers={
-                    "Authorization": f"Bearer {self._token}",
-                    "Content-Type": "application/json",
-                },
-                method="POST",
+            _, _, raw = http_pool.request(
+                "POST", url, data,
+                {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"},
+                timeout=15,
             )
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                return json.loads(resp.read().decode())
+            return json.loads(raw.decode())
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="homeassistant", message=f"HA-API POST fehlgeschlagen ({path}): {type(exc).__name__}: {exc}")
@@ -323,14 +318,12 @@ class HomeAssistantProvider:
         url = f"{self._base_url}/api/services/{domain}/{service}"
         try:
             body = json.dumps(data).encode()
-            req = urllib.request.Request(
-                url, data=body,
-                headers={"Authorization": f"Bearer {self._token}",
-                         "Content-Type": "application/json"},
-                method="POST",
+            status, _, _ = http_pool.request(
+                "POST", url, body,
+                {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"},
+                timeout=8,
             )
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                return resp.status in (200, 201)
+            return status in (200, 201)
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="homeassistant", message=f"HA-Service-Aufruf fehlgeschlagen ({domain}.{service}): {type(exc).__name__}: {exc}")

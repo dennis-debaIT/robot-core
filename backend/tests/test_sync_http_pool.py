@@ -41,7 +41,7 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b""
         _Handler.requests.append((self.command, self.path, raw))
-        if self.path.startswith("/missing"):
+        if "/missing" in self.path:
             self._reply(404, {"detail": "not found"})
         else:
             self._reply(200, {"ok": True, "path": self.path})
@@ -144,6 +144,30 @@ def test_failed_push_is_not_cached(monkeypatch=None):
         assert svc._push_if_changed("x", "POST", "/missing/x", {"a": 1}) is None
         svc._push_if_changed("x", "POST", "/missing/x", {"a": 1})
         assert len(_Handler.requests) == 2
+    finally:
+        svc.close_pool()
+        server.shutdown()
+
+
+def test_homeassistant_provider_reuses_connection(monkeypatch=None):
+    """Der HA-Provider nutzt denselben Keep-Alive-Pool (Display-Polling)."""
+    server, base = _start_server()
+    try:
+        import os
+        import tempfile
+        os.environ.setdefault("ROBOT_CORE_DB_PATH", os.path.join(tempfile.mkdtemp(), "t.db"))
+        from app.database.db import init_db
+        init_db()  # der Provider schreibt seinen Health-Status in die DB
+        from app.search.providers.homeassistant import HomeAssistantProvider
+        svc.close_pool()
+        ha = HomeAssistantProvider(base_url=base, token="tok")
+        for i in range(10):
+            assert ha._get(f"/states/sensor.x{i}") == {"ok": True, "path": f"/api/states/sensor.x{i}"}
+        assert ha.call_service("light", "turn_on", {"entity_id": "light.a"}) is True
+        assert len(_Handler.requests) == 11
+        assert len(_Handler.connections) == 1, _Handler.connections
+        # HTTP-Fehler → None wie bisher, kein Absturz
+        assert ha._get("/missing") is None
     finally:
         svc.close_pool()
         server.shutdown()
