@@ -92,3 +92,50 @@ if __name__ == "__main__":
                 failed += 1
                 print("FAIL", name, type(exc).__name__, exc)
     sys.exit(1 if failed else 0)
+
+
+# ── Liga & PV im Modul-System ────────────────────────────────
+def test_liga_and_pv_are_modules_with_routes_and_loops():
+    ids = {m.id: m for m in modules.all_modules()}
+    assert {"liga", "pv"} <= set(ids)
+    assert ids["liga"].loops and ids["pv"].loops
+    paths = {r.path for m in (ids["liga"], ids["pv"]) for rt in m.routers for r in rt.routes}
+    assert any(p.startswith("/liga") for p in paths) and any(p.startswith("/ha/pv") for p in paths)
+
+
+def test_liga_pv_defaults_and_normalize(temp_db):
+    from app.services.integration_config_service import IntegrationConfigService
+    svc = IntegrationConfigService()
+    cfg = svc.get_config()
+    assert cfg["liga"] == {"enabled": False, "api_key": "", "leagues": [], "favorite_team_id": None,
+                           "favorite_team_name": ""}
+    assert cfg["pv"]["provider"] == "solarman"
+    assert cfg["pv"]["sensors"]["power"] == "sensor.solarman_total_ac_output_power_active"
+    assert cfg["pv"]["sensors"]["grid"] == ""
+    assert cfg["pv"]["widget_fields"]["temperature"] is False
+    svc.update_config({"liga": {"enabled": "1", "api_key": " k ", "leagues": ["BL1", "XX"], "favorite_team_id": "5"},
+                       "pv": {"tariffs": {"feed_in_ct": "8,2"}, "sensors": {"grid": " sensor.g "}}})
+    cfg = svc.get_config()
+    assert cfg["liga"]["leagues"] == ["BL1"] and cfg["liga"]["favorite_team_id"] == 5 and cfg["liga"]["api_key"] == "k"
+    assert cfg["pv"]["sensors"]["grid"] == "sensor.g"
+    assert isinstance(cfg["pv"]["tariffs"]["feed_in_ct"], float)
+
+
+def test_liga_display_flag_needs_key_and_leagues():
+    flag = lambda c: modules.display_flags({"liga": c})["liga"]
+    assert flag({"enabled": True, "api_key": "k", "leagues": ["BL1"]}) is True
+    assert flag({"enabled": True, "api_key": "", "leagues": ["BL1"]}) is False
+    assert flag({"enabled": True, "api_key": "k", "leagues": []}) is False
+    assert modules.display_flags({"pv": {"enabled": True}})["pv"] is True
+
+
+def test_energy_migration_still_reads_pv_grid(temp_db):
+    from app.database.db import get_connection, write_state
+    from app.services.integration_config_service import IntegrationConfigService
+    svc = IntegrationConfigService()
+    with get_connection() as conn:
+        write_state(conn, svc.state_key, {"pv": {"sensors": {"grid": "sensor.netz"}, "tariffs": {"grid_price_ct": 31}}})
+    energy = svc.get_config()["energy"]
+    assert energy["enabled"] is True
+    assert energy["sensors"][0]["entity_id"] == "sensor.netz"
+    assert energy["tariffs"]["grid_price_ct"] == 31
