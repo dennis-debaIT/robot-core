@@ -7,8 +7,12 @@ services:
         GIT_HASH: ${GIT_HASH:-unknown}
         EDITION: ${EDITION:-community}
     container_name: robot-core
-    ports:
-      - "8000:8000"
+    # Host-Netzwerk: robot-core nutzt dieselbe Internetverbindung wie das Gerät
+    # selbst, inkl. IPv6. Im Docker-Bridge-Netz gab es nur IPv4 — fiel beim
+    # Anbieter IPv4 aus (DS-Lite/CGNAT), war Erika offline (LLM, Wetter, Sprit),
+    # obwohl das Gerät per IPv6 weiter online war. Port 8000 liegt damit direkt
+    # auf dem Host (wie vorher per Portweiterleitung).
+    network_mode: host
     environment:
       TZ: ${TZ:-Europe/Berlin}
       ROBOT_CORE_DB_PATH: /data/robot_core.db
@@ -50,6 +54,7 @@ services:
       ROBOT_CORS_ORIGINS: ${ROBOT_CORS_ORIGINS:-}
       FIREBASE_CREDENTIALS_B64: ${FIREBASE_CREDENTIALS_B64:-}
       FIREBASE_CREDENTIALS_FILE: ${FIREBASE_CREDENTIALS_FILE:-}
+      TRANSFERMARKT_API_URL: http://127.0.0.1:18080
     volumes:
       - robot_core_data:/data
       - ./models:/models:ro
@@ -70,6 +75,8 @@ services:
       - ./tts-model.flag:/tts-model.flag
       - ./.env:/restore-env-source/.env:ro
       - ./restore.env:/restore.env
+    # Bewusst nur 0.0.0.0: mit "::" setzt asyncio IPV6_V6ONLY — dann wäre die
+    # App über IPv4 (Displays, Handys im LAN) nicht mehr erreichbar.
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--ssl-keyfile", "/ssl/key.pem", "--ssl-certfile", "/ssl/cert.pem"]
     restart: unless-stopped
 
@@ -93,6 +100,9 @@ services:
     build:
       context: https://github.com/felipeall/transfermarkt-api.git#main
     container_name: transfermarkt-api
+    # robot-core läuft im Host-Netz und erreicht den Dienst daher über localhost
+    ports:
+      - "127.0.0.1:18080:8000"
     restart: unless-stopped
 
   homeassistant:
