@@ -1,12 +1,7 @@
 from __future__ import annotations
 
-import concurrent.futures as _cf
 import json as _json
-import time as _t
-import urllib.request as _req
-import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta, timezone
-from email.utils import parsedate_to_datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -15,36 +10,9 @@ from fastapi.responses import FileResponse, RedirectResponse
 from app.api.deps import DISPLAY_CHORES_JS, DISPLAY_CSS, DISPLAY_INDEX, DISPLAY_LIGA_JS, DISPLAY_PLUS_JS, DISPLAY_SYNC_JS, FAVICON_PNG
 from app.database.db import get_connection, read_state
 from app.services.integration_config_service import IntegrationConfigService
-from app.services import last_good as _last_good
 
 
 router = APIRouter()
-
-@router.get("/weather")
-def get_weather_display(location: str | None = None) -> dict[str, Any]:
-    from app.search.providers.weather import get_weather_display_data
-
-    config = IntegrationConfigService().get_weather_config()
-    if not config.get("enabled", True):
-        return {"enabled": False}
-    key = "weather:" + (location or "").strip().lower()
-    result = get_weather_display_data(config, location)
-    if result:
-        _last_good.remember(key, result)
-        return result
-    # Internet weg: letzten Stand (max. 24 h) mit Zeitstempel statt Fehler
-    _last_good.mark_failed(key, "Wetter" + (f" ({location.strip()})" if (location or "").strip() else ""),
-                           "api.open-meteo.com")
-    stale = _last_good.recall(key, max_age_s=24 * 3600)
-    if stale:
-        return stale
-    return {"enabled": True, "error": "unavailable"}
-
-
-def _sync_has_feature() -> bool:
-    from app.services.feature_service import FeatureService
-    return FeatureService().has_feature("sync")
-
 
 @router.get("/display/state")
 def get_display_state() -> dict[str, Any]:
@@ -53,8 +21,6 @@ def get_display_state() -> dict[str, Any]:
     config_version = config.get("meta", {}).get("version", 1)
     app_hash = _os.environ.get("GIT_HASH", "").strip() or "dev"
     modules = {
-        "sync":        bool((config.get("sync")         or {}).get("enabled", False)) and _sync_has_feature(),
-        "messages":    bool((config.get("messages")     or {}).get("enabled", False)) and _sync_has_feature(),
     }
     # Module aus app/modules/* melden ihren Display-Schalter selbst
     from app.modules import display_flags

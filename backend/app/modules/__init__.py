@@ -15,6 +15,10 @@ Was ein Modul mitbringen kann (alles optional außer ``id``/``name``):
 * ``normalize_config`` – bereinigt ``config[<id>]`` beim Lesen und Speichern
 * ``display_enabled``  – ``config -> bool``: landet in ``/display/state`` →
                          ``modules.<id>`` und im Display in ``_enabledModules.<id>``
+* ``widgets``          – ``((widget_id, Bezeichnung), …)``: Display-Widgets,
+                         die im Layout-Editor wählbar sind
+* Ordner ``web/``      – ``display.js`` und ``admin.js`` werden von Display
+                         bzw. Admin automatisch geladen (``/modules/web``)
 
 Anleitung für neue Module: ``docs/MODULE_ENTWICKLUNG.md``.
 
@@ -27,6 +31,7 @@ import importlib
 import logging
 import pkgutil
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 log = logging.getLogger(__name__)
@@ -43,9 +48,14 @@ class ModuleSpec:
     config_defaults: Config = field(default_factory=dict)
     normalize_config: Callable[[Config], Config] | None = None
     display_enabled: Callable[[Config], bool] | None = None
+    widgets: tuple[tuple[str, str], ...] = ()
 
 
 _modules: list[ModuleSpec] | None = None
+_dirs: dict[str, Path] = {}
+
+# Dateien, die ein Modul aus seinem Ordner web/ ans Display/den Admin liefert
+WEB_FILES = ("display.js", "admin.js")
 
 
 def all_modules() -> list[ModuleSpec]:
@@ -77,7 +87,30 @@ def _discover() -> list[ModuleSpec]:
             continue
         seen.add(spec.id)
         found.append(spec)
+        _dirs[spec.id] = Path(pkg.__file__).parent
     return found
+
+
+def module_dir(module_id: str) -> Path | None:
+    """Ordner eines geladenen Moduls (ID kann vom Ordnernamen abweichen)."""
+    all_modules()
+    return _dirs.get(module_id)
+
+
+def web_file(module_id: str, name: str) -> Path | None:
+    """``web/<name>`` eines Moduls, nur für die erlaubten Dateinamen."""
+    if name not in WEB_FILES:
+        return None
+    base = module_dir(module_id)
+    if base is None:
+        return None
+    path = base / "web" / name
+    return path if path.is_file() else None
+
+
+def widget_ids() -> set[str]:
+    """Alle Display-Widgets, die Module anbieten."""
+    return {wid for m in all_modules() for wid, _label in m.widgets}
 
 
 def _audit_error(name: str) -> None:

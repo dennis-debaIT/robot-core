@@ -21,7 +21,8 @@ def _capture(monkeypatch, module):
 
 
 def test_messages_inbox_encodes_since(temp_db, monkeypatch):
-    from app.api.routers import messages
+    import importlib
+    messages = importlib.import_module("app.modules.messages.router")
     from app.services import sync_service
     calls = _capture(monkeypatch, sync_service)
     messages.get_inbox(since=TS, limit=20)

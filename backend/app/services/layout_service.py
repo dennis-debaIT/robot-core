@@ -6,6 +6,15 @@ _STATE_KEY = "display_layout"
 
 _VALID_WIDGETS = {"weather", "calendar", "fuel", "pv", "ev", "cameras", "waste"}
 
+def _module_widgets() -> set[str]:
+    """Widgets, die Module über ``ModuleSpec.widgets`` anbieten."""
+    try:
+        from app.modules import widget_ids
+        return widget_ids()
+    except Exception:  # noqa: BLE001
+        return set()
+
+
 DEFAULT_LAYOUT: dict = {
     "left": [
         {"widget": "weather",  "size": 2},
@@ -25,7 +34,7 @@ def _sanitize_slots(slots: list) -> list:
         if not isinstance(s, dict):
             continue
         widget = s.get("widget")
-        if widget not in _VALID_WIDGETS:
+        if widget not in _VALID_WIDGETS and widget not in _module_widgets():
             continue
         size = s.get("size", 1)
         try:

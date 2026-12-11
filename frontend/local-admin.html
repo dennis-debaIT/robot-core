@@ -230,6 +230,11 @@
           </div>
         </div>
 
+        <div class="sidebar-group" data-group="erweiterungen" id="sidebar-addons" hidden>
+          <div class="sidebar-group-label">Erweiterungen</div>
+          <div class="sg-body" id="sidebar-addons-body"></div>
+        </div>
+
         <div class="sidebar-group" data-group="app-sync">
           <div class="sidebar-group-label">App &amp; Sync</div>
           <div class="sg-body">
@@ -8424,6 +8429,68 @@
       if (statusEl) statusEl.textContent = 'Fehler: ' + e.message;
     }
   }
+
+  // ── MODUL-OBERFLÄCHEN (app/modules/<id>/web/admin.js) ───
+  // Ein Modul legt mit ErikaAdmin.registerPage(...) eine eigene Seite unter
+  // „Erweiterungen“ an und liest/speichert seinen Konfig-Abschnitt config[<id>].
+  window.ErikaAdmin = {
+    escapeHtml(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    },
+    async getConfig(id) {
+      const r = await fetch('/local-admin/integrations/config', { cache: 'no-store' });
+      if (!r.ok) throw new Error('Konfiguration nicht ladbar (' + r.status + ')');
+      const d = await r.json();
+      return (d.config || d)[id] || {};
+    },
+    async saveConfig(id, section) {
+      const r = await fetch('/local-admin/integrations/config', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [id]: section }),
+      });
+      if (!r.ok) throw new Error('Speichern fehlgeschlagen (' + r.status + ')');
+      const d = await r.json();
+      return (d.config || d)[id] || {};
+    },
+    registerPage({ id, title, icon, render }) {
+      if (!id || typeof render !== 'function') return;
+      const tabId = 'tab-addon-' + id.replace(/[^a-z0-9_-]/gi, '');
+      if (document.getElementById(tabId)) return;
+      const esc = window.ErikaAdmin.escapeHtml;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tab-button sidebar-item';
+      btn.dataset.tabTarget = tabId;
+      btn.innerHTML = `<span class="si-icon">${esc(icon || '🧩')}</span><span>${esc(title || id)}</span>`;
+      document.getElementById('sidebar-addons-body')?.appendChild(btn);
+      document.getElementById('sidebar-addons')?.removeAttribute('hidden');
+      const article = document.createElement('article');
+      article.id = tabId;
+      article.className = 'panel-card tab-panel';
+      article.innerHTML = `<header class="panel-header"><div><div class="panel-kicker">Erweiterung</div><h2>${esc(title || id)}</h2></div></header>`
+        + '<div class="addon-body"></div>';
+      document.querySelector('.panel-stack')?.appendChild(article);
+      const body = article.querySelector('.addon-body');
+      btn.addEventListener('click', () => {
+        activateTab(tabId);
+        Promise.resolve(render(body)).catch(e => { body.textContent = 'Fehler: ' + e.message; });
+      });
+    },
+  };
+  fetch('/modules/web', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => {
+    for (const m of (d?.modules || [])) {
+      for (const w of (m.widgets || [])) _WIDGET_META[w.id] = { label: w.label };
+      if ((m.files || []).includes('admin.js')) {
+        const el = document.createElement('script');
+        el.src = `/modules/web/${encodeURIComponent(m.id)}/admin.js`;
+        el.onerror = () => console.warn('Modul-Oberfläche nicht geladen:', m.id);
+        document.body.appendChild(el);
+      }
+    }
+    _refreshAddDropdowns();
+  }).catch(() => {});
 
   async function resetLayout() {
     const statusEl = document.getElementById('layout-status');

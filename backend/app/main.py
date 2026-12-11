@@ -21,7 +21,6 @@ from app.api.routers import (
     license,
     local_admin,
     memory,
-    messages as messages_router,
     notes as notes_router,
     notifications,
     people,
@@ -326,94 +325,6 @@ async def _memory_maintenance_loop() -> None:
         await asyncio.sleep(3600)
 
 
-async def _sync_loop(interval_seconds: int = 60) -> None:
-    """Synchronisiert alle 60 Sekunden mit dem erika-sync-server.
-    Läuft still wenn keine Sync-Credentials verfügbar sind."""
-    from app.services import sync_service as _sync
-    from app.services.integration_config_service import IntegrationConfigService as _ICS
-    from app.audit.service import AuditService
-    _audit = AuditService()
-    await asyncio.sleep(30)
-
-    # Alle Sync-Aufrufe gehen übers Internet (Timeout bis 8 s je Request) —
-    # im Thread, damit ein Aussetzer nicht das ganze Backend einfriert
-    def _tick() -> None:
-        try:
-            url, tok = _sync.get_credentials()
-            if url and tok:
-                cfg     = _ICS().get_config()
-                modules = (cfg.get("sync") or {}).get("modules", {})
-
-                # Shopping läuft in _shopping_fast_sync_loop() alle paar Sekunden,
-                # nicht hier — sonst bleibt es beim 60s-Takt trotz Fast-Loop hängen.
-
-                if modules.get("notes", False):
-                    _sync.push_persons()
-                    _sync.push_notes()
-                    _sync.pull_notes()
-
-                if modules.get("reminders", False):
-                    _sync.push_reminders()
-                    _sync.pull_reminders()
-
-                if modules.get("chores", False):
-                    _sync.push_persons()
-                    _sync.push_chore_tasks()
-                    _sync.push_chore_completions()
-                    _sync.pull_chore_completions()
-
-                if modules.get("waste", False):
-                    _sync.push_waste()
-
-                if modules.get("news", False):
-                    _sync.push_news()
-
-                if modules.get("pv", False):
-                    _sync.push_pv()
-
-                if modules.get("calendar", False):
-                    _sync.push_calendar()
-
-                if modules.get("lights", False):
-                    _sync.push_light_scenes()
-        except Exception as exc:
-            _audit.log_warn(source="sync_loop", message=f"Sync mit Sync Server fehlgeschlagen: {type(exc).__name__}: {exc}")
-
-    while True:
-        await asyncio.to_thread(_tick)
-        await asyncio.sleep(interval_seconds)
-
-
-async def _shopping_fast_sync_loop(interval_seconds: int = 3) -> None:
-    """Zieht Einkaufslisten-Änderungen von der Cloud alle 3 Sekunden nach —
-    eigener schneller Takt statt der 60s aus _sync_loop, damit sich das
-    Mitschreiben beim Einkaufen live anfühlt. Lokale Änderungen werden schon
-    bei jedem Schreibzugriff sofort gepusht (siehe api/routers/sync.py),
-    push_unsynced() hier ist nur ein Sicherheitsnetz für fehlgeschlagene Pushes."""
-    from app.services import sync_service as _sync
-    from app.services.integration_config_service import IntegrationConfigService as _ICS
-    from app.audit.service import AuditService
-    _audit = AuditService()
-    await asyncio.sleep(20)
-
-    def _tick() -> None:
-        try:
-            url, tok = _sync.get_credentials()
-            if url and tok:
-                cfg     = _ICS().get_config()
-                modules = (cfg.get("sync") or {}).get("modules", {})
-                if modules.get("shopping", True):
-                    _sync.push_unsynced()
-                    since = _sync.get_last_sync_time()
-                    _sync.pull_and_merge(since)
-        except Exception as exc:
-            _audit.log_warn(source="shopping_fast_sync_loop", message=f"Einkaufslisten-Sync fehlgeschlagen: {type(exc).__name__}: {exc}")
-
-    while True:
-        await asyncio.to_thread(_tick)
-        await asyncio.sleep(interval_seconds)
-
-
 async def _license_renewal_loop(interval_hours: int = 24) -> None:
     """Erneuert eine installierte Abo-Lizenz täglich beim Lizenzserver.
     Lifetime-Lizenzen und fehlende Lizenzen werden übersprungen (still)."""
@@ -509,8 +420,6 @@ async def lifespan(_: FastAPI) -> Any:
     ]
     memory_task = asyncio.create_task(_memory_maintenance_loop())
     license_task = asyncio.create_task(_license_renewal_loop())
-    misc_sync_task = asyncio.create_task(_sync_loop())
-    shopping_fast_sync_task = asyncio.create_task(_shopping_fast_sync_loop())
     deps.set_runtime(core, settings_service)
     warmup_task = asyncio.create_task(_warmup_task())
     try:
@@ -526,8 +435,6 @@ async def lifespan(_: FastAPI) -> Any:
             t.cancel()
         memory_task.cancel()
         license_task.cancel()
-        misc_sync_task.cancel()
-        shopping_fast_sync_task.cancel()
         warmup_task.cancel()
         with suppress(asyncio.CancelledError):
             await auto_update_task
@@ -578,6 +485,8 @@ app.include_router(system.router)
 app.include_router(chat.router)
 app.include_router(memory.router)
 app.include_router(content.router)
+from app.api.routers import module_web
+app.include_router(module_web.router)
 # Router der Module (app/modules/*) — automatisch gefunden
 for _module in all_modules():
     for _router in _module.routers:
@@ -594,7 +503,6 @@ app.include_router(personality_audio.router)
 app.include_router(people.router)
 app.include_router(timer.router)
 app.include_router(notifications.router)
-app.include_router(messages_router.router)
 app.include_router(reminders_router.router)
 app.include_router(notes_router.router)
 app.include_router(theme.router)
@@ -609,8 +517,6 @@ app.include_router(stt.router)
 # ── Paid-Module (Erika Plus) — optional ──────────────────────
 # Diese Module fehlen im Community-Build. Ist die Datei nicht vorhanden,
 # werden die Endpunkte gar nicht registriert (404 statt 403).
-from app.api.routers import sync
-app.include_router(sync.router)
 
 try:
     from app.api.routers import admin_members
