@@ -138,3 +138,21 @@ def test_duration_format():
     assert last_good._fmt_duration(45 * 60) == "45 Min"
     assert last_good._fmt_duration(3 * 3600) == "3 Std"
     assert last_good._fmt_duration(26 * 3600 + 5 * 60) == "1 Tg 2 Std 5 Min"
+
+
+def test_vehicle_falls_back_to_last_values_when_sensors_unavailable(temp_db):
+    _reset()
+    from app.api.routers.ha_devices import _vehicle_with_last_good
+    live = {"id": "dacia_spring", "label": "Dacia", "battery": {"state": "36", "unit": "%"},
+            "range": {"state": "51", "unit": "km"}}
+    assert _vehicle_with_last_good(dict(live)) == live
+
+    # Hersteller-Cloud weg: HA meldet alles "unavailable" → keine Werte mehr
+    got = _vehicle_with_last_good({"id": "dacia_spring", "label": "Dacia"})
+    assert got["battery"]["state"] == "36" and got["range"]["state"] == "51"
+    assert got["stale"] is True and got["as_of"]
+    log = _offline_log()
+    assert len(log) == 1 and "Fahrzeug Dacia" in log[0][1]
+
+    _vehicle_with_last_good(dict(live))  # wieder da
+    assert "Wieder online: Fahrzeug Dacia" in _offline_log()[-1][1]
