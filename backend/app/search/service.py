@@ -188,8 +188,17 @@ class SearchService:
         re.IGNORECASE,
     )
 
+    # Indirekte Frage nach „such im Internet, …“: „was der Tankrabatt ist“
+    _INDIRECT_QUESTION = re.compile(
+        r"^(?:was|wer)\s+(?:der|die|das|ein|eine)?\s*(.+?)\s+(?:ist|sind|war|waren|bedeutet|heißt)$",
+        re.IGNORECASE,
+    )
+
     def extract_query(self, message: str) -> str:
         cleaned = self._QUERY_CLEANUP.sub("", message.strip()).strip(" ,?!.")
+        m = self._INDIRECT_QUESTION.match(cleaned)
+        if m and len(m.group(1).strip()) >= 3:
+            cleaned = m.group(1).strip(" ,?!.")
         # Führenden Artikel entfernen ("den Lauf zwischen..." → "Lauf zwischen...")
         cleaned = self._QUERY_ARTICLE.sub("", cleaned).strip(" ,?!.")
         # Für Faktenfragen: Kernbegriff extrahieren (bessere DDG/Wikipedia-Treffer)
@@ -204,29 +213,41 @@ class SearchService:
 
     def search(self, query: str) -> SearchResult | None:
         stable = self.is_stable_fact(query)
-
+        wiki_tried = False
         for provider in self._providers:
             if not provider.can_handle(query):
                 continue
+            wiki_tried = wiki_tried or isinstance(provider, WikipediaProvider)
             raw = provider.search(query)
             if raw:
-                memory_content = (
-                    self._build_memory_content(query, raw["title"], raw["snippet"])
-                    if stable else None
-                )
-                meta = {k: v for k, v in raw.items()
-                        if k not in ("snippet", "title", "url", "is_stable")}
-                return SearchResult(
-                    query=query,
-                    snippet=raw["snippet"],
-                    title=raw["title"],
-                    url=raw["url"],
-                    is_stable=stable,
-                    memory_content=memory_content,
-                    meta=meta or None,
-                )
-
+                return self._to_result(query, raw, stable)
+        # Letzte Rettung: Wikipedia auch ohne „Wer/Was ist“-Muster. Wikipedia
+        # ist per IPv6 erreichbar — DuckDuckGo nur per IPv4 und fällt bei
+        # IPv4-Störungen des Anschlusses komplett aus.
+        if not wiki_tried:
+            for provider in self._providers:
+                if isinstance(provider, WikipediaProvider):
+                    raw = provider.search(query)
+                    if raw:
+                        return self._to_result(query, raw, stable)
         return None
+
+    def _to_result(self, query: str, raw: dict[str, Any], stable: bool) -> SearchResult:
+        memory_content = (
+            self._build_memory_content(query, raw["title"], raw["snippet"])
+            if stable else None
+        )
+        meta = {k: v for k, v in raw.items()
+                if k not in ("snippet", "title", "url", "is_stable")}
+        return SearchResult(
+            query=query,
+            snippet=raw["snippet"],
+            title=raw["title"],
+            url=raw["url"],
+            is_stable=stable,
+            memory_content=memory_content,
+            meta=meta or None,
+        )
 
     def format_prompt_block(self, result: SearchResult) -> str:
         source = "Wikipedia" if "wikipedia.org" in (result.url or "") else "Web-Recherche"

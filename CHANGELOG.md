@@ -29,6 +29,8 @@ Format: neueste Einträge oben.
 - `test_openai_compatible_request_body` ist unabhängig von der gerade aktiven DB (schlug je nach Testreihenfolge fehl).
 
 ### Behoben
+- **Websuche bei IPv4-Störung**: DuckDuckGo ist nur per IPv4 erreichbar. Findet keine Suche etwas, fragt Erika jetzt zum Schluss Wikipedia (auch per IPv6). „Such im Internet, was der Tankrabatt ist“ sucht nach „Tankrabatt“ statt nach dem ganzen Nebensatz.
+- **Leeres Turnier-Overlay verdeckte das Gesicht**: Waren die Turnierdaten nicht abrufbar, galt das Turnier als laufend und „Keine Spiele verfügbar“ lag über dem Gesicht. Ohne Spieldaten bleibt das Overlay jetzt aus.
 - **Lieblingsverein: nur 1. Bundesliga auswählbar**: War die Quelle für 2./3. Liga (OpenLigaDB) nach einem Neustart kurz nicht erreichbar, fehlten diese Ligen in der Auswahl. Jetzt wird die zuletzt geladene Vereinsliste genommen. Ein gespeicherter Verein bleibt in der Auswahl stehen, auch wenn seine Liga gerade fehlt — vorher hätte „Speichern“ ihn gelöscht.
 - **Gelöschte Hausaufgabe ließ sich nicht neu anlegen**: Umbenennen auf den Namen einer gelöschten Aufgabe scheiterte still. Jetzt wird die alte Aufgabe samt Statistik zurückgeholt; Speicherfehler zeigt der Admin an.
 - **Doppelte Trennlinien im Home-Panel**: Kraftstoff- und Fahrzeug-Kachel zeichneten zusätzlich zur Kachel-Trennlinie eine eigene Linie oben — jetzt nur noch eine Linie, das Panel wird kürzer.
