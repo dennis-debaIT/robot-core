@@ -2867,9 +2867,9 @@
   // wird (siehe _replyPollLoop) — sonst 1,5 s, im unsichtbaren Tab gar nicht.
   let _replyFastUntil = 0;
 
-  async function pollReplyText() {
+  async function pollReplyText(pre) {
     try {
-      const d = await fetch('/reply/latest').then(r => r.json());
+      const d = pre || await fetch('/reply/latest').then(r => r.json());
       const text = d?.text || null;
       const done = d?.done !== false;
       if (text) _replyFastUntil = Date.now() + 30000;  // Antwort aktiv → schnell weiter
@@ -8043,6 +8043,11 @@
     doorbell:  { every: 2000,  apply: d => pollDoorbellState(d), when: () => _navMode === 'home' && currentMode === 'idle' },
     reminders: { every: 4000,  apply: d => _pollReminders(d) },
     status:    { every: 4000,  apply: d => refreshStatus(d) },
+    // Untertitel nur im Leerlauf gebündelt (2 s); während eines Gesprächs
+    // fragt _replyPollLoop weiter einzeln alle 400 ms ab.
+    reply:     { every: 2000,  apply: d => pollReplyText(d), when: () => !_replyActive() },
+    pv:        { every: 4000,  apply: d => _applyPvSlot(d), when: () => _enabledModules.pv && currentMode === 'idle' && _isHome(),
+                 single: async () => _applyPvSlot(await loadPvData()) },
     layout:    { every: 10000, apply: d => _applyLayout(d),
                  single: () => fetch('/display/layout').then(r => r.ok ? r.json() : null).then(_applyLayout).catch(() => {}) },
     theme:     { every: 10000, apply: d => _applyThemeIfChanged(d),
@@ -8084,11 +8089,14 @@
   // Untertitel: 400 ms während einer Interaktion (Zuhören, Denken, Sprechen,
   // laufende Antwort, 60 s nach dem Zuhören), sonst 1,5 s. Vorher dauerhaft
   // 400 ms = 150 Requests/Minute je Display, auch im Leerlauf.
-  (function _replyPollLoop() {
+  // Im Leerlauf übernimmt die Sammelabfrage (_bundleTick, alle 2 s).
+  function _replyActive() {
     if (_listening) _replyFastUntil = Math.max(_replyFastUntil, Date.now() + 60000);
-    const active = currentMode !== 'idle' || _listening || Date.now() < _replyFastUntil;
-    const run = document.hidden ? Promise.resolve() : pollReplyText();
-    run.finally(() => setTimeout(_replyPollLoop, document.hidden ? 2000 : (active ? 400 : 1500)));
+    return currentMode !== 'idle' || _listening || Date.now() < _replyFastUntil;
+  }
+  (function _replyPollLoop() {
+    const run = (document.hidden || !_replyActive()) ? Promise.resolve() : pollReplyText();
+    run.finally(() => setTimeout(_replyPollLoop, document.hidden ? 2000 : 400));
   })();
 
   // Wieder sichtbar → sofort aktualisieren statt auf den nächsten Tick zu warten
@@ -8123,16 +8131,16 @@
   // Panels (z.B. durch showPanel() bei Layout-/Theme-Änderungen) nie übersehen
   // wird — vermeidet das Aufflackern bei unverändertem PV-Wert, ohne Gefahr
   // veralteter Anzeige.
-  setInterval(async () => {
+  // Takt: gebündelt über _bundleTick (alle 4 s, nur Leerlauf/Home)
+  function _applyPvSlot(pvResp) {
     if (!_enabledModules.pv || currentMode !== 'idle' || !_isHome()) return;
-    const pvResp = await loadPvData();
     const pvSlot = document.querySelector('[data-widget="pv"]');
     if (!pvSlot) return;
     const size = [...(_panelConfig.left || []), ...(_panelConfig.right || [])]
       .find(s => s.widget === 'pv')?.size || 1;
     const html = _renderPvSlot(pvResp, size);
     if (html !== pvSlot.innerHTML) pvSlot.innerHTML = html;
-  }, 5000);
+  }
 
   // Abfall-Slot alle 60s aktualisieren — fängt ab, dass /ha/waste direkt nach
   // einem Backend-Neustart kurzzeitig leer antwortet ("Kein Abfalltermin"),

@@ -1,8 +1,8 @@
 """Gebündelte Display-Abfrage.
 
 Das Display fragte im Leerlauf sechs Endpunkte einzeln ab (Display-Status 2 s,
-Klingel 3 s, Erinnerungen 5 s, Gerätestatus 5 s, Layout 10 s, Theme 10 s) —
-rund 1,4 Anfragen pro Sekunde und Display. /display/bundle liefert mehrere
+Klingel 3 s, Erinnerungen 5 s, Gerätestatus 5 s, Layout 10 s, Theme 10 s,
+PV 5 s, Untertitel im Leerlauf 1,5 s) — rund 2 Anfragen pro Sekunde und Display. /display/bundle liefert mehrere
 Teile in einer Antwort; welche Teile fällig sind, entscheidet das Display
 (jeder Teil behält seinen bisherigen Takt). Die Einzel-Endpunkte bleiben
 unverändert bestehen.
@@ -20,14 +20,21 @@ router = APIRouter()
 def _parts() -> dict[str, Callable[[], Any]]:
     # Späte Imports: dieselben Funktionen wie hinter den Einzel-Endpunkten
     from app.api.routers import content, ha_devices, layout, reminders, system, theme
-    return {
+    parts: dict[str, Callable[[], Any]] = {
         "state": content.get_display_state,          # /display/state
         "doorbell": ha_devices.get_doorbell_sensors,  # /ha/doorbell
         "reminders": reminders.get_pending_reminders, # /reminders/pending
         "status": system.status,                      # /status
         "layout": layout.get_layout,                  # /display/layout
         "theme": theme.get_effective_theme,           # /display/theme/effective
+        "reply": content.get_reply_latest,            # /reply/latest (nur Leerlauf-Takt)
     }
+    try:  # Modul-Endpunkte: fehlt ein Modul, fehlt nur dieser Teil
+        from app.modules.pv.router import get_pv_state
+        parts["pv"] = get_pv_state                    # /ha/pv/state
+    except ImportError:
+        pass
+    return parts
 
 
 def _run(fn: Callable[[], Any]) -> Any:
