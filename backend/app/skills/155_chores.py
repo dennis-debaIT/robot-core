@@ -1,0 +1,218 @@
+"""Hausaufgaben (Aufgaben-Modul, Erika Plus) per Sprache.
+
+- Erledigung eintragen: „Ich habe den Müll rausgebracht“, „Max hat das Bad
+  geputzt“, „Spülmaschine ausräumen erledigt“. Eingetragen wird nur, wenn ein
+  bekannter Aufgabenname eindeutig erkannt wird UND die Äußerung nach
+  „erledigt“ klingt (keine Frage, keine Verneinung, kein „muss noch“).
+- Stand abfragen: „Wer führt bei den Hausaufgaben?“, „Wie viele Punkte hat
+  Max diese Woche?“, „Welche Hausaufgaben gibt es?“
+
+Plus-only: wird im Community-Build zusammen mit chore_service entfernt
+(backend/Dockerfile); fehlt chore_service trotzdem, bleibt der Skill stumm.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta, timezone
+
+from app.skills.base import Skill, SkillContext
+
+_PARTICLES = ("zusammen", "heraus", "herein", "staub", "rein", "raus", "weg", "auf", "aus",
+              "ein", "mit", "vor", "nach", "ab", "an", "um", "zu")
+_DONE_CUE = re.compile(
+    r"\b(erledigt|gemacht|fertig|abgehakt|abhaken|eintragen|trag\w*\b.*\bein|"
+    r"hab|habe|haben|hat|habt|hast|ist)\b")
+_QUESTION_START = re.compile(r"^\s*(wer|wann|wie|was|welche\w*|hat|hast|habt|ist|wurde|soll|muss)\b")
+_NEGATION = re.compile(r"\b(nicht|noch nicht|kein|keine|muss noch|müssen noch|sollte?|vergessen)\b")
+_CHORE_WORD = re.compile(r"hausaufgab|haushaltsaufgab|\bämtli")
+_RANKING = re.compile(r"\b(wer|stand|punkte\w*|rangliste|führt|vorne|gewinnt|liegt)\b")
+_LIST = re.compile(r"\b(welche|was für|liste|zeig|nenn)\w*\b")
+_POINTS_PERSON = re.compile(r"wie\s*viele?\s+punkte\s+(hat|habe|haben)\s+(\w+)")
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-zäöüß]+", text.lower())
+
+
+def _variants(word: str) -> set[str]:
+    """Partizip-Formen auf den Verbstamm bringen: rausgebracht → rausbracht,
+    ausgeräumt → ausräumt, gesaugt → saugt, staubgesaugt → staubsaugt."""
+    out = {word}
+    if word.startswith("ge") and len(word) > 5:
+        out.add(word[2:])
+    for p in _PARTICLES:
+        if word.startswith(p + "ge") and len(word) > len(p) + 4:
+            out.add(p + word[len(p) + 2:])
+    return out
+
+
+def _word_match(task_word: str, said: list[set[str]]) -> bool:
+    n = 4 if len(task_word) <= 7 else 5  # putzen~geputzt, rausbringen~rausgebracht
+    if len(task_word) <= 4:
+        return any(task_word in vs for vs in said)
+    return any(v[:n] == task_word[:n] for vs in said for v in vs if len(v) >= n)
+
+
+def match_task(text: str, tasks: list[dict]) -> dict | None:
+    """Eindeutig passende Aufgabe: alle Wörter (≥3 Zeichen) des Aufgabennamens
+    müssen vorkommen. Mehrere Treffer → die mit den meisten Wörtern, bei
+    Gleichstand keine (lieber nichts eintragen als falsch)."""
+    said = [_variants(w) for w in _words(text)]
+    hits = []
+    for t in tasks:
+        tw = [w for w in _words(t.get("name") or "") if len(w) >= 3]
+        if tw and all(_word_match(w, said) for w in tw):
+            hits.append((len(tw), t))
+    if not hits:
+        return None
+    hits.sort(key=lambda h: -h[0])
+    if len(hits) > 1 and hits[0][0] == hits[1][0]:
+        return None
+    return hits[0][1]
+
+
+def _persons() -> dict[str, tuple[int, str]]:
+    """{name_klein: (id, Anzeigename)}"""
+    from app.database.db import get_connection
+    with get_connection() as conn:
+        rows = conn.execute("SELECT id, name FROM persons").fetchall()
+    return {r["name"].strip().lower(): (r["id"], r["name"].strip()) for r in rows if r["name"]}
+
+
+def _named_person(text: str, persons: dict[str, tuple[int, str]]) -> tuple[int, str] | None:
+    low = text.lower()
+    for name, val in sorted(persons.items(), key=lambda x: -len(x[0])):
+        if re.search(rf"\b{re.escape(name)}\b", low):
+            return val
+    return None
+
+
+def _enabled() -> bool:
+    try:
+        from app.services.integration_config_service import IntegrationConfigService
+        return bool((IntegrationConfigService().get_config().get("chores") or {}).get("enabled"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _service():
+    try:
+        from app.services.chore_service import ChoreService
+    except ImportError:
+        return None
+    return ChoreService()
+
+
+def _recently_logged(task_id: int, person_id: int, minutes: int = 10) -> bool:
+    from app.database.db import get_connection
+    since = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM chore_completions WHERE task_id=? AND person_id=? AND completed_at>=? LIMIT 1",
+            (task_id, person_id, since)).fetchone()
+    return row is not None
+
+
+def _pts(n: int) -> str:
+    return "1 Punkt" if n == 1 else f"{n} Punkte"
+
+
+def _pts_dat(n: int) -> str:  # „mit 4 Punkten“
+    return "1 Punkt" if n == 1 else f"{n} Punkten"
+
+
+def _ranking_reply(svc) -> str:
+    stats = svc.overall_weekly_stats()
+    persons = stats.get("persons") or []
+    if not persons:
+        return "Diese Woche wurde noch keine Hausaufgabe eingetragen."
+    lead = persons[0]
+    others = ", ".join(f"{p['name']} {p['total_points']}" for p in persons[1:4])
+    text = f"Diese Woche führt {lead['name']} mit {_pts_dat(lead['total_points'])}"
+    if len(persons) > 1 and persons[1]["total_points"] == lead["total_points"]:
+        text = f"Diese Woche liegen {lead['name']} und {persons[1]['name']} gleichauf mit je {_pts_dat(lead['total_points'])}"
+        others = ", ".join(f"{p['name']} {p['total_points']}" for p in persons[2:5])
+    return text + (f". Dahinter: {others}." if others else ".")
+
+
+def _week_points(svc, pid: int) -> int:
+    data = svc.person_completions(pid, "week") or {}
+    return int(sum((c.get("task_points") or 1) for c in data.get("completions") or []))
+
+
+def _person_points_reply(svc, name: str, pid: int) -> str:
+    pts = _week_points(svc, pid)
+    if not pts:
+        return f"{name} hat diese Woche noch keine Hausaufgabe eingetragen."
+    return f"{name} hat diese Woche {_pts(pts)}."
+
+
+def _list_reply(tasks: list[dict]) -> str:
+    if not tasks:
+        return "Es sind noch keine Hausaufgaben angelegt."
+    parts = [f"{t['name']} ({_pts(int(t.get('points') or 1))})" for t in tasks[:12]]
+    return "Hausaufgaben: " + ", ".join(parts) + "."
+
+
+def handle_text(text: str, speaker: str | None) -> str | None:
+    svc = _service()
+    if svc is None:
+        return None
+    low = text.lower().strip()
+    persons = _persons()
+
+    # ── Abfragen ─────────────────────────────────────────────
+    m = _POINTS_PERSON.search(low)
+    if m:
+        who = m.group(2)
+        if who == "ich" and speaker:
+            who = speaker.strip().lower()
+        if who in persons:  # nur bekannte Personen — „Wie viele Punkte hat Bayern“ bleibt Fußball
+            pid, name = persons[who]
+            return _person_points_reply(svc, name, pid)
+    if _CHORE_WORD.search(low):
+        if _RANKING.search(low):
+            named = _named_person(low, persons)
+            if named and "punkte" in low:
+                return _person_points_reply(svc, named[1], named[0])
+            return _ranking_reply(svc)
+        if _LIST.search(low):
+            return _list_reply(svc.list_tasks())
+
+    # ── Erledigung eintragen ─────────────────────────────────
+    if _QUESTION_START.search(low) or text.strip().endswith("?") or _NEGATION.search(low):
+        return None
+    if not _DONE_CUE.search(low):
+        return None
+    tasks = svc.list_tasks()
+    task = match_task(low, tasks)
+    if not task:
+        return None
+    named = _named_person(low, persons)
+    if named:
+        pid, who = named
+    elif speaker and speaker.strip().lower() in persons:
+        pid, who = persons[speaker.strip().lower()]
+    else:
+        return (f"Für wen soll ich „{task['name']}“ eintragen? "
+                f"Sag zum Beispiel: Max hat {task['name']} erledigt.")
+    if _recently_logged(task["id"], pid):
+        return f"„{task['name']}“ ist für {who} schon eingetragen."
+    svc.log_completion(task["id"], pid)
+    total = _week_points(svc, pid)
+    pts = int(task.get("points") or 1)
+    tail = f" Diese Woche sind das {_pts(total)}." if total > pts else ""
+    return f"Eingetragen: {task['name']} für {who}, {_pts(pts)}.{tail}"
+
+
+def _handle(ctx: SkillContext):
+    try:
+        return handle_text(ctx.message or ctx.captured, ctx.person_name), None
+    except Exception as exc:  # noqa: BLE001
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="skills.chores", message=f"{type(exc).__name__}: {exc}")
+        return None, None
+
+
+SKILL = Skill(name="chores", reason="core_direct_answer",
+              can_handle=lambda ctx: _enabled(), handle=_handle)

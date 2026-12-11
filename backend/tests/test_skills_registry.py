@@ -7,6 +7,12 @@ EXPECTED_ORDER = [
     "reminder", "note", "timer", "robot", "shopping",
 ]
 
+try:  # Plus-Skill — fehlt im Community-Build (backend/Dockerfile)
+    import app.services.chore_service  # noqa: F401
+    EXPECTED_ORDER.append("chores")
+except ImportError:
+    pass
+
 
 def test_get_skills_finds_all_migrated_skills_in_order():
     skills = mod.reload_skills()
