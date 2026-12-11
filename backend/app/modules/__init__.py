@@ -12,8 +12,11 @@ Was ein Modul mitbringen kann (alles optional außer ``id``/``name``):
 * ``loops``            – Hintergrund-Loops (async, ohne Argumente); der Core
                          startet sie beim Hochfahren und beendet sie sauber
 * ``config_defaults``  – Standardwerte für ``config[<id>]``
-* ``normalize_config`` – bereinigt ``config[<id>]`` beim Lesen
-* ``display_enabled``  – ``config -> bool``: Navigationspunkt im Display aktiv?
+* ``normalize_config`` – bereinigt ``config[<id>]`` beim Lesen und Speichern
+* ``display_enabled``  – ``config -> bool``: landet in ``/display/state`` →
+                         ``modules.<id>`` und im Display in ``_enabledModules.<id>``
+
+Anleitung für neue Module: ``docs/MODULE_ENTWICKLUNG.md``.
 
 Ein Modul, das beim Import scheitert, wird protokolliert und übersprungen —
 es reißt den Core nicht mit.
