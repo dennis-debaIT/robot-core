@@ -630,18 +630,23 @@
   // (app/services/last_good.py). Angezeigt werden einfach die letzten Daten,
   // darunter dezent, von wann sie sind — keine Warnung (Wunsch Nutzer). Wie
   // lange etwas offline war, steht im Protokoll (Quelle "offline").
-  function _staleNote(d) {
+  function _staleText(d) {
     if (!d?.stale) return '';
     const t = new Date(d.as_of || '');
     if (isNaN(t)) return '';
     const hm = t.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
     const sameDay = t.toDateString() === new Date().toDateString();
     const day = sameDay ? '' : t.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ', ';
-    return `<div class="stale-note" style="font-size:0.66rem;color:var(--muted);letter-spacing:0.03em;margin:6px 0 2px;">Stand ${day}${hm} Uhr</div>`;
+    return `Stand ${day}${hm} Uhr`;
+  }
+  function _staleNote(d) {
+    const txt = _staleText(d);
+    return txt ? `<div class="stale-note" style="font-size:0.66rem;color:var(--muted);letter-spacing:0.03em;margin:6px 0 2px;">${txt}</div>` : '';
   }
   function renderWeather(w) {
     const html = _renderWeatherInner(w);
-    return html && w?.stale && !w._error ? html + _staleNote(w) : html;
+    // Stand steht normalerweise rechts in der Min/Max-Zeile; nur ohne diese Zeile darunter
+    return html && w?.stale && !w._error && !html.includes('stale-note') ? html + _staleNote(w) : html;
   }
   function _renderWeatherInner(w) {
     if (!w || w.enabled === false) return '';
@@ -677,9 +682,10 @@
             <div class="weather-stat-val">${value}</div>
           </div>`).join('')}
       </div>` : ''}
-      ${t && settings.show_minmax !== false ? `<div class="weather-minmax">
+      ${t && settings.show_minmax !== false ? `<div class="weather-minmax" style="align-items:baseline;">
         <span>&uarr; <span class="temp-high">${t.temp_max}&deg;C</span></span>
         <span>&darr; <span class="temp-low">${t.temp_min}&deg;C</span></span>
+        ${w.stale ? `<span class="stale-note" style="margin-left:auto;font-size:0.66rem;color:var(--muted);">${_staleText(w)}</span>` : ''}
       </div>` : ''}
       ${hours.length ? `<div class="forecast-hours">
         ${hours.map(h => `
@@ -752,7 +758,8 @@
 
   function renderFuelPrice(fuel) {
     const html = _renderFuelPriceInner(fuel);
-    return html && fuel?.stale ? html + _staleNote(fuel) : html;
+    // Kein extra "Stand": die Zeile "Letzte Preisänderung" sagt das schon (Wunsch Nutzer)
+    return html;
   }
   function _renderFuelPriceInner(fuel) {
     const cards = fuel?.cards || [];
@@ -868,9 +875,13 @@
         onmouseout="this.style.background='none'">&#9209; Laden stoppen</button>` : '';
     return `
       <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px;">
-        <div style="font-size:0.62rem;font-weight:800;letter-spacing:0.13em;color:var(--accent);
-                    text-transform:uppercase;margin-bottom:7px;">${vehicle.label || vehicle.name || 'Fahrzeug'}</div>
-        ${levelHtml}${statusHtml}${rangeHtml}${adblueHtml}${startBtn}${stopBtn}
+        <div style="display:flex;align-items:baseline;margin-bottom:7px;">
+          <span style="font-size:0.62rem;font-weight:800;letter-spacing:0.13em;color:var(--accent);
+                    text-transform:uppercase;">${vehicle.label || vehicle.name || 'Fahrzeug'}</span>
+          ${vehicle.stale ? `<span class="stale-note" style="margin-left:auto;font-size:0.66rem;color:var(--muted);">${_staleText(vehicle)}</span>` : ''}
+        </div>
+        ${(levelHtml || statusHtml || rangeHtml || adblueHtml) ? '' : '<div style="font-size:0.74rem;color:var(--muted);">Fahrzeugdaten gerade nicht verf&uuml;gbar.</div>'}
+        ${levelHtml}${statusHtml}${rangeHtml}${adblueHtml}${vehicle.stale ? '' : startBtn + stopBtn}
       </div>`;
   }
 

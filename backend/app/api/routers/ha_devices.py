@@ -41,7 +41,32 @@ def get_fuel_prices() -> dict[str, Any]:
 
 @router.get("/vehicles")
 def get_vehicles() -> dict[str, Any]:
-    return VehicleService().list_vehicles(IntegrationConfigService().get_config())
+    result = VehicleService().list_vehicles(IntegrationConfigService().get_config())
+    result["vehicles"] = [_vehicle_with_last_good(v) for v in result.get("vehicles") or []]
+    return result
+
+
+# Felder mit Live-Werten aus HA — fehlen alle, ist die Fahrzeug-Cloud weg
+# (HA meldet "unavailable"); dann letzten Stand statt leerer Karte zeigen.
+_VEHICLE_VALUE_KEYS = ("battery", "fuel_level", "range", "charging", "plug", "odometer", "activity",
+                       "remaining_charge_time", "adblue_level")
+
+
+def _vehicle_with_last_good(vehicle: dict[str, Any]) -> dict[str, Any]:
+    vid = str(vehicle.get("id") or "")
+    if not vid:
+        return vehicle
+    key = f"vehicle:{vid}"
+    values = {k: vehicle[k] for k in _VEHICLE_VALUE_KEYS if vehicle.get(k)}
+    if values:
+        last_good.remember(key, values)
+        return vehicle
+    last_good.mark_failed(key, f"Fahrzeug {vehicle.get('label') or vid}", "Fahrzeug-Cloud über Home Assistant",
+                          "Sensoren nicht verfügbar")
+    stale = last_good.recall(key, max_age_s=48 * 3600)
+    if isinstance(stale, dict):
+        return {**vehicle, **stale}
+    return vehicle
 
 
 @router.get("/vehicles/{vehicle_id}/location-history")
