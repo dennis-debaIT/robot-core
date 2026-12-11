@@ -21,3 +21,13 @@ def temp_db(monkeypatch, tmp_path):
     importlib.reload(db_module)
     db_module.init_db()
     return db_path
+
+
+@pytest.fixture(autouse=True)
+def _reset_audit_throttle():
+    """Die Drosselung gleicher Warnungen ist prozessweit — pro Test zurücksetzen,
+    damit kein Test Meldungen eines vorherigen Tests "erbt"."""
+    from app.audit.service import reset_throttle
+    reset_throttle()
+    yield
+    reset_throttle()

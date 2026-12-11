@@ -2381,6 +2381,36 @@
             </div>
             <button type="button" class="secondary" onclick="loadAuditLog()" style="font-size:0.8rem;padding:6px 14px;">Aktualisieren</button>
           </header>
+          <section class="module-card" style="padding:12px 16px;">
+            <div style="font-size:0.8rem;font-weight:700;margin-bottom:6px;">Aufbewahrung &amp; Bereinigung</div>
+            <div id="audit-stats" style="font-size:0.78rem;color:var(--muted);margin-bottom:10px;">Wird geladen…</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <label style="font-size:0.78rem;">Einträge behalten für</label>
+              <select id="audit-retention-days" style="padding:5px 10px;border-radius:8px;font-size:0.78rem;background:var(--panel-soft);border:1px solid var(--line);color:var(--ink);">
+                <option value="7">7 Tage</option>
+                <option value="14">14 Tage</option>
+                <option value="30">30 Tage</option>
+                <option value="90">90 Tage</option>
+                <option value="365">1 Jahr</option>
+              </select>
+              <label style="font-size:0.78rem;">höchstens</label>
+              <select id="audit-retention-max" style="padding:5px 10px;border-radius:8px;font-size:0.78rem;background:var(--panel-soft);border:1px solid var(--line);color:var(--ink);">
+                <option value="10000">10.000</option>
+                <option value="50000">50.000</option>
+                <option value="100000">100.000</option>
+                <option value="500000">500.000</option>
+              </select>
+              <span style="font-size:0.78rem;">Einträge</span>
+              <button type="button" class="secondary" onclick="saveAuditRetention()" style="font-size:0.78rem;padding:5px 12px;">Speichern</button>
+              <button type="button" class="secondary" onclick="runAuditCleanup(false)" style="font-size:0.78rem;padding:5px 12px;">Jetzt bereinigen</button>
+              <button type="button" class="secondary" onclick="runAuditCleanup(true)" style="font-size:0.78rem;padding:5px 12px;color:var(--danger);">Alles löschen</button>
+            </div>
+            <div style="font-size:0.72rem;color:var(--muted);margin-top:8px;line-height:1.5;">
+              Ältere Einträge werden jede Nacht um 03:30 automatisch gelöscht; die Datenbank wird dabei bei Bedarf verkleinert.
+              Gleiche Warnungen (z.&nbsp;B. bei Internet-Ausfall) werden höchstens alle 10 Minuten einmal protokolliert.
+            </div>
+            <div id="audit-cleanup-result" style="font-size:0.78rem;margin-top:6px;"></div>
+          </section>
           <section class="module-card" style="padding:12px 16px 0;">
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
               <select id="audit-filter-level" onchange="loadAuditLog()"
@@ -6476,6 +6506,65 @@
     function escHtml(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
     document.querySelector('[data-tab-target="tab-auditlog"]')?.addEventListener('click', loadAuditLog);
+    document.querySelector('[data-tab-target="tab-auditlog"]')?.addEventListener('click', loadAuditStats);
+
+    // ── Protokoll: Aufbewahrung & Bereinigung ─────────────────────────────
+    function _fmtInt(n) { return Number(n || 0).toLocaleString('de-DE'); }
+    function _selectValue(id, value) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const v = String(value);
+      if (![...el.options].some(o => o.value === v)) el.add(new Option(_fmtInt(value), v));
+      el.value = v;
+    }
+    async function loadAuditStats() {
+      const el = document.getElementById('audit-stats');
+      if (!el) return;
+      try {
+        const st = await fetch('/audit-log/stats').then(r => r.json());
+        const oldest = st.oldest ? new Date(st.oldest).toLocaleDateString('de-DE') : '—';
+        el.textContent = `${_fmtInt(st.entries)} Einträge seit ${oldest} · Datenbank ${_fmtInt(Math.round(st.db_size_mb))} MB`
+          + (st.free_mb >= 1 ? ` (davon ${_fmtInt(Math.round(st.free_mb))} MB frei, wird nachts zurückgegeben)` : '');
+        _selectValue('audit-retention-days', st.settings?.days ?? 30);
+        _selectValue('audit-retention-max', st.settings?.max_entries ?? 100000);
+      } catch {
+        el.textContent = 'Statistik nicht abrufbar.';
+      }
+    }
+    async function saveAuditRetention() {
+      const out = document.getElementById('audit-cleanup-result');
+      const body = {
+        days: Number(document.getElementById('audit-retention-days')?.value || 30),
+        max_entries: Number(document.getElementById('audit-retention-max')?.value || 100000),
+      };
+      try {
+        const r = await fetch('/audit-log/retention', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error();
+        if (out) { out.style.color = 'var(--muted)'; out.textContent = 'Gespeichert — gilt ab der nächsten Bereinigung.'; }
+      } catch {
+        if (out) { out.style.color = 'var(--danger)'; out.textContent = 'Speichern fehlgeschlagen.'; }
+      }
+    }
+    async function runAuditCleanup(deleteAll) {
+      if (deleteAll && !confirm('Wirklich ALLE Protokolleinträge löschen? Das lässt sich nicht rückgängig machen.')) return;
+      const out = document.getElementById('audit-cleanup-result');
+      if (!deleteAll) await saveAuditRetention();
+      if (out) { out.style.color = 'var(--muted)'; out.textContent = 'Bereinige… (kann beim ersten Mal etwas dauern)'; }
+      try {
+        const res = await fetch('/audit-log/cleanup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ delete_all: !!deleteAll }) }).then(r => r.json());
+        if (!res.ok) throw new Error(res.error || 'Fehler');
+        if (out) {
+          out.style.color = 'var(--muted)';
+          out.textContent = `${_fmtInt(res.deleted)} Einträge gelöscht`
+            + (res.vacuumed ? ` · Datenbank ${_fmtInt(Math.round(res.db_size_mb_before))} → ${_fmtInt(Math.round(res.db_size_mb_after))} MB` : '')
+            + ` · ${res.seconds} s`;
+        }
+      } catch (e) {
+        if (out) { out.style.color = 'var(--danger)'; out.textContent = 'Bereinigung fehlgeschlagen: ' + (e.message || ''); }
+      }
+      loadAuditStats();
+      loadAuditLog();
+    }
 
     // ── Standort: zone.home aus HA übernehmen ─────────────────
     async function importZoneHome() {
