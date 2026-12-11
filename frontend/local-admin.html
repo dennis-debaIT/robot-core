@@ -5013,6 +5013,12 @@
         const data = await fetch('/liga/teams').then(r => r.json());
         const teams = data.teams || [];
         let html = '<option value="">— kein Lieblingsverein —</option>';
+        // Gespeicherter Verein nicht in der Liste (Liga gerade nicht ladbar)?
+        // Trotzdem anzeigen und ausgewählt lassen — sonst löscht „Speichern“ ihn.
+        if (_ligaFavoriteTeamId && !teams.some(t => String(t.id) === String(_ligaFavoriteTeamId))) {
+          const nm = _ligaFavoriteTeamName || `Verein ${_ligaFavoriteTeamId}`;
+          html += `<option value="${_ligaFavoriteTeamId}" data-name="${nm.replace(/"/g,'&quot;')}" selected>${nm} (gespeichert)</option>`;
+        }
         let lastLeague = '';
         for (const t of teams) {
           if (t.league_name !== lastLeague) {

@@ -29,6 +29,7 @@ Format: neueste Einträge oben.
 - `test_openai_compatible_request_body` ist unabhängig von der gerade aktiven DB (schlug je nach Testreihenfolge fehl).
 
 ### Behoben
+- **Lieblingsverein: nur 1. Bundesliga auswählbar**: War die Quelle für 2./3. Liga (OpenLigaDB) nach einem Neustart kurz nicht erreichbar, fehlten diese Ligen in der Auswahl. Jetzt wird die zuletzt geladene Vereinsliste genommen. Ein gespeicherter Verein bleibt in der Auswahl stehen, auch wenn seine Liga gerade fehlt — vorher hätte „Speichern“ ihn gelöscht.
 - **Gelöschte Hausaufgabe ließ sich nicht neu anlegen**: Umbenennen auf den Namen einer gelöschten Aufgabe scheiterte still. Jetzt wird die alte Aufgabe samt Statistik zurückgeholt; Speicherfehler zeigt der Admin an.
 - **Doppelte Trennlinien im Home-Panel**: Kraftstoff- und Fahrzeug-Kachel zeichneten zusätzlich zur Kachel-Trennlinie eine eigene Linie oben — jetzt nur noch eine Linie, das Panel wird kürzer.
 - **Nächtliches Update scheiterte komplett, wenn GitHub nicht erreichbar war**: Der Transfermarkt-Dienst wird bei jedem Update direkt aus einem fremden GitHub-Repo gebaut; klappte das nicht (z.B. IPv4-Ausfall – GitHub hat kein IPv6), brach das ganze Update samt robot-core ab. `update.sh` baut jetzt robot-core zuerst und allein; scheitert danach der Transfermarkt-Neubau, läuft er mit dem vorhandenen Image weiter und das Update gilt trotzdem als erfolgreich.
