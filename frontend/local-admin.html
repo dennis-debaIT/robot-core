@@ -1065,8 +1065,26 @@
           </section>
           <section class="module-card">
             <div class="section-copy">
+              <div class="section-title">Erinnerungen</div>
+              <p>Erika sagt einmal am Tag an, welche Aufgaben fällig oder überfällig sind (nur Aufgaben mit Rhythmus „alle N Tage“), und verkündet sonntagabends den Wochensieger. Ansage, Glocke und Push aufs Handy. Nach 22 Uhr wird nichts nachgeholt.</p>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              <label class="field-block" style="flex-direction:row;align-items:center;gap:10px;">
+                <input id="chores-due-enabled" type="checkbox">
+                <span class="field-label" style="margin:0;">Täglich an fällige Aufgaben erinnern um</span>
+                <input id="chores-due-time" type="time" class="field-input" style="width:110px;">
+              </label>
+              <label class="field-block" style="flex-direction:row;align-items:center;gap:10px;">
+                <input id="chores-winner-enabled" type="checkbox">
+                <span class="field-label" style="margin:0;">Sonntags den Wochensieger ansagen um</span>
+                <input id="chores-winner-time" type="time" class="field-input" style="width:110px;">
+              </label>
+            </div>
+          </section>
+          <section class="module-card">
+            <div class="section-copy">
               <div class="section-title">Aufgaben</div>
-              <p>Lege die Hausaufgaben an, die im Display erledigt werden können (z. B. „Treppe saugen"). Das Icon ist ein optionales Emoji. Reihenfolge per Drag &amp; Drop änderbar, Löschen entfernt die Aufgabe aus dem Display (bisherige Statistik bleibt erhalten).</p>
+              <p>Lege die Hausaufgaben an, die im Display erledigt werden können (z. B. „Treppe saugen"). Das Icon ist ein optionales Emoji. „Alle … Tage“ macht eine Aufgabe wiederkehrend: Sie wird so viele Tage nach der letzten Erledigung fällig (leer = ohne Fälligkeit). Reihenfolge per Drag &amp; Drop änderbar, Löschen entfernt die Aufgabe aus dem Display (bisherige Statistik bleibt erhalten).</p>
             </div>
             <div id="chore-tasks" class="layout-slot-list"></div>
             <div class="layout-add-row" style="margin-top:10px;">
@@ -2451,6 +2469,12 @@
             <div style="font-size:0.72rem;color:var(--muted);margin-bottom:8px;line-height:1.5;">
               Zeiten, in denen Wetter, Kraftstoff, News, Fahrzeug oder Sprachmodell nicht erreichbar waren.
               Das Display zeigt währenddessen den letzten Stand.
+            </div>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:0.78rem;">
+              <label class="mini-check" style="margin:0;"><input type="checkbox" id="oa-enabled" onchange="saveOutageAlerts()"><span>Push aufs Handy bei Ausfall ab</span></label>
+              <input class="field-input" type="number" id="oa-minutes" min="5" max="1440" style="width:70px;padding:3px 6px;" onchange="saveOutageAlerts()"> <span>Minuten</span>
+              <label class="mini-check" style="margin:0;"><input type="checkbox" id="oa-recovery" onchange="saveOutageAlerts()"><span>Entwarnung, wenn wieder erreichbar</span></label>
+              <span id="oa-status" style="color:var(--muted);"></span>
             </div>
             <div id="audit-outages" style="font-size:0.78rem;color:var(--muted);">Wird geladen…</div>
           </section>
@@ -4487,6 +4511,13 @@
             <input class="field-input" type="number" min="1" max="5" style="width:52px;text-align:center;"
                    value="${t.points || 1}" onchange="_updateChoreTask(${t.id}, {points: +this.value})">
           </label>
+          <label style="display:flex;align-items:center;gap:5px;font-size:0.78rem;color:var(--muted);white-space:nowrap;">
+            <span title="Wiederkehrend: fällig N Tage nach der letzten Erledigung">alle</span>
+            <input class="field-input" type="number" min="1" max="365" style="width:58px;text-align:center;" placeholder="–"
+                   value="${t.interval_days || ''}" onchange="_updateChoreTask(${t.id}, {interval_days: this.value ? +this.value : null})">
+            <span>Tage</span>
+          </label>
+          ${t.due_state ? `<span style="font-size:0.72rem;white-space:nowrap;color:${t.due_state === 'overdue' ? 'var(--danger,#ff5252)' : t.due_state === 'today' ? 'var(--warning,#ffab00)' : 'var(--muted)'};">${t.due_state === 'overdue' ? 'überfällig' : t.due_state === 'today' ? 'heute fällig' : 'fällig ' + t.due_date.slice(8,10) + '.' + t.due_date.slice(5,7) + '.'}</span>` : ''}
           <button type="button" class="layout-remove-btn" onclick="_deleteChoreTask(${t.id})" title="Löschen">×</button>
         </div>`).join('');
 
@@ -4588,6 +4619,11 @@
         const winnerEl = document.getElementById('chores-overall-winner');
         if (enabledEl) enabledEl.checked = chores.enabled === true;
         if (winnerEl) winnerEl.checked = chores.overall_winner_enabled !== false;
+        const cr = (cfg.config || cfg).chore_reminders || {};
+        document.getElementById('chores-due-enabled').checked = cr.due_reminder_enabled !== false;
+        document.getElementById('chores-due-time').value = cr.due_reminder_time || '17:30';
+        document.getElementById('chores-winner-enabled').checked = cr.weekly_winner_enabled !== false;
+        document.getElementById('chores-winner-time').value = cr.weekly_winner_time || '19:00';
       } catch {}
       await _loadChoreTasks();
     }
@@ -4605,6 +4641,12 @@
             chores: {
               enabled: enabledEl?.checked || false,
               overall_winner_enabled: winnerEl?.checked !== false,
+            },
+            chore_reminders: {
+              due_reminder_enabled: document.getElementById('chores-due-enabled').checked,
+              due_reminder_time: document.getElementById('chores-due-time').value || '17:30',
+              weekly_winner_enabled: document.getElementById('chores-winner-enabled').checked,
+              weekly_winner_time: document.getElementById('chores-winner-time').value || '19:00',
             },
           }),
         });
@@ -6717,7 +6759,31 @@
       const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
       return [d ? d + ' Tg' : '', h ? h + ' Std' : '', (mm || (!d && !h)) ? mm + ' Min' : ''].filter(Boolean).join(' ');
     }
+    async function loadOutageAlerts() {
+      try {
+        const cfg = await fetch('/local-admin/integrations/config').then(r => r.json());
+        const oa = (cfg.config || cfg).outage_alerts || {};
+        document.getElementById('oa-enabled').checked = oa.enabled !== false;
+        document.getElementById('oa-minutes').value = oa.after_minutes || 30;
+        document.getElementById('oa-recovery').checked = oa.notify_recovery !== false;
+      } catch {}
+    }
+    async function saveOutageAlerts() {
+      const st = document.getElementById('oa-status');
+      const body = { outage_alerts: {
+        enabled: document.getElementById('oa-enabled').checked,
+        after_minutes: Math.max(5, Math.min(1440, +document.getElementById('oa-minutes').value || 30)),
+        notify_recovery: document.getElementById('oa-recovery').checked,
+      } };
+      try {
+        const r = await fetch('/local-admin/integrations/config', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        st.textContent = r.ok ? 'Gespeichert ✓' : 'Fehler beim Speichern';
+      } catch { st.textContent = 'Fehler beim Speichern'; }
+      setTimeout(() => { st.textContent = ''; }, 2500);
+      loadOutageAlerts();
+    }
     async function loadOutages() {
+      loadOutageAlerts();
       const el = document.getElementById('audit-outages');
       if (!el) return;
       try {

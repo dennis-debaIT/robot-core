@@ -333,6 +333,7 @@ def init_db() -> None:
                 name TEXT NOT NULL UNIQUE,
                 icon TEXT,
                 points INTEGER NOT NULL DEFAULT 1,
+                interval_days INTEGER,
                 sort_order INTEGER NOT NULL DEFAULT 0,
                 active INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL,
@@ -473,6 +474,9 @@ def init_db() -> None:
         chore_task_columns = {row["name"] for row in conn.execute("PRAGMA table_info(chore_tasks)").fetchall()}
         if "points" not in chore_task_columns:
             conn.execute("ALTER TABLE chore_tasks ADD COLUMN points INTEGER NOT NULL DEFAULT 1")
+        if "interval_days" not in chore_task_columns:
+            # Wiederkehrende Aufgaben: "alle N Tage" (NULL = ohne Fälligkeit)
+            conn.execute("ALTER TABLE chore_tasks ADD COLUMN interval_days INTEGER")
 
         chore_comp_columns = {row["name"] for row in conn.execute("PRAGMA table_info(chore_completions)").fetchall()}
         if "sync_id" not in chore_comp_columns:

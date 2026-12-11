@@ -27,6 +27,7 @@ _NEGATION = re.compile(r"\b(nicht|noch nicht|kein|keine|muss noch|müssen noch|s
 _CHORE_WORD = re.compile(r"hausaufgab|haushaltsaufgab|\bämtli")
 _RANKING = re.compile(r"\b(wer|stand|punkte\w*|rangliste|führt|vorne|gewinnt|liegt)\b")
 _LIST = re.compile(r"\b(welche|was für|liste|zeig|nenn)\w*\b")
+_DUE = re.compile(r"\b(fällig\w*|überfällig\w*|ansteh\w*|zu tun|dran)\b")
 _POINTS_PERSON = re.compile(r"wie\s*viele?\s+punkte\s+(hat|habe|haben)\s+(\w+)")
 
 
@@ -175,6 +176,24 @@ def _list_reply(tasks: list[dict]) -> str:
     return "Hausaufgaben: " + ", ".join(parts) + "."
 
 
+def _due_reply(svc) -> str:
+    tasks = svc.tasks_with_due()
+    if not any(t.get("interval_days") for t in tasks):
+        return "Für keine Hausaufgabe ist ein Rhythmus eingestellt, deshalb ist nichts fällig."
+    due = [t for t in tasks if t.get("due_state") in ("today", "overdue")]
+    if not due:
+        nxt = sorted((t for t in tasks if t.get("due_state") == "ok"), key=lambda t: t["due_date"])
+        if nxt:
+            d = datetime.fromisoformat(nxt[0]["due_date"]).strftime("%d.%m.")
+            return f"Gerade ist keine Hausaufgabe fällig. Als Nächstes: {nxt[0]['name']} am {d}."
+        return "Gerade ist keine Hausaufgabe fällig."
+    parts = []
+    for t in sorted(due, key=lambda t: -int(t.get("days_overdue") or 0))[:8]:
+        d = int(t.get("days_overdue") or 0)
+        parts.append(t["name"] + (f" (seit {d} Tagen)" if d > 1 else " (seit gestern)" if d == 1 else ""))
+    return "Fällig: " + ", ".join(parts) + "."
+
+
 def handle_text(text: str, speaker: str | None) -> str | None:
     svc = _service()
     if svc is None:
@@ -197,6 +216,8 @@ def handle_text(text: str, speaker: str | None) -> str | None:
             if named and "punkte" in low:
                 return _person_points_reply(svc, named[1], named[0])
             return _ranking_reply(svc)
+        if _DUE.search(low):
+            return _due_reply(svc)
         if _LIST.search(low):
             return _list_reply(svc.list_tasks())
 

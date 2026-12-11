@@ -21,7 +21,7 @@ def list_chore_tasks() -> dict[str, Any]:
     config = IntegrationConfigService().get_config()
     overall_winner_enabled = bool((config.get("chores") or {}).get("overall_winner_enabled", True))
     return {
-        "tasks": ChoreService().list_tasks(),
+        "tasks": ChoreService().tasks_with_due(),
         "overall_winner_enabled": overall_winner_enabled,
     }
 
@@ -36,7 +36,7 @@ def create_chore_task(payload: dict[str, Any]) -> dict[str, Any]:
         points = max(1, int(payload.get("points") or 1))
     except (TypeError, ValueError):
         points = 1
-    return ChoreService().create_task(name, icon, points=points)
+    return ChoreService().create_task(name, icon, points=points, interval_days=payload.get("interval_days"))
 
 
 @router.patch("/chores/tasks/{task_id}")
@@ -56,6 +56,7 @@ def update_chore_task(task_id: int, payload: dict[str, Any]) -> dict[str, Any]:
         points = max(1, int(points_raw)) if points_raw is not None else None
     except (TypeError, ValueError):
         points = None
+    extra = {"interval_days": payload.get("interval_days")} if "interval_days" in payload else {}
     result = ChoreService().update_task(
         task_id,
         name=name,
@@ -63,6 +64,7 @@ def update_chore_task(task_id: int, payload: dict[str, Any]) -> dict[str, Any]:
         points=points,
         sort_order=sort_order,
         active=active,
+        **extra,
     )
     if result is None:
         raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden")

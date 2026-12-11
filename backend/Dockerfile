@@ -37,7 +37,9 @@ RUN if [ "$EDITION" = "community" ]; then \
               /app/frontend/display-chores.js \
               /app/tests/test_ha_pv_stats.py \
               /app/tests/test_chore_service.py \
-              /app/tests/test_chores_skill.py ; \
+              /app/tests/test_chores_skill.py \
+              /app/tests/test_chore_reminders.py ; \
+        rm -rf /app/app/modules/chore_reminders ; \
         echo "Community-Build: Paid-Module entfernt"; \
     fi
 

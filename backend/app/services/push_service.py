@@ -34,16 +34,39 @@ def _get_firebase_app():
     return _app
 
 
+_TOKEN_CACHE_KEY = "push_device_tokens_cache"
+_TOKEN_CACHE_MAX_AGE_S = 14 * 24 * 3600
+
+
 def _get_device_tokens() -> list[str]:
-    """Holt FCM-Tokens aller Geräte vom Sync Server."""
+    """Holt FCM-Tokens aller Geräte vom Sync Server.
+
+    Die Liste wird lokal zwischengespeichert: Ist der Sync Server nicht
+    erreichbar (er hat nur IPv4 — bei IPv4-Störungen also weg), geht der Push
+    mit der zuletzt bekannten Liste direkt an Firebase (auch über IPv6)."""
+    import time as _time
+    from app.database.db import get_connection, read_state, write_state
     from app.services.sync_service import get_credentials, _sync_request
     url, token = get_credentials()
     if not (url and token):
         return []
     result = _sync_request("GET", "/devices/tokens")
-    if not result:
-        return []
-    return result.get("tokens", [])
+    if result and isinstance(result.get("tokens"), list):
+        tokens = [t for t in result["tokens"] if isinstance(t, str) and t]
+        try:
+            with get_connection() as conn:
+                write_state(conn, _TOKEN_CACHE_KEY, {"tokens": tokens, "at": _time.time()})
+        except Exception:
+            pass
+        return tokens
+    try:
+        with get_connection() as conn:
+            cached = read_state(conn, _TOKEN_CACHE_KEY, None)
+        if isinstance(cached, dict) and _time.time() - float(cached.get("at") or 0) < _TOKEN_CACHE_MAX_AGE_S:
+            return list(cached.get("tokens") or [])
+    except Exception:
+        pass
+    return []
 
 
 def send_notification(title: str, body: str, channel: str = "reminders") -> int:
