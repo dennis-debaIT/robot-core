@@ -516,6 +516,13 @@
     localStorage.setItem('display_config_version', current);
   }
 
+  // Version, mit der diese Seite geladen wurde. Meldet das Backend später eine
+  // andere (nächtliches Update), lädt sich das Display neu — aber nur, wenn es
+  // ruhig ist (kein Gespräch, keine Ansage), und leicht zeitversetzt, damit
+  // nicht alle Displays gleichzeitig laden. Vorher lief der alte Code bis
+  // zum nächsten manuellen Neuladen weiter.
+  let _loadedAppHash = null;
+  let _reloadPending = false;
   function applyAppHash(hash) {
     if (!hash || hash === 'dev') return;
     const previous = localStorage.getItem('erika_app_hash');
@@ -526,6 +533,31 @@
       console.log('[erika] App-Version gewechselt — localStorage geleert');
     }
     localStorage.setItem('erika_app_hash', hash);
+    if (_loadedAppHash === null) { _loadedAppHash = hash; return; }
+    if (hash !== _loadedAppHash && !_reloadPending) {
+      _reloadPending = true;
+      console.log('[erika] Neue App-Version — Neuladen, sobald das Display ruhig ist');
+      setTimeout(_reloadWhenQuiet, 5000 + Math.random() * 25000);
+    }
+  }
+
+  function _displayIsQuiet() {
+    return currentMode === 'idle' && !_listening && !_chatBusy && !_ttsPlaying && !_ttsQueue.length
+      && !_wakeWordPending && !_replyActive();
+  }
+
+  async function _reloadWhenQuiet() {
+    if (!_displayIsQuiet()) { setTimeout(_reloadWhenQuiet, 10000); return; }
+    try {
+      // Nur neu laden, wenn die neue Seite auch ausgeliefert wird —
+      // sonst stünde das Display nach dem Neuladen leer da.
+      const r = await fetch(location.href, { cache: 'no-store' });
+      if (!r.ok) throw new Error(String(r.status));
+    } catch {
+      setTimeout(_reloadWhenQuiet, 30000);
+      return;
+    }
+    location.reload();
   }
 
   const TTL_30M = 30 * 60 * 1000;
