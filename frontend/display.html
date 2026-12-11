@@ -591,9 +591,9 @@
   updateClock();
   setInterval(updateClock, 10000);
 
-  async function refreshStatus() {
+  async function refreshStatus(pre) {
     try {
-      const d = await fetch('/status').then(r => r.json());
+      const d = pre || await fetch('/status').then(r => r.json());
       const batt = d.battery_level != null ? d.battery_level : null;
       document.getElementById('sb-battery').textContent = batt != null ? batt + '%' : 'N/A';
       const bar = document.getElementById('sb-battery-bar');
@@ -622,8 +622,7 @@
       }
     } catch(e) {}
   }
-  refreshStatus();
-  setInterval(refreshStatus, 5000);
+  refreshStatus();  // danach im gebündelten Takt (_bundleTick, alle 4 s)
 
   // ── WEATHER WIDGET ────────────────────────────────────────
   // Backend liefert bei Internet-Ausfall den letzten Stand mit stale/as_of
@@ -2801,9 +2800,9 @@
     }
   }
 
-  async function pollDisplayState() {
+  async function pollDisplayState(pre) {
     try {
-      const state = await fetch('/display/state', { cache: 'no-store' }).then(r => r.json());
+      const state = pre || await fetch('/display/state', { cache: 'no-store' }).then(r => r.json());
       _setOffline(false);
       applyAppHash(state.app_hash);
       applyModuleVisibility(state.modules, state.calendar_config);
@@ -6761,10 +6760,10 @@
   let _lastDoorbellChanged = null;
   let _doorbellLiveEntity = null;
 
-  async function pollDoorbellState() {
+  async function pollDoorbellState(pre) {
     if (_navMode !== 'home' || currentMode !== 'idle') return;
     try {
-      const d = await fetch('/ha/doorbell').then(r => r.json());
+      const d = pre || await fetch('/ha/doorbell').then(r => r.json());
       if (_lastDoorbellChanged === null) {
         _lastDoorbellChanged = (d.doorbells || []).map(s => s.last_changed).join('|');
         return;
@@ -7618,9 +7617,9 @@
   // ── Erinnerungen ──────────────────────────────────────────
   let _shownReminderIds = new Set();
 
-  async function _pollReminders() {
+  async function _pollReminders(pre) {
     try {
-      const { reminders } = await fetch('/reminders/pending', { cache: 'no-store' }).then(r => r.json());
+      const { reminders } = pre || await fetch('/reminders/pending', { cache: 'no-store' }).then(r => r.json());
       for (const rem of reminders || []) {
         if (_shownReminderIds.has(rem.id)) continue;
         _shownReminderIds.add(rem.id);
@@ -7665,7 +7664,7 @@
     document.getElementById(`reminder-overlay-${id}`)?.remove();
   }
 
-  setInterval(_pollReminders, 5000);
+  // Takt: gebündelt über _bundleTick (alle 4 s)
   _pollReminders();
 
   // ── Wake Word + Gesichtserkennung ─────────────────────────
@@ -8032,8 +8031,55 @@
   pollDisplayState();
   // Unsichtbare Tabs (z.B. ein Display-Tab im Hintergrund am PC) fragen nicht ab.
   // Der Kiosk ist immer sichtbar → dort ändert sich nichts.
-  setInterval(() => { if (!document.hidden) pollDisplayState(); }, 2000);
-  setInterval(() => { if (!document.hidden) pollDoorbellState(); }, 3000);
+  //
+  // Gebündelte Abfrage: Display-Status, Klingel, Erinnerungen, Gerätestatus,
+  // Layout und Theme kommen über EINE Anfrage (/display/bundle) statt sechs
+  // einzelner. Jeder Teil behält seinen bisherigen Takt; der Ticker schaut
+  // jede Sekunde, was fällig ist. Takte liegen auf einem 2-s-Raster (Klingel 3→2 s,
+  // Erinnerungen/Status 5→4 s), damit fällige Teile in DIESELBE Anfrage fallen. Schlägt die Sammelabfrage fehl, laufen die
+  // fälligen Teile einzeln wie früher (setzt u.a. den Offline-Zustand).
+  const _BUNDLE_PARTS = {
+    state:     { every: 2000,  apply: d => pollDisplayState(d) },
+    doorbell:  { every: 2000,  apply: d => pollDoorbellState(d), when: () => _navMode === 'home' && currentMode === 'idle' },
+    reminders: { every: 4000,  apply: d => _pollReminders(d) },
+    status:    { every: 4000,  apply: d => refreshStatus(d) },
+    layout:    { every: 10000, apply: d => _applyLayout(d),
+                 single: () => fetch('/display/layout').then(r => r.ok ? r.json() : null).then(_applyLayout).catch(() => {}) },
+    theme:     { every: 10000, apply: d => _applyThemeIfChanged(d),
+                 single: () => fetch('/display/theme/effective').then(r => r.ok ? r.json() : null).then(_applyThemeIfChanged).catch(() => {}) },
+  };
+  // Alle Teile starten im selben Raster (state/layout/theme wurden gerade einzeln geladen,
+  // Klingel/Erinnerungen/Status folgen beim ersten fälligen Tick mit)
+  const _bundleStart = Date.now();
+  const _bundleLast = Object.fromEntries(Object.keys(_BUNDLE_PARTS).map(k => [k, _bundleStart]));
+  let _bundleBusy = false;
+  function _bundleSingle(name) {
+    const p = _BUNDLE_PARTS[name];
+    return p.single ? p.single() : p.apply(undefined);
+  }
+  async function _bundleTick() {
+    if (document.hidden || _bundleBusy) return;
+    const now = Date.now();
+    const due = Object.keys(_BUNDLE_PARTS).filter(k =>
+      now - (_bundleLast[k] || 0) >= _BUNDLE_PARTS[k].every - 250 && (!_BUNDLE_PARTS[k].when || _BUNDLE_PARTS[k].when()));
+    if (!due.length) return;
+    due.forEach(k => { _bundleLast[k] = now; });
+    _bundleBusy = true;
+    try {
+      let data = null;
+      try {
+        const r = await fetch('/display/bundle?parts=' + due.join(','), { cache: 'no-store' });
+        if (r.ok) data = await r.json();
+      } catch {}
+      await Promise.all(due.map(k => {
+        const v = data?.[k];
+        return (v && !v._error) ? _BUNDLE_PARTS[k].apply(v) : _bundleSingle(k);
+      }));
+    } finally {
+      _bundleBusy = false;
+    }
+  }
+  setInterval(_bundleTick, 1000);
 
   // Untertitel: 400 ms während einer Interaktion (Zuhören, Denken, Sprechen,
   // laufende Antwort, 60 s nach dem Zuhören), sonst 1,5 s. Vorher dauerhaft
@@ -8052,10 +8098,7 @@
 
   // Layout/Theme-Änderungen aus dem Admin übernehmen (max. ~10s Verzögerung,
   // wendet nur bei tatsächlicher Änderung an → kein Flackern)
-  setInterval(() => {
-    fetch('/display/layout').then(r => r.ok ? r.json() : null).then(_applyLayout).catch(() => {});
-    fetch('/display/theme/effective').then(r => r.ok ? r.json() : null).then(_applyThemeIfChanged).catch(() => {});
-  }, 10000);
+  // (Takt jetzt in _bundleTick, alle 10 s)
 
   const _isHome = () => _navMode === 'home';
 
