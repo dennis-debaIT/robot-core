@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
@@ -32,7 +33,7 @@ def _normalize_messages(msgs: list) -> list:
 def get_inbox(since: str | None = None, limit: int = 50) -> dict[str, Any]:
     path = f"/messages/inbox?limit={min(limit, 200)}"
     if since:
-        path += f"&since={since}"
+        path += f"&since={quote(since, safe='')}"
     result = _sync._sync_request("GET", path)
     if result is None:
         return {"messages": [], "self_label": _display_name()}
@@ -123,7 +124,9 @@ async def stream_messages_display(request: Request) -> StreamingResponse:
 
         while not await request.is_disconnected():
             await asyncio.sleep(1.0)
-            path = f"/messages/inbox?since={last_ts}&limit=20" if last_ts else "/messages/inbox?limit=20"
+            # since URL-kodieren: das "+" in "+00:00" kam sonst als Leerzeichen an,
+            # der Sync-Server lieferte dann jede Sekunde die letzte Nachricht erneut
+            path = f"/messages/inbox?since={quote(last_ts, safe='')}&limit=20" if last_ts else "/messages/inbox?limit=20"
             result = await asyncio.to_thread(_sync._sync_request, "GET", path)
             new_msgs = (result or {}).get("messages", [])
             if new_msgs:

@@ -392,8 +392,15 @@ def push_item(item: dict[str, Any]) -> None:
     _mark_synced(item["id"])
 
 
+def _q(value: str) -> str:
+    """Query-Wert URL-kodieren — ISO-Zeitstempel enthalten "+00:00", ein
+    unkodiertes "+" kommt beim Server als Leerzeichen an."""
+    from urllib.parse import quote
+    return quote(str(value), safe="")
+
+
 def pull_and_merge(since: str | None = None) -> int:
-    path   = "/items" + (f"?since={since}" if since else "")
+    path   = "/items" + (f"?since={_q(since)}" if since else "")
     result = _sync_request("GET", path)
     if not result:
         return 0
@@ -563,7 +570,7 @@ def push_notes() -> int:
 def pull_notes() -> int:
     since = _get_notes_pull_sync()
     now   = _now()
-    path  = "/notes" + (f"?since={since}" if since else "")
+    path  = "/notes" + (f"?since={_q(since)}" if since else "")
     result = _sync_request("GET", path)
     if not result:
         return 0
@@ -730,7 +737,7 @@ def push_reminders() -> int:
 def pull_reminders() -> int:
     since = _get_reminders_pull_sync()
     now   = _now()
-    path  = "/reminders" + (f"?since={since}" if since else "")
+    path  = "/reminders" + (f"?since={_q(since)}" if since else "")
     result = _sync_request("GET", path)
     if not result:
         return 0
@@ -872,7 +879,7 @@ def _set_chores_last_pull(ts: str) -> None:
 
 def pull_chore_completions() -> int:
     since = _get_chores_last_pull()
-    path  = "/chores/completions" + (f"?since={since}" if since else "")
+    path  = "/chores/completions" + (f"?since={_q(since)}" if since else "")
     result = _sync_request("GET", path)
     if not result:
         return 0
