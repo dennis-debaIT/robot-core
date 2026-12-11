@@ -30,6 +30,10 @@ def test_openai_compatible_request_body(monkeypatch):
     monkeypatch.setenv("LLM_API_URL", "http://example.invalid/v1/chat/completions")
     monkeypatch.setenv("LLM_MODEL", "qwen-local")
     monkeypatch.setenv("LLM_MAX_TOKENS", "320")
+    # Unabhängig von der gerade aktiven DB (Persönlichkeit/llm_config): ohne das
+    # hing das Ergebnis davon ab, welcher Test zuvor welche DB eingestellt hatte
+    monkeypatch.setattr(ExternalLLMClient, "_temperature_from_personality", staticmethod(lambda: None))
+    monkeypatch.setattr(ExternalLLMClient, "_load_db_config", staticmethod(lambda: {}))
     client = ExternalLLMClient()
 
     payload = {

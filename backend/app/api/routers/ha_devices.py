@@ -4,6 +4,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
+from app.services import last_good
 from app.services.ev_service import EvService
 from app.services.fuel_service import FuelService
 from app.services.integration_config_service import IntegrationConfigService
@@ -23,10 +24,17 @@ def get_ev_status() -> dict[str, Any]:
 
 @router.get("/fuel")
 def get_fuel_prices() -> dict[str, Any]:
-    result = FuelService().get_display_data(IntegrationConfigService().get_config())
-    if not result:
-        raise HTTPException(status_code=503, detail="Kraftstoffpreise nicht verfügbar")
-    return result
+    config = IntegrationConfigService().get_config()
+    result = FuelService().get_display_data(config)
+    if result:
+        last_good.remember("fuel", result)
+        return result
+    # HA/Tankerkönig liefert nichts (meist Internet weg): letzten Stand (max. 6 h)
+    enabled = bool((config.get("fuel_prices") or {}).get("enabled", True))
+    stale = last_good.recall("fuel", max_age_s=6 * 3600) if enabled else None
+    if stale:
+        return stale
+    raise HTTPException(status_code=503, detail="Kraftstoffpreise nicht verfügbar")
 
 
 @router.get("/vehicles")

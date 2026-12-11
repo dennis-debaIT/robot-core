@@ -25,7 +25,6 @@ from app.api.routers import (
     ha_printer,
     ha_pv,
     ha_robots,
-    ha_waste,
     layout,
     license,
     local_admin,
@@ -45,6 +44,7 @@ from app.api.routers import (
 from app.core.settings import SettingsService
 from app.database.db import init_db
 from app.integrations.robot_core import RobotCore
+from app.modules import all_modules
 from app.services.integration_config_service import IntegrationConfigService
 from app.services.robot_service import RobotService
 from app.services.vehicle_service import VehicleService
@@ -304,62 +304,6 @@ async def _proactive_insights_loop() -> None:
         except Exception as exc:
             _audit.log_error(source="proactive_insights_loop", message=str(exc))
         await asyncio.sleep(900)
-
-
-async def _waste_push_loop() -> None:
-    """Sendet täglich zur konfigurierten Uhrzeit eine Push-Notification
-    falls morgen Müllabfuhr ist. Verhindert Doppelsendungen per Tages-Flag."""
-    from app.audit.service import AuditService
-    _audit = AuditService()
-    last_notified_date: str | None = None
-    await asyncio.sleep(60)
-
-    # Abfallkalender (HA) + Push-Versand — im Thread
-    def _tick() -> None:
-        nonlocal last_notified_date
-        try:
-            from datetime import datetime, timezone, date as _date
-            from app.services.integration_config_service import IntegrationConfigService
-            from app.services.waste_service import WasteService
-            from app.services.push_service import send_notification
-
-            cfg         = IntegrationConfigService().get_config()
-            waste_cfg   = cfg.get("waste") or {}
-            push_cfg    = waste_cfg.get("push_notifications") or {}
-            if not push_cfg.get("enabled", True):
-                return
-
-            notify_time = str(push_cfg.get("notify_time", "18:00"))
-            now_local   = datetime.now()
-            today_str   = now_local.strftime("%Y-%m-%d")
-            current_hm  = now_local.strftime("%H:%M")
-
-            if current_hm == notify_time and last_notified_date != today_str:
-                tomorrow = (_date.today().toordinal() + 1)
-                tomorrow_str = _date.fromordinal(tomorrow).isoformat()
-
-                waste_data = WasteService().get_display_data(cfg)
-                bins_tomorrow = [
-                    b["label"] for b in waste_data.get("bins", [])
-                    if b.get("date") == tomorrow_str
-                ]
-                if bins_tomorrow:
-                    from app.api.routers.ha_waste import format_waste_date
-                    labels = ", ".join(bins_tomorrow)
-                    date_label = format_waste_date(tomorrow_str)
-                    send_notification(
-                        title="🗑️ Müllabfuhr morgen",
-                        body=f"{date_label} – {labels}",
-                        channel="waste",
-                    )
-                    _audit.log_info(source="waste.push", message=f"Mülltonnen-Benachrichtigung gesendet: {labels} am {date_label}")
-                    last_notified_date = today_str
-        except Exception as exc:
-            _audit.log_error(source="waste_push_loop", message=str(exc))
-
-    while True:
-        await asyncio.to_thread(_tick)
-        await asyncio.sleep(60)
 
 
 async def _notification_check_loop(interval_seconds: int = 30) -> None:
@@ -753,7 +697,11 @@ async def lifespan(_: FastAPI) -> Any:
     reminder_task = asyncio.create_task(_reminder_watcher_loop())
     appointment_task = asyncio.create_task(_appointment_announce_loop())
     insights_task = asyncio.create_task(_proactive_insights_loop())
-    waste_push_task = asyncio.create_task(_waste_push_loop())
+    # Hintergrund-Loops der Module (app/modules/*)
+    module_tasks = [
+        asyncio.create_task(loop(), name=f"module:{m.id}:{loop.__name__}")
+        for m in all_modules() for loop in m.loops
+    ]
     memory_task = asyncio.create_task(_memory_maintenance_loop())
     license_task = asyncio.create_task(_license_renewal_loop())
     misc_sync_task = asyncio.create_task(_sync_loop())
@@ -775,7 +723,8 @@ async def lifespan(_: FastAPI) -> Any:
         reminder_task.cancel()
         appointment_task.cancel()
         insights_task.cancel()
-        waste_push_task.cancel()
+        for t in module_tasks:
+            t.cancel()
         memory_task.cancel()
         license_task.cancel()
         misc_sync_task.cancel()
@@ -801,8 +750,9 @@ async def lifespan(_: FastAPI) -> Any:
             await appointment_task
         with suppress(asyncio.CancelledError):
             await insights_task
-        with suppress(asyncio.CancelledError):
-            await waste_push_task
+        for t in module_tasks:
+            with suppress(asyncio.CancelledError):
+                await t
         with suppress(asyncio.CancelledError):
             await memory_task
         with suppress(asyncio.CancelledError):
@@ -846,7 +796,10 @@ app.include_router(ha_lights.router)
 app.include_router(ha_printer.router)
 app.include_router(ha_pv.router)
 app.include_router(ha_energy_costs.router)
-app.include_router(ha_waste.router)
+# Router der Module (app/modules/*) — automatisch gefunden
+for _module in all_modules():
+    for _router in _module.routers:
+        app.include_router(_router)
 app.include_router(local_admin.router)
 app.include_router(backup.router)
 from app.api.routers import diagnostics

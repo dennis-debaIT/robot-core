@@ -943,7 +943,7 @@ def push_chore_completion_deletion(completion_id: int, sync_id: str | None = Non
 def push_waste() -> bool:
     from datetime import date
     try:
-        from app.services.waste_service import WasteService
+        from app.modules.waste.service import WasteService
         from app.services.integration_config_service import IntegrationConfigService
         config = IntegrationConfigService().get_config()
         waste_cfg = config.get("waste") or {}
