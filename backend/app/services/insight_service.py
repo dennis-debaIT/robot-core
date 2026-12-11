@@ -176,13 +176,13 @@ class InsightService:
         prompt = (
             f"{label}-Preis Beobachtung: aktueller Preis {current_price:.3f} €/L "
             f"(Wochenspanne {min_7d:.3f}–{max_7d:.3f} €/L, {note}). "
-            "Formuliere daraus einen kurzen, natürlichen Hinweis für die Familie "
-            "(max. 1 Satz, kein Markdown, keine Anführungszeichen, auf Deutsch). "
-            "Erfinde keine zusätzlichen Zahlen, nutze nur die genannten."
+            "Formuliere daraus einen kurzen, natürlichen Hinweis für die Familie, ob sich Tanken "
+            "gerade lohnt oder eher warten (max. 1 Satz, kein Markdown, keine Anführungszeichen, "
+            "auf Deutsch). Nenne den aktuellen Preis und höchstens EINE Vergleichszahl — nicht "
+            "jedes Mal Wochentief und Höchstwert aufzählen. Erfinde keine zusätzlichen Zahlen."
         )
         fallback = f"{label}: aktuell {current_price:.3f} €/L, {note}."
-        message = self._llm_narrate(prompt, avoid=self._recent_messages("fuel_price")) or fallback
-        self._record_message("fuel_price", message)
+        message = self._llm_narrate(prompt, "fuel_price") or fallback
         return message
 
     @staticmethod
@@ -245,8 +245,7 @@ class InsightService:
             "(max. 1 Satz, kein Markdown, keine Anführungszeichen, auf Deutsch)."
         )
         fallback = f"Die PV-Anlage produziert gerade {grid_w:.0f} Watt Überschuss — guter Moment für stromintensive Aufgaben."
-        message = self._llm_narrate(prompt, avoid=self._recent_messages("pv_surplus")) or fallback
-        self._record_message("pv_surplus", message)
+        message = self._llm_narrate(prompt, "pv_surplus") or fallback
         return message
 
     # ── Wetter morgen (+ Kalender-Kombi) ─────────────────────────
@@ -329,15 +328,16 @@ class InsightService:
 
         prompt = (
             f"Wetter-Beobachtung für morgen. {home_desc}{dest_block} "
-            "Formuliere daraus einen kurzen, natürlichen, hilfreichen Hinweis (z.B. passende Kleidung) "
+            "Formuliere daraus einen kurzen, natürlichen, hilfreichen Hinweis für morgen. Such dir "
+            "selbst aus, was am nützlichsten ist — Kleidung, Schirm, Glätte, Fahrrad oder Auto, "
+            "Wäsche draußen trocknen, Kinder warm anziehen o.ä. — und nicht immer die Jacke "
             "(max. 1 Satz, kein Markdown, keine Anführungszeichen, auf Deutsch)."
         )
         fallback = (
             f"Morgen: {home_tomorrow.get('description', 'wechselhaft')}, "
             f"{home_tomorrow.get('temp_min')}–{home_tomorrow.get('temp_max')}°C."
         )
-        message = self._llm_narrate(prompt, avoid=self._recent_messages("weather_tomorrow")) or fallback
-        self._record_message("weather_tomorrow", message)
+        message = self._llm_narrate(prompt, "weather_tomorrow") or fallback
         return message
 
     @staticmethod
@@ -412,8 +412,7 @@ class InsightService:
             )
             fallback = f"{label}: {translated}."
             history_key = f"robot_status:{entity_id}"
-            message = self._llm_narrate(prompt, avoid=self._recent_messages(history_key)) or fallback
-            self._record_message(history_key, message)
+            message = self._llm_narrate(prompt, history_key) or fallback
             results.append({"entity_id": entity_id, "title": f"🤖 {label}", "message": message})
 
         return results
@@ -501,8 +500,7 @@ class InsightService:
                     )
                     fallback = f"{label}: Ladevorgang beendet ({battery_pct:.0f}%), aber noch eingesteckt."
                     history_key = f"vehicle_charged:{vehicle_id}"
-                    message = self._llm_narrate(prompt, avoid=self._recent_messages(history_key)) or fallback
-                    self._record_message(history_key, message)
+                    message = self._llm_narrate(prompt, history_key) or fallback
                     results.append({
                         "entity_id": vehicle_id, "kind": "vehicle_charged",
                         "title": f"🔌 {label}", "message": message,
@@ -544,8 +542,7 @@ class InsightService:
             )
             fallback = f"{label}: Akku bei {battery_pct:.0f}%, aktuell nicht am Laden."
             history_key = f"vehicle_battery_low:{vehicle_id}"
-            message = self._llm_narrate(prompt, avoid=self._recent_messages(history_key)) or fallback
-            self._record_message(history_key, message)
+            message = self._llm_narrate(prompt, history_key) or fallback
             results.append({
                 "entity_id": vehicle_id, "kind": "vehicle_battery_low",
                 "title": f"🔋 {label}", "message": message,
@@ -600,8 +597,7 @@ class InsightService:
             "(max. 1-2 Sätze, kein Markdown, keine Anführungszeichen, auf Deutsch)."
         )
         fallback = f"⚠️ {headline}{region_part} (Stufe {level})."
-        message = self._llm_narrate(prompt, avoid=self._recent_messages("severe_weather")) or fallback
-        self._record_message("severe_weather", message)
+        message = self._llm_narrate(prompt, "severe_weather", temperature=0.6) or fallback
         return message
 
     # ── Wiederholungs-Vermeidung ─────────────────────────────────
@@ -614,7 +610,7 @@ class InsightService:
             history = read_state(conn, f"insight_recent_messages:{key}", [])
         return list(history)[-limit:] if isinstance(history, list) else []
 
-    def _record_message(self, key: str, message: str, keep: int = 5) -> None:
+    def _record_message(self, key: str, message: str, keep: int = 8) -> None:
         if not message:
             return
         with get_connection() as conn:
@@ -625,41 +621,30 @@ class InsightService:
 
     # ── LLM-Formulierung ─────────────────────────────────────────
 
-    @staticmethod
-    def _llm_narrate(prompt: str, avoid: list[str] | None = None) -> str | None:
-        try:
-            from app.brain.llm_client import LLMRouter
-            variety_hint = (
-                "Variiere Wortwahl und Satzbau von Meldung zu Meldung — klinge nicht wie eine "
-                "feste Vorlage, die nur die Zahlen austauscht. "
+    def _llm_narrate(self, prompt: str, history_key: str, temperature: float = 0.7) -> str | None:
+        """Formuliert über app.services.narration (Zeitkontext, wechselnder
+        Blickwinkel, Negativbeispiele, Ähnlichkeitsprüfung) und merkt sich
+        das Ergebnis für die nächste Ansage desselben Ereignisses."""
+        from app.services import narration
+        system = (
+            "Du bist Erika, ein aufmerksamer Haushaltsassistent. Du beobachtest "
+            "selbständig Sensordaten und gibst hilfreiche, kurze Hinweise — freundlich, "
+            "mit einer Prise trockenem Humor, aber nicht übertrieben, da dies keine "
+            "Fehler- oder Alarmmeldungen sind, sondern beiläufige Beobachtungen. "
+            "Erfinde keine Zahlen oder Fakten, die nicht im Prompt genannt wurden, und "
+            "keine Gegenstände, Werkzeuge, Körperteile oder biologischen Handlungen, die "
+            "zu einem erwähnten Gerät nicht passen. Du musst nicht jede genannte Zahl "
+            "wiederholen — nimm nur, was für die Aussage wirklich zählt. "
+            "Antworte ausschließlich auf Deutsch, kurz und natürlich."
+        )
+        if history_key == "severe_weather":
+            system = system.replace(
+                "mit einer Prise trockenem Humor, aber nicht übertrieben, da dies keine "
+                "Fehler- oder Alarmmeldungen sind, sondern beiläufige Beobachtungen.",
+                "bei Unwetterwarnungen sachlich und ohne Humor.",
             )
-            if avoid:
-                examples = "\n".join(f"- {m}" for m in avoid[-3:])
-                variety_hint += (
-                    "Diese Formulierungen wurden für ein ähnliches Ereignis bereits verwendet — "
-                    f"NICHT wiederholen, eine erkennbar andere Formulierung finden:\n{examples}\n"
-                )
-            result = LLMRouter().generate(
-                {
-                    "messages": [
-                        {"role": "system", "content": (
-                            "Du bist Erika, ein aufmerksamer Haushaltsassistent. Du beobachtest "
-                            "selbständig Sensordaten und gibst hilfreiche, kurze Hinweise — freundlich, "
-                            "mit einer Prise trockenem Humor, aber nicht übertrieben, da dies keine "
-                            "Fehler- oder Alarmmeldungen sind, sondern beiläufige Beobachtungen. "
-                            "Erfinde keine Zahlen oder Fakten, die nicht im Prompt genannt wurden, und "
-                            "keine Gegenstände, Werkzeuge, Körperteile oder biologischen Handlungen, die "
-                            "zu einem erwähnten Gerät nicht passen. "
-                            f"{variety_hint}"
-                            "Antworte ausschließlich auf Deutsch, kurz und natürlich."
-                        )},
-                        {"role": "user", "content": prompt},
-                    ],
-                    "llm_max_tokens": 60,
-                },
-                timeout_seconds=8,
-            )
-            text = (result.get("reply") or "").strip()
-            return text or None
-        except Exception:
-            return None
+        text = narration.generate(system, prompt, avoid=self._recent_messages(history_key, limit=5),
+                                  temperature=temperature)
+        if text:
+            self._record_message(history_key, text)
+        return text
