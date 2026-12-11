@@ -306,13 +306,10 @@ def get_display_state() -> dict[str, Any]:
         "news":     _has_news(),
         "lights":   bool((config.get("lights")   or {}).get("enabled", True)) and _has_entities("lights"),
         "vehicles": bool((config.get("vehicles") or {}).get("enabled", True)) and _has_vehicles(),
-        "robots":   bool((config.get("robots")   or {}).get("enabled", True)) and _has_entities("robots"),
         "cameras":  bool((config.get("cameras")  or {}).get("enabled", True)) and _has_entities("cameras"),
         "calendar": bool((config.get("calendar") or {}).get("enabled", True)),
-        "printer":  bool((config.get("printer")  or {}).get("enabled", False)),
         "energy":   bool((config.get("energy")   or {}).get("enabled", False)) and bool((config.get("energy") or {}).get("sensors")),
         "chores":      bool((config.get("chores")      or {}).get("enabled", False)),
-        "tournament":  bool((config.get("tournament")  or {}).get("enabled", False) and bool((config.get("tournament") or {}).get("api_key", ""))),
         "sync":        bool((config.get("sync")         or {}).get("enabled", False)) and _sync_has_feature(),
         "messages":    bool((config.get("messages")     or {}).get("enabled", False)) and _sync_has_feature(),
     }
