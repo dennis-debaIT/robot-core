@@ -1,0 +1,62 @@
+"""Kamera-Modul: Home-Assistant-Kameras, Live-Streams (go2rtc) und Klingel.
+
+* ``router.py`` – ``/ha/cameras*`` (Liste, Snapshot, MJPEG, Streams)
+* ``stream.py`` – ``CameraStreamService`` (go2rtc-Prozess)
+
+Konfiguration: ``config["cameras"]`` mit ``selected_entities`` und
+``camera_configs`` (Name, Ring-Gerät, Live-Stream, Klingel-Sensor/-Dauer).
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from app.modules import ModuleSpec
+
+from .router import router
+
+
+def _string_list(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(item) for item in value if str(item)]
+
+
+def sanitize_camera_configs(value: Any) -> dict[str, dict[str, Any]]:
+    if not isinstance(value, dict):
+        return {}
+    result: dict[str, dict[str, Any]] = {}
+    for entity_id, cfg in value.items():
+        entity = str(entity_id or "").strip()
+        if not entity or not isinstance(cfg, dict):
+            continue
+        duration_raw = cfg.get("doorbell_duration")
+        try:
+            duration = max(5, min(300, int(duration_raw))) if duration_raw is not None else 30
+        except (TypeError, ValueError):
+            duration = 30
+        result[entity] = {
+            "name": str(cfg.get("name") or "").strip(),
+            "ring_device_id": str(cfg.get("ring_device_id") or "").strip(),
+            "has_live_stream": bool(cfg.get("has_live_stream", True)),
+            "doorbell_sensor": str(cfg.get("doorbell_sensor") or "").strip(),
+            "doorbell_duration": duration,
+        }
+    return result
+
+
+def normalize_config(section: dict[str, Any]) -> dict[str, Any]:
+    section["enabled"] = bool(section.get("enabled", True))
+    section["selected_entities"] = _string_list(section.get("selected_entities"))
+    section["camera_configs"] = sanitize_camera_configs(section.get("camera_configs"))
+    return section
+
+
+MODULE = ModuleSpec(
+    id="cameras",
+    name="Kameras",
+    routers=(router,),
+    config_defaults={"enabled": True, "selected_entities": [], "camera_configs": {}},
+    normalize_config=normalize_config,
+    display_enabled=lambda cfg: bool((cfg.get("cameras") or {}).get("enabled", True))
+    and bool((cfg.get("cameras") or {}).get("selected_entities")),
+)

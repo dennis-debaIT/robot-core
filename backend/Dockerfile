@@ -30,8 +30,6 @@ COPY VERSION /app/VERSION
 ARG EDITION=community
 RUN if [ "$EDITION" = "community" ]; then \
         rm -f /app/app/api/routers/ha_pv_stats.py \
-              /app/app/api/routers/chores.py \
-              /app/app/services/chore_service.py \
               /app/app/skills/155_chores.py \
               /app/frontend/display-plus.js \
               /app/frontend/display-chores.js \
@@ -39,7 +37,7 @@ RUN if [ "$EDITION" = "community" ]; then \
               /app/tests/test_chore_service.py \
               /app/tests/test_chores_skill.py \
               /app/tests/test_chore_reminders.py ; \
-        rm -rf /app/app/modules/chore_reminders ; \
+        rm -rf /app/app/modules/chores ; \
         echo "Community-Build: Paid-Module entfernt"; \
     fi
 

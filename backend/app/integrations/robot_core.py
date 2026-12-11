@@ -2267,7 +2267,7 @@ class RobotCore:
         if not self._CALENDAR_PATTERN.search(captured):
             return None
         try:
-            from app.services.calendar_write_service import CalendarWriteService
+            from app.modules.calendar.service import CalendarWriteService
             svc = CalendarWriteService()
             entity_id = svc.resolve_entity(person_name)
             if not entity_id:
@@ -2346,7 +2346,7 @@ class RobotCore:
                     best_id, best_name = row["id"], row["name"]
             if not best_id:
                 return f"Szene '{scene_name}' nicht gefunden."
-            from app.services.light_service import LightService
+            from app.modules.lights.service import LightService
             from app.database.db import get_connection
             with get_connection() as conn:
                 row = conn.execute("SELECT light_states FROM light_scenes WHERE id = ?", (best_id,)).fetchone()

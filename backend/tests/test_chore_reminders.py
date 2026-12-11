@@ -8,8 +8,9 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.database.db import get_connection
-from app.modules.chore_reminders import normalize_config, service
-from app.services.chore_service import ChoreService
+from app.modules.chores import normalize_config
+from app.modules.chores import reminders as service
+from app.modules.chores.service import ChoreService
 
 TZ = ZoneInfo(os.environ.get("TZ", "Europe/Berlin"))
 # Sonntag, 13.12.2026, 18:00 lokal
@@ -30,7 +31,7 @@ def _done(task_id, pid, when):
 
 
 def _cfg(**over):
-    return {"chores": {"enabled": True}, "chore_reminders": normalize_config(dict(over))}
+    return {"chores": normalize_config({"enabled": True, **over})}
 
 
 @pytest.fixture
@@ -117,7 +118,7 @@ def test_winner_tie_and_disabled_module(svc):
     _done(t["id"], b, SUN_18 - timedelta(days=1))
     assert service.winner_text(svc.overall_weekly_stats(now=SUN_18)) == \
         "Diese Woche gibt es einen Gleichstand: Anna und Max haben je 2 Punkte."
-    off = {"chores": {"enabled": False}, "chore_reminders": normalize_config({})}
+    off = {"chores": normalize_config({"enabled": False})}
     assert service.check(off, svc, lambda *x: None, now=SUN_18 + timedelta(hours=1)) == []
 
 

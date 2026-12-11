@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response, StreamingResponse
 
-from app.services.camera_stream_service import CameraStreamService
+from .stream import CameraStreamService
 from app.services.homeassistant_runtime_config_service import HomeAssistantRuntimeConfigService
 
 

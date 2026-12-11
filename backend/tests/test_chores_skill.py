@@ -8,7 +8,7 @@ import pytest
 
 from app.database.db import get_connection
 
-chore_service = pytest.importorskip("app.services.chore_service")
+chore_service = pytest.importorskip("app.modules.chores.service")
 skill = importlib.import_module("app.skills.155_chores")
 
 

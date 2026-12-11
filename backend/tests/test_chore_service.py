@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from app.database.db import get_connection
-from app.services.chore_service import ChoreService
+from app.modules.chores.service import ChoreService
 
 
 def _insert_person(name: str) -> int:
@@ -181,7 +181,7 @@ def test_list_completions_filters_and_delete(temp_db):
 
 def test_rename_to_deleted_name_restores_old_task(temp_db):
     import pytest
-    from app.services.chore_service import TaskNameTaken
+    from app.modules.chores.service import TaskNameTaken
     svc = ChoreService()
     p = _insert_person("Anna")
     old = svc.create_task("Treppe saugen", "🧹", points=2)

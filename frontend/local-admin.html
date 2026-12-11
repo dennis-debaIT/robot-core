@@ -4623,7 +4623,7 @@
         const winnerEl = document.getElementById('chores-overall-winner');
         if (enabledEl) enabledEl.checked = chores.enabled === true;
         if (winnerEl) winnerEl.checked = chores.overall_winner_enabled !== false;
-        const cr = (cfg.config || cfg).chore_reminders || {};
+        const cr = chores;
         document.getElementById('chores-due-enabled').checked = cr.due_reminder_enabled !== false;
         document.getElementById('chores-due-time').value = cr.due_reminder_time || '17:30';
         document.getElementById('chores-winner-enabled').checked = cr.weekly_winner_enabled !== false;
@@ -4645,8 +4645,6 @@
             chores: {
               enabled: enabledEl?.checked || false,
               overall_winner_enabled: winnerEl?.checked !== false,
-            },
-            chore_reminders: {
               due_reminder_enabled: document.getElementById('chores-due-enabled').checked,
               due_reminder_time: document.getElementById('chores-due-time').value || '17:30',
               weekly_winner_enabled: document.getElementById('chores-winner-enabled').checked,

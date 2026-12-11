@@ -7,8 +7,8 @@
 - Stand abfragen: „Wer führt bei den Hausaufgaben?“, „Wie viele Punkte hat
   Max diese Woche?“, „Welche Hausaufgaben gibt es?“
 
-Plus-only: wird im Community-Build zusammen mit chore_service entfernt
-(backend/Dockerfile); fehlt chore_service trotzdem, bleibt der Skill stumm.
+Plus-only: wird im Community-Build zusammen mit dem Modul app/modules/chores entfernt
+(backend/Dockerfile); fehlt das Modul trotzdem, bleibt der Skill stumm.
 """
 from __future__ import annotations
 
@@ -119,7 +119,7 @@ def _enabled() -> bool:
 
 def _service():
     try:
-        from app.services.chore_service import ChoreService
+        from app.modules.chores.service import ChoreService
     except ImportError:
         return None
     return ChoreService()

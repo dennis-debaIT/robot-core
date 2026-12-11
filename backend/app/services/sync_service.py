@@ -1175,7 +1175,7 @@ def push_pv() -> bool:
 def push_lights() -> bool:
     try:
         from app.services.integration_config_service import IntegrationConfigService
-        from app.services.light_service import LightService
+        from app.modules.lights.service import LightService
         config = IntegrationConfigService().get_config()
         light_cfg = config.get("lights") or {}
         if not light_cfg.get("enabled", True):
@@ -1227,7 +1227,7 @@ def poll_light_commands() -> int:
             return 0
         import json as _json
         from app.services.integration_config_service import IntegrationConfigService
-        from app.services.light_service import LightService
+        from app.modules.lights.service import LightService
         from app.database.db import get_connection as _rc_conn
         config = IntegrationConfigService().get_config()
         svc = LightService()

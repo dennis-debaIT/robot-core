@@ -288,9 +288,6 @@ def get_display_state() -> dict[str, Any]:
     config = IntegrationConfigService().get_config()
     config_version = config.get("meta", {}).get("version", 1)
     app_hash = _os.environ.get("GIT_HASH", "").strip() or "dev"
-    def _has_entities(key: str) -> bool:
-        return bool((config.get(key) or {}).get("selected_entities"))
-
     def _has_vehicles() -> bool:
         items = (config.get("vehicles") or {}).get("items") or []
         return any(
@@ -304,12 +301,8 @@ def get_display_state() -> dict[str, Any]:
 
     modules = {
         "news":     _has_news(),
-        "lights":   bool((config.get("lights")   or {}).get("enabled", True)) and _has_entities("lights"),
         "vehicles": bool((config.get("vehicles") or {}).get("enabled", True)) and _has_vehicles(),
-        "cameras":  bool((config.get("cameras")  or {}).get("enabled", True)) and _has_entities("cameras"),
-        "calendar": bool((config.get("calendar") or {}).get("enabled", True)),
         "energy":   bool((config.get("energy")   or {}).get("enabled", False)) and bool((config.get("energy") or {}).get("sensors")),
-        "chores":      bool((config.get("chores")      or {}).get("enabled", False)),
         "sync":        bool((config.get("sync")         or {}).get("enabled", False)) and _sync_has_feature(),
         "messages":    bool((config.get("messages")     or {}).get("enabled", False)) and _sync_has_feature(),
     }
@@ -438,83 +431,6 @@ def favicon() -> FileResponse:
     if not FAVICON_PNG.exists():
         raise HTTPException(status_code=404, detail="Not found")
     return FileResponse(FAVICON_PNG, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
-
-
-@router.get("/calendar/month")
-def get_calendar_month(year: int = 0, month: int = 0) -> dict[str, Any]:
-    from datetime import datetime as _dt
-    from app.search.providers.homeassistant import HomeAssistantProvider
-    config = IntegrationConfigService().get_config()
-    cal_cfg = config.get("calendar") or {}
-    selected = [s for s in (cal_cfg.get("selected_calendars") or []) if s]
-    colors   = cal_cfg.get("colors") or {}
-    _waste = ((config.get("waste") or {}).get("calendar_entity") or "").strip()
-    exclude = [_waste] if _waste else None
-    now = _dt.now()
-    y = year  or now.year
-    m = month or now.month
-    events = HomeAssistantProvider().get_month_events(y, m, selected if selected else None, exclude_calendars=exclude)
-    # Gruppieren nach Datum
-    by_date: dict[str, list] = {}
-    for ev in events:
-        start_raw = ev.get("start", {})
-        is_allday  = "date" in start_raw and "dateTime" not in start_raw
-        date_key   = start_raw.get("date", "")[:10] if is_allday else start_raw.get("dateTime", "")[:10]
-        if not date_key:
-            continue
-        if date_key not in by_date:
-            by_date[date_key] = []
-        by_date[date_key].append({
-            "title":     ev.get("summary", "–"),
-            "calendar":  ev.get("_calendar", ""),
-            "entity_id": ev.get("_entity_id", ""),
-            "color":     colors.get(ev.get("_entity_id", ""), ""),
-            "is_allday": is_allday,
-            "time":      "" if is_allday else start_raw.get("dateTime", "")[11:16],
-        })
-    # Legende: alle ausgewählten Kalender mit Name + Farbe
-    ha = HomeAssistantProvider()
-    all_cals = {c["entity_id"]: c.get("name", c["entity_id"]) for c in (ha.list_calendars() or [])}
-    legend_entities = selected if selected else list(all_cals.keys())
-    if _waste:
-        legend_entities = [e for e in legend_entities if e != _waste]
-    _DEFAULT_COLORS = ["#4285f4","#0f9d58","#db4437","#f4b400","#ab47bc","#00acc1","#ff7043","#9e9d24"]
-    legend = [
-        {
-            "entity_id": eid,
-            "name": all_cals.get(eid, eid),
-            "color": colors.get(eid) or _DEFAULT_COLORS[i % len(_DEFAULT_COLORS)],
-        }
-        for i, eid in enumerate(legend_entities)
-        if eid
-    ]
-    return {"year": y, "month": m, "events": by_date, "colors": colors, "legend": legend}
-
-
-@router.get("/ha/calendars")
-def list_ha_calendars() -> dict[str, Any]:
-    from app.search.providers.homeassistant import HomeAssistantProvider
-    return {"calendars": HomeAssistantProvider().list_calendars()}
-
-
-@router.get("/calendar")
-def get_calendar() -> dict[str, Any]:
-    from app.search.providers.homeassistant import HomeAssistantProvider
-    config = IntegrationConfigService().get_config()
-    cal_cfg = config.get("calendar") or {}
-    days = max(1, min(30, int(cal_cfg.get("days_count") or 7)))
-    selected = [s for s in (cal_cfg.get("selected_calendars") or []) if s]
-    # Abfallkalender nie im normalen Kalender-Widget zeigen (eigenes Abfall-Widget)
-    _waste = ((config.get("waste") or {}).get("calendar_entity") or "").strip()
-    exclude = [_waste] if _waste else None
-    result = HomeAssistantProvider().get_display_data(
-        days=days,
-        selected_calendars=selected if selected else None,
-        exclude_calendars=exclude,
-    )
-    if not result:
-        raise HTTPException(status_code=503, detail="Kalender nicht verfügbar")
-    return result
 
 
 @router.get("/reply/latest")
