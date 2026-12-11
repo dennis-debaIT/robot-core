@@ -23,7 +23,6 @@ from app.api.routers import (
     ha_energy_costs,
     ha_lights,
     ha_printer,
-    ha_pv,
     ha_robots,
     layout,
     license,
@@ -458,30 +457,6 @@ async def _shopping_fast_sync_loop(interval_seconds: int = 3) -> None:
         await asyncio.sleep(interval_seconds)
 
 
-async def _pv_fast_sync_loop(interval_seconds: int = 5) -> None:
-    """Pusht PV-Echtzeitdaten alle 5 Sekunden — unabhängig vom 60s-Sync-Loop."""
-    from app.services import sync_service as _sync
-    from app.services.integration_config_service import IntegrationConfigService as _ICS
-    from app.audit.service import AuditService
-    _audit = AuditService()
-    await asyncio.sleep(35)
-
-    def _tick() -> None:
-        try:
-            url, tok = _sync.get_credentials()
-            if url and tok:
-                cfg = _ICS().get_config()
-                modules = (cfg.get("sync") or {}).get("modules", {})
-                if modules.get("pv", False):
-                    _sync.push_pv()
-        except Exception as exc:
-            _audit.log_warn(source="pv_fast_sync_loop", message=f"PV-Schnell-Sync fehlgeschlagen: {type(exc).__name__}: {exc}")
-
-    while True:
-        await asyncio.to_thread(_tick)
-        await asyncio.sleep(interval_seconds)
-
-
 async def _light_command_poll_loop(interval_seconds: int = 1) -> None:
     """Pollt Licht-Befehle jede Sekunde für schnelle Reaktion auf App-Befehle."""
     from app.services import sync_service as _sync
@@ -595,34 +570,6 @@ async def _license_renewal_loop(interval_hours: int = 24) -> None:
         await asyncio.sleep(max(3600, interval_hours * 3600))
 
 
-def _run_liga_cache_warm() -> None:
-    """Synchrone Helferfunktion — läuft in einem Executor-Thread."""
-    try:
-        from app.services.integration_config_service import IntegrationConfigService
-        from app.services.liga_service import LigaService
-        cfg = IntegrationConfigService().get_config().get("liga") or {}
-        if not (cfg.get("enabled") and cfg.get("api_key")):
-            return
-        codes = [c for c in (cfg.get("leagues") or []) if c in {"BL1", "BL2", "BL3"}]
-        if not codes:
-            return
-        LigaService(cfg["api_key"]).warm_all_league_caches(codes, cfg.get("favorite_team_name", ""))
-    except Exception as exc:
-        from app.audit.service import AuditService
-        AuditService().log_warn(source="liga_cache_daemon", message=f"Liga-Cache-Warmup fehlgeschlagen: {type(exc).__name__}: {exc}")
-
-
-async def _liga_cache_daemon(interval_hours: int = 12) -> None:
-    """Hält Liga-Caches warm: Kader + Vereinsprofil + Transfers für alle
-    konfigurierten Ligen. Lieblingsverein wird zuerst verarbeitet.
-    Startet 90 Sekunden nach Hochfahren, danach alle 12 Stunden."""
-    await asyncio.sleep(90)
-    loop = asyncio.get_event_loop()
-    while True:
-        await loop.run_in_executor(None, _run_liga_cache_warm)
-        await asyncio.sleep(interval_hours * 3600)
-
-
 def _run_warmup() -> None:
     """Synchrone Helferfunktion — läuft in einem Executor-Thread.
     Erzwingt die teuren Erstzugriffe (TTS-Modell laden, LLM-Verbindung,
@@ -706,10 +653,8 @@ async def lifespan(_: FastAPI) -> Any:
     license_task = asyncio.create_task(_license_renewal_loop())
     misc_sync_task = asyncio.create_task(_sync_loop())
     shopping_fast_sync_task = asyncio.create_task(_shopping_fast_sync_loop())
-    pv_fast_sync_task = asyncio.create_task(_pv_fast_sync_loop())
     light_cmd_poll_task = asyncio.create_task(_light_command_poll_loop())
     ha_lights_ws_task = asyncio.create_task(_ha_lights_ws_loop())
-    liga_cache_task = asyncio.create_task(_liga_cache_daemon())
     deps.set_runtime(core, settings_service)
     warmup_task = asyncio.create_task(_warmup_task())
     try:
@@ -729,10 +674,8 @@ async def lifespan(_: FastAPI) -> Any:
         license_task.cancel()
         misc_sync_task.cancel()
         shopping_fast_sync_task.cancel()
-        pv_fast_sync_task.cancel()
         light_cmd_poll_task.cancel()
         ha_lights_ws_task.cancel()
-        liga_cache_task.cancel()
         warmup_task.cancel()
         with suppress(asyncio.CancelledError):
             await history_task
@@ -757,8 +700,6 @@ async def lifespan(_: FastAPI) -> Any:
             await memory_task
         with suppress(asyncio.CancelledError):
             await license_task
-        with suppress(asyncio.CancelledError):
-            await liga_cache_task
         with suppress(asyncio.CancelledError):
             await warmup_task
         deps.clear_runtime()
@@ -794,7 +735,6 @@ app.include_router(ha_cameras.router)
 app.include_router(ha_robots.router)
 app.include_router(ha_lights.router)
 app.include_router(ha_printer.router)
-app.include_router(ha_pv.router)
 app.include_router(ha_energy_costs.router)
 # Router der Module (app/modules/*) — automatisch gefunden
 for _module in all_modules():
@@ -823,8 +763,6 @@ app.include_router(display_bundle.router)
 app.include_router(features.router)
 app.include_router(license.router)
 app.include_router(tournament.router)
-from app.api.routers import liga
-app.include_router(liga.router)
 from app.api.routers import stt
 app.include_router(stt.router)
 

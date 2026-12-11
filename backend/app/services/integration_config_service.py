@@ -128,22 +128,6 @@ class IntegrationConfigService:
                 "entity_prefix":  "anycubic_kobra_s1",
                 "entity_overrides": {},
             },
-            "pv": {
-                "enabled": False,
-                "provider": "solarman",
-                "sensors": {
-                    "power":       "sensor.solarman_total_ac_output_power_active",
-                    "daily":       "sensor.solarman_daily_production",
-                    "temperature": "sensor.solarman_radiator_temperature",
-                    "last_update": "sensor.solarman_status_lastupdate",
-                },
-                "tariffs": {
-                    "feed_in_ct":   0.0,
-                    "grid_price_ct": 0.0,
-                    "base_price_eur_year": 0.0,
-                    "extra_fees_eur_year": 0.0,
-                },
-            },
             "energy": {
                 "enabled": False,
                 "show_pv_savings": True,
@@ -166,13 +150,6 @@ class IntegrationConfigService:
                 "competition_code": "WC",
                 "next_competition_code": "",
                 "next_start_date": "",
-            },
-            "liga": {
-                "enabled": False,
-                "api_key": "",
-                "leagues": [],
-                "favorite_team_id": None,
-                "favorite_team_name": "",
             },
             "messages": {
                 "enabled": False,
@@ -258,20 +235,13 @@ class IntegrationConfigService:
         printer["mqtt_pass"]     = str(printer.get("mqtt_pass") or "")
         printer["entity_prefix"] = str(printer.get("entity_prefix") or "anycubic_kobra_s1").strip()
         printer.setdefault("entity_overrides", {})
-        pv = merged.setdefault("pv", {})
-        pv["enabled"] = bool(pv.get("enabled", False))
-        pv["provider"] = str(pv.get("provider") or "solarman").strip()
-        pv_sensors = pv.setdefault("sensors", {})
-        for _k in ("power", "daily", "temperature", "last_update", "grid", "battery_power", "daily_consumption", "daily_feed_in"):
-            pv_sensors[_k] = str(pv_sensors.get(_k) or "").strip()
-        pv_wf = pv.setdefault("widget_fields", {})
-        for _k, _def in (("power", True), ("house_consumption", True), ("grid", True), ("daily", True), ("battery", True), ("temperature", False)):
-            pv_wf[_k] = bool(pv_wf.get(_k, _def))
-        pv_tariffs = pv.setdefault("tariffs", {})
-        pv_tariffs["feed_in_ct"]   = self._sanitize_tariff_ct(pv_tariffs.get("feed_in_ct"))
-        pv_tariffs["grid_price_ct"] = self._sanitize_tariff_ct(pv_tariffs.get("grid_price_ct"))
-        pv_tariffs["base_price_eur_year"] = self._sanitize_tariff_eur_year(pv_tariffs.get("base_price_eur_year"))
-        pv_tariffs["extra_fees_eur_year"] = self._sanitize_tariff_eur_year(pv_tariffs.get("extra_fees_eur_year"))
+        # Module (app/modules/*: waste, pv, liga, …) bereinigen ihren eigenen
+        # Abschnitt — vor der Strom-Migration, die PV-Sensoren/-Tarife liest.
+        from app.modules import normalize_config as _normalize_module_config
+        _normalize_module_config(merged)
+        _pv = merged.get("pv") or {}
+        pv_sensors = _pv.get("sensors") or {}
+        pv_tariffs = _pv.get("tariffs") or {}
         energy = merged.setdefault("energy", {})
         energy_first_run = isinstance(current, dict) and "energy" not in current
         energy["enabled"] = bool(energy.get("enabled", False))
@@ -297,9 +267,6 @@ class IntegrationConfigService:
             current["energy"] = energy
             with get_connection() as conn:
                 write_state(conn, self.state_key, current)
-        # Module bereinigen ihren eigenen Abschnitt (z.B. app/modules/waste)
-        from app.modules import normalize_config as _normalize_module_config
-        _normalize_module_config(merged)
         chores = merged.setdefault("chores", {})
         chores["enabled"] = bool(chores.get("enabled", False))
         chores["overall_winner_enabled"] = bool(chores.get("overall_winner_enabled", True))
@@ -326,13 +293,6 @@ class IntegrationConfigService:
         except ValueError:
             next_start = ""
         tournament["next_start_date"] = next_start
-        liga = merged.setdefault("liga", {})
-        liga["enabled"] = bool(liga.get("enabled", False))
-        liga["api_key"] = str(liga.get("api_key") or "").strip()
-        _valid_codes = {"BL1", "BL2", "BL3"}
-        liga["leagues"] = [c for c in (liga.get("leagues") or []) if c in _valid_codes]
-        liga["favorite_team_id"] = (int(liga["favorite_team_id"]) if liga.get("favorite_team_id") else None)
-        liga["favorite_team_name"] = str(liga.get("favorite_team_name") or "").strip()
         attention = merged.setdefault("attention", {})
         attention["wake_word_enabled"] = bool(attention.get("wake_word_enabled", True))
         attention["wake_word"] = str(attention.get("wake_word") or "erika").strip() or "erika"
@@ -434,20 +394,9 @@ class IntegrationConfigService:
         printer2["mqtt_pass"]     = str(printer2.get("mqtt_pass") or "")
         printer2["entity_prefix"] = str(printer2.get("entity_prefix") or "anycubic_kobra_s1").strip()
         printer2.setdefault("entity_overrides", {})
-        pv = updated.setdefault("pv", {})
-        pv["enabled"] = bool(pv.get("enabled", False))
-        pv["provider"] = str(pv.get("provider") or "solarman").strip()
-        pv_sensors = pv.setdefault("sensors", {})
-        for _k in ("power", "daily", "temperature", "last_update", "grid", "battery_power", "daily_consumption", "daily_feed_in"):
-            pv_sensors[_k] = str(pv_sensors.get(_k) or "").strip()
-        pv_wf = pv.setdefault("widget_fields", {})
-        for _k, _def in (("power", True), ("house_consumption", True), ("grid", True), ("daily", True), ("battery", True), ("temperature", False)):
-            pv_wf[_k] = bool(pv_wf.get(_k, _def))
-        pv_tariffs = pv.setdefault("tariffs", {})
-        pv_tariffs["feed_in_ct"]   = self._sanitize_tariff_ct(pv_tariffs.get("feed_in_ct"))
-        pv_tariffs["grid_price_ct"] = self._sanitize_tariff_ct(pv_tariffs.get("grid_price_ct"))
-        pv_tariffs["base_price_eur_year"] = self._sanitize_tariff_eur_year(pv_tariffs.get("base_price_eur_year"))
-        pv_tariffs["extra_fees_eur_year"] = self._sanitize_tariff_eur_year(pv_tariffs.get("extra_fees_eur_year"))
+        # Module (app/modules/*) bereinigen ihren Abschnitt auch beim Speichern
+        from app.modules import normalize_config as _normalize_module_config
+        _normalize_module_config(updated)
         energy = updated.setdefault("energy", {})
         energy["enabled"] = bool(energy.get("enabled", False))
         energy["show_pv_savings"] = bool(energy.get("show_pv_savings", True))
