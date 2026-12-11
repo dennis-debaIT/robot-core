@@ -68,18 +68,41 @@ def get_liga_standings(code: str = Query(...)) -> dict[str, Any]:
     return LigaService(cfg["api_key"]).get_standings(code)
 
 
+_TEAMS_LAST_GOOD_S = 60 * 24 * 3600  # Kader der Ligen ändern sich nur zur Saison
+
+
+def _with_last_good_teams(teams: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Fehlt eine Liga (Quelle gerade nicht erreichbar, z. B. direkt nach einem
+    Neustart bei Netzstörung), die zuletzt gültige Vereinsliste nehmen —
+    sonst verschwinden 2./3. Liga aus der Auswahl. Erfolgreiche Ligen werden
+    gemerkt."""
+    from app.services import last_good
+    by_code: dict[str, list[dict[str, Any]]] = {}
+    for t in teams:
+        by_code.setdefault(str(t.get("league_code") or ""), []).append(t)
+    out = list(teams)
+    for code in sorted(_ALLOWED_CODES):
+        if by_code.get(code):
+            last_good.remember(f"liga_teams:{code}", by_code[code])
+        else:
+            old = last_good.recall(f"liga_teams:{code}", max_age_s=_TEAMS_LAST_GOOD_S)
+            if isinstance(old, list):
+                out.extend(old)
+    out.sort(key=lambda t: (t.get("league_code", ""), t.get("name", "")))
+    return out
+
+
 @router.get("/liga/teams")
 def get_liga_teams() -> dict[str, Any]:
     from app.services.openligadb_liga import get_teams as _oldb_get_teams
     cfg = _get_cfg()
     api_key = cfg.get("api_key")
     if api_key:
-        return {"teams": LigaService(api_key).get_teams(sorted(_ALLOWED_CODES))}
+        return {"teams": _with_last_good_teams(LigaService(api_key).get_teams(sorted(_ALLOWED_CODES)))}
     teams: list[dict[str, Any]] = []
     for code in sorted(_ALLOWED_CODES):
         teams.extend(_oldb_get_teams(code))
-    teams.sort(key=lambda t: (t.get("league_code", ""), t.get("name", "")))
-    return {"teams": teams}
+    return {"teams": _with_last_good_teams(teams)}
 
 
 @router.get("/liga/tm/profile")
