@@ -1,22 +1,14 @@
 from __future__ import annotations
 
-from datetime import date
 from typing import Any
 
 from fastapi import APIRouter
 
 from app.services.integration_config_service import IntegrationConfigService
-from app.services.waste_service import WasteService
+
+from .service import WasteService, format_waste_date
 
 router = APIRouter()
-
-_WEEKDAYS_DE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
-
-
-def format_waste_date(date_str: str) -> str:
-    """'2026-07-06' → 'Montag, 06.07.2026'"""
-    d = date.fromisoformat(date_str)
-    return f"{_WEEKDAYS_DE[d.weekday()]}, {d.strftime('%d.%m.%Y')}"
 
 
 @router.get("/ha/waste")

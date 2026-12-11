@@ -36,7 +36,7 @@ class IntegrationConfigService:
 
     def default_config(self) -> dict[str, Any]:
         news_feeds = NewsFeedService()
-        return {
+        cfg = {
             "lights": {"enabled": True, "selected_entities": []},
             "robots": {"enabled": True, "selected_entities": [], "state_mappings": {}, "vacuum_configs": {}},
             "news": {
@@ -156,20 +156,6 @@ class IntegrationConfigService:
                 },
                 "sensors": [],
             },
-            "waste": {
-                "enabled": False,
-                "calendar_entity": "calendar.abfallkalender",
-                "bins": [
-                    {"match": "gelb",  "label": "Gelbe Tonne", "color": "yellow"},
-                    {"match": "braun", "label": "Biotonne",    "color": "brown"},
-                    {"match": "grau",  "label": "Restmüll",    "color": "black"},
-                    {"match": "grün",  "label": "Grüne Tonne", "color": "green"},
-                ],
-                "push_notifications": {
-                    "enabled": True,
-                    "notify_time": "18:00",
-                },
-            },
             "chores": {
                 "enabled": False,
                 "overall_winner_enabled": True,
@@ -199,6 +185,9 @@ class IntegrationConfigService:
                 "version": 1,
             },
         }
+        # Module (app/modules/*) bringen ihre Standardwerte selbst mit
+        from app.modules import apply_config_defaults
+        return apply_config_defaults(cfg)
 
     def get_config(self) -> dict[str, Any]:
         self.ensure_runtime_state()
@@ -308,24 +297,9 @@ class IntegrationConfigService:
             current["energy"] = energy
             with get_connection() as conn:
                 write_state(conn, self.state_key, current)
-        waste = merged.setdefault("waste", {})
-        waste["enabled"] = bool(waste.get("enabled", False))
-        waste["calendar_entity"] = str(waste.get("calendar_entity") or "calendar.abfallkalender").strip()
-        _waste_colors = {"yellow", "brown", "black", "green", "blue"}
-        _bins = []
-        for _b in (waste.get("bins") or []):
-            if not isinstance(_b, dict):
-                continue
-            _match = str(_b.get("match") or "").strip()
-            _color = str(_b.get("color") or "").strip().lower()
-            if not _match or _color not in _waste_colors:
-                continue
-            _bins.append({
-                "match": _match,
-                "label": str(_b.get("label") or "").strip() or _match,
-                "color": _color,
-            })
-        waste["bins"] = _bins
+        # Module bereinigen ihren eigenen Abschnitt (z.B. app/modules/waste)
+        from app.modules import normalize_config as _normalize_module_config
+        _normalize_module_config(merged)
         chores = merged.setdefault("chores", {})
         chores["enabled"] = bool(chores.get("enabled", False))
         chores["overall_winner_enabled"] = bool(chores.get("overall_winner_enabled", True))

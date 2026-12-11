@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from app.api.deps import DISPLAY_CHORES_JS, DISPLAY_CSS, DISPLAY_INDEX, DISPLAY_LIGA_JS, DISPLAY_PLUS_JS, DISPLAY_SYNC_JS, FAVICON_PNG
 from app.database.db import get_connection, read_state
 from app.services.integration_config_service import IntegrationConfigService
+from app.services import last_good as _last_good
 from app.services.news_feed_service import NewsFeedService
 
 
@@ -165,13 +166,23 @@ def get_news() -> dict[str, Any]:
                 return datetime.min.replace(tzinfo=timezone.utc)
 
         combined.sort(key=lambda item: _pd(item["pub_date"]), reverse=True)
+        if not combined:
+            # Alle Feeds fehlgeschlagen (z.B. Internet weg): letzten Stand behalten
+            fallback = _news_cache["items"] or _last_good.recall("news", max_age_s=48 * 3600)
+            if fallback:
+                if not _news_cache["items"]:
+                    _news_cache["items"] = fallback
+                return _news_response(fallback, cached=True)
+        else:
+            _last_good.remember("news", combined)
         _news_cache["items"] = combined
         _news_cache["fetched_at"] = now
         _news_cache["source_ids"] = selected_source_ids
         return _news_response(combined, cached=False)
     except Exception as exc:
-        if _news_cache["items"]:
-            return _news_response(_news_cache["items"], cached=True)
+        fallback = _news_cache["items"] or _last_good.recall("news", max_age_s=48 * 3600)
+        if fallback:
+            return _news_response(fallback, cached=True)
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
@@ -244,10 +255,16 @@ def get_weather_display(location: str | None = None) -> dict[str, Any]:
     config = IntegrationConfigService().get_weather_config()
     if not config.get("enabled", True):
         return {"enabled": False}
+    key = "weather:" + (location or "").strip().lower()
     result = get_weather_display_data(config, location)
-    if not result:
-        return {"enabled": True, "error": "unavailable"}
-    return result
+    if result:
+        _last_good.remember(key, result)
+        return result
+    # Internet weg: letzten Stand (max. 24 h) mit Zeitstempel statt Fehler
+    stale = _last_good.recall(key, max_age_s=24 * 3600)
+    if stale:
+        return stale
+    return {"enabled": True, "error": "unavailable"}
 
 
 def _sync_has_feature() -> bool:
@@ -283,7 +300,6 @@ def get_display_state() -> dict[str, Any]:
         "cameras":  bool((config.get("cameras")  or {}).get("enabled", True)) and _has_entities("cameras"),
         "calendar": bool((config.get("calendar") or {}).get("enabled", True)),
         "pv":       bool((config.get("pv")       or {}).get("enabled", False)),
-        "waste":    bool((config.get("waste")    or {}).get("enabled", False)),
         "printer":  bool((config.get("printer")  or {}).get("enabled", False)),
         "energy":   bool((config.get("energy")   or {}).get("enabled", False)) and bool((config.get("energy") or {}).get("sensors")),
         "chores":      bool((config.get("chores")      or {}).get("enabled", False)),
@@ -292,6 +308,9 @@ def get_display_state() -> dict[str, Any]:
         "sync":        bool((config.get("sync")         or {}).get("enabled", False)) and _sync_has_feature(),
         "messages":    bool((config.get("messages")     or {}).get("enabled", False)) and _sync_has_feature(),
     }
+    # Module aus app/modules/* melden ihren Display-Schalter selbst
+    from app.modules import display_flags
+    modules.update(display_flags(config))
     cal_cfg = config.get("calendar") or {}
     calendar_config = {"open_trigger": cal_cfg.get("open_trigger", "both")}
     with get_connection() as conn:

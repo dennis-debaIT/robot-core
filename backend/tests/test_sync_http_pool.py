@@ -151,11 +151,13 @@ def test_failed_push_is_not_cached(monkeypatch=None):
 
 def test_homeassistant_provider_reuses_connection(monkeypatch=None):
     """Der HA-Provider nutzt denselben Keep-Alive-Pool (Display-Polling)."""
+    import os
+    import tempfile
+    # Immer eine Wegwerf-DB (im Container zeigt die Variable auf die echte DB)
+    prev_db = os.environ.get("ROBOT_CORE_DB_PATH")
+    os.environ["ROBOT_CORE_DB_PATH"] = os.path.join(tempfile.mkdtemp(), "t.db")
     server, base = _start_server()
     try:
-        import os
-        import tempfile
-        os.environ.setdefault("ROBOT_CORE_DB_PATH", os.path.join(tempfile.mkdtemp(), "t.db"))
         from app.database.db import init_db
         init_db()  # der Provider schreibt seinen Health-Status in die DB
         from app.search.providers.homeassistant import HomeAssistantProvider
@@ -171,10 +173,21 @@ def test_homeassistant_provider_reuses_connection(monkeypatch=None):
     finally:
         svc.close_pool()
         server.shutdown()
+        if prev_db is None:
+            os.environ.pop("ROBOT_CORE_DB_PATH", None)
+        else:
+            os.environ["ROBOT_CORE_DB_PATH"] = prev_db
 
 
 if __name__ == "__main__":
     # Ohne pytest ausführbar: python tests/test_sync_http_pool.py
+    # Wegwerf-DB erzwingen: Fehlversuche landen im Audit-Log, und im Container
+    # zeigt ROBOT_CORE_DB_PATH auf die echte Datenbank.
+    import os as _os
+    import tempfile as _tf
+    _os.environ["ROBOT_CORE_DB_PATH"] = _os.path.join(_tf.mkdtemp(), "t.db")
+    from app.database.db import init_db as _init_db
+    _init_db()
     import types
 
     class _MP:

@@ -7,6 +7,15 @@ Format: neueste Einträge oben.
 
 ## [Unreleased]
 
+### Neu
+- **Modul-System (`app/modules/`)**: Ein Funktionsmodul liegt jetzt in einem eigenen Ordner und beschreibt sich selbst (`MODULE = ModuleSpec(...)`): Router, Hintergrund-Loops, Standard-Konfiguration, Konfig-Bereinigung und Display-Schalter. Der Core findet Module beim Start automatisch (wie die Skills) — keine Einträge mehr in `main.py`, `content.py` oder `IntegrationConfigService` nötig. Ein Modul, das beim Laden scheitert, wird protokolliert und übersprungen, statt den Start zu verhindern.
+- **Abfall-Modul als Pilot umgezogen** nach `app/modules/waste/` (Router `/ha/waste`, Push-Loop am Vorabend, Standard-Tonnen, Konfig-Bereinigung, Display-Schalter). Verhalten unverändert. Display-/Admin-Oberfläche und der Sync-Upload folgen in späteren Schritten.
+- **Offline: letzter Stand statt „nicht verfügbar“**: Wetter (bis 24 h), Kraftstoffpreise (bis 6 h) und News (bis 48 h) liefern bei Internet-Ausfall den zuletzt erfolgreich geladenen Stand (`app/services/last_good.py`, in der DB — übersteht auch Neustarts). Das Display zeigt dann „⚠ Offline · Stand HH:MM Uhr“. Vorher verschwand das Wetter bei jedem Aussetzer, und News fielen nach einem Neustart ganz weg.
+
+### Tests
+- Neue Tests für Modul-System und Offline-Stand. Direkt ausgeführte Testdateien (`python tests/…`) nutzen jetzt immer eine Wegwerf-DB — im Container zeigt `ROBOT_CORE_DB_PATH` auf die echte Datenbank.
+- `test_openai_compatible_request_body` ist unabhängig von der gerade aktiven DB (schlug je nach Testreihenfolge fehl).
+
 ### Behoben
 - **Backend friert bei Internet-Aussetzern nicht mehr ein**: Die Hintergrund-Loops (Sync, Lichtbefehle, PV, Einkaufsliste, Roboter, Erinnerungen, Termine, Abfall, Benachrichtigungen, Fahrzeuge, Gedächtnis, Lizenz) riefen Netzwerk-/LLM-Funktionen direkt in der Event-Loop auf — jeder Timeout (bis 8 s) blockierte Display, Sprache und Timer. Die Arbeit läuft jetzt per `asyncio.to_thread`; der Thread-Pool ist auf 32 vergrößert.
 - **Home Assistant: Keep-Alive statt neuer Verbindung pro Abfrage** — der Verbindungspool liegt jetzt in `app/services/http_pool.py` und wird von Sync Server und HA-Provider gemeinsam genutzt (HA mit regulärer Zertifikatsprüfung). Auf erika: neue Verbindungen von ~437/min auf ~91/min.
