@@ -3769,6 +3769,11 @@
       sync:        modules?.sync        === true,
       messages:    modules?.messages    === true,
     };
+    // Neue Module (app/modules/*) melden ihren Schalter über display_enabled —
+    // ohne Eintrag oben landen sie trotzdem in _enabledModules.<id>.
+    for (const [id, on] of Object.entries(modules || {})) {
+      if (!(id in _enabledModules)) _enabledModules[id] = on === true;
+    }
     const calChanged = (_enabledModules.calendar !== false) !== prevCal;
     const pvChanged  = (_enabledModules.pv === true) !== prevPv;
     if ((calChanged || pvChanged) && currentMode === 'idle' && _navMode === 'home') {
