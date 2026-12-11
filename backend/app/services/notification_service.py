@@ -207,9 +207,14 @@ class NotificationService:
 
                 if fire:
                     if rule["use_llm"]:
+                        from app.services import narration
                         style_examples = self._sibling_style_examples(conn, label, rule_id)
-                        msg = self._llm_message(label, condition_type, condition_value, current_value, style_examples) \
-                            or custom_msg or self._auto_message(label, condition_type, condition_value, current_value)
+                        history_key = f"rule:{rule_id}"
+                        llm_msg = self._llm_message(label, condition_type, condition_value, current_value,
+                                                    style_examples, narration.recent(history_key, conn=conn))
+                        if llm_msg:
+                            narration.record(history_key, llm_msg, conn=conn)
+                        msg = llm_msg or custom_msg or self._auto_message(label, condition_type, condition_value, current_value)
                     else:
                         msg = custom_msg or self._auto_message(label, condition_type, condition_value, current_value)
                     notif_id = self._create_notification(conn, rule_id, msg, entity_id, title=label or "Erika")
@@ -280,7 +285,8 @@ class NotificationService:
         return [r["message"] for r in rows if r["message"]]
 
     @staticmethod
-    def _llm_message(label: str, condition_type: str, target: str, current: str, style_examples: list[str] | None = None) -> str | None:
+    def _llm_message(label: str, condition_type: str, target: str, current: str, style_examples: list[str] | None = None,
+                     recent_messages: list[str] | None = None) -> str | None:
         """Lässt das LLM eine natürliche Formulierung für ein ausgelöstes
         Ereignis bauen. Gibt bei jedem Fehler/leerer Antwort None zurück —
         der Aufrufer fällt dann auf die feste Vorlage zurück, es entsteht
@@ -321,10 +327,9 @@ class NotificationService:
                 "(max. 1 Satz, kein Markdown, keine Anführungszeichen, auf Deutsch). "
                 "Nicht eines der Beispiele wiederholen, sondern eine eigene, passende Formulierung finden."
             )
-            result = LLMRouter().generate(
-                {
-                    "messages": [
-                        {"role": "system", "content": (
+            from app.services import narration
+            return narration.generate(
+                (
                             "Du bist Erika, ein Haushaltsassistent mit trocken-humorvollem, leicht "
                             "süffisantem Tonfall — kein neutraler Systemton. Bei Fehlern oder Problemen "
                             "(feststecken, blockiert, Kabel verloren, hängengeblieben o.ä.) darf es ruhig "
@@ -349,15 +354,10 @@ class NotificationService:
                             "selbst widersprechen (z.B. nicht 'schleppt sich selbstbewusst'). Schreibe den "
                             "Gerätenamen exakt wie im Ereignis angegeben, inklusive Umlauten. "
                             "Antworte ausschließlich auf Deutsch, kurz und natürlich."
-                        )},
-                        {"role": "user", "content": prompt},
-                    ],
-                    "llm_max_tokens": 60,
-                },
-                timeout_seconds=8,
+                ),
+                prompt,
+                avoid=recent_messages,
             )
-            text = (result.get("reply") or "").strip()
-            return text or None
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="notification", message=f"LLM-Formulierung fehlgeschlagen ({label}): {type(exc).__name__}: {exc}")

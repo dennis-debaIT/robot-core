@@ -127,7 +127,7 @@ class ExternalLLMClient:
             body: dict[str, Any] = {
                 "model": self.model or "local-model",
                 "messages": payload["messages"],
-                "temperature": self.temperature,
+                "temperature": payload.get("temperature", self.temperature),
                 "max_completion_tokens": max_tokens,
                 "max_tokens": max_tokens,
             }

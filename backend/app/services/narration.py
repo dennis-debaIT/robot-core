@@ -1,0 +1,195 @@
+"""Gemeinsame LLM-Formulierung für Erikas proaktive Ansagen
+(Insights, Benachrichtigungsregeln, Termin-Erinnerungen).
+
+Warum es das gibt: Die Ansagen klangen trotz "nicht wiederholen"-Hinweis fast
+immer gleich (z.B. jede Spritmeldung "…über dem Wochentief, aber unter der
+Höchstmarke", Roboter-Meldungen im Wechsel zweier identischer Sätze). Gründe:
+niedrige Temperatur (~0.5), immer gleicher Prompt-Aufbau, nur 3 Negativ-
+beispiele und keine Kontrolle des Ergebnisses. Termin-Ansagen kannten zudem
+weder Uhrzeit noch Abstand zum Termin und haben daher Unsinn erfunden.
+
+generate() bringt deshalb mit:
+- etwas höhere Temperatur (0.7) nur für diese kurzen Ansagen (Chat bleibt unverändert);
+  0.8–0.95 war im Test zu viel (Kunstwörter wie 'Geschirrpfer')
+- einen zufällig gewählten Blickwinkel/Satzbau pro Ansage
+- Zeitkontext (Wochentag, Tageszeit, Uhrzeit), damit Aussagen passen
+- bis zu 5 frühere Formulierungen als Negativbeispiele
+- eine Ähnlichkeitsprüfung mit einem zweiten Versuch, falls das Ergebnis
+  einer früheren Ansage zu sehr gleicht
+
+Die Verlaufsspeicherung bleibt beim Aufrufer (recent()/record() bzw. eigene
+Verbindung), weil z.B. NotificationService.check_rules() bereits eine offene
+Schreib-Transaktion hält.
+"""
+from __future__ import annotations
+
+import random
+import re
+from datetime import datetime
+from difflib import SequenceMatcher
+from typing import Any
+
+HISTORY_PREFIX = "insight_recent_messages:"   # bestehender Schlüssel — Verlauf bleibt erhalten
+HISTORY_KEEP = 8
+AVOID_COUNT = 5
+SIMILARITY_LIMIT = 0.72
+
+# Blickwinkel/Satzbau — eines davon wird pro Ansage zufällig vorgegeben.
+ANGLES = [
+    "Beginne direkt mit der wichtigsten Information, ganz knapp.",
+    "Formuliere es als beiläufige Bemerkung, wie im Vorbeigehen gesagt.",
+    "Beginne mit einer kurzen, passenden Einleitung (z.B. 'Kurzer Hinweis:', 'Übrigens', 'Gut zu wissen:') — aber nicht immer dieselbe.",
+    "Formuliere es als freundliche Frage oder Anregung an die Familie.",
+    "Halte es trocken und nüchtern, mit höchstens einem Hauch Ironie.",
+    "Beziehe dich, wenn es natürlich passt, auf die Tageszeit oder den Wochentag.",
+    "Stelle die Folge für die Familie in den Vordergrund (was heißt das jetzt für uns?).",
+    "Nutze einen ungewöhnlichen, aber passenden Satzanfang — nicht mit dem Gerätenamen oder 'Mit …' beginnen.",
+    "Formuliere es als kurzen, praktischen Tipp.",
+    "Sag es locker und umgangssprachlich, wie ein Mitbewohner.",
+]
+
+_WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+
+
+def _daypart(hour: int) -> str:
+    if hour < 5:
+        return "Nacht"
+    if hour < 10:
+        return "Morgen"
+    if hour < 12:
+        return "Vormittag"
+    if hour < 14:
+        return "Mittag"
+    if hour < 18:
+        return "Nachmittag"
+    if hour < 22:
+        return "Abend"
+    return "später Abend"
+
+
+def time_context(now: datetime | None = None) -> str:
+    now = now or datetime.now().astimezone()
+    # Wochentag und Tageszeit getrennt nennen — "Freitag (Morgen)" hat das
+    # Modell sonst gern zu Kunstwörtern wie "Freitagnormorgen" verschmolzen.
+    return (f"Zeitpunkt: {_WEEKDAYS[now.weekday()]}, {now.strftime('%d.%m.')}, "
+            f"{now.strftime('%H:%M')} Uhr — Tageszeit: {_daypart(now.hour)}.")
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^a-zäöüß ]", "", re.sub(r"\d+([.,]\d+)?", "#", (text or "").lower())).strip()
+
+
+def too_similar(text: str, previous: list[str]) -> bool:
+    """Gleicht die Formulierung (Zahlen ignoriert) einer früheren zu sehr?"""
+    a = _norm(text)
+    if not a:
+        return False
+    head = a.split()[:3]
+    for p in previous:
+        b = _norm(p)
+        if not b:
+            continue
+        if len(head) == 3 and b.split()[:3] == head:
+            return True
+        # Wortähnlichkeit nur bei richtigen Sätzen — bei Kurztexten ist die Quote wenig aussagekräftig
+        if len(a.split()) >= 6 and SequenceMatcher(None, a, b).ratio() >= SIMILARITY_LIMIT:
+            return True
+    return False
+
+
+def recent(key: str, conn: Any = None, limit: int = AVOID_COUNT) -> list[str]:
+    from app.database.db import get_connection, read_state
+    if conn is None:
+        with get_connection() as c:
+            history = read_state(c, HISTORY_PREFIX + key, [])
+    else:
+        history = read_state(conn, HISTORY_PREFIX + key, [])
+    return list(history)[-limit:] if isinstance(history, list) else []
+
+
+def record(key: str, message: str, conn: Any = None, keep: int = HISTORY_KEEP) -> None:
+    if not message:
+        return
+    from app.database.db import get_connection, read_state, write_state
+
+    def _do(c: Any) -> None:
+        history = read_state(c, HISTORY_PREFIX + key, [])
+        history = list(history) if isinstance(history, list) else []
+        history.append(message)
+        write_state(c, HISTORY_PREFIX + key, history[-keep:])
+
+    if conn is None:
+        with get_connection() as c:
+            _do(c)
+    else:
+        _do(conn)
+
+
+def _clean(text: str) -> str:
+    text = (text or "").strip().strip('"„“”\'').strip()
+    return re.sub(r"\s+", " ", text)
+
+
+def generate(
+    system: str,
+    prompt: str,
+    avoid: list[str] | None = None,
+    temperature: float = 0.7,
+    max_tokens: int = 80,
+    timeout_seconds: int = 8,
+    with_time: bool = True,
+    angle: str | None = None,
+) -> str | None:
+    """Formuliert eine Ansage. None bei Fehler/leerer Antwort — der Aufrufer
+    fällt dann auf seinen festen Text zurück."""
+    from app.brain.llm_client import LLMRouter
+
+    avoid = [a for a in (avoid or []) if a][-AVOID_COUNT:]
+    angle = angle or random.choice(ANGLES)
+    parts = []
+    if with_time:
+        parts.append(time_context())
+    parts.append(prompt)
+    parts.append(f"Stil dieses Mal: {angle}")
+    parts.append(
+        "Regeln: korrektes, natürliches Deutsch mit echten Wörtern; Zahlen, Uhrzeiten und Minuten "
+        "exakt wie angegeben übernehmen; keine Ratschläge, Ursachen oder Handlungen erfinden, die "
+        "nicht aus den Angaben folgen."
+    )
+    if avoid:
+        parts.append(
+            "So wurde es zuletzt formuliert — weder diese Sätze noch ihren Aufbau oder Satzanfang "
+            "wiederverwenden, sondern hörbar anders klingen:\n" + "\n".join(f"- {a}" for a in avoid)
+        )
+    user = "\n\n".join(parts)
+
+    def _ask(extra: str = "") -> str:
+        result = LLMRouter().generate(
+            {
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user + extra},
+                ],
+                "llm_max_tokens": max_tokens,
+                "temperature": temperature,
+            },
+            timeout_seconds=timeout_seconds,
+        )
+        if result.get("used_fallback") or result.get("provider") == "mock":
+            return ""
+        return _clean(result.get("reply") or "")
+
+    try:
+        text = _ask()
+    except Exception:
+        return None
+    if text and avoid and too_similar(text, avoid):
+        try:
+            retry = _ask(
+                f"\n\nDein Entwurf war zu nah an einer früheren Ansage: {text}\n"
+                "Schreib es komplett anders — anderer Satzanfang, anderer Satzbau."
+            )
+        except Exception:
+            retry = ""
+        text = retry or text   # lieber eine ähnliche Ansage als gar keine
+    return text or None

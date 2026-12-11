@@ -212,7 +212,8 @@ def test_pv_surplus_avoids_repeating_previous_message(monkeypatch, temp_db):
 
     class TrackingRouter:
         def generate(self, payload, timeout_seconds=15):
-            captured_prompts.append(payload["messages"][0]["content"])
+            # Negativbeispiele stehen seit narration.py in der User-Nachricht
+            captured_prompts.append(payload["messages"][0]["content"] + "\n" + payload["messages"][1]["content"])
             return {"reply": next(replies)}
 
     monkeypatch.setattr("app.brain.llm_client.LLMRouter", TrackingRouter)

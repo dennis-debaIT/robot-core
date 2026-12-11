@@ -184,36 +184,35 @@ async def _reminder_watcher_loop() -> None:
         await asyncio.sleep(5)
 
 
-def _llm_appointment_message(summary: str, local_time: str) -> str | None:
-    """Wie NotificationService._llm_message — kleiner Prompt, LLM, bei Fehler
-    None (Aufrufer fällt dann auf einen festen Text zurück)."""
-    try:
-        from app.brain.llm_client import LLMRouter
-        prompt = (
-            f"Termin steht bevor: {summary} um {local_time} Uhr. "
-            "Formuliere eine kurze, natürliche Erinnerung für eine Familie "
-            "(max. 1 Satz, kein Markdown, keine Anführungszeichen, auf Deutsch)."
-        )
-        result = LLMRouter().generate(
-            {
-                "messages": [
-                    {"role": "system", "content": (
-                        "Du bist Erika, ein sozialer Haushaltsassistent mit trocken-humorvollem Tonfall, "
-                        "leichter Sarkasmus ist willkommen. Erfinde dabei keine Gegenstände, Werkzeuge, "
-                        "Körperteile oder biologischen Handlungen, die zu einem erwähnten Gerät nicht passen "
-                        "(z.B. hat ein Mähroboter Klingen, keine Gabel, und atmet nicht). "
-                        "Antworte ausschließlich auf Deutsch, kurz und natürlich."
-                    )},
-                    {"role": "user", "content": prompt},
-                ],
-                "llm_max_tokens": 60,
-            },
-            timeout_seconds=8,
-        )
-        text = (result.get("reply") or "").strip()
-        return text or None
-    except Exception:
-        return None
+def _llm_appointment_message(summary: str, local_time: str, minutes_until: float | None = None,
+                             location: str = "") -> str | None:
+    """Termin-Ansage per LLM (app.services.narration), bei Fehler None —
+    der Aufrufer fällt dann auf einen festen Text zurück. Das LLM bekommt
+    jetzt Uhrzeit und Abstand zum Termin: ohne das hat es z.B. um 6:30 zu
+    "Theater um 07:00" behauptet, man müsse eher schlafen gehen als aufstehen."""
+    from app.services import narration
+    when = ""
+    if minutes_until is not None:
+        m = max(0, int(round(minutes_until)))
+        when = "beginnt jetzt" if m <= 1 else f"beginnt in {m} Minuten"
+    where = f", Ort: {location}" if location else ""
+    prompt = (
+        f"Termin: {summary} um {local_time} Uhr ({when}{where}). "
+        "Formuliere eine kurze, natürliche Erinnerung für die Familie, dass der Termin gleich "
+        "ansteht (max. 1 Satz, kein Markdown, keine Anführungszeichen, auf Deutsch). Nenne den "
+        "Termin und wann er beginnt. Keine Vermutungen darüber, was die Familie gerade tut, ob "
+        "sie wach ist oder wie der Termin abläuft."
+    )
+    system = (
+        "Du bist Erika, ein sozialer Haushaltsassistent mit trocken-humorvollem Tonfall, "
+        "leichter Sarkasmus ist willkommen, solange die Erinnerung eindeutig und korrekt bleibt. "
+        "Erfinde keine Fakten, Orte, Personen oder Uhrzeiten, die nicht genannt wurden. "
+        "Antworte ausschließlich auf Deutsch, kurz und natürlich."
+    )
+    text = narration.generate(system, prompt, avoid=narration.recent("appointment"))
+    if text:
+        narration.record("appointment", text)
+    return text
 
 
 async def _appointment_announce_loop() -> None:
@@ -269,7 +268,8 @@ async def _appointment_announce_loop() -> None:
                         continue
 
                     local_time = start_dt.astimezone().strftime("%H:%M")
-                    text = _llm_appointment_message(summary, local_time) \
+                    text = _llm_appointment_message(summary, local_time, minutes_until,
+                                                    str(ev.get("location") or "").strip()) \
                         or f"Gleich steht ein Termin an: {summary} um {local_time} Uhr."
                     NotificationService().create_manual_notification(text, entity_id="calendar", title="📅 Termin-Erinnerung")
                     _audit.log_info(source="appointment_reminder", message=f"Termin-Erinnerung ausgelöst: {summary} um {local_time}")
