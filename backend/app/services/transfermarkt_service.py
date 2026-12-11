@@ -14,6 +14,7 @@ from __future__ import annotations
 import gzip
 import html.parser
 import json
+import os
 import pathlib
 import re
 import threading
@@ -22,7 +23,9 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-_TM_BASE = "http://transfermarkt-api:8000"
+# robot-core läuft im Host-Netz (docker-compose.yml) — transfermarkt-api ist auf
+# 127.0.0.1:18080 veröffentlicht. Alter Name als Rückfall für Setups ohne Neustart.
+_TM_BASE = os.getenv("TRANSFERMARKT_API_URL", "http://transfermarkt-api:8000")
 
 _SEARCH_TTL      = 7 * 86_400   # TM-IDs: 7 Tage
 _PLAYER_DISK_TTL = 30 * 86_400  # Spieler-Einzel-Profil: 30 Tage
