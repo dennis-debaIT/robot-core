@@ -16,6 +16,14 @@ from app.services import last_good  # noqa: E402
 
 def _reset() -> None:
     last_good._written.clear()
+    last_good._outages = None
+    last_good._never_good.clear()
+
+
+def _offline_log() -> list[tuple[str, str]]:
+    with get_connection() as conn:
+        rows = conn.execute("SELECT level, summary FROM audit_log WHERE action='offline' ORDER BY id").fetchall()
+    return [(r[0], r[1]) for r in rows]
 
 
 def test_recall_returns_data_marked_stale(temp_db):
@@ -73,3 +81,60 @@ if __name__ == "__main__":
                 failed += 1
                 print("FAIL", name, type(exc).__name__, exc)
     sys.exit(1 if failed else 0)
+
+
+# ── Ausfall-Protokoll ─────────────────────────────────────────
+
+def test_outage_logged_once_and_closed_with_duration(temp_db):
+    _reset()
+    last_good.remember("weather:", {"t": 1})
+    for _ in range(5):
+        last_good.mark_failed("weather:", "Wetter", "api.open-meteo.com", "Timeout")
+    log = _offline_log()
+    assert len(log) == 1
+    assert log[0][0] == "warning"
+    assert "Wetter" in log[0][1] and "api.open-meteo.com" in log[0][1] and "Timeout" in log[0][1]
+    assert "weather:" in last_good.open_outages()
+
+    # Beginn künstlich 75 Minuten zurück → Dauer im Abschluss-Eintrag
+    with get_connection() as conn:
+        entry = dict(last_good.open_outages()["weather:"])
+        entry["since"] = (datetime.now(timezone.utc) - timedelta(minutes=75)).isoformat(timespec="seconds")
+        write_state(conn, "outage:weather:", entry)
+    last_good._outages = None  # wie nach Neustart: aus DB laden
+
+    last_good.remember("weather:", {"t": 2})
+    log = _offline_log()
+    assert len(log) == 2
+    level, msg = log[1]
+    assert level == "info"
+    assert "Wieder online: Wetter" in msg and "api.open-meteo.com" in msg
+    assert "offline von" in msg and " bis " in msg and "Dauer 1 Std 15 Min" in msg
+    assert last_good.open_outages() == {}
+    with get_connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM system_state WHERE key LIKE 'outage:%'").fetchone()[0] == 0
+
+
+def test_no_outage_for_never_configured_source(temp_db):
+    _reset()
+    last_good.mark_failed("fuel", "Kraftstoffpreise", "Tankerkönig über Home Assistant")
+    last_good.mark_failed("fuel", "Kraftstoffpreise", "Tankerkönig über Home Assistant")
+    assert _offline_log() == []
+    assert last_good.open_outages() == {}
+
+
+def test_outage_survives_restart(temp_db):
+    _reset()
+    last_good.remember("news", [{"x": 1}])
+    last_good.mark_failed("news", "News", "www.tagesschau.de")
+    _reset()  # Prozess neu: Speicher leer, DB-Eintrag bleibt
+    assert "news" in last_good.open_outages()
+    last_good.mark_failed("news", "News", "www.tagesschau.de")
+    assert len(_offline_log()) == 1  # kein zweiter Beginn-Eintrag
+
+
+def test_duration_format():
+    assert last_good._fmt_duration(20) == "unter 1 Min"
+    assert last_good._fmt_duration(45 * 60) == "45 Min"
+    assert last_good._fmt_duration(3 * 3600) == "3 Std"
+    assert last_good._fmt_duration(26 * 3600 + 5 * 60) == "1 Tg 2 Std 5 Min"

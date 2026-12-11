@@ -25,6 +25,12 @@ _news_cache: dict[str, Any] = {"items": [], "fetched_at": 0.0, "source_ids": []}
 _NEWS_TTL = 60
 
 
+def _feed_hosts(feeds: list[dict[str, Any]]) -> str:
+    from urllib.parse import urlparse
+    hosts = sorted({urlparse(f.get("url", "")).hostname or "?" for f in feeds})
+    return ", ".join(hosts[:4]) + (f" (+{len(hosts) - 4})" if len(hosts) > 4 else "") if hosts else "News-Feeds"
+
+
 def _fetch_feed(feed: dict[str, Any]) -> list[dict[str, str]]:
     try:
         req = _req.Request(feed["url"], headers={"User-Agent": "Mozilla/5.0"})
@@ -168,6 +174,7 @@ def get_news() -> dict[str, Any]:
         combined.sort(key=lambda item: _pd(item["pub_date"]), reverse=True)
         if not combined:
             # Alle Feeds fehlgeschlagen (z.B. Internet weg): letzten Stand behalten
+            _last_good.mark_failed("news", "News", _feed_hosts(feeds))
             fallback = _news_cache["items"] or _last_good.recall("news", max_age_s=48 * 3600)
             if fallback:
                 if not _news_cache["items"]:
@@ -180,6 +187,7 @@ def get_news() -> dict[str, Any]:
         _news_cache["source_ids"] = selected_source_ids
         return _news_response(combined, cached=False)
     except Exception as exc:
+        _last_good.mark_failed("news", "News", "News-Feeds", f"{type(exc).__name__}: {exc}")
         fallback = _news_cache["items"] or _last_good.recall("news", max_age_s=48 * 3600)
         if fallback:
             return _news_response(fallback, cached=True)
@@ -261,6 +269,8 @@ def get_weather_display(location: str | None = None) -> dict[str, Any]:
         _last_good.remember(key, result)
         return result
     # Internet weg: letzten Stand (max. 24 h) mit Zeitstempel statt Fehler
+    _last_good.mark_failed(key, "Wetter" + (f" ({location.strip()})" if (location or "").strip() else ""),
+                           "api.open-meteo.com")
     stale = _last_good.recall(key, max_age_s=24 * 3600)
     if stale:
         return stale

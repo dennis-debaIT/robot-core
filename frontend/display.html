@@ -627,16 +627,21 @@
 
   // ── WEATHER WIDGET ────────────────────────────────────────
   // Backend liefert bei Internet-Ausfall den letzten Stand mit stale/as_of
-  // (app/services/last_good.py) — kenntlich machen statt "nicht verfügbar".
+  // (app/services/last_good.py). Angezeigt werden einfach die letzten Daten,
+  // darunter dezent, von wann sie sind — keine Warnung (Wunsch Nutzer). Wie
+  // lange etwas offline war, steht im Protokoll (Quelle "offline").
   function _staleNote(d) {
     if (!d?.stale) return '';
     const t = new Date(d.as_of || '');
-    const when = isNaN(t) ? '' : ' &middot; Stand ' + t.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr';
-    return `<div class="stale-note" style="font-size:0.66rem;color:var(--warning);letter-spacing:0.04em;margin:2px 0 6px;">&#9888; Offline${when}</div>`;
+    if (isNaN(t)) return '';
+    const hm = t.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    const sameDay = t.toDateString() === new Date().toDateString();
+    const day = sameDay ? '' : t.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ', ';
+    return `<div class="stale-note" style="font-size:0.66rem;color:var(--muted);letter-spacing:0.03em;margin:6px 0 2px;">Stand ${day}${hm} Uhr</div>`;
   }
   function renderWeather(w) {
     const html = _renderWeatherInner(w);
-    return html && w?.stale && !w._error ? _staleNote(w) + html : html;
+    return html && w?.stale && !w._error ? html + _staleNote(w) : html;
   }
   function _renderWeatherInner(w) {
     if (!w || w.enabled === false) return '';
@@ -747,7 +752,7 @@
 
   function renderFuelPrice(fuel) {
     const html = _renderFuelPriceInner(fuel);
-    return html && fuel?.stale ? _staleNote(fuel) + html : html;
+    return html && fuel?.stale ? html + _staleNote(fuel) : html;
   }
   function _renderFuelPriceInner(fuel) {
     const cards = fuel?.cards || [];
@@ -960,7 +965,7 @@
     if (w._error || !w.current) return '<div class="cal-placeholder">Wetterdaten nicht verf&uuml;gbar</div>';
     const c = w.current; const t = w.today;
     if (size === 1) {
-      return `${_staleNote(w)}<div style="padding:2px 0 0;">
+      return `<div style="padding:2px 0 0;">
         <div style="display:flex;align-items:center;gap:10px;">
           <div style="font-size:2rem;">${wmoIcon(c.weathercode)}</div>
           <div style="flex:1;">
@@ -972,7 +977,7 @@
             <div style="color:var(--accent);">&darr;&nbsp;${t.temp_min}&deg;C</div>
           </div>` : ''}
         </div>
-      </div>`;
+      </div>${_staleNote(w)}`;
     }
     return renderWeather(w);
   }
