@@ -139,3 +139,39 @@ def test_energy_migration_still_reads_pv_grid(temp_db):
     assert energy["enabled"] is True
     assert energy["sensors"][0]["entity_id"] == "sensor.netz"
     assert energy["tariffs"]["grid_price_ct"] == 31
+
+
+# ── Drucker, Turnier, Roboter im Modul-System ────────────────
+def test_printer_tournament_robots_are_modules():
+    ids = {m.id: m for m in modules.all_modules()}
+    assert {"printer", "tournament", "robots"} <= set(ids)
+    assert ids["robots"].loops
+    paths = {r.path for i in ("printer", "tournament", "robots") for rt in ids[i].routers for r in rt.routes}
+    assert any(p.startswith("/ha/printer") for p in paths)
+    assert any(p.startswith("/tournament") for p in paths)
+    assert any(p.startswith("/ha/robots") for p in paths)
+
+
+def test_printer_tournament_robots_defaults_and_normalize(temp_db):
+    from app.services.integration_config_service import IntegrationConfigService
+    svc = IntegrationConfigService()
+    cfg = svc.get_config()
+    assert cfg["printer"]["entity_prefix"] == "anycubic_kobra_s1" and cfg["printer"]["enabled"] is False
+    assert cfg["tournament"]["competition_code"] == "WC"
+    assert cfg["robots"] == {"enabled": True, "selected_entities": [], "state_mappings": {}, "vacuum_configs": {}}
+    svc.update_config({"printer": {"printer_ip": " 10.0.0.5 ", "entity_prefix": ""},
+                       "tournament": {"enabled": 1, "competition_code": "", "next_start_date": "kein-datum"},
+                       "robots": {"selected_entities": ["vacuum.a", "", "vacuum.a"]}})
+    cfg = svc.get_config()
+    assert cfg["printer"]["printer_ip"] == "10.0.0.5" and cfg["printer"]["entity_prefix"] == "anycubic_kobra_s1"
+    assert cfg["tournament"]["competition_code"] == "WC" and cfg["tournament"]["next_start_date"] == ""
+    assert "vacuum.a" in cfg["robots"]["selected_entities"] and "" not in cfg["robots"]["selected_entities"]
+
+
+def test_new_module_display_flags():
+    f = modules.display_flags
+    assert f({"printer": {"enabled": True}})["printer"] is True
+    assert f({"tournament": {"enabled": True, "api_key": ""}})["tournament"] is False
+    assert f({"tournament": {"enabled": True, "api_key": "k"}})["tournament"] is True
+    assert f({})["robots"] is False
+    assert f({"robots": {"selected_entities": ["vacuum.x"]}})["robots"] is True

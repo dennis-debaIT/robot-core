@@ -22,8 +22,6 @@ from app.api.routers import (
     ha_devices,
     ha_energy_costs,
     ha_lights,
-    ha_printer,
-    ha_robots,
     layout,
     license,
     local_admin,
@@ -38,7 +36,6 @@ from app.api.routers import (
     system,
     theme,
     timer,
-    tournament,
 )
 from app.core.settings import SettingsService
 from app.database.db import init_db
@@ -47,20 +44,6 @@ from app.modules import all_modules
 from app.services.integration_config_service import IntegrationConfigService
 from app.services.robot_service import RobotService
 from app.services.vehicle_service import VehicleService
-
-
-async def _robot_error_history_loop(interval_seconds: int = 15) -> None:
-    from app.audit.service import AuditService
-    _audit = AuditService()
-    service = RobotService()
-    while True:
-        try:
-            # Netzwerkzugriff auf die Roboter — im Thread, damit ein hängender
-            # Roboter (Timeout) nicht die ganze Event-Loop blockiert
-            await asyncio.to_thread(service.list_robots)
-        except Exception as exc:
-            _audit.log_warn(source="robot_error_history_loop", message=f"Roboter-Fehlerhistorie konnte nicht aktualisiert werden: {type(exc).__name__}: {exc}")
-        await asyncio.sleep(interval_seconds)
 
 
 async def _timer_watcher_loop() -> None:
@@ -636,7 +619,6 @@ async def lifespan(_: FastAPI) -> Any:
     core.device.ensure_state()
     robot_service = RobotService()
     robot_service.bootstrap_error_history()
-    history_task = asyncio.create_task(_robot_error_history_loop())
     vehicle_history_task = asyncio.create_task(_vehicle_location_history_loop())
     auto_update_task = asyncio.create_task(_auto_update_loop())
     timer_task = asyncio.create_task(_timer_watcher_loop())
@@ -660,7 +642,6 @@ async def lifespan(_: FastAPI) -> Any:
     try:
         yield
     finally:
-        history_task.cancel()
         vehicle_history_task.cancel()
         auto_update_task.cancel()
         timer_task.cancel()
@@ -677,8 +658,6 @@ async def lifespan(_: FastAPI) -> Any:
         light_cmd_poll_task.cancel()
         ha_lights_ws_task.cancel()
         warmup_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await history_task
         with suppress(asyncio.CancelledError):
             await vehicle_history_task
         with suppress(asyncio.CancelledError):
@@ -732,9 +711,7 @@ app.include_router(memory.router)
 app.include_router(content.router)
 app.include_router(ha_devices.router)
 app.include_router(ha_cameras.router)
-app.include_router(ha_robots.router)
 app.include_router(ha_lights.router)
-app.include_router(ha_printer.router)
 app.include_router(ha_energy_costs.router)
 # Router der Module (app/modules/*) — automatisch gefunden
 for _module in all_modules():
@@ -762,7 +739,6 @@ from app.api.routers import display_bundle
 app.include_router(display_bundle.router)
 app.include_router(features.router)
 app.include_router(license.router)
-app.include_router(tournament.router)
 from app.api.routers import stt
 app.include_router(stt.router)
 

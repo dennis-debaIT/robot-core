@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import date
 from typing import Any
 
 from app.database.db import get_connection, read_state, write_state
@@ -38,7 +37,6 @@ class IntegrationConfigService:
         news_feeds = NewsFeedService()
         cfg = {
             "lights": {"enabled": True, "selected_entities": []},
-            "robots": {"enabled": True, "selected_entities": [], "state_mappings": {}, "vacuum_configs": {}},
             "news": {
                 "enabled": False,
                 "lookback_hours": 6,
@@ -120,14 +118,6 @@ class IntegrationConfigService:
                 "severe_weather_enabled": False,
                 "severe_weather_entity_id": "",
             },
-            "printer": {
-                "enabled":        False,
-                "printer_ip":     "",
-                "mqtt_user":      "",
-                "mqtt_pass":      "",
-                "entity_prefix":  "anycubic_kobra_s1",
-                "entity_overrides": {},
-            },
             "energy": {
                 "enabled": False,
                 "show_pv_savings": True,
@@ -143,13 +133,6 @@ class IntegrationConfigService:
             "chores": {
                 "enabled": False,
                 "overall_winner_enabled": True,
-            },
-            "tournament": {
-                "enabled": False,
-                "api_key": "",
-                "competition_code": "WC",
-                "next_competition_code": "",
-                "next_start_date": "",
             },
             "messages": {
                 "enabled": False,
@@ -190,11 +173,6 @@ class IntegrationConfigService:
         lights_config = merged.setdefault("lights", {})
         lights_config["enabled"] = bool(lights_config.get("enabled", True))
         lights_config["selected_entities"] = self._sanitize_string_list(lights_config.get("selected_entities"))
-        robots_config = merged.setdefault("robots", {})
-        robots_config["enabled"] = bool(robots_config.get("enabled", True))
-        robots_config["selected_entities"] = self._sanitize_string_list(robots_config.get("selected_entities"))
-        robots_config["state_mappings"] = self._sanitize_robot_state_mappings(robots_config.get("state_mappings"))
-        robots_config["vacuum_configs"] = self._sanitize_vacuum_configs(robots_config.get("vacuum_configs"))
         fuel = merged.setdefault("fuel_prices", {})
         fuel["enabled"] = bool(fuel.get("enabled", True))
         fuel["fuel_types"] = self._sanitize_fuel_types(fuel.get("fuel_types"))
@@ -228,13 +206,6 @@ class IntegrationConfigService:
         calendar["selected_calendars"] = self._sanitize_string_list(calendar.get("selected_calendars"))
         calendar["colors"] = {k: str(v) for k, v in (calendar.get("colors") or {}).items()}
         calendar["open_trigger"] = calendar.get("open_trigger") if calendar.get("open_trigger") in ("nav", "widget", "both") else "both"
-        printer = merged.setdefault("printer", {})
-        printer["enabled"]       = bool(printer.get("enabled", False))
-        printer["printer_ip"]    = str(printer.get("printer_ip") or "").strip()
-        printer["mqtt_user"]     = str(printer.get("mqtt_user") or "").strip()
-        printer["mqtt_pass"]     = str(printer.get("mqtt_pass") or "")
-        printer["entity_prefix"] = str(printer.get("entity_prefix") or "anycubic_kobra_s1").strip()
-        printer.setdefault("entity_overrides", {})
         # Module (app/modules/*: waste, pv, liga, …) bereinigen ihren eigenen
         # Abschnitt — vor der Strom-Migration, die PV-Sensoren/-Tarife liest.
         from app.modules import normalize_config as _normalize_module_config
@@ -282,17 +253,6 @@ class IntegrationConfigService:
         sync_modules["pv"]         = bool(sync_modules.get("pv",         False))
         sync_modules["calendar"]   = bool(sync_modules.get("calendar",   False))
         sync_modules["lights"]     = bool(sync_modules.get("lights",     False))
-        tournament = merged.setdefault("tournament", {})
-        tournament["enabled"] = bool(tournament.get("enabled", False))
-        tournament["api_key"] = str(tournament.get("api_key") or "").strip()
-        tournament["competition_code"] = str(tournament.get("competition_code") or "WC").strip() or "WC"
-        tournament["next_competition_code"] = str(tournament.get("next_competition_code") or "").strip()
-        next_start = str(tournament.get("next_start_date") or "").strip()
-        try:
-            date.fromisoformat(next_start)
-        except ValueError:
-            next_start = ""
-        tournament["next_start_date"] = next_start
         attention = merged.setdefault("attention", {})
         attention["wake_word_enabled"] = bool(attention.get("wake_word_enabled", True))
         attention["wake_word"] = str(attention.get("wake_word") or "erika").strip() or "erika"
@@ -353,10 +313,6 @@ class IntegrationConfigService:
         lights_config = updated.setdefault("lights", {})
         lights_config["enabled"] = bool(lights_config.get("enabled", True))
         lights_config["selected_entities"] = self._sanitize_string_list(lights_config.get("selected_entities"))
-        robots_config = updated.setdefault("robots", {})
-        robots_config["enabled"] = bool(robots_config.get("enabled", True))
-        robots_config["selected_entities"] = self._sanitize_string_list(robots_config.get("selected_entities"))
-        robots_config["state_mappings"] = self._sanitize_robot_state_mappings(robots_config.get("state_mappings"))
         fuel = updated.setdefault("fuel_prices", {})
         fuel["enabled"] = bool(fuel.get("enabled", True))
         fuel["fuel_types"] = self._sanitize_fuel_types(fuel.get("fuel_types"))
@@ -387,13 +343,6 @@ class IntegrationConfigService:
         calendar["selected_calendars"] = self._sanitize_string_list(calendar.get("selected_calendars"))
         calendar["colors"] = {k: str(v) for k, v in (calendar.get("colors") or {}).items()}
         calendar["open_trigger"] = calendar.get("open_trigger") if calendar.get("open_trigger") in ("nav", "widget", "both") else "both"
-        printer2 = updated.setdefault("printer", {})
-        printer2["enabled"]       = bool(printer2.get("enabled", False))
-        printer2["printer_ip"]    = str(printer2.get("printer_ip") or "").strip()
-        printer2["mqtt_user"]     = str(printer2.get("mqtt_user") or "").strip()
-        printer2["mqtt_pass"]     = str(printer2.get("mqtt_pass") or "")
-        printer2["entity_prefix"] = str(printer2.get("entity_prefix") or "anycubic_kobra_s1").strip()
-        printer2.setdefault("entity_overrides", {})
         # Module (app/modules/*) bereinigen ihren Abschnitt auch beim Speichern
         from app.modules import normalize_config as _normalize_module_config
         _normalize_module_config(updated)
