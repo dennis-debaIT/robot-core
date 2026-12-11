@@ -818,6 +818,8 @@ app.include_router(reminders_router.router)
 app.include_router(notes_router.router)
 app.include_router(theme.router)
 app.include_router(layout.router)
+from app.api.routers import display_bundle
+app.include_router(display_bundle.router)
 app.include_router(features.router)
 app.include_router(license.router)
 app.include_router(tournament.router)
