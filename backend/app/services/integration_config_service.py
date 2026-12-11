@@ -4,13 +4,9 @@ from copy import deepcopy
 from typing import Any
 
 from app.database.db import get_connection, read_state, write_state
-from app.services.ev_service import EvService
-from app.services.fuel_service import FuelService
 from app.services.homeassistant_service import HomeAssistantService
 from app.services.homeassistant_runtime_config_service import HomeAssistantRuntimeConfigService
-from app.services.news_feed_service import NewsFeedService
 from app.services.robot_service import RobotService
-from app.services.vehicle_service import VehicleService
 
 
 class IntegrationConfigService:
@@ -42,23 +38,7 @@ class IntegrationConfigService:
                 write_state(conn, self.state_key, self.default_config())
 
     def default_config(self) -> dict[str, Any]:
-        news_feeds = NewsFeedService()
         cfg = {
-            "news": {
-                "enabled": False,
-                "lookback_hours": 6,
-                "selected_sources": [],
-                "default_collapsed": False,
-                "collapsed_count": 3,
-                "highlight_keywords": [],
-                "hide_keywords": [],
-            },
-            "fuel_prices": {
-                "enabled": True,
-                "fuel_types": ["diesel"],
-                "selected_station_id": "",
-                "selected_entities": [],
-            },
             "system": {
                 "home_assistant": HomeAssistantRuntimeConfigService.default_config(),
                 "site": {
@@ -84,12 +64,6 @@ class IntegrationConfigService:
             "ev": {
                 "enabled": True,
                 "vehicles": [],
-            },
-            "vehicles": {
-                "enabled": True,
-                "location_history_days": 14,
-                "poll_seconds": 30,
-                "items": [],
             },
             "attention": {
                 "wake_word_enabled": True,
@@ -117,18 +91,6 @@ class IntegrationConfigService:
                 "severe_weather_enabled": False,
                 "severe_weather_entity_id": "",
             },
-            "energy": {
-                "enabled": False,
-                "show_pv_savings": True,
-                "show_autarkie": True,
-                "tariffs": {
-                    "feed_in_ct":   0.0,
-                    "grid_price_ct": 0.0,
-                    "base_price_eur_year": 0.0,
-                    "extra_fees_eur_year": 0.0,
-                },
-                "sensors": [],
-            },
             "messages": {
                 "enabled": False,
                 "cross_tenant": {
@@ -153,41 +115,21 @@ class IntegrationConfigService:
         current_system_weather = (current.get("system") or {}).get("weather") if isinstance(current, dict) else None
         self._migrate_proactive_window(current)
         merged = self._merge_dicts(self.default_config(), current)
-        news = merged.setdefault("news", {})
-        if "item_count" in news and "lookback_hours" not in news:
-            news["lookback_hours"] = news.pop("item_count")
-        else:
-            news.pop("item_count", None)
-        news["lookback_hours"] = self._sanitize_news_lookback_hours(news.get("lookback_hours", 6))
-        news["selected_sources"] = self._sanitize_news_selected_sources(news.get("selected_sources"))
-        news["default_collapsed"] = bool(news.get("default_collapsed", False))
-        news["collapsed_count"] = self._sanitize_news_collapsed_count(news.get("collapsed_count", 3))
-        news["custom_feeds"] = self._sanitize_news_custom_feeds(news.get("custom_feeds"))
-        news["highlight_keywords"] = self._sanitize_string_list(news.get("highlight_keywords"))
-        news["hide_keywords"]      = self._sanitize_string_list(news.get("hide_keywords"))
-        fuel = merged.setdefault("fuel_prices", {})
-        fuel["enabled"] = bool(fuel.get("enabled", True))
-        fuel["fuel_types"] = self._sanitize_fuel_types(fuel.get("fuel_types"))
-        fuel["selected_station_id"] = str(fuel.get("selected_station_id") or "").strip()
-        fuel["selected_station_id"] = fuel["selected_station_id"] or self._default_fuel_station_id()
-        fuel["selected_entities"] = self._sanitize_string_list(fuel.get("selected_entities"))
-        fuel["fuel_assignments"] = self._sanitize_fuel_assignments(fuel.get("fuel_assignments"))
         system = merged.setdefault("system", {})
         system["home_assistant"] = HomeAssistantRuntimeConfigService.sanitize(system.get("home_assistant"))
         system["site"] = self._sanitize_site_config(system.get("site"))
         weather_source = current_weather or current_system_weather or merged.get("weather") or system.get("weather")
         merged["weather"] = self._sanitize_weather_config(weather_source)
         system.pop("weather", None)
+        # Alter E-Auto-Abschnitt "ev": einmalig nach vehicles.items übernehmen,
+        # solange dort noch nichts gespeichert ist (Fahrzeug-Modul bereinigt danach)
+        from app.modules.vehicles import sanitize_ev_vehicles
         ev = merged.setdefault("ev", {})
         ev["enabled"] = bool(ev.get("enabled", True))
-        ev["vehicles"] = self._sanitize_ev_vehicles(ev.get("vehicles"))
-        vehicles = merged.setdefault("vehicles", {})
-        vehicles["enabled"] = bool(vehicles.get("enabled", True))
-        vehicles["location_history_days"] = self._sanitize_vehicle_history_days(vehicles.get("location_history_days", 14))
-        vehicles["poll_seconds"] = self._sanitize_vehicle_poll_seconds(vehicles.get("poll_seconds", 30))
+        ev["vehicles"] = sanitize_ev_vehicles(ev.get("vehicles"))
         if not current_vehicle_items and ev["vehicles"]:
-            vehicles["items"] = [VehicleService.from_ev_vehicle(item) for item in ev["vehicles"]]
-        vehicles["items"] = self._sanitize_vehicles(vehicles.get("items"), ev["vehicles"])
+            from app.modules.vehicles.service import VehicleService
+            merged.setdefault("vehicles", {})["items"] = [VehicleService.from_ev_vehicle(item) for item in ev["vehicles"]]
         # Module (app/modules/*: waste, pv, liga, …) bereinigen ihren eigenen
         # Abschnitt — vor der Strom-Migration, die PV-Sensoren/-Tarife liest.
         from app.modules import normalize_config as _normalize_module_config
@@ -197,15 +139,6 @@ class IntegrationConfigService:
         pv_tariffs = _pv.get("tariffs") or {}
         energy = merged.setdefault("energy", {})
         energy_first_run = isinstance(current, dict) and "energy" not in current
-        energy["enabled"] = bool(energy.get("enabled", False))
-        energy["show_pv_savings"] = bool(energy.get("show_pv_savings", True))
-        energy["show_autarkie"] = bool(energy.get("show_autarkie", True))
-        energy_tariffs = energy.setdefault("tariffs", {})
-        energy_tariffs["feed_in_ct"]   = self._sanitize_tariff_ct(energy_tariffs.get("feed_in_ct"))
-        energy_tariffs["grid_price_ct"] = self._sanitize_tariff_ct(energy_tariffs.get("grid_price_ct"))
-        energy_tariffs["base_price_eur_year"] = self._sanitize_tariff_eur_year(energy_tariffs.get("base_price_eur_year"))
-        energy_tariffs["extra_fees_eur_year"] = self._sanitize_tariff_eur_year(energy_tariffs.get("extra_fees_eur_year"))
-        energy["sensors"] = self._sanitize_energy_sensors(energy.get("sensors"))
         if energy_first_run and pv_sensors.get("grid"):
             # Migration: bisherige PV-Netzbezug-Tarife/Sensor in den neuen
             # "Strom"-Bereich übernehmen (einmalig, solange "energy" noch
@@ -214,7 +147,8 @@ class IntegrationConfigService:
             # migrierten Strom-Werte nicht erneut überschreiben.
             energy["enabled"] = True
             energy["tariffs"] = dict(pv_tariffs)
-            energy["sensors"] = self._sanitize_energy_sensors([
+            from app.modules.energy import sanitize_energy_sensors
+            energy["sensors"] = sanitize_energy_sensors([
                 {"id": "gesamt", "label": "Gesamt-Netzbezug", "entity_id": pv_sensors["grid"], "role": "grid"},
             ])
             current["energy"] = energy
@@ -277,51 +211,19 @@ class IntegrationConfigService:
     def update_config(self, patch: dict[str, Any]) -> dict[str, Any]:
         current = self.get_config()
         updated = self._merge_dicts(current, patch)
-        news = updated.setdefault("news", {})
-        if "item_count" in news and "lookback_hours" not in news:
-            news["lookback_hours"] = news.pop("item_count")
-        else:
-            news.pop("item_count", None)
-        news["lookback_hours"] = self._sanitize_news_lookback_hours(news.get("lookback_hours", 6))
-        news["selected_sources"] = self._sanitize_news_selected_sources(news.get("selected_sources"))
-        news["default_collapsed"] = bool(news.get("default_collapsed", False))
-        news["collapsed_count"] = self._sanitize_news_collapsed_count(news.get("collapsed_count", 3))
-        news["custom_feeds"] = self._sanitize_news_custom_feeds(news.get("custom_feeds"))
-        news["highlight_keywords"] = self._sanitize_string_list(news.get("highlight_keywords"))
-        news["hide_keywords"]      = self._sanitize_string_list(news.get("hide_keywords"))
-        fuel = updated.setdefault("fuel_prices", {})
-        fuel["enabled"] = bool(fuel.get("enabled", True))
-        fuel["fuel_types"] = self._sanitize_fuel_types(fuel.get("fuel_types"))
-        fuel["selected_station_id"] = str(fuel.get("selected_station_id") or "").strip()
-        fuel["selected_entities"] = self._sanitize_string_list(fuel.get("selected_entities"))
-        fuel["fuel_assignments"] = self._sanitize_fuel_assignments(fuel.get("fuel_assignments"))
         system = updated.setdefault("system", {})
         system["home_assistant"] = HomeAssistantRuntimeConfigService.sanitize(system.get("home_assistant"))
         system["site"] = self._sanitize_site_config(system.get("site"))
         weather_source = updated.get("weather") or system.get("weather")
         updated["weather"] = self._sanitize_weather_config(weather_source)
         system.pop("weather", None)
+        from app.modules.vehicles import sanitize_ev_vehicles
         ev = updated.setdefault("ev", {})
         ev["enabled"] = bool(ev.get("enabled", True))
-        ev["vehicles"] = self._sanitize_ev_vehicles(ev.get("vehicles"))
-        vehicles = updated.setdefault("vehicles", {})
-        vehicles["enabled"] = bool(vehicles.get("enabled", True))
-        vehicles["location_history_days"] = self._sanitize_vehicle_history_days(vehicles.get("location_history_days", 14))
-        vehicles["poll_seconds"] = self._sanitize_vehicle_poll_seconds(vehicles.get("poll_seconds", 30))
-        vehicles["items"] = self._sanitize_vehicles(vehicles.get("items"), ev["vehicles"])
+        ev["vehicles"] = sanitize_ev_vehicles(ev.get("vehicles"))
         # Module (app/modules/*) bereinigen ihren Abschnitt auch beim Speichern
         from app.modules import normalize_config as _normalize_module_config
         _normalize_module_config(updated)
-        energy = updated.setdefault("energy", {})
-        energy["enabled"] = bool(energy.get("enabled", False))
-        energy["show_pv_savings"] = bool(energy.get("show_pv_savings", True))
-        energy["show_autarkie"] = bool(energy.get("show_autarkie", True))
-        energy_tariffs = energy.setdefault("tariffs", {})
-        energy_tariffs["feed_in_ct"]   = self._sanitize_tariff_ct(energy_tariffs.get("feed_in_ct"))
-        energy_tariffs["grid_price_ct"] = self._sanitize_tariff_ct(energy_tariffs.get("grid_price_ct"))
-        energy_tariffs["base_price_eur_year"] = self._sanitize_tariff_eur_year(energy_tariffs.get("base_price_eur_year"))
-        energy_tariffs["extra_fees_eur_year"] = self._sanitize_tariff_eur_year(energy_tariffs.get("extra_fees_eur_year"))
-        energy["sensors"] = self._sanitize_energy_sensors(energy.get("sensors"))
         sync_cfg2 = updated.setdefault("sync", {})
         sync_cfg2["enabled"] = bool(sync_cfg2.get("enabled", False))
         sync_modules2 = sync_cfg2.setdefault("modules", {})
@@ -391,32 +293,21 @@ class IntegrationConfigService:
         return updated
 
     def get_news_lookback_hours(self) -> int:
-        config = self.get_config()
-        news = config.get("news", {})
-        if "lookback_hours" in news:
-            return self._sanitize_news_lookback_hours(news.get("lookback_hours", 6))
-        return self._sanitize_news_lookback_hours(news.get("item_count", 6))
+        return int(self.get_config()["news"]["lookback_hours"])
 
     def get_news_selected_sources(self) -> list[str]:
-        config = self.get_config()
-        return self._sanitize_news_selected_sources(config.get("news", {}).get("selected_sources"))
+        return list(self.get_config()["news"]["selected_sources"])
 
     def get_news_custom_feeds(self) -> list[dict]:
-        return self._sanitize_news_custom_feeds(self.get_config().get("news", {}).get("custom_feeds"))
+        return list(self.get_config()["news"]["custom_feeds"])
 
     def get_news_keywords(self) -> dict[str, list[str]]:
-        news = self.get_config().get("news", {})
-        return {
-            "highlight": self._sanitize_string_list(news.get("highlight_keywords")),
-            "hide":      self._sanitize_string_list(news.get("hide_keywords")),
-        }
+        news = self.get_config()["news"]
+        return {"highlight": news["highlight_keywords"], "hide": news["hide_keywords"]}
 
     def get_news_display_settings(self) -> dict[str, Any]:
-        news = self.get_config().get("news", {})
-        return {
-            "default_collapsed": bool(news.get("default_collapsed", False)),
-            "collapsed_count": self._sanitize_news_collapsed_count(news.get("collapsed_count", 3)),
-        }
+        news = self.get_config()["news"]
+        return {"default_collapsed": news["default_collapsed"], "collapsed_count": news["collapsed_count"]}
 
     def get_site_location(self) -> str:
         config = self.get_config()
@@ -438,6 +329,10 @@ class IntegrationConfigService:
         return self._sanitize_weather_config(config.get("weather") or ((config.get("system") or {}).get("weather") or {}))
 
     def get_catalog(self) -> dict[str, Any]:
+        from app.modules.fuel.service import FuelService
+        from app.modules.news.feeds import NewsFeedService
+        from app.modules.vehicles.ev import EvService
+        from app.modules.vehicles.service import VehicleService
         lights = [
             {
                 "entity_id": item["entity_id"],
@@ -616,74 +511,6 @@ class IntegrationConfigService:
             "climate_button_entity": sorted(button_options, key=sort_key),
         }
 
-    def _default_fuel_station_id(self) -> str:
-        stations = FuelService(self.ha).station_catalog()
-        return str(stations[0]["id"]) if stations else ""
-
-    @staticmethod
-    def _sanitize_news_lookback_hours(value: Any) -> int:
-        try:
-            hours = int(value)
-        except (TypeError, ValueError):
-            hours = 6
-        return max(1, min(hours, 24))
-
-    @staticmethod
-    def _sanitize_news_collapsed_count(value: Any) -> int:
-        try:
-            count = int(value)
-        except (TypeError, ValueError):
-            count = 3
-        return max(1, min(count, 10))
-
-    @staticmethod
-    def _sanitize_news_selected_sources(value: Any) -> list[str]:
-        if not isinstance(value, list):
-            return []
-        allowed = {feed["id"] for feed in NewsFeedService().list_catalog()}
-        return [str(item) for item in value if str(item) in allowed or str(item).startswith("custom_")]
-
-    @staticmethod
-    def _sanitize_news_custom_feeds(value: Any) -> list[dict]:
-        if not isinstance(value, list):
-            return []
-        result = []
-        seen_urls: set[str] = set()
-        for item in value:
-            if not isinstance(item, dict):
-                continue
-            url = str(item.get("url") or "").strip()
-            label = str(item.get("label") or "").strip()
-            if not url or not label or url in seen_urls:
-                continue
-            seen_urls.add(url)
-            fmt = item.get("fmt", "rss")
-            if fmt not in ("rss", "atom"):
-                fmt = "rss"
-            result.append({"url": url, "label": label, "fmt": fmt, "icon_url": str(item.get("icon_url") or "").strip()})
-        return result
-
-    @staticmethod
-    def _sanitize_fuel_types(value: Any) -> list[str]:
-        allowed = {item["id"] for item in FuelService().type_options()}
-        if not isinstance(value, list):
-            return ["diesel"]
-        selected = [str(item) for item in value if str(item) in allowed]
-        return selected
-
-    @staticmethod
-    def _sanitize_fuel_assignments(value: Any) -> dict[str, str]:
-        allowed = {item["id"] for item in FuelService().type_options()}
-        if not isinstance(value, dict):
-            return {}
-        assignments: dict[str, str] = {}
-        for key, entity_id in value.items():
-            type_id = str(key)
-            entity = str(entity_id or "").strip()
-            if type_id in allowed and entity:
-                assignments[type_id] = entity
-        return assignments
-
     @staticmethod
     def _sanitize_string_list(value: Any) -> list[str]:
         if not isinstance(value, list):
@@ -814,61 +641,6 @@ class IntegrationConfigService:
         }
 
     @staticmethod
-    def _sanitize_ev_vehicles(value: Any) -> list[dict[str, Any]]:
-        if not isinstance(value, list):
-            return []
-
-        vehicles: list[dict[str, Any]] = []
-        for index, item in enumerate(value):
-            if not isinstance(item, dict):
-                continue
-            label = str(item.get("label") or f"E-Fahrzeug {index + 1}").strip()
-            vehicle_id = str(item.get("id") or label.lower().replace(" ", "_")).strip() or f"ev_{index + 1}"
-            vehicles.append(
-                {
-                    "id": vehicle_id,
-                    "label": label,
-                    "battery_entity": str(item.get("battery_entity") or "").strip(),
-                    "range_entity": str(item.get("range_entity") or "").strip(),
-                    "charging_entity": str(item.get("charging_entity") or "").strip(),
-                    "remaining_charge_time_entity": str(item.get("remaining_charge_time_entity") or "").strip(),
-                    "stop_charging_button_entity": str(item.get("stop_charging_button_entity") or "").strip(),
-                    "start_charging_button_entity": str(item.get("start_charging_button_entity") or "").strip(),
-                    "climate_button_entity": str(item.get("climate_button_entity") or "").strip(),
-                }
-            )
-        return vehicles
-
-    @staticmethod
-    def _sanitize_vehicles(value: Any, ev_vehicles: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-        if not isinstance(value, list):
-            if ev_vehicles:
-                return [VehicleService.from_ev_vehicle(item) for item in ev_vehicles]
-            return []
-        vehicles = [
-            VehicleService.sanitize_vehicle(item, index)
-            for index, item in enumerate(value)
-            if isinstance(item, dict)
-        ]
-        return vehicles
-
-    @staticmethod
-    def _sanitize_vehicle_history_days(value: Any) -> int:
-        try:
-            days = int(value)
-        except (TypeError, ValueError):
-            days = 14
-        return max(1, min(days, 14))
-
-    @staticmethod
-    def _sanitize_vehicle_poll_seconds(value: Any) -> int:
-        try:
-            seconds = int(value)
-        except (TypeError, ValueError):
-            seconds = 30
-        return max(10, min(seconds, 300))
-
-    @staticmethod
     def _sanitize_time_hhmm(value: Any, default: str) -> str:
         import re as _re
         s = str(value or "").strip()
@@ -900,68 +672,6 @@ class IntegrationConfigService:
             attention.setdefault("proactive_weekend_end", old_end)
         else:
             attention.pop("proactive_end", None)
-
-    @staticmethod
-    def _sanitize_tariff_ct(value: Any) -> float:
-        try:
-            ct = float(value)
-        except (TypeError, ValueError):
-            ct = 0.0
-        if ct != ct:  # NaN
-            ct = 0.0
-        return round(max(0.0, min(ct, 200.0)), 2)
-
-    @staticmethod
-    def _sanitize_tariff_eur_year(value: Any) -> float:
-        try:
-            eur = float(value)
-        except (TypeError, ValueError):
-            eur = 0.0
-        if eur != eur:  # NaN
-            eur = 0.0
-        return round(max(0.0, min(eur, 10000.0)), 2)
-
-    @staticmethod
-    def _sanitize_energy_sensors(value: Any) -> list[dict[str, str]]:
-        import re as _re
-        if not isinstance(value, list):
-            return []
-        sensors: list[dict[str, str]] = []
-        used_ids: set[str] = set()
-        grid_seen = False
-        for item in value[:12]:
-            if not isinstance(item, dict):
-                continue
-            entity_id = str(item.get("entity_id") or "").strip()
-            if not entity_id:
-                continue
-            label = str(item.get("label") or "").strip()[:40] or entity_id
-            role = str(item.get("role") or "device").strip().lower()
-            if role == "grid" and not grid_seen:
-                grid_seen = True
-            else:
-                role = "device"
-            slug = _re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-") or "sensor"
-            sensor_id = slug
-            suffix = 2
-            while sensor_id in used_ids:
-                sensor_id = f"{slug}-{suffix}"
-                suffix += 1
-            used_ids.add(sensor_id)
-            # Nur für "device"-Sensoren sinnvoll (z.B. Wallbox-Standby von
-            # echtem Laden trennen) — beim signierten Netzbezugs-Sensor muss
-            # jeder Wert mitgezählt werden, daher dort immer 0.
-            min_power_w = 0.0
-            if role == "device":
-                try:
-                    min_power_w = max(0.0, min(float(item.get("min_power_w") or 0), 50000.0))
-                except (TypeError, ValueError):
-                    min_power_w = 0.0
-            sensors.append({
-                "id": sensor_id, "label": label, "entity_id": entity_id, "role": role,
-                "min_power_w": min_power_w,
-            })
-        return sensors
 
     @staticmethod
     def _sanitize_config_version(value: Any) -> int:

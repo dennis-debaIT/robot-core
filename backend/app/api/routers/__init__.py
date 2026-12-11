@@ -1,7 +1,6 @@
 from . import (
     chat,
     content,
-    ha_devices,
     local_admin,
     memory,
     people,
@@ -13,7 +12,6 @@ from . import (
 __all__ = [
     "chat",
     "content",
-    "ha_devices",
     "local_admin",
     "memory",
     "people",

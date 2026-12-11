@@ -1,0 +1,28 @@
+"""Fahrzeug-Loop: Standorte und Ladevorgänge regelmäßig mitschreiben
+(Takt aus ``vehicles.poll_seconds``)."""
+from __future__ import annotations
+
+import asyncio
+
+
+async def vehicle_location_history_loop(interval_seconds: int = 30) -> None:
+    from app.audit.service import AuditService
+    _audit = AuditService()
+    from app.services.integration_config_service import IntegrationConfigService
+
+    from .service import VehicleService
+    config_service = IntegrationConfigService()
+    vehicle_service = VehicleService()
+    def _tick() -> int:
+        config = config_service.get_config()
+        vehicle_service.record_locations(config)
+        vehicle_service.record_charging(config)
+        return int((config.get("vehicles") or {}).get("poll_seconds", interval_seconds))
+
+    while True:
+        try:
+            # Fahrzeugdaten kommen über HA/Netz — im Thread
+            interval_seconds = await asyncio.to_thread(_tick)
+        except Exception as exc:
+            _audit.log_warn(source="vehicle_location_history_loop", message=f"Fahrzeug-Standort/Ladehistorie konnte nicht aktualisiert werden: {type(exc).__name__}: {exc}")
+        await asyncio.sleep(max(10, min(interval_seconds, 300)))

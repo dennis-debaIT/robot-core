@@ -209,7 +209,7 @@ def _module_pv(int_cfg: dict, ha: Any) -> str | None:
 
 
 def _module_vehicles(mod: dict, int_cfg: dict) -> str | None:
-    from app.services.vehicle_service import VehicleService
+    from app.modules.vehicles.service import VehicleService
     svc = VehicleService()
     data = svc.list_vehicles(int_cfg)
     vehicles = data.get("vehicles") or []

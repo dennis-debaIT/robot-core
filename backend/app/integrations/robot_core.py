@@ -2403,7 +2403,7 @@ class RobotCore:
         if not self._VEHICLE_QUERY_PATTERN.search(captured):
             return None
         try:
-            from app.services.vehicle_service import VehicleService
+            from app.modules.vehicles.service import VehicleService
             from app.services.integration_config_service import IntegrationConfigService
             svc = VehicleService()
             cfg = IntegrationConfigService().get_config()

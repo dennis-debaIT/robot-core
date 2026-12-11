@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import app.search.providers.homeassistant as ha_module
 from app.database.db import get_connection
-from app.services.vehicle_service import VehicleService, _DE_MONTHS_SHORT
+from app.modules.vehicles.service import VehicleService, _DE_MONTHS_SHORT
 
 
 def _insert_raw(vehicle_id, recorded_at_iso, battery_pct):

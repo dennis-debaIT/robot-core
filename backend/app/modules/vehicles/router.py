@@ -5,10 +5,10 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 
 from app.services import last_good
-from app.services.ev_service import EvService
-from app.services.fuel_service import FuelService
 from app.services.integration_config_service import IntegrationConfigService
-from app.services.vehicle_service import VehicleService
+
+from .ev import EvService
+from .service import VehicleService
 
 
 router = APIRouter()
@@ -20,23 +20,6 @@ def get_ev_status() -> dict[str, Any]:
     if not result:
         raise HTTPException(status_code=503, detail="EV-Daten nicht verfügbar")
     return result
-
-
-@router.get("/fuel")
-def get_fuel_prices() -> dict[str, Any]:
-    config = IntegrationConfigService().get_config()
-    result = FuelService().get_display_data(config)
-    if result:
-        last_good.remember("fuel", result)
-        return result
-    # HA/Tankerkönig liefert nichts (meist Internet weg): letzten Stand (max. 6 h)
-    enabled = bool((config.get("fuel_prices") or {}).get("enabled", True))
-    if enabled:
-        last_good.mark_failed("fuel", "Kraftstoffpreise", "Tankerkönig über Home Assistant")
-    stale = last_good.recall("fuel", max_age_s=6 * 3600) if enabled else None
-    if stale:
-        return stale
-    raise HTTPException(status_code=503, detail="Kraftstoffpreise nicht verfügbar")
 
 
 @router.get("/vehicles")
@@ -102,10 +85,3 @@ def get_vehicle_charging_history(vehicle_id: str, period: str = "7days") -> dict
 @router.post("/vehicles/location-history/poll")
 def poll_vehicle_location_history() -> dict[str, Any]:
     return VehicleService().record_locations(IntegrationConfigService().get_config())
-
-
-@router.get("/ha/doorbell")
-def get_doorbell_sensors() -> dict[str, Any]:
-    from app.search.providers.homeassistant import HomeAssistantProvider
-
-    return {"doorbells": HomeAssistantProvider().get_doorbell_sensors()}

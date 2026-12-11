@@ -142,7 +142,8 @@ def test_duration_format():
 
 def test_vehicle_falls_back_to_last_values_when_sensors_unavailable(temp_db):
     _reset()
-    from app.api.routers.ha_devices import _vehicle_with_last_good
+    import importlib
+    _vehicle_with_last_good = importlib.import_module("app.modules.vehicles.router")._vehicle_with_last_good
     live = {"id": "dacia_spring", "label": "Dacia", "battery": {"state": "36", "unit": "%"},
             "range": {"state": "51", "unit": "km"}}
     assert _vehicle_with_last_good(dict(live)) == live

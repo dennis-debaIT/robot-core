@@ -17,8 +17,6 @@ from app.api.routers import (
     content,
     features,
     reminders as reminders_router,
-    ha_devices,
-    ha_energy_costs,
     layout,
     license,
     local_admin,
@@ -40,7 +38,6 @@ from app.integrations.robot_core import RobotCore
 from app.modules import all_modules
 from app.services.integration_config_service import IntegrationConfigService
 from app.services.robot_service import RobotService
-from app.services.vehicle_service import VehicleService
 
 
 async def _timer_watcher_loop() -> None:
@@ -329,26 +326,6 @@ async def _memory_maintenance_loop() -> None:
         await asyncio.sleep(3600)
 
 
-async def _vehicle_location_history_loop(interval_seconds: int = 30) -> None:
-    from app.audit.service import AuditService
-    _audit = AuditService()
-    config_service = IntegrationConfigService()
-    vehicle_service = VehicleService()
-    def _tick() -> int:
-        config = config_service.get_config()
-        vehicle_service.record_locations(config)
-        vehicle_service.record_charging(config)
-        return int((config.get("vehicles") or {}).get("poll_seconds", interval_seconds))
-
-    while True:
-        try:
-            # Fahrzeugdaten kommen über HA/Netz — im Thread
-            interval_seconds = await asyncio.to_thread(_tick)
-        except Exception as exc:
-            _audit.log_warn(source="vehicle_location_history_loop", message=f"Fahrzeug-Standort/Ladehistorie konnte nicht aktualisiert werden: {type(exc).__name__}: {exc}")
-        await asyncio.sleep(max(10, min(interval_seconds, 300)))
-
-
 async def _sync_loop(interval_seconds: int = 60) -> None:
     """Synchronisiert alle 60 Sekunden mit dem erika-sync-server.
     Läuft still wenn keine Sync-Credentials verfügbar sind."""
@@ -519,7 +496,6 @@ async def lifespan(_: FastAPI) -> Any:
     core.device.ensure_state()
     robot_service = RobotService()
     robot_service.bootstrap_error_history()
-    vehicle_history_task = asyncio.create_task(_vehicle_location_history_loop())
     auto_update_task = asyncio.create_task(_auto_update_loop())
     timer_task = asyncio.create_task(_timer_watcher_loop())
     notification_task = asyncio.create_task(_notification_check_loop())
@@ -540,7 +516,6 @@ async def lifespan(_: FastAPI) -> Any:
     try:
         yield
     finally:
-        vehicle_history_task.cancel()
         auto_update_task.cancel()
         timer_task.cancel()
         notification_task.cancel()
@@ -554,8 +529,6 @@ async def lifespan(_: FastAPI) -> Any:
         misc_sync_task.cancel()
         shopping_fast_sync_task.cancel()
         warmup_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await vehicle_history_task
         with suppress(asyncio.CancelledError):
             await auto_update_task
         with suppress(asyncio.CancelledError):
@@ -605,8 +578,6 @@ app.include_router(system.router)
 app.include_router(chat.router)
 app.include_router(memory.router)
 app.include_router(content.router)
-app.include_router(ha_devices.router)
-app.include_router(ha_energy_costs.router)
 # Router der Module (app/modules/*) — automatisch gefunden
 for _module in all_modules():
     for _router in _module.routers:
@@ -638,12 +609,6 @@ app.include_router(stt.router)
 # ── Paid-Module (Erika Plus) — optional ──────────────────────
 # Diese Module fehlen im Community-Build. Ist die Datei nicht vorhanden,
 # werden die Endpunkte gar nicht registriert (404 statt 403).
-try:
-    from app.api.routers import ha_pv_stats
-    app.include_router(ha_pv_stats.router)
-except ImportError:
-    pass
-
 from app.api.routers import sync
 app.include_router(sync.router)
 

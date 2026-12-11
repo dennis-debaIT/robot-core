@@ -452,7 +452,7 @@ class InsightService:
         ladend noch eingesteckt). Nutzt dieselbe Lade-/Steckererkennung wie
         VehicleService.record_charging() — keine eigene Interpretation der
         markenabhängigen Rohzustände."""
-        from app.services.vehicle_service import VehicleService
+        from app.modules.vehicles.service import VehicleService
 
         vehicle_service = VehicleService(ha=self.ha)
         data = vehicle_service.list_vehicles(config)

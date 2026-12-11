@@ -25,11 +25,12 @@ COPY VERSION /app/VERSION
 # EDITION=community (Default) → nur Community; Paid-Dateien (falls vorhanden)
 #                               werden entfernt.
 # EDITION=plus → alle Module bleiben (Plus-Build via robot-core-plus/build-plus.sh).
-# main.py lädt Paid-Router via try/except ImportError → fehlt die Datei,
-# existiert der Endpunkt gar nicht (404). Hier neue Paid-Dateien ergänzen.
+# Module laden Plus-Teile via try/except ImportError → fehlt die Datei bzw.
+# der Modulordner, existiert der Endpunkt gar nicht (404). Hier neue
+# Paid-Dateien ergänzen.
 ARG EDITION=community
 RUN if [ "$EDITION" = "community" ]; then \
-        rm -f /app/app/api/routers/ha_pv_stats.py \
+        rm -f /app/app/modules/pv/stats.py \
               /app/app/skills/155_chores.py \
               /app/frontend/display-plus.js \
               /app/frontend/display-chores.js \
