@@ -96,10 +96,11 @@ class NotificationService:
             conn.execute("DELETE FROM notifications")
 
     def _create_notification(
-        self, conn: Any, rule_id: int | None, message: str, entity_id: str | None, title: str = "Erika"
+        self, conn: Any, rule_id: int | None, message: str, entity_id: str | None, title: str = "Erika",
+        quiet: bool = False,
     ) -> int:
         now = datetime.now(timezone.utc).isoformat()
-        silent = 0 if self._is_within_announce_window() else 1
+        silent = 1 if quiet or not self._is_within_announce_window() else 0
         cur = conn.execute(
             "INSERT INTO notifications(rule_id, message, entity_id, read, created_at, silent) VALUES (?,?,?,0,?,?)",
             (rule_id, message, entity_id, now, silent),
@@ -252,12 +253,13 @@ class NotificationService:
             pass
         return False
 
-    def create_manual_notification(self, message: str, entity_id: str | None = None, title: str = "Erika") -> int:
+    def create_manual_notification(self, message: str, entity_id: str | None = None, title: str = "Erika",
+                                   quiet: bool = False) -> int:
         """Für Benachrichtigungen ohne zugehörige Regel (z.B. proaktive
         Kalender-Erinnerungen, Insights) — nutzt dieselbe Zustellung
         (Glocke + TTS + Push) wie regelbasierte Benachrichtigungen."""
         with get_connection() as conn:
-            return self._create_notification(conn, None, message, entity_id, title=title)
+            return self._create_notification(conn, None, message, entity_id, title=title, quiet=quiet)
 
     def _entities_with_enabled_rules(self) -> set[str]:
         """Entity-IDs, für die bereits eine aktive Benachrichtigungsregel
