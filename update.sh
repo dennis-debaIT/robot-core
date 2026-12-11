@@ -104,9 +104,19 @@ echo "[update] Build startet (GIT_HASH=$GIT_HASH, EDITION=$EDITION)..."
 # timeout schützt vor unbegrenztem Haengen (z.B. Registry-Pull mit TLS-Handshake-Timeout —
 # schon selbst erlebt). 600s sind grosszuegig fuer einen echten Rebuild mit neuen
 # Abhaengigkeiten; ein reiner Cache-Hit (haeufigster Fall) dauert nur Sekunden.
-if ! timeout 600 docker compose up -d --build robot-core transfermarkt-api 2>&1 | tail -4; then
-    echo "[update] FEHLER: docker build/up fehlgeschlagen oder Timeout nach 600s — Update abgebrochen: $(date)"
+# robot-core zuerst und allein: der Transfermarkt-Dienst wird direkt aus einem
+# fremden GitHub-Repo gebaut — war GitHub nicht erreichbar (z.B. IPv4-Ausfall,
+# GitHub hat kein IPv6), brach vorher das GANZE Update samt robot-core ab.
+if ! timeout 600 docker compose up -d --build robot-core 2>&1 | tail -4; then
+    echo "[update] FEHLER: docker build/up (robot-core) fehlgeschlagen oder Timeout nach 600s — Update abgebrochen: $(date)"
     exit 1
+fi
+# Transfermarkt (nur Kaderdaten im Liga-Modul): Fehler blockieren das Update nicht.
+# Klappt der Neubau nicht, mit vorhandenem Image (neu) starten.
+if ! timeout 300 docker compose up -d --build transfermarkt-api 2>&1 | tail -4; then
+    echo "[update] WARNUNG: transfermarkt-api konnte nicht neu gebaut werden — starte mit vorhandenem Image: $(date)"
+    timeout 120 docker compose up -d --no-build transfermarkt-api 2>&1 | tail -2 \
+        || echo "[update] WARNUNG: transfermarkt-api läuft nicht (Kaderdaten im Liga-Modul fehlen) — Update geht trotzdem weiter"
 fi
 
 # Watcher neu starten falls nicht aktiv
