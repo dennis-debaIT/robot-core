@@ -107,6 +107,20 @@
     }
   }
 
+  function _dueLine(t) {
+    if (!t.due_state) return '';
+    let txt, col;
+    if (t.due_state === 'overdue') {
+      txt = t.days_overdue === 1 ? 'seit gestern fällig' : `seit ${t.days_overdue} Tagen fällig`;
+      col = 'var(--danger)';
+    } else if (t.due_state === 'today') {
+      txt = 'heute fällig'; col = 'var(--warning)';
+    } else {
+      txt = `fällig am ${t.due_date.slice(8, 10)}.${t.due_date.slice(5, 7)}.`; col = 'var(--muted)';
+    }
+    return `<div style="font-size:0.68rem;color:${col};margin-top:1px;">${txt}</div>`;
+  }
+
   function _renderTaskList() {
     if (!state.tasks.length) return '<div class="cal-placeholder">Keine Hausaufgaben angelegt.</div>';
     return state.tasks.map(t => {
@@ -119,6 +133,7 @@
           <span style="font-size:1.15rem;flex-shrink:0;">${escapeHTML(t.icon || '🧹')}</span>
           <div style="flex:1;min-width:0;">
             <div class="vehicle-list-name">${escapeHTML(t.name)}</div>
+            ${_dueLine(t)}
           </div>
           ${ptsDot}
         </div>`;

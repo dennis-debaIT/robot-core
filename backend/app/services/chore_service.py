@@ -17,6 +17,19 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from app.database.db import get_connection
 
 
+_UNSET = object()
+MAX_INTERVAL_DAYS = 365
+
+
+def clean_interval(value: Any) -> int | None:
+    """"alle N Tage" — None/0/Unsinn = ohne Fälligkeit."""
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return None
+    return n if 1 <= n <= MAX_INTERVAL_DAYS else None
+
+
 class ChoreService:
     @staticmethod
     def _local_tz():
@@ -44,6 +57,7 @@ class ChoreService:
             "name": row["name"],
             "icon": row["icon"],
             "points": row["points"] if row["points"] is not None else 1,
+            "interval_days": row["interval_days"] if "interval_days" in row.keys() else None,
             "sort_order": row["sort_order"],
             "active": bool(row["active"]),
         }
@@ -57,9 +71,11 @@ class ChoreService:
             rows = conn.execute(query).fetchall()
         return [self._task_row_to_dict(row) for row in rows]
 
-    def create_task(self, name: str, icon: str | None = None, points: int = 1) -> dict[str, Any]:
+    def create_task(self, name: str, icon: str | None = None, points: int = 1,
+                    interval_days: Any = None) -> dict[str, Any]:
         now = datetime.now(timezone.utc).isoformat()
         points = min(5, max(1, int(points)))
+        interval = clean_interval(interval_days)
         with get_connection() as conn:
             next_sort = conn.execute(
                 "SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM chore_tasks"
@@ -75,10 +91,10 @@ class ChoreService:
                 unique_name = f"{name} {counter}"
             cur = conn.execute(
                 """
-                INSERT INTO chore_tasks(name, icon, points, sort_order, active, created_at, updated_at)
-                VALUES (?, ?, ?, ?, 1, ?, ?)
+                INSERT INTO chore_tasks(name, icon, points, interval_days, sort_order, active, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 1, ?, ?)
                 """,
-                (unique_name, icon, points, next_sort, now, now),
+                (unique_name, icon, points, interval, next_sort, now, now),
             )
             row = conn.execute("SELECT * FROM chore_tasks WHERE id = ?", (cur.lastrowid,)).fetchone()
         return self._task_row_to_dict(row)
@@ -91,6 +107,7 @@ class ChoreService:
         points: int | None = None,
         sort_order: int | None = None,
         active: bool | None = None,
+        interval_days: Any = _UNSET,
     ) -> dict[str, Any] | None:
         now = datetime.now(timezone.utc).isoformat()
         with get_connection() as conn:
@@ -102,12 +119,50 @@ class ChoreService:
             new_points = min(5, max(1, int(points))) if points is not None else (row["points"] if row["points"] is not None else 1)
             new_sort = sort_order if sort_order is not None else row["sort_order"]
             new_active = int(active) if active is not None else row["active"]
+            new_interval = row["interval_days"] if interval_days is _UNSET else clean_interval(interval_days)
             conn.execute(
-                "UPDATE chore_tasks SET name=?, icon=?, points=?, sort_order=?, active=?, updated_at=? WHERE id=?",
-                (new_name, new_icon, new_points, new_sort, new_active, now, task_id),
+                "UPDATE chore_tasks SET name=?, icon=?, points=?, interval_days=?, sort_order=?, active=?, updated_at=? WHERE id=?",
+                (new_name, new_icon, new_points, new_interval, new_sort, new_active, now, task_id),
             )
             row = conn.execute("SELECT * FROM chore_tasks WHERE id = ?", (task_id,)).fetchone()
         return self._task_row_to_dict(row)
+
+    def tasks_with_due(self, now: datetime | None = None) -> list[dict[str, Any]]:
+        """Aktive Aufgaben plus Fälligkeit (nur für Aufgaben mit Intervall).
+
+        Fällig ist eine Aufgabe ``interval_days`` Kalendertage nach der letzten
+        Erledigung — egal durch wen. Nie erledigte Aufgaben mit Intervall
+        gelten als heute fällig. Felder: ``last_done_local`` (TT.MM.),
+        ``due_date`` (ISO), ``due_state`` ("ok" | "today" | "overdue" | None),
+        ``days_overdue``."""
+        tz = self._local_tz()
+        today = (now or datetime.now(timezone.utc)).astimezone(tz).date()
+        with get_connection() as conn:
+            last = {r["task_id"]: r["last"] for r in conn.execute(
+                "SELECT task_id, MAX(completed_at) AS last FROM chore_completions GROUP BY task_id").fetchall()}
+        out = []
+        for t in self.list_tasks():
+            t = dict(t, last_done_local=None, due_date=None, due_state=None, days_overdue=0)
+            raw = last.get(t["id"])
+            last_date = None
+            if raw:
+                dt = datetime.fromisoformat(raw)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                last_date = dt.astimezone(tz).date()
+                t["last_done_local"] = last_date.strftime("%d.%m.")
+            if t.get("interval_days"):
+                due = (last_date + timedelta(days=t["interval_days"])) if last_date else today
+                t["due_date"] = due.isoformat()
+                if due > today:
+                    t["due_state"] = "ok"
+                elif due == today:
+                    t["due_state"] = "today"
+                else:
+                    t["due_state"] = "overdue"
+                    t["days_overdue"] = (today - due).days
+            out.append(t)
+        return out
 
     def delete_task(self, task_id: int) -> bool:
         """Soft-Delete: deaktiviert die Aufgabe, behält historische Completions."""
@@ -213,9 +268,9 @@ class ChoreService:
             "leader": persons[0] if persons else None,
         }
 
-    def overall_weekly_stats(self) -> dict[str, Any]:
+    def overall_weekly_stats(self, now: datetime | None = None) -> dict[str, Any]:
         tz = self._local_tz()
-        now_local = datetime.now(tz)
+        now_local = (now or datetime.now(timezone.utc)).astimezone(tz)
         start_utc = self._period_start_utc("week", now_local)
         with get_connection() as conn:
             rows = conn.execute(

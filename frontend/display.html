@@ -276,7 +276,6 @@
 <audio id="tts-audio" preload="none" style="display:none"></audio>
 
 <!-- ── API HEALTH BAR ────────────────────────────────── -->
-<div id="api-health-bar" style="display:none;position:fixed;bottom:64px;left:0;right:0;z-index:90;background:rgba(255,171,0,0.10);border-top:1px solid rgba(255,171,0,0.25);color:var(--warning,#ffab00);font-size:10px;padding:3px 14px;text-align:center;pointer-events:none;"></div>
 
 <!-- ── EINGEHENDE NACHRICHT OVERLAY ─────────────────── -->
 <div id="msg-incoming-overlay" style="display:none;position:fixed;bottom:80px;left:50%;transform:translateX(-50%);z-index:8000;min-width:320px;max-width:520px;width:90%;background:rgba(18,18,28,0.97);border:1px solid rgba(99,179,237,0.35);border-radius:16px;padding:18px 20px 14px;box-shadow:0 8px 32px rgba(0,0,0,0.55);animation:msgSlideIn 0.3s ease;">
@@ -2810,28 +2809,6 @@
     if (banner) banner.style.display = offline ? 'flex' : 'none';
   }
 
-  function _applyApiHealth(health) {
-    const bar = document.getElementById('api-health-bar');
-    if (!bar || !health) return;
-    const LABELS = { ha: 'Home Assistant', weather: 'Wetter', football: 'Fußball' };
-    const THRESH = { ha: 120, weather: 300, football: 300 };
-    const msgs = [];
-    for (const [src, secs] of Object.entries(health)) {
-      if (secs == null) continue;
-      const threshold = THRESH[src] ?? 300;
-      if (secs < threshold) continue;
-      const label = LABELS[src] || src;
-      const dur = secs < 120 ? `${secs} s` : `${Math.round(secs / 60)} min`;
-      msgs.push(`${label} (${dur})`);
-    }
-    if (msgs.length) {
-      bar.textContent = `⚠  Keine Verbindung: ${msgs.join(' · ')}`;
-      bar.style.display = '';
-    } else {
-      bar.style.display = 'none';
-    }
-  }
-
   async function pollDisplayState(pre) {
     try {
       const state = pre || await fetch('/display/state', { cache: 'no-store' }).then(r => r.json());
@@ -2839,7 +2816,6 @@
       applyAppHash(state.app_hash);
       applyModuleVisibility(state.modules, state.calendar_config);
       applyConfigVersion(state.config_version);
-      _applyApiHealth(state.health);
       if (state.mode === 'notes') {
         if (!document.getElementById('notes-overlay')) toggleNotesOverlay();
       } else if (state.mode === 'shopping') {
