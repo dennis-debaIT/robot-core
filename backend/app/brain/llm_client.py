@@ -30,6 +30,29 @@ class MockLLMClient:
         yield result["reply"]
 
 
+def _llm_ok() -> None:
+    """Schließt einen offenen Sprachmodell-Ausfall im Ausfall-Protokoll."""
+    try:
+        from app.services import last_good
+        last_good.mark_ok("llm")
+    except Exception:
+        pass
+
+
+def _llm_failed(client: "ExternalLLMClient") -> None:
+    """Primär- und Fallback-Modell nicht erreichbar → Ausfall protokollieren
+    (Beginn/Ende/Dauer/Ziel wie bei Wetter & Co., app/services/last_good.py)."""
+    try:
+        from urllib.parse import urlparse
+        from app.services import last_good
+        if not client.is_configured():
+            return  # kein Sprachmodell eingerichtet → kein Ausfall
+        host = urlparse(client.api_url or "").hostname or (client.api_url or "?")
+        last_good.mark_failed("llm", f"Sprachmodell ({client.model or '?'})", host, require_history=False)
+    except Exception:
+        pass
+
+
 class RateLimitError(RuntimeError):
     """Wird ausgelöst wenn der LLM-Provider einen 429 zurückgibt."""
 
@@ -355,7 +378,9 @@ class LLMRouter:
         external = ExternalLLMClient()
         if external.is_configured():
             try:
-                return external.generate(payload, timeout_seconds=timeout_seconds)
+                result = external.generate(payload, timeout_seconds=timeout_seconds)
+                _llm_ok()
+                return result
             except RuntimeError as exc:
                 # RateLimitError ist eine RuntimeError-Unterklasse — ein
                 # einziger except-Zweig deckt damit 429 UND Timeouts/
@@ -368,6 +393,7 @@ class LLMRouter:
                     try:
                         result = ExternalLLMClient(model_override=fb).generate(payload, timeout_seconds=timeout_seconds)
                         self._log_issue(f"Fallback-Modell ({fb}) verwendet, primäres Modell war nicht erreichbar")
+                        _llm_ok()
                         return result
                     except RuntimeError as fb_exc:
                         self._log_issue(
@@ -375,6 +401,7 @@ class LLMRouter:
                             error=True,
                         )
         self._log_issue("Kein LLM erreichbar — Mock-Antwort wird verwendet", error=True)
+        _llm_failed(external)
         return self.mock.generate(payload)
 
     @staticmethod
@@ -397,6 +424,7 @@ class LLMRouter:
         if external.is_configured():
             try:
                 primed = self._prime(external.stream_generate(payload, timeout_seconds=timeout_seconds))
+                _llm_ok()
                 return "external", primed, False
             except StopIteration:
                 return "external", iter(()), False
@@ -408,6 +436,7 @@ class LLMRouter:
                     try:
                         primed = self._prime(fb_client.stream_generate(payload, timeout_seconds=timeout_seconds))
                         self._log_issue(f"Fallback-Modell ({fb}) verwendet, primäres Modell war nicht erreichbar")
+                        _llm_ok()
                         return "external_fallback", primed, False
                     except StopIteration:
                         self._log_issue(f"Fallback-Modell ({fb}) verwendet, primäres Modell war nicht erreichbar")
@@ -418,4 +447,5 @@ class LLMRouter:
                             error=True,
                         )
         self._log_issue("Kein LLM erreichbar — Mock-Antwort wird verwendet", error=True)
+        _llm_failed(external)
         return "mock", self.mock.stream_generate(payload), True

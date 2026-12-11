@@ -2411,6 +2411,14 @@
             </div>
             <div id="audit-cleanup-result" style="font-size:0.78rem;margin-top:6px;"></div>
           </section>
+          <section class="module-card" style="padding:12px 16px;">
+            <div style="font-size:0.8rem;font-weight:700;margin-bottom:6px;">Ausfälle der letzten 30 Tage</div>
+            <div style="font-size:0.72rem;color:var(--muted);margin-bottom:8px;line-height:1.5;">
+              Zeiten, in denen Wetter, Kraftstoff, News, Fahrzeug oder Sprachmodell nicht erreichbar waren.
+              Das Display zeigt währenddessen den letzten Stand.
+            </div>
+            <div id="audit-outages" style="font-size:0.78rem;color:var(--muted);">Wird geladen…</div>
+          </section>
           <section class="module-card" style="padding:12px 16px 0;">
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
               <select id="audit-filter-level" onchange="loadAuditLog()"
@@ -6517,7 +6525,39 @@
       if (![...el.options].some(o => o.value === v)) el.add(new Option(_fmtInt(value), v));
       el.value = v;
     }
+    function _fmtOutageDuration(sec) {
+      if (sec == null) return '—';
+      const m = Math.round(sec / 60);
+      if (m < 1) return '< 1 Min';
+      const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+      return [d ? d + ' Tg' : '', h ? h + ' Std' : '', (mm || (!d && !h)) ? mm + ' Min' : ''].filter(Boolean).join(' ');
+    }
+    async function loadOutages() {
+      const el = document.getElementById('audit-outages');
+      if (!el) return;
+      try {
+        const r = await fetch('/audit-log/outages?days=30').then(x => x.json());
+        const rows = [...(r.open || []), ...(r.closed || [])];
+        if (!rows.length) { el.textContent = 'Keine Ausfälle — alles erreichbar.'; return; }
+        const fmt = iso => iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+        const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const th = 'text-align:left;padding:4px 8px;font-weight:700;border-bottom:1px solid var(--line);';
+        const td = 'padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top;';
+        el.innerHTML = `<div style="margin-bottom:6px;color:var(--ink);">${r.count} beendete Ausfälle, zusammen ${_fmtOutageDuration(r.total_seconds)}${r.open?.length ? ` · <span style="color:var(--danger);">${r.open.length} gerade offline</span>` : ''}</div>
+          <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:0.76rem;color:var(--ink);">
+            <tr><th style="${th}">Modul</th><th style="${th}">Ziel</th><th style="${th}">Beginn</th><th style="${th}">Ende</th><th style="${th}">Dauer</th></tr>
+            ${rows.slice(0, 100).map(o => `<tr title="${esc(o.error)}">
+              <td style="${td}">${esc(o.module)}</td><td style="${td}">${esc(o.target)}</td>
+              <td style="${td}">${fmt(o.since)}</td>
+              <td style="${td}">${o.until ? fmt(o.until) : '<span style="color:var(--danger);font-weight:700;">läuft noch</span>'}</td>
+              <td style="${td}">${_fmtOutageDuration(o.seconds)}</td></tr>`).join('')}
+          </table></div>`;
+      } catch {
+        el.textContent = 'Ausfälle nicht abrufbar.';
+      }
+    }
     async function loadAuditStats() {
+      loadOutages();
       const el = document.getElementById('audit-stats');
       if (!el) return;
       try {

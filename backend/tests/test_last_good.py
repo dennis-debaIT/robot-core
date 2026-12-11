@@ -156,3 +156,48 @@ def test_vehicle_falls_back_to_last_values_when_sensors_unavailable(temp_db):
 
     _vehicle_with_last_good(dict(live))  # wieder da
     assert "Wieder online: Fahrzeug Dacia" in _offline_log()[-1][1]
+
+
+def test_outage_report_lists_open_and_closed(temp_db):
+    _reset()
+    last_good.remember("weather:", {"t": 1})
+    last_good.mark_failed("weather:", "Wetter", "api.open-meteo.com")
+    last_good.remember("weather:", {"t": 2})           # beendet
+    last_good.mark_failed("llm", "Sprachmodell (m)", "api.groq.com", require_history=False)  # offen
+    rep = last_good.outage_report()
+    assert rep["count"] == 1 and rep["closed"][0]["module"] == "Wetter"
+    assert rep["closed"][0]["seconds"] >= 0 and rep["closed"][0]["until"]
+    assert [o["module"] for o in rep["open"]] == ["Sprachmodell (m)"]
+    assert rep["open"][0]["until"] is None
+
+
+def test_llm_router_records_outage_and_recovery(temp_db, monkeypatch):
+    _reset()
+    from app.brain import llm_client
+    monkeypatch.setattr(llm_client.ExternalLLMClient, "_load_db_config",
+                        staticmethod(lambda: {"api_url": "https://api.example.test/v1/chat", "model": "m1"}))
+    monkeypatch.setattr(llm_client.LLMRouter, "_fallback_model", staticmethod(lambda: None), raising=False)
+    monkeypatch.setattr(llm_client.MockLLMClient, "generate", lambda self, payload: {"reply": "mock", "provider": "mock"})
+
+    def boom(self, payload, timeout_seconds=15):
+        raise RuntimeError("Network is unreachable")
+    monkeypatch.setattr(llm_client.ExternalLLMClient, "generate", boom)
+    llm_client.LLMRouter().generate({"message": "hi", "messages": []})
+    assert "llm" in last_good.open_outages()
+    assert "Sprachmodell (m1)" in _offline_log()[-1][1] and "api.example.test" in _offline_log()[-1][1]
+
+    monkeypatch.setattr(llm_client.ExternalLLMClient, "generate",
+                        lambda self, payload, timeout_seconds=15: {"reply": "ok", "provider": "external"})
+    llm_client.LLMRouter().generate({"messages": []})
+    assert last_good.open_outages() == {}
+    assert "Wieder online: Sprachmodell (m1)" in _offline_log()[-1][1]
+
+
+def test_llm_not_configured_is_no_outage(temp_db, monkeypatch):
+    _reset()
+    from app.brain import llm_client
+    monkeypatch.setattr(llm_client.ExternalLLMClient, "_load_db_config", staticmethod(lambda: {}))
+    monkeypatch.delenv("LLM_API_URL", raising=False)
+    monkeypatch.setattr(llm_client.MockLLMClient, "generate", lambda self, payload: {"reply": "mock", "provider": "mock"})
+    llm_client.LLMRouter().generate({"message": "hi", "messages": []})
+    assert last_good.open_outages() == {}

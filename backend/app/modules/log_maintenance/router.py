@@ -39,3 +39,11 @@ async def run_audit_cleanup(payload: CleanupRequest | None = None) -> dict[str, 
         delete_all = bool(payload and payload.delete_all)
         result = await asyncio.to_thread(service.cleanup, delete_all=delete_all)
     return {"ok": True, **result}
+
+
+@router.get("/audit-log/outages")
+async def audit_outages(days: int = 30) -> dict[str, Any]:
+    """Internet-/Dienst-Ausfälle (Wetter, Kraftstoff, News, Fahrzeug,
+    Sprachmodell) der letzten Tage — offene und beendete."""
+    from app.services import last_good
+    return await asyncio.to_thread(last_good.outage_report, max(1, min(int(days), 30)))
