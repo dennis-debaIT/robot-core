@@ -1847,6 +1847,13 @@
     .widget-slot > *:first-child {
       margin-top: 0 !important;
     }
+    /* Kraftstoff/Fahrzeug bringen eine eigene Trennlinie oben mit (für die
+       Anzeige unter dem Wetter). Steht so ein Block ganz oben in einer Kachel,
+       zieht die Kachel schon die Linie — sonst doppelte Trennlinien. */
+    .widget-slot > .slot-sep:first-child {
+      border-top: none !important;
+      padding-top: 0 !important;
+    }
 
     .home-left-stack {
       display: flex;
