@@ -2039,6 +2039,42 @@
 
 /* ── Liga-Modul ─────────────────────────────────────────────── */
 .liga-overlay { position: absolute; top: 0; left: 0; right: 0; z-index: 30; pointer-events: none; }
+/* Live-Anzeige ersetzt das Gesicht (gleiches Prinzip wie #tournament-overlay):
+   im Layout-Fluss, feste Größe, scrollbar, deckend — nicht mehr frei schwebend. */
+#liga-overlay.live {
+  position: relative; top: auto; left: auto; right: auto; z-index: 1;
+  pointer-events: auto; flex-shrink: 0;
+  width: 580px; max-width: calc(100% - 24px); height: auto; max-height: 440px;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  box-sizing: border-box; padding: 4px 6px 8px;
+}
+.center-panel.news-mode #liga-overlay.live { max-height: 300px; }
+body:not(.liga-yield) #liga-overlay.live ~ .face-wrap,
+body:not(.liga-yield) #liga-overlay.live ~ #speech-text { display: none; }
+body.liga-yield #liga-overlay.live { display: none; }
+.lgo-live { display: flex; flex-direction: column; gap: 10px; }
+.lgo-head { display: flex; align-items: center; gap: 7px; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.14em; color: #e33; }
+.lgo-dot { width: 8px; height: 8px; border-radius: 50%; background: #e33; animation: lgo-pulse 1.6s ease-in-out infinite; }
+@keyframes lgo-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+.lgo-featured { border-radius: 14px; padding: 12px 16px; background: rgba(255,50,50,0.07); border: 1px solid rgba(255,50,50,0.22); }
+.lgo-featured.lgo-fav { background: rgba(0,200,255,0.08); border-color: rgba(0,200,255,0.3); }
+.lgo-featured-meta { font-size: 0.66rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; text-align: center; margin-bottom: 6px; }
+.lgo-min { color: #e33; font-weight: 800; }
+.lgo-featured-match { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 14px; }
+.lgo-team { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 1.15rem; font-weight: 800; color: var(--fg); }
+.lgo-team > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lgo-home { justify-content: flex-end; text-align: right; }
+.lgo-away { justify-content: flex-start; }
+.lgo-crest { width: 30px; height: 30px; object-fit: contain; flex-shrink: 0; }
+.lgo-score { font-size: 2.2rem; font-weight: 900; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lgo-colon { margin: 0 4px; opacity: 0.6; }
+.lgo-featured .liga-events { justify-content: center; max-height: 64px; overflow: hidden; }
+.lgo-section { display: flex; flex-direction: column; gap: 5px; }
+.lgo-section-title { font-size: 0.6rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.12em; font-weight: 800; }
+/* auto-fill statt fester Spaltenzahl: nie breiter als das Panel */
+.lgo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 5px; }
+.lgo-grid .liga-card-compact { margin: 0; padding: 5px 8px; font-size: 0.76rem; }
+.lgo-grid .lcc-crest { width: 14px; height: 14px; }
 .liga-overlay-next { display: flex; flex-direction: column; align-items: center; padding: 8px 16px; gap: 2px; }
 .liga-overlay-league { font-size: 0.6rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
 .liga-overlay-teams  { font-size: 0.95rem; font-weight: 700; color: var(--fg); }

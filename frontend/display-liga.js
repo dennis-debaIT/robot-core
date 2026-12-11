@@ -1146,6 +1146,8 @@
     const fp = JSON.stringify(data?.leagues || null) + '|' + (tournamentActive ? 'T' : '') + '|' + Math.floor(Date.now() / 60000);
     if (fp === _lastOverlayFp) return;
     _lastOverlayFp = fp;
+    _watchYield();
+    overlay.classList.remove('live');
     if (!data?.leagues?.length) { overlay.innerHTML = ''; return; }
 
     const allLive = data.leagues.flatMap(l => (l.live || []).map(m => ({ ...m, _league: l })));
@@ -1178,37 +1180,62 @@
       return;
     }
 
+    // Live: Die Anzeige ersetzt das Gesicht (wie das Turnier-Overlay) statt
+    // frei darüber zu schweben — vorher lagen Karten halbtransparent über dem
+    // Gesicht und die dritte Spalte lief rechts aus dem Bild.
+    overlay.classList.add('live');
+    _syncYield();
     allLive.sort((a, b) => (_isFav(b) ? 1 : 0) - (_isFav(a) ? 1 : 0));
-    const cols = allLive.length === 1 ? 1 : allLive.length <= 3 ? 2 : 3;
+    const favLive = allLive.find(m => _isFav(m));
+    const featured = allLive.length === 1 ? allLive[0] : favLive;
 
-    if (allLive.length === 1) {
-      const m = allLive[0];
-      const ft = (m.score || {}).fullTime || {};
-      overlay.innerHTML = `<div class="liga-overlay-single">
-        <div class="liga-overlay-league-name">${_esc(m._league?.name || '')}</div>
-        <div class="liga-live-badge">&#128308; LIVE ${_liveMinute(m.utcDate)}</div>
-        <div class="liga-big-match">
-          <span class="liga-big-team">${_esc(m.homeTeam?.shortName || '?')}</span>
-          <span class="liga-big-score">${ft.home ?? '–'}${_suffix(m.score)} : ${ft.away ?? '–'}</span>
-          <span class="liga-big-team">${_esc(m.awayTeam?.shortName || '?')}</span>
-        </div>
-        ${_renderMatchEvents(m.goals, m.bookings)}
-      </div>`;
-    } else {
+    let html = `<div class="lgo-live">
+      <div class="lgo-head"><span class="lgo-dot"></span>LIVE${allLive.length > 1 ? ` · ${allLive.length} Spiele` : ''}</div>`;
+    if (featured) html += _featuredCard(featured);
+
+    const rest = allLive.filter(m => m !== featured);
+    if (rest.length) {
       const byLeague = {};
-      for (const m of allLive) {
+      for (const m of rest) {
         const key = m._league?.code || '';
         (byLeague[key] = byLeague[key] || { league: m._league, matches: [] }).matches.push(m);
       }
-      let inner = `<div class="liga-overlay-multi">`;
       for (const { league, matches } of Object.values(byLeague)) {
-        inner += `<div class="liga-section">
-          <div class="liga-section-title">${_esc(league?.name || '')}</div>
-          <div class="liga-col-grid" style="--cols:${cols}">${matches.map(m => _matchCard(m, true)).join('')}</div>
+        html += `<div class="lgo-section">
+          <div class="lgo-section-title">${_esc(league?.name || '')}</div>
+          <div class="lgo-grid">${matches.map(m => _matchCard(m, true)).join('')}</div>
         </div>`;
       }
-      overlay.innerHTML = inner + '</div>';
     }
+    overlay.innerHTML = html + '</div>';
+  }
+
+  function _featuredCard(m) {
+    const ft = (m.score || {}).fullTime || {};
+    const min = m.status === 'PAUSED' ? 'Halbzeit' : _liveMinute(m.utcDate);
+    return `<div class="lgo-featured${_isFav(m) ? ' lgo-fav' : ''}">
+      <div class="lgo-featured-meta">${_esc(m._league?.name || '')}${min ? ` · <span class="lgo-min">${min}</span>` : ''}</div>
+      <div class="lgo-featured-match">
+        <span class="lgo-team lgo-home">${_crestImg(m.homeTeam, 'lgo-crest')}<span>${_esc(m.homeTeam?.shortName || '?')}</span></span>
+        <span class="lgo-score">${ft.home ?? '–'}${_suffix(m.score)}<span class="lgo-colon">:</span>${ft.away ?? '–'}</span>
+        <span class="lgo-team lgo-away"><span>${_esc(m.awayTeam?.shortName || '?')}</span>${_crestImg(m.awayTeam, 'lgo-crest')}</span>
+      </div>
+      ${_renderMatchEvents(m.goals, m.bookings)}
+    </div>`;
+  }
+
+  // Spricht Erika oder hört zu, hat das Gesicht Vorrang vor der Live-Anzeige
+  // (CSS: body.liga-yield). Reagiert sofort auf die Zustandsklassen.
+  function _syncYield() {
+    const busy = document.body.classList.contains('erika-speaking') || !!document.querySelector('.listening');
+    document.body.classList.toggle('liga-yield', busy);
+  }
+  let _yieldObserver = null;
+  function _watchYield() {
+    if (_yieldObserver) return;
+    _yieldObserver = new MutationObserver(_syncYield);
+    _yieldObserver.observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true });
+    _syncYield();
   }
 
   // ── Panel-Rendering (Links / Mitte / Rechts) ───────────────────
@@ -1410,7 +1437,8 @@
 
   function _clearOverlay() {
     const el = document.getElementById('liga-overlay');
-    if (el) el.innerHTML = '';
+    if (el) { el.innerHTML = ''; el.classList.remove('live'); }
+    _lastOverlayFp = null;
   }
 
   // ── Öffentliche API ────────────────────────────────────────────
