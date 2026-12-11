@@ -70,9 +70,9 @@ def check(config: dict[str, Any], svc: Any = None, announce: Callable[[str, str]
     """Ein Durchlauf. Gibt die angesagten Texte zurück."""
     if not (config.get("chores") or {}).get("enabled"):
         return []
-    section = config.get("chore_reminders") or {}
+    section = config.get("chores") or {}
     if svc is None:
-        from app.services.chore_service import ChoreService
+        from app.modules.chores.service import ChoreService
         svc = ChoreService()
     if announce is None:
         from app.services.notification_service import NotificationService

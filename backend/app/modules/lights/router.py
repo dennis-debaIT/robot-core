@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.database.db import get_connection
 from app.services.integration_config_service import IntegrationConfigService
-from app.services.light_service import LightService
+from .service import LightService
 
 
 router = APIRouter()

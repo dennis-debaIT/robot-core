@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from app.services.chore_service import ChoreService, TaskNameTaken
+from .service import ChoreService, TaskNameTaken
 from app.services.integration_config_service import IntegrationConfigService
 
 router = APIRouter()

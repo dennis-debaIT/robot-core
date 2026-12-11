@@ -8,7 +8,7 @@ EXPECTED_ORDER = [
 ]
 
 try:  # Plus-Skill — fehlt im Community-Build (backend/Dockerfile)
-    import app.services.chore_service  # noqa: F401
+    import app.modules.chores.service  # noqa: F401
     EXPECTED_ORDER.append("chores")
 except ImportError:
     pass

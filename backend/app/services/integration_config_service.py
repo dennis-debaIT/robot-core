@@ -8,7 +8,6 @@ from app.services.ev_service import EvService
 from app.services.fuel_service import FuelService
 from app.services.homeassistant_service import HomeAssistantService
 from app.services.homeassistant_runtime_config_service import HomeAssistantRuntimeConfigService
-from app.services.light_service import LightService
 from app.services.news_feed_service import NewsFeedService
 from app.services.robot_service import RobotService
 from app.services.vehicle_service import VehicleService
@@ -20,12 +19,21 @@ class IntegrationConfigService:
     def __init__(
         self,
         ha: HomeAssistantService | None = None,
-        lights: LightService | None = None,
+        lights: Any = None,
         robots: RobotService | None = None,
     ) -> None:
         self.ha = ha or HomeAssistantService()
-        self.lights = lights or LightService(self.ha)
+        self._lights = lights
         self.robots = robots or RobotService(self.ha)
+
+    @property
+    def lights(self) -> Any:
+        """``LightService`` des Lichter-Moduls (verzögert importiert, weil das
+        Modul selbst diese Klasse importiert)."""
+        if self._lights is None:
+            from app.modules.lights.service import LightService
+            self._lights = LightService(self.ha)
+        return self._lights
 
     def ensure_runtime_state(self) -> None:
         with get_connection() as conn:
@@ -36,7 +44,6 @@ class IntegrationConfigService:
     def default_config(self) -> dict[str, Any]:
         news_feeds = NewsFeedService()
         cfg = {
-            "lights": {"enabled": True, "selected_entities": []},
             "news": {
                 "enabled": False,
                 "lookback_hours": 6,
@@ -84,14 +91,6 @@ class IntegrationConfigService:
                 "poll_seconds": 30,
                 "items": [],
             },
-            "cameras": {"enabled": True, "selected_entities": [], "camera_configs": {}},
-            "calendar": {
-                "enabled": True,
-                "days_count": 7,
-                "selected_calendars": [],
-                "colors": {},
-                "open_trigger": "both",
-            },
             "attention": {
                 "wake_word_enabled": True,
                 "wake_word": "erika",
@@ -130,10 +129,6 @@ class IntegrationConfigService:
                 },
                 "sensors": [],
             },
-            "chores": {
-                "enabled": False,
-                "overall_winner_enabled": True,
-            },
             "messages": {
                 "enabled": False,
                 "cross_tenant": {
@@ -170,9 +165,6 @@ class IntegrationConfigService:
         news["custom_feeds"] = self._sanitize_news_custom_feeds(news.get("custom_feeds"))
         news["highlight_keywords"] = self._sanitize_string_list(news.get("highlight_keywords"))
         news["hide_keywords"]      = self._sanitize_string_list(news.get("hide_keywords"))
-        lights_config = merged.setdefault("lights", {})
-        lights_config["enabled"] = bool(lights_config.get("enabled", True))
-        lights_config["selected_entities"] = self._sanitize_string_list(lights_config.get("selected_entities"))
         fuel = merged.setdefault("fuel_prices", {})
         fuel["enabled"] = bool(fuel.get("enabled", True))
         fuel["fuel_types"] = self._sanitize_fuel_types(fuel.get("fuel_types"))
@@ -196,16 +188,6 @@ class IntegrationConfigService:
         if not current_vehicle_items and ev["vehicles"]:
             vehicles["items"] = [VehicleService.from_ev_vehicle(item) for item in ev["vehicles"]]
         vehicles["items"] = self._sanitize_vehicles(vehicles.get("items"), ev["vehicles"])
-        cameras_config = merged.setdefault("cameras", {})
-        cameras_config["enabled"] = bool(cameras_config.get("enabled", True))
-        cameras_config["selected_entities"] = self._sanitize_string_list(cameras_config.get("selected_entities"))
-        cameras_config["camera_configs"] = self._sanitize_camera_configs(cameras_config.get("camera_configs"))
-        calendar = merged.setdefault("calendar", {})
-        calendar["enabled"] = bool(calendar.get("enabled", True))
-        calendar["days_count"] = max(1, min(30, int(calendar.get("days_count") or 7)))
-        calendar["selected_calendars"] = self._sanitize_string_list(calendar.get("selected_calendars"))
-        calendar["colors"] = {k: str(v) for k, v in (calendar.get("colors") or {}).items()}
-        calendar["open_trigger"] = calendar.get("open_trigger") if calendar.get("open_trigger") in ("nav", "widget", "both") else "both"
         # Module (app/modules/*: waste, pv, liga, …) bereinigen ihren eigenen
         # Abschnitt — vor der Strom-Migration, die PV-Sensoren/-Tarife liest.
         from app.modules import normalize_config as _normalize_module_config
@@ -238,9 +220,6 @@ class IntegrationConfigService:
             current["energy"] = energy
             with get_connection() as conn:
                 write_state(conn, self.state_key, current)
-        chores = merged.setdefault("chores", {})
-        chores["enabled"] = bool(chores.get("enabled", False))
-        chores["overall_winner_enabled"] = bool(chores.get("overall_winner_enabled", True))
         sync_cfg = merged.setdefault("sync", {})
         sync_cfg["enabled"] = bool(sync_cfg.get("enabled", False))
         sync_modules = sync_cfg.setdefault("modules", {})
@@ -310,9 +289,6 @@ class IntegrationConfigService:
         news["custom_feeds"] = self._sanitize_news_custom_feeds(news.get("custom_feeds"))
         news["highlight_keywords"] = self._sanitize_string_list(news.get("highlight_keywords"))
         news["hide_keywords"]      = self._sanitize_string_list(news.get("hide_keywords"))
-        lights_config = updated.setdefault("lights", {})
-        lights_config["enabled"] = bool(lights_config.get("enabled", True))
-        lights_config["selected_entities"] = self._sanitize_string_list(lights_config.get("selected_entities"))
         fuel = updated.setdefault("fuel_prices", {})
         fuel["enabled"] = bool(fuel.get("enabled", True))
         fuel["fuel_types"] = self._sanitize_fuel_types(fuel.get("fuel_types"))
@@ -333,16 +309,6 @@ class IntegrationConfigService:
         vehicles["location_history_days"] = self._sanitize_vehicle_history_days(vehicles.get("location_history_days", 14))
         vehicles["poll_seconds"] = self._sanitize_vehicle_poll_seconds(vehicles.get("poll_seconds", 30))
         vehicles["items"] = self._sanitize_vehicles(vehicles.get("items"), ev["vehicles"])
-        cameras_config = updated.setdefault("cameras", {})
-        cameras_config["enabled"] = bool(cameras_config.get("enabled", True))
-        cameras_config["selected_entities"] = self._sanitize_string_list(cameras_config.get("selected_entities"))
-        cameras_config["camera_configs"] = self._sanitize_camera_configs(cameras_config.get("camera_configs"))
-        calendar = updated.setdefault("calendar", {})
-        calendar["enabled"] = bool(calendar.get("enabled", True))
-        calendar["days_count"] = max(1, min(30, int(calendar.get("days_count") or 7)))
-        calendar["selected_calendars"] = self._sanitize_string_list(calendar.get("selected_calendars"))
-        calendar["colors"] = {k: str(v) for k, v in (calendar.get("colors") or {}).items()}
-        calendar["open_trigger"] = calendar.get("open_trigger") if calendar.get("open_trigger") in ("nav", "widget", "both") else "both"
         # Module (app/modules/*) bereinigen ihren Abschnitt auch beim Speichern
         from app.modules import normalize_config as _normalize_module_config
         _normalize_module_config(updated)
@@ -792,29 +758,6 @@ class IntegrationConfigService:
                 "rooms": rooms,
                 "modes": modes,
                 "default_mode": str(cfg.get("default_mode") or "").strip(),
-            }
-        return result
-
-    @staticmethod
-    def _sanitize_camera_configs(value: Any) -> dict[str, dict[str, Any]]:
-        if not isinstance(value, dict):
-            return {}
-        result: dict[str, dict[str, Any]] = {}
-        for entity_id, cfg in value.items():
-            entity = str(entity_id or "").strip()
-            if not entity or not isinstance(cfg, dict):
-                continue
-            duration_raw = cfg.get("doorbell_duration")
-            try:
-                duration = max(5, min(300, int(duration_raw))) if duration_raw is not None else 30
-            except (TypeError, ValueError):
-                duration = 30
-            result[entity] = {
-                "name": str(cfg.get("name") or "").strip(),
-                "ring_device_id": str(cfg.get("ring_device_id") or "").strip(),
-                "has_live_stream": bool(cfg.get("has_live_stream", True)),
-                "doorbell_sensor": str(cfg.get("doorbell_sensor") or "").strip(),
-                "doorbell_duration": duration,
             }
         return result
 
