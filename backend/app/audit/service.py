@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import re
+import threading
+import time
 from datetime import datetime, timezone
 from typing import Any
 
@@ -9,6 +12,55 @@ from app.database.db import get_connection
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+# ── Drosselung gleichartiger Warnungen/Fehler ─────────────────────────────
+# Bei einem Internet-Ausfall schrieben die Sekundentakt-Loops jede einzelne
+# Fehlermeldung ins Protokoll (erika: >10 Mio. Einträge, 2,5 GB). Gleiche
+# Meldungen werden jetzt nur einmal pro Zeitfenster geschrieben; die nächste
+# Meldung danach nennt die Zahl der unterdrückten Wiederholungen.
+REPEAT_WINDOW_SECONDS = 600
+_MAX_TRACKED = 2000
+_repeat_lock = threading.Lock()
+_repeats: dict[tuple[str, str, str], list[float | int]] = {}  # key -> [erstes_mal, unterdrückt]
+_NOISE = re.compile(r"\?[^\s]*|\d+")
+
+
+def _repeat_key(level: str, source: str, message: str) -> tuple[str, str, str]:
+    """Meldungen, die sich nur in Zahlen/Query-Strings unterscheiden, gelten als gleich."""
+    return (level, source, _NOISE.sub("#", message)[:200])
+
+
+def _throttle(level: str, source: str, message: str) -> tuple[bool, int, float]:
+    """(schreiben?, unterdrückte Wiederholungen seit, Beginn des Fensters)."""
+    key = _repeat_key(level, source, message)
+    now = time.monotonic()
+    with _repeat_lock:
+        entry = _repeats.get(key)
+        if entry is not None and now - entry[0] < REPEAT_WINDOW_SECONDS:
+            entry[1] += 1
+            return False, 0, entry[0]
+        suppressed = int(entry[1]) if entry else 0
+        if len(_repeats) >= _MAX_TRACKED:
+            for k in [k for k, v in _repeats.items() if now - v[0] >= REPEAT_WINDOW_SECONDS]:
+                del _repeats[k]
+            if len(_repeats) >= _MAX_TRACKED:
+                _repeats.clear()
+        _repeats[key] = [now, 0]
+        return True, suppressed, now
+
+
+def reset_throttle() -> None:
+    with _repeat_lock:
+        _repeats.clear()
+
+
+def _with_repeat_note(message: str, suppressed: int) -> str:
+    if suppressed <= 0:
+        return message
+
+    note = f" (+{suppressed}× gleiche Meldung seit dem letzten Eintrag nicht einzeln protokolliert)"
+    return message[: 300 - len(note)] + note  # summary ist auf 300 Zeichen begrenzt
 
 
 class AuditService:
@@ -54,6 +106,10 @@ class AuditService:
             pass
 
     def log_warn(self, *, source: str, message: str, details: dict[str, Any] | None = None) -> None:
+        write, suppressed, _ = _throttle("warning", source, message)
+        if not write:
+            return
+        message = _with_repeat_note(message, suppressed)
         try:
             self.log(
                 action=source,
@@ -69,6 +125,10 @@ class AuditService:
             pass
 
     def log_error(self, *, source: str, message: str, details: dict[str, Any] | None = None) -> None:
+        write, suppressed, _ = _throttle("error", source, message)
+        if not write:
+            return
+        message = _with_repeat_note(message, suppressed)
         try:
             self.log(
                 action="system.error",
