@@ -10,7 +10,7 @@ from app.api.routers import display_bundle
 
 def test_real_parts_map_to_existing_endpoint_functions():
     parts = display_bundle._parts()
-    assert set(parts) == {"state", "doorbell", "reminders", "status", "layout", "theme"}
+    assert set(parts) == {"state", "doorbell", "reminders", "status", "layout", "theme", "reply", "pv"}
     assert all(callable(fn) for fn in parts.values())
 
 
