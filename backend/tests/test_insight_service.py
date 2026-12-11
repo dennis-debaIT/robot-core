@@ -557,7 +557,7 @@ def test_run_checks_creates_notification_for_robot_status(monkeypatch, temp_db):
 
 # ── Fahrzeuge (Ladung fertig / Batterie niedrig) ────────────────────
 
-from app.services.vehicle_service import VehicleService as _RealVehicleService  # noqa: E402
+from app.modules.vehicles.service import VehicleService as _RealVehicleService  # noqa: E402
 
 
 class FakeVehicleService(_RealVehicleService):
@@ -588,7 +588,7 @@ def _vehicle_entry(battery_pct, charging_state=None, plug_state=None, vehicle_id
 
 def _patch_vehicle_service(monkeypatch, vehicles, enabled=True):
     FakeVehicleService.data = {"enabled": enabled, "vehicles": vehicles}
-    monkeypatch.setattr("app.services.vehicle_service.VehicleService", FakeVehicleService)
+    monkeypatch.setattr("app.modules.vehicles.service.VehicleService", FakeVehicleService)
 
 
 _VEHICLE_INSIGHTS_CFG = {"vehicle_battery_low_threshold_pct": 20}

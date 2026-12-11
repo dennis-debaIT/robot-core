@@ -3,9 +3,9 @@
 Router (``/ha/pv/*``), Schnell-Sync-Loop, Standard-Konfiguration,
 Bereinigung und Display-Schalter liegen hier (vorher main.py,
 IntegrationConfigService, content.py). ``app/services/pv_service.py`` bleibt
-in ``app/services`` (auch von Insights/Begrüßung genutzt); die
-PV-Statistik (``api/routers/ha_pv_stats.py``) ist Plus und bleibt separat,
-damit der Community-Build sie weiter einfach entfernen kann.
+in ``app/services`` (auch von Insights/Begrüßung genutzt). Die
+PV-Statistik (``stats.py``, ``/ha/pv/history``) ist Plus: der Community-Build
+löscht die Datei, dann fehlt nur dieser Endpunkt.
 """
 from __future__ import annotations
 
@@ -16,6 +16,12 @@ from app.modules import ModuleSpec
 from .loop import pv_fast_sync_loop
 from .router import router
 
+try:  # Plus: PV-Statistik
+    from .stats import router as _stats_router
+    _ROUTERS: tuple = (router, _stats_router)
+except ImportError:
+    _ROUTERS = (router,)
+
 SENSOR_KEYS = ("power", "daily", "temperature", "last_update", "grid", "battery_power",
                "daily_consumption", "daily_feed_in")
 WIDGET_FIELDS = (("power", True), ("house_consumption", True), ("grid", True), ("daily", True),
@@ -23,7 +29,7 @@ WIDGET_FIELDS = (("power", True), ("house_consumption", True), ("grid", True), (
 
 
 def normalize_config(pv: dict[str, Any]) -> dict[str, Any]:
-    from app.services.integration_config_service import IntegrationConfigService as ICS
+    from app.modules.energy import sanitize_tariff_ct, sanitize_tariff_eur_year
     pv["enabled"] = bool(pv.get("enabled", False))
     pv["provider"] = str(pv.get("provider") or "solarman").strip()
     sensors = pv.get("sensors") if isinstance(pv.get("sensors"), dict) else {}
@@ -35,10 +41,10 @@ def normalize_config(pv: dict[str, Any]) -> dict[str, Any]:
         wf[k] = bool(wf.get(k, default))
     pv["widget_fields"] = wf
     tariffs = pv.get("tariffs") if isinstance(pv.get("tariffs"), dict) else {}
-    tariffs["feed_in_ct"] = ICS._sanitize_tariff_ct(tariffs.get("feed_in_ct"))
-    tariffs["grid_price_ct"] = ICS._sanitize_tariff_ct(tariffs.get("grid_price_ct"))
-    tariffs["base_price_eur_year"] = ICS._sanitize_tariff_eur_year(tariffs.get("base_price_eur_year"))
-    tariffs["extra_fees_eur_year"] = ICS._sanitize_tariff_eur_year(tariffs.get("extra_fees_eur_year"))
+    tariffs["feed_in_ct"] = sanitize_tariff_ct(tariffs.get("feed_in_ct"))
+    tariffs["grid_price_ct"] = sanitize_tariff_ct(tariffs.get("grid_price_ct"))
+    tariffs["base_price_eur_year"] = sanitize_tariff_eur_year(tariffs.get("base_price_eur_year"))
+    tariffs["extra_fees_eur_year"] = sanitize_tariff_eur_year(tariffs.get("extra_fees_eur_year"))
     pv["tariffs"] = tariffs
     return pv
 
@@ -46,7 +52,7 @@ def normalize_config(pv: dict[str, Any]) -> dict[str, Any]:
 MODULE = ModuleSpec(
     id="pv",
     name="PV",
-    routers=(router,),
+    routers=_ROUTERS,
     loops=(pv_fast_sync_loop,),
     config_defaults={
         "enabled": False,

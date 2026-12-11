@@ -3,7 +3,8 @@ from datetime import datetime
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.routers import ha_energy_costs as mod
+import importlib
+mod = importlib.import_module("app.modules.energy.router")
 from app.services.integration_config_service import IntegrationConfigService
 
 

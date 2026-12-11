@@ -1018,7 +1018,7 @@ def push_news() -> bool:
             if _time.time() - float(last) < 600:
                 return True
 
-        from app.api.routers.content import get_news, _news_cache
+        from app.modules.news.router import get_news, _news_cache
         from app.services.integration_config_service import IntegrationConfigService
         from datetime import datetime, timezone, timedelta
         # Populate cache if empty
@@ -1074,7 +1074,7 @@ def push_pv() -> bool:
     try:
         from app.services.integration_config_service import IntegrationConfigService
         from app.services.pv_service import PvService
-        from app.api.routers.ha_energy_costs import (
+        from app.modules.energy.router import (
             _energy_sensors,
             _energy_tariffs,
             _integrate_power_daily_from_history,

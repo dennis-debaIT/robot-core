@@ -19,10 +19,9 @@ router = APIRouter()
 
 def _parts() -> dict[str, Callable[[], Any]]:
     # Späte Imports: dieselben Funktionen wie hinter den Einzel-Endpunkten
-    from app.api.routers import content, ha_devices, layout, reminders, system, theme
+    from app.api.routers import content, layout, reminders, system, theme
     parts: dict[str, Callable[[], Any]] = {
         "state": content.get_display_state,          # /display/state
-        "doorbell": ha_devices.get_doorbell_sensors,  # /ha/doorbell
         "reminders": reminders.get_pending_reminders, # /reminders/pending
         "status": system.status,                      # /status
         "layout": layout.get_layout,                  # /display/layout
@@ -30,6 +29,11 @@ def _parts() -> dict[str, Callable[[], Any]]:
         "reply": content.get_reply_latest,            # /reply/latest (nur Leerlauf-Takt)
     }
     try:  # Modul-Endpunkte: fehlt ein Modul, fehlt nur dieser Teil
+        from app.modules.cameras.router import get_doorbell_sensors
+        parts["doorbell"] = get_doorbell_sensors      # /ha/doorbell
+    except ImportError:
+        pass
+    try:
         from app.modules.pv.router import get_pv_state
         parts["pv"] = get_pv_state                    # /ha/pv/state
     except ImportError:

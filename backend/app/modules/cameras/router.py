@@ -213,3 +213,10 @@ def get_ha_camera_events() -> dict[str, Any]:
     from app.search.providers.homeassistant import HomeAssistantProvider
 
     return {"events": HomeAssistantProvider().get_camera_events()}
+
+
+@router.get("/ha/doorbell")
+def get_doorbell_sensors() -> dict[str, Any]:
+    from app.search.providers.homeassistant import HomeAssistantProvider
+
+    return {"doorbells": HomeAssistantProvider().get_doorbell_sensors()}

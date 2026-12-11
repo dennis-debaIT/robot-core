@@ -1,29 +1,30 @@
 from app.database.db import get_connection, read_state, write_state
+from app.modules.energy import sanitize_energy_sensors, sanitize_tariff_ct, sanitize_tariff_eur_year
 from app.services.integration_config_service import IntegrationConfigService
 
 
 def test_sanitize_tariff_ct_rounds_and_clamps():
-    assert IntegrationConfigService._sanitize_tariff_ct(12.345) == 12.35
-    assert IntegrationConfigService._sanitize_tariff_ct(500) == 200.0
-    assert IntegrationConfigService._sanitize_tariff_ct(-5) == 0.0
-    assert IntegrationConfigService._sanitize_tariff_ct("abc") == 0.0
-    assert IntegrationConfigService._sanitize_tariff_ct(None) == 0.0
-    assert IntegrationConfigService._sanitize_tariff_ct(float("nan")) == 0.0
+    assert sanitize_tariff_ct(12.345) == 12.35
+    assert sanitize_tariff_ct(500) == 200.0
+    assert sanitize_tariff_ct(-5) == 0.0
+    assert sanitize_tariff_ct("abc") == 0.0
+    assert sanitize_tariff_ct(None) == 0.0
+    assert sanitize_tariff_ct(float("nan")) == 0.0
 
 
 def test_sanitize_tariff_eur_year_clamps():
-    assert IntegrationConfigService._sanitize_tariff_eur_year(50.4) == 50.4
-    assert IntegrationConfigService._sanitize_tariff_eur_year(50000) == 10000.0
-    assert IntegrationConfigService._sanitize_tariff_eur_year(-1) == 0.0
+    assert sanitize_tariff_eur_year(50.4) == 50.4
+    assert sanitize_tariff_eur_year(50000) == 10000.0
+    assert sanitize_tariff_eur_year(-1) == 0.0
 
 
 def test_sanitize_energy_sensors_non_list_returns_empty():
-    assert IntegrationConfigService._sanitize_energy_sensors(None) == []
-    assert IntegrationConfigService._sanitize_energy_sensors("nope") == []
+    assert sanitize_energy_sensors(None) == []
+    assert sanitize_energy_sensors("nope") == []
 
 
 def test_sanitize_energy_sensors_filters_entries_without_entity_id():
-    result = IntegrationConfigService._sanitize_energy_sensors([
+    result = sanitize_energy_sensors([
         {"entity_id": "", "label": "Leer"},
         {"label": "Ohne entity_id"},
         "not-a-dict",
@@ -32,7 +33,7 @@ def test_sanitize_energy_sensors_filters_entries_without_entity_id():
 
 
 def test_sanitize_energy_sensors_label_defaults_to_entity_id():
-    result = IntegrationConfigService._sanitize_energy_sensors([
+    result = sanitize_energy_sensors([
         {"entity_id": "sensor.foo"},
     ])
     assert result[0]["label"] == "sensor.foo"
@@ -40,14 +41,14 @@ def test_sanitize_energy_sensors_label_defaults_to_entity_id():
 
 
 def test_sanitize_energy_sensors_label_truncated_to_40_chars():
-    result = IntegrationConfigService._sanitize_energy_sensors([
+    result = sanitize_energy_sensors([
         {"entity_id": "sensor.foo", "label": "x" * 60},
     ])
     assert result[0]["label"] == "x" * 40
 
 
 def test_sanitize_energy_sensors_only_first_grid_role_kept():
-    result = IntegrationConfigService._sanitize_energy_sensors([
+    result = sanitize_energy_sensors([
         {"entity_id": "sensor.a", "label": "A", "role": "grid"},
         {"entity_id": "sensor.b", "label": "B", "role": "grid"},
     ])
@@ -56,14 +57,14 @@ def test_sanitize_energy_sensors_only_first_grid_role_kept():
 
 
 def test_sanitize_energy_sensors_unknown_role_defaults_to_device():
-    result = IntegrationConfigService._sanitize_energy_sensors([
+    result = sanitize_energy_sensors([
         {"entity_id": "sensor.a", "label": "A", "role": "whatever"},
     ])
     assert result[0]["role"] == "device"
 
 
 def test_sanitize_energy_sensors_duplicate_labels_get_unique_ids():
-    result = IntegrationConfigService._sanitize_energy_sensors([
+    result = sanitize_energy_sensors([
         {"entity_id": "sensor.a", "label": "Geraet"},
         {"entity_id": "sensor.b", "label": "Geraet"},
     ])
@@ -72,7 +73,7 @@ def test_sanitize_energy_sensors_duplicate_labels_get_unique_ids():
 
 def test_sanitize_energy_sensors_limits_to_12():
     items = [{"entity_id": f"sensor.{i}", "label": f"Sensor {i}"} for i in range(20)]
-    result = IntegrationConfigService._sanitize_energy_sensors(items)
+    result = sanitize_energy_sensors(items)
     assert len(result) == 12
 
 

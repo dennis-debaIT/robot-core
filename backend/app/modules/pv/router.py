@@ -8,9 +8,9 @@ from app.services.integration_config_service import IntegrationConfigService
 from app.services.pv_service import PV_PROVIDERS, PvService
 
 # Hinweis: Der kostenpflichtige PV-Statistik-Endpunkt (/ha/pv/history) liegt
-# in ha_pv_stats.py und wird in main.py optional registriert. Dieses Modul
-# enthält nur die frei verfügbaren Endpunkte: Live-Zustand und Provider-Liste.
-# Netzbezug/Saldo/Kosten liegen in ha_energy_costs.py (/ha/energy/history).
+# in stats.py (Plus) und wird über __init__.py optional eingehängt. Hier nur
+# die frei verfügbaren Endpunkte: Live-Zustand und Provider-Liste.
+# Netzbezug/Saldo/Kosten liegen im Strom-Modul (app/modules/energy).
 
 router = APIRouter()
 
