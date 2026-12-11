@@ -1436,6 +1436,23 @@
               <span id="appl-msg" style="font-size:0.8rem;color:var(--muted);align-self:center;"></span>
             </div>
           </section>
+
+          <section class="module-card" style="margin-top:18px;">
+            <div class="section-copy">
+              <div class="section-title">Webhooks — Meldungen von außen</div>
+              <p>Andere Systeme (Home Assistant, NAS, Skripte) schicken Erika eine Meldung: sie erscheint in der Glocke, kommt aufs Handy und wird — bei „Ansagen“ — vorgelesen. Jeder Webhook hat einen eigenen Schlüssel.</p>
+            </div>
+            <div id="wh-list" class="field-stack" style="margin-top:10px;"></div>
+            <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center;">
+              <input class="field-input" id="wh-name" placeholder="Name, z.B. NAS-Backup" style="flex:1;min-width:160px;">
+              <select class="field-input" id="wh-action" style="width:auto;">
+                <option value="announce">Ansagen</option>
+                <option value="quiet">Nur anzeigen (still)</option>
+              </select>
+              <button type="button" class="primary" onclick="whCreate()">+ Webhook</button>
+            </div>
+            <div id="wh-new" style="display:none;margin-top:12px;"></div>
+          </section>
         </article>
 
         <!-- ── ERIKA ─────────────────────────────────────────── -->
@@ -6440,6 +6457,62 @@
     document.getElementById('notif-add-btn')?.addEventListener('click', showAddNotifForm);
     document.querySelector('[data-tab-target="tab-notifications"]')?.addEventListener('click', loadNotifRules);
     document.querySelector('[data-tab-target="tab-notifications"]')?.addEventListener('click', loadAppliances);
+    document.querySelector('[data-tab-target="tab-notifications"]')?.addEventListener('click', loadWebhooks);
+
+    // ── Webhooks ────────────────────────────────────────────────
+    const _WH_ACTION = { announce: 'Ansagen', quiet: 'Still' };
+    async function loadWebhooks() {
+      const list = document.getElementById('wh-list');
+      if (!list) return;
+      const { hooks } = await fetch('/webhooks').then(r => r.json()).catch(() => ({ hooks: [] }));
+      if (!hooks.length) { list.innerHTML = '<div class="empty-state">Noch kein Webhook angelegt.</div>'; return; }
+      const fmt = iso => iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'nie';
+      list.innerHTML = hooks.map(h => `
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--border);border-radius:10px;">
+          <strong style="flex:1;min-width:140px;">${escapeHtml(h.name)}</strong>
+          <code style="font-size:0.75rem;color:var(--muted);">${escapeHtml(h.token_hint || '')}</code>
+          <select class="field-input" style="width:auto;padding:3px 6px;font-size:0.78rem;" onchange="whPatch('${h.id}', { action: this.value })">
+            ${Object.entries(_WH_ACTION).map(([k, v]) => `<option value="${k}" ${h.action === k ? 'selected' : ''}>${v}</option>`).join('')}
+          </select>
+          <span style="font-size:0.75rem;color:var(--muted);">${h.use_count || 0}× · zuletzt ${fmt(h.last_used_at)}</span>
+          <label class="mini-check" style="margin:0;"><input type="checkbox" ${h.enabled ? 'checked' : ''} onchange="whPatch('${h.id}', { enabled: this.checked })"><span>Aktiv</span></label>
+          <button type="button" class="secondary" style="padding:4px 10px;font-size:0.75rem;" onclick="whDelete('${h.id}', this)">Löschen</button>
+        </div>`).join('');
+    }
+    async function whCreate() {
+      const name = document.getElementById('wh-name').value.trim();
+      if (!name) { document.getElementById('wh-name').focus(); return; }
+      const r = await fetch('/webhooks', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, action: document.getElementById('wh-action').value }) });
+      const d = await r.json().catch(() => ({}));
+      const box = document.getElementById('wh-new');
+      if (!r.ok) { box.style.display = 'block'; box.innerHTML = `<div style="color:var(--danger);">${escapeHtml(d.detail || 'Anlegen fehlgeschlagen')}</div>`; return; }
+      document.getElementById('wh-name').value = '';
+      const url = `${location.protocol}//${location.host}/hook`;
+      const curl = `curl -k -X POST ${url} -H "X-Erika-Token: ${d.token}" -H "Content-Type: application/json" -d '{"message":"Backup ist fertig"}'`;
+      const ha = `rest_command:\n  erika_melden:\n    url: "${url}"\n    method: post\n    verify_ssl: false\n    headers:\n      X-Erika-Token: "${d.token}"\n    content_type: "application/json"\n    payload: '{{ {"message": message} | to_json }}'`;
+      box.style.display = 'block';
+      box.innerHTML = `
+        <div style="padding:12px;border:1px solid var(--warning);border-radius:10px;background:rgba(255,171,0,0.06);">
+          <div style="font-weight:700;margin-bottom:6px;">Schlüssel für „${escapeHtml(d.hook.name)}“ — wird nur jetzt angezeigt:</div>
+          <code style="display:block;word-break:break-all;padding:6px 8px;background:var(--surface2,rgba(0,0,0,0.2));border-radius:6px;">${escapeHtml(d.token)}</code>
+          <div style="font-size:0.78rem;color:var(--muted);margin:10px 0 4px;">Test mit curl:</div>
+          <pre style="white-space:pre-wrap;word-break:break-all;font-size:0.75rem;margin:0;">${escapeHtml(curl)}</pre>
+          <div style="font-size:0.78rem;color:var(--muted);margin:10px 0 4px;">Home Assistant (configuration.yaml), danach Aktion <code>rest_command.erika_melden</code> mit <code>message</code>:</div>
+          <pre style="white-space:pre-wrap;font-size:0.75rem;margin:0;">${escapeHtml(ha)}</pre>
+          <button type="button" class="secondary" style="margin-top:8px;padding:4px 12px;font-size:0.78rem;" onclick="document.getElementById('wh-new').style.display='none'">Schlüssel notiert — ausblenden</button>
+        </div>`;
+      loadWebhooks();
+    }
+    async function whPatch(id, patch) {
+      await fetch(`/webhooks/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }).catch(() => {});
+      loadWebhooks();
+    }
+    async function whDelete(id, btn) {
+      if (btn.dataset.confirm !== '1') { btn.dataset.confirm = '1'; btn.textContent = 'Wirklich löschen?'; return; }
+      await fetch(`/webhooks/${id}`, { method: 'DELETE' }).catch(() => {});
+      loadWebhooks();
+    }
 
     // ── Geräte fertig (Waschmaschine & Co.) ─────────────────────
     let _applDevices = [];
