@@ -19,7 +19,7 @@ import hashlib
 import json
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.database.db import get_connection, read_state, write_state
@@ -30,6 +30,9 @@ _PREFIX = "last_good:"
 _REWRITE_SECONDS = 600
 
 _OUTAGE_PREFIX = "outage:"
+_HISTORY_KEY = "outage_history"
+_HISTORY_DAYS = 30
+_HISTORY_MAX = 300
 
 _lock = threading.Lock()
 _written: dict[str, tuple[str, float]] = {}  # key -> (hash, zeitpunkt)
@@ -73,7 +76,14 @@ def _fmt_duration(seconds: float) -> str:
     return " ".join(parts)
 
 
-def mark_failed(key: str, module: str, target: str, error: str = "") -> None:
+def mark_ok(key: str) -> None:
+    """Abruf erfolgreich, ohne Daten zu speichern (z.B. Sprachmodell) —
+    schließt nur einen offenen Ausfall."""
+    if _outages is None or key in _outages:
+        _close_outage(key)
+
+
+def mark_failed(key: str, module: str, target: str, error: str = "", require_history: bool = True) -> None:
     """Abruf für ``key`` ist fehlgeschlagen. Beim ersten Mal wird der Ausfall
     mit Beginn, Modul und Ziel festgehalten und protokolliert; weitere
     Fehlschläge desselben Ausfalls kosten nur einen Speicherzugriff."""
@@ -81,7 +91,7 @@ def mark_failed(key: str, module: str, target: str, error: str = "") -> None:
         outages = _load_outages()
         if key in outages or key in _never_good:
             return
-        if key not in _written:
+        if require_history and key not in _written:
             try:
                 with get_connection() as conn:
                     had_data = read_state(conn, _PREFIX + key) is not None
@@ -117,8 +127,17 @@ def _close_outage(key: str) -> None:
     try:
         since = datetime.fromisoformat(entry["since"])
         end = datetime.now(timezone.utc)
+        seconds = round((end - since).total_seconds())
         with get_connection() as conn:
             conn.execute("DELETE FROM system_state WHERE key = ?", (_OUTAGE_PREFIX + key,))
+            history = read_state(conn, _HISTORY_KEY, [])
+            history = history if isinstance(history, list) else []
+            cutoff = (end - timedelta(days=_HISTORY_DAYS)).isoformat(timespec="seconds")
+            history = [h for h in history if isinstance(h, dict) and str(h.get("until", "")) >= cutoff]
+            history.append({"key": key, "module": entry.get("module", key), "target": entry.get("target", ""),
+                            "error": entry.get("error", ""), "since": entry["since"],
+                            "until": end.isoformat(timespec="seconds"), "seconds": seconds})
+            write_state(conn, _HISTORY_KEY, history[-_HISTORY_MAX:])
         from app.audit.service import AuditService
         AuditService().log_info(
             source="offline",
@@ -129,6 +148,31 @@ def _close_outage(key: str) -> None:
         )
     except Exception:
         pass
+
+
+def outage_report(days: int = _HISTORY_DAYS) -> dict[str, Any]:
+    """Offene und beendete Ausfälle der letzten ``days`` Tage (neueste zuerst)."""
+    now = datetime.now(timezone.utc)
+    cutoff = (now - timedelta(days=days)).isoformat(timespec="seconds")
+    try:
+        with get_connection() as conn:
+            history = read_state(conn, _HISTORY_KEY, [])
+    except Exception:
+        history = []
+    closed = [h for h in (history if isinstance(history, list) else [])
+              if isinstance(h, dict) and str(h.get("until", "")) >= cutoff]
+    closed.sort(key=lambda h: h.get("since", ""), reverse=True)
+    current = []
+    for key, e in open_outages().items():
+        try:
+            secs = round((now - datetime.fromisoformat(e["since"])).total_seconds())
+        except (KeyError, ValueError):
+            secs = None
+        current.append({"key": key, "module": e.get("module", key), "target": e.get("target", ""),
+                        "error": e.get("error", ""), "since": e.get("since"), "until": None, "seconds": secs})
+    current.sort(key=lambda h: h.get("since") or "", reverse=True)
+    total = sum(h.get("seconds") or 0 for h in closed)
+    return {"days": days, "open": current, "closed": closed, "count": len(closed), "total_seconds": total}
 
 
 def open_outages() -> dict[str, dict[str, Any]]:
