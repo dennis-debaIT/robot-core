@@ -53,22 +53,43 @@ def _word_match(task_word: str, said: list[set[str]]) -> bool:
     return any(v[:n] == task_word[:n] for vs in said for v in vs if len(v) >= n)
 
 
+def _clean_name(name: str) -> str:
+    """„Zimmer aufräumen (15min)“ → „Zimmer aufräumen“, „30 Minuten Gartenarbeit“ → „Gartenarbeit“."""
+    name = re.sub(r"\([^)]*\)", " ", name or "")
+    name = re.sub(r"\b\d+\s*(min\w*|std\w*|stunden?)\b", " ", name, flags=re.I)
+    return name
+
+
 def match_task(text: str, tasks: list[dict]) -> dict | None:
-    """Eindeutig passende Aufgabe: alle Wörter (≥3 Zeichen) des Aufgabennamens
-    müssen vorkommen. Mehrere Treffer → die mit den meisten Wörtern, bei
-    Gleichstand keine (lieber nichts eintragen als falsch)."""
+    """Eindeutig passende Aufgabe.
+    1. Alle Wörter (≥3 Zeichen) des Aufgabennamens kommen vor — bei mehreren
+       die mit den meisten Wörtern.
+    2. Sonst: alle Hauptwörter (großgeschrieben) kommen vor — deckt anderes
+       Verb ab („Müll raustragen“ ↔ „Müll rausgebracht“, „Pflanzen gegossen“).
+    Bei Gleichstand keine Aufgabe (lieber nichts eintragen als falsch)."""
     said = [_variants(w) for w in _words(text)]
-    hits = []
+
+    def pick(hits):
+        if not hits:
+            return None
+        hits.sort(key=lambda h: -h[0])
+        if len(hits) > 1 and hits[0][0] == hits[1][0]:
+            return False
+        return hits[0][1]
+
+    full, nouns = [], []
     for t in tasks:
-        tw = [w for w in _words(t.get("name") or "") if len(w) >= 3]
+        clean = _clean_name(t.get("name") or "")
+        tw = [w for w in _words(clean) if len(w) >= 3]
         if tw and all(_word_match(w, said) for w in tw):
-            hits.append((len(tw), t))
-    if not hits:
-        return None
-    hits.sort(key=lambda h: -h[0])
-    if len(hits) > 1 and hits[0][0] == hits[1][0]:
-        return None
-    return hits[0][1]
+            full.append((len(tw), t))
+        nw = [w.lower() for w in re.findall(r"\b[A-ZÄÖÜ][a-zäöüß]{2,}", clean)]
+        if nw and all(_word_match(w, said) for w in nw):
+            nouns.append((len(nw), t))
+    best = pick(full)
+    if best is None:
+        best = pick(nouns)
+    return best or None
 
 
 def _persons() -> dict[str, tuple[int, str]]:

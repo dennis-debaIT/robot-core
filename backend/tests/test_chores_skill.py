@@ -105,3 +105,24 @@ def test_skill_inactive_when_module_disabled(temp_db):
     from app.skills.base import SkillContext
     ctx = SkillContext(message="Ich habe den Müll rausgebracht", captured="", person_name="Max", core=None)
     assert skill.SKILL.can_handle(ctx) is False  # chores.enabled ist standardmäßig aus
+
+
+def test_real_world_task_names(temp_db):
+    names = ["Treppe saugen", "Saugen unter Küchenzeile", "Müll raustragen", "Einkaufen", "Einkaufen klein",
+             "Katzenklo saubermachen", "Pflanzen gießen", "Spülmaschine ausräumen", "Wäsche um-/einladen",
+             "Wäsche sortieren", "Zimmer aufräumen (15min)", "30 Minuten Gartenarbeit"]
+    tasks = [{"id": i, "name": n} for i, n in enumerate(names)]
+    m = lambda text: (skill.match_task(text, tasks) or {}).get("name")
+    assert m("ich habe die treppe gesaugt") == "Treppe saugen"
+    assert m("ich habe unter der küchenzeile gesaugt") == "Saugen unter Küchenzeile"
+    assert m("ich habe den müll rausgebracht") == "Müll raustragen"
+    assert m("ich habe eingekauft") == "Einkaufen"
+    assert m("ich habe klein eingekauft") == "Einkaufen klein"
+    assert m("ich habe das katzenklo sauber gemacht") == "Katzenklo saubermachen"
+    assert m("ich habe die pflanzen gegossen") == "Pflanzen gießen"
+    assert m("ich habe die wäsche eingeladen") == "Wäsche um-/einladen"
+    assert m("ich habe die wäsche sortiert") == "Wäsche sortieren"
+    assert m("ich habe mein zimmer aufgeräumt") == "Zimmer aufräumen (15min)"
+    assert m("ich habe gartenarbeit gemacht") == "30 Minuten Gartenarbeit"
+    assert m("ich habe die wäsche gemacht") is None  # mehrdeutig
+    assert m("ich habe gesaugt") is None
