@@ -31,6 +31,8 @@ def get_fuel_prices() -> dict[str, Any]:
         return result
     # HA/Tankerkönig liefert nichts (meist Internet weg): letzten Stand (max. 6 h)
     enabled = bool((config.get("fuel_prices") or {}).get("enabled", True))
+    if enabled:
+        last_good.mark_failed("fuel", "Kraftstoffpreise", "Tankerkönig über Home Assistant")
     stale = last_good.recall("fuel", max_age_s=6 * 3600) if enabled else None
     if stale:
         return stale

@@ -6,6 +6,12 @@ den zuletzt erfolgreich geladenen Stand mit Zeitstempel. Der Wert liegt in
 
     remember("weather", data)            # nach jedem erfolgreichen Abruf
     recall("weather", max_age_s=86400)   # im Fehlerfall → data + stale/as_of
+    mark_failed("weather", "Wetter", "api.open-meteo.com", "Timeout")
+
+Ausfall-Protokoll: mark_failed() merkt sich beim ersten Fehlschlag Beginn,
+Modul und Ziel (system_state ``outage:<key>``, übersteht Neustarts) und
+schreibt einen Eintrag ins Protokoll. Der nächste erfolgreiche remember()
+schließt den Ausfall und protokolliert Beginn, Ende, Dauer, Modul und Ziel.
 """
 from __future__ import annotations
 
@@ -23,12 +29,120 @@ _PREFIX = "last_good:"
 # minütlich abgefragt — keine unnötigen SQLite-Schreibzugriffe).
 _REWRITE_SECONDS = 600
 
+_OUTAGE_PREFIX = "outage:"
+
 _lock = threading.Lock()
 _written: dict[str, tuple[str, float]] = {}  # key -> (hash, zeitpunkt)
+# Offene Ausfälle im Speicher (key -> Eintrag); None = noch nicht aus der DB geladen
+_outages: dict[str, dict[str, Any]] | None = None
+# Keys ohne je erfolgreichen Abruf (z.B. Sprit gar nicht eingerichtet) —
+# dort ist ein Fehlschlag kein Ausfall und wird nicht protokolliert.
+_never_good: set[str] = set()
+
+
+def _load_outages() -> dict[str, dict[str, Any]]:
+    global _outages
+    if _outages is None:
+        loaded: dict[str, dict[str, Any]] = {}
+        try:
+            with get_connection() as conn:
+                rows = conn.execute(
+                    "SELECT key FROM system_state WHERE key LIKE ?", (_OUTAGE_PREFIX + "%",)
+                ).fetchall()
+                for row in rows:
+                    entry = read_state(conn, row[0])
+                    if isinstance(entry, dict) and entry.get("since"):
+                        loaded[row[0][len(_OUTAGE_PREFIX):]] = entry
+        except Exception:
+            return {}
+        _outages = loaded
+    return _outages
+
+
+def _fmt_local(dt: datetime) -> str:
+    return dt.astimezone().strftime("%d.%m. %H:%M")
+
+
+def _fmt_duration(seconds: float) -> str:
+    minutes = int(round(seconds / 60))
+    if minutes < 1:
+        return "unter 1 Min"
+    h, m = divmod(minutes, 60)
+    d, h = divmod(h, 24)
+    parts = ([f"{d} Tg"] if d else []) + ([f"{h} Std"] if h else []) + ([f"{m} Min"] if m or not (d or h) else [])
+    return " ".join(parts)
+
+
+def mark_failed(key: str, module: str, target: str, error: str = "") -> None:
+    """Abruf für ``key`` ist fehlgeschlagen. Beim ersten Mal wird der Ausfall
+    mit Beginn, Modul und Ziel festgehalten und protokolliert; weitere
+    Fehlschläge desselben Ausfalls kosten nur einen Speicherzugriff."""
+    with _lock:
+        outages = _load_outages()
+        if key in outages or key in _never_good:
+            return
+        if key not in _written:
+            try:
+                with get_connection() as conn:
+                    had_data = read_state(conn, _PREFIX + key) is not None
+            except Exception:
+                had_data = False
+            if not had_data:
+                _never_good.add(key)
+                return
+        now = datetime.now(timezone.utc)
+        entry = {"since": now.isoformat(timespec="seconds"), "module": module,
+                 "target": target, "error": (error or "")[:160]}
+        outages[key] = entry
+    try:
+        with get_connection() as conn:
+            write_state(conn, _OUTAGE_PREFIX + key, entry)
+        from app.audit.service import AuditService
+        AuditService().log_warn(
+            source="offline",
+            message=f"Offline: {module} – Ziel {target} nicht erreichbar seit {_fmt_local(now)} Uhr"
+                    + (f" ({entry['error']})" if entry["error"] else "")
+                    + ". Angezeigt wird der letzte Stand.",
+        )
+    except Exception:
+        pass
+
+
+def _close_outage(key: str) -> None:
+    with _lock:
+        outages = _load_outages()
+        entry = outages.pop(key, None)
+    if not entry:
+        return
+    try:
+        since = datetime.fromisoformat(entry["since"])
+        end = datetime.now(timezone.utc)
+        with get_connection() as conn:
+            conn.execute("DELETE FROM system_state WHERE key = ?", (_OUTAGE_PREFIX + key,))
+        from app.audit.service import AuditService
+        AuditService().log_info(
+            source="offline",
+            message=f"Wieder online: {entry.get('module', key)} – Ziel {entry.get('target', '?')}; "
+                    f"offline von {_fmt_local(since)} bis {_fmt_local(end)} Uhr "
+                    f"(Dauer {_fmt_duration((end - since).total_seconds())})"
+                    + (f"; Fehler: {entry['error']}" if entry.get("error") else ""),
+        )
+    except Exception:
+        pass
+
+
+def open_outages() -> dict[str, dict[str, Any]]:
+    """Aktuell offene Ausfälle (für Status/Tests)."""
+    with _lock:
+        return dict(_load_outages())
 
 
 def remember(key: str, data: Any) -> None:
-    """Speichert ``data`` als letzten gültigen Stand. Fehler werden ignoriert."""
+    """Speichert ``data`` als letzten gültigen Stand und beendet einen offenen
+    Ausfall für ``key``. Fehler werden ignoriert."""
+    _never_good.discard(key)
+    if _outages is None or key in _outages:
+        _close_outage(key)
     try:
         blob = json.dumps(data, sort_keys=True, default=str)
     except (TypeError, ValueError):
