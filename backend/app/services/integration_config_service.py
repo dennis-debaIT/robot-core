@@ -48,19 +48,6 @@ class IntegrationConfigService:
                     "name": "Erika",
                 },
             },
-            "weather": {
-                "enabled": True,
-                "provider": "open_meteo",
-                "api_key": "",
-                "hourly_past_hours": 0,
-                "hourly_future_hours": 5,
-                "show_feels_like": True,
-                "show_wind": True,
-                "show_humidity": True,
-                "show_precipitation": True,
-                "show_minmax": True,
-                "show_hourly": True,
-            },
             "ev": {
                 "enabled": True,
                 "vehicles": [],
@@ -91,13 +78,6 @@ class IntegrationConfigService:
                 "severe_weather_enabled": False,
                 "severe_weather_entity_id": "",
             },
-            "messages": {
-                "enabled": False,
-                "cross_tenant": {
-                    "enabled": False,
-                    "trusted_emails": [],
-                },
-            },
             "meta": {
                 "version": 1,
             },
@@ -119,7 +99,8 @@ class IntegrationConfigService:
         system["home_assistant"] = HomeAssistantRuntimeConfigService.sanitize(system.get("home_assistant"))
         system["site"] = self._sanitize_site_config(system.get("site"))
         weather_source = current_weather or current_system_weather or merged.get("weather") or system.get("weather")
-        merged["weather"] = self._sanitize_weather_config(weather_source)
+        # alter Ort system.weather → weather (bereinigt vom Wetter-Modul)
+        merged["weather"] = weather_source if isinstance(weather_source, dict) else {}
         system.pop("weather", None)
         # Alter E-Auto-Abschnitt "ev": einmalig nach vehicles.items übernehmen,
         # solange dort noch nichts gespeichert ist (Fahrzeug-Modul bereinigt danach)
@@ -154,18 +135,6 @@ class IntegrationConfigService:
             current["energy"] = energy
             with get_connection() as conn:
                 write_state(conn, self.state_key, current)
-        sync_cfg = merged.setdefault("sync", {})
-        sync_cfg["enabled"] = bool(sync_cfg.get("enabled", False))
-        sync_modules = sync_cfg.setdefault("modules", {})
-        sync_modules["shopping"]   = bool(sync_modules.get("shopping",   True))
-        sync_modules["notes"]      = bool(sync_modules.get("notes",      False))
-        sync_modules["reminders"]  = bool(sync_modules.get("reminders",  False))
-        sync_modules["chores"]     = bool(sync_modules.get("chores",     True))
-        sync_modules["waste"]      = bool(sync_modules.get("waste",      False))
-        sync_modules["news"]       = bool(sync_modules.get("news",       False))
-        sync_modules["pv"]         = bool(sync_modules.get("pv",         False))
-        sync_modules["calendar"]   = bool(sync_modules.get("calendar",   False))
-        sync_modules["lights"]     = bool(sync_modules.get("lights",     False))
         attention = merged.setdefault("attention", {})
         attention["wake_word_enabled"] = bool(attention.get("wake_word_enabled", True))
         attention["wake_word"] = str(attention.get("wake_word") or "erika").strip() or "erika"
@@ -215,7 +184,7 @@ class IntegrationConfigService:
         system["home_assistant"] = HomeAssistantRuntimeConfigService.sanitize(system.get("home_assistant"))
         system["site"] = self._sanitize_site_config(system.get("site"))
         weather_source = updated.get("weather") or system.get("weather")
-        updated["weather"] = self._sanitize_weather_config(weather_source)
+        updated["weather"] = weather_source if isinstance(weather_source, dict) else {}
         system.pop("weather", None)
         from app.modules.vehicles import sanitize_ev_vehicles
         ev = updated.setdefault("ev", {})
@@ -224,18 +193,6 @@ class IntegrationConfigService:
         # Module (app/modules/*) bereinigen ihren Abschnitt auch beim Speichern
         from app.modules import normalize_config as _normalize_module_config
         _normalize_module_config(updated)
-        sync_cfg2 = updated.setdefault("sync", {})
-        sync_cfg2["enabled"] = bool(sync_cfg2.get("enabled", False))
-        sync_modules2 = sync_cfg2.setdefault("modules", {})
-        sync_modules2["shopping"]  = bool(sync_modules2.get("shopping",  True))
-        sync_modules2["notes"]     = bool(sync_modules2.get("notes",     False))
-        sync_modules2["reminders"] = bool(sync_modules2.get("reminders", False))
-        sync_modules2["chores"]    = bool(sync_modules2.get("chores",    True))
-        sync_modules2["waste"]     = bool(sync_modules2.get("waste",     False))
-        sync_modules2["news"]      = bool(sync_modules2.get("news",      False))
-        sync_modules2["pv"]        = bool(sync_modules2.get("pv",        False))
-        sync_modules2["calendar"]  = bool(sync_modules2.get("calendar",  False))
-        sync_modules2["lights"]    = bool(sync_modules2.get("lights",    False))
         attention = updated.setdefault("attention", {})
         attention["wake_word_enabled"] = bool(attention.get("wake_word_enabled", True))
         attention["wake_word"] = str(attention.get("wake_word") or "erika").strip() or "erika"
@@ -326,7 +283,7 @@ class IntegrationConfigService:
 
     def get_weather_config(self) -> dict[str, Any]:
         config = self.get_config()
-        return self._sanitize_weather_config(config.get("weather") or ((config.get("system") or {}).get("weather") or {}))
+        return dict(config.get("weather") or {})
 
     def get_catalog(self) -> dict[str, Any]:
         from app.modules.fuel.service import FuelService
@@ -607,38 +564,6 @@ class IntegrationConfigService:
             result["latitude"] = lat
             result["longitude"] = lon
         return result
-
-    @staticmethod
-    def _sanitize_weather_config(value: Any) -> dict[str, Any]:
-        data = value if isinstance(value, dict) else {}
-
-        def _int(key: str, default: int, minimum: int, maximum: int) -> int:
-            try:
-                parsed = int(data.get(key, default))
-            except (TypeError, ValueError):
-                parsed = default
-            return max(minimum, min(parsed, maximum))
-
-        provider = str(data.get("provider") or "open_meteo").strip()
-        if provider not in ("open_meteo", "yrno", "openweathermap"):
-            provider = "open_meteo"
-        return {
-            "enabled": bool(data.get("enabled", True)),
-            "provider": provider,
-            "api_key": str(data.get("api_key") or "").strip(),
-            "hourly_past_hours": _int("hourly_past_hours", 0, 0, 12),
-            "hourly_future_hours": _int("hourly_future_hours", 5, 1, 24),
-            "show_feels_like": bool(data.get("show_feels_like", True)),
-            "show_wind": bool(data.get("show_wind", True)),
-            "show_humidity": bool(data.get("show_humidity", True)),
-            "show_precipitation": bool(data.get("show_precipitation", True)),
-            "show_minmax": bool(data.get("show_minmax", True)),
-            "show_hourly": bool(data.get("show_hourly", True)),
-            "show_hourly_temperature": bool(data.get("show_hourly_temperature", True)),
-            "show_hourly_precip_probability": bool(data.get("show_hourly_precip_probability", True)),
-            "show_hourly_precipitation": bool(data.get("show_hourly_precipitation", True)),
-            "show_hourly_wind": bool(data.get("show_hourly_wind", True)),
-        }
 
     @staticmethod
     def _sanitize_time_hhmm(value: Any, default: str) -> str:

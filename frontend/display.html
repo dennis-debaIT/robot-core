@@ -1139,6 +1139,8 @@
   };
 
   function _widgetEnabled(widgetId) {
+    const modDef = _WIDGET_DEFS[widgetId];
+    if (modDef && modDef.module) return _enabledModules[modDef.module] === true;
     if (widgetId === 'pv')       return _enabledModules.pv === true;
     if (widgetId === 'ev')       return _enabledModules.vehicles === true;
     if (widgetId === 'calendar') return _enabledModules.calendar !== false;
@@ -8008,6 +8010,31 @@
     if (currentMode === 'idle' && _isHome()) { showWeatherLeft(); showCalendarRight(); }
   }
   fetch('/display/layout').then(r => r.ok ? r.json() : null).then(_applyLayout).catch(() => {});
+
+  // ── MODUL-OBERFLÄCHEN (app/modules/<id>/web/display.js) ──
+  // Ein Modul registriert sein Widget mit ErikaDisplay.registerWidget(...);
+  // im Layout-Editor erscheint es, wenn das Modul es in ModuleSpec.widgets anbietet.
+  window.ErikaDisplay = {
+    registerWidget(id, def) {
+      if (!id || !def || typeof def.load !== 'function' || typeof def.render !== 'function') return;
+      _WIDGET_DEFS[id] = { label: def.label || id, load: def.load, render: def.render,
+                           compact: def.compact !== false, module: def.module || id };
+      const used = [..._panelConfig.left, ..._panelConfig.right].some(s => s.widget === id);
+      if (used && currentMode === 'idle' && _isHome()) { showWeatherLeft(); showCalendarRight(); }
+    },
+    escapeHtml(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    },
+  };
+  fetch('/modules/web', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => {
+    (d?.modules || []).filter(m => (m.files || []).includes('display.js')).forEach(m => {
+      const el = document.createElement('script');
+      el.src = `/modules/web/${encodeURIComponent(m.id)}/display.js`;
+      el.onerror = () => console.warn('Modul-Oberfläche nicht geladen:', m.id);
+      document.body.appendChild(el);
+    });
+  }).catch(() => {});
 
   // ── THEME ─────────────────────────────────────────────────
   function _applyTheme(t) {

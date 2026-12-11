@@ -1,110 +1,326 @@
 # Module für Erika entwickeln
 
-Diese Anleitung beschreibt, wie ein neues Funktionsmodul für robot-core gebaut
-wird, also z. B. „Waschmaschine fertig“, „Webhooks“ oder „Abfall“. Ziel ist,
-dass ein Modul **in einem Ordner** liegt und der Core es **ohne Eingriffe** in
-`main.py`, `content.py` oder `IntegrationConfigService` findet.
+Diese Anleitung beschreibt, wie ein Funktionsmodul für robot-core gebaut wird,
+also z. B. „Waschmaschine fertig“, „Webhooks“ oder „Abfall“. Ein Modul liegt
+**komplett in einem Ordner**: Backend, Einstellungen, Hintergrund-Loops und
+auch die Oberflächen für Display und Admin. Der Core findet es beim Start
+selbst, ohne Änderungen an `main.py`, `content.py`, `IntegrationConfigService`,
+`display.html` oder `local-admin.html`.
+
+Teil A ist ein Tutorial zum Mitmachen: das Modul „Hallo Welt“. Im Admin gibst
+du einen Text ein, und er erscheint als Widget auf dem Display. Teil B ist das
+Nachschlagewerk für alles Weitere.
 
 Gute Vorlagen im Code:
 
 | Modul | Zeigt … |
 |---|---|
-| `app/modules/waste` | das Pilot-Modul: Router, Push-Loop, Konfiguration, Display-Schalter |
-| `app/modules/appliances` | Zustandsmaschine mit Neustart-sicherem Zustand, Ansage über das Sprachmodell, Admin-Abschnitt |
+| `app/modules/waste` | Router, Push-Loop, Konfiguration, Display-Schalter |
+| `app/modules/appliances` | Zustandsmaschine mit neustartsicherem Zustand, Ansage über das Sprachmodell |
 | `app/modules/webhooks` | eigene API mit Schlüsseln (nur als Hash gespeichert), Ratenlimit |
-| `app/modules/liga`, `pv`, `robots` | umgezogene Altmodule mit Loop, Bereinigung und Display-Schalter |
+| `app/modules/chores` | Plus-Modul, das der Community-Build komplett entfernt |
+| `app/modules/lights`, `sync` | mehrere Hintergrund-Loops |
+| `app/modules/news`, `weather`, `vehicles` | Offline-Stand über `last_good` |
 
 ---
 
-## 1. Modul, Skill oder Dienst?
+# Teil A: Tutorial „Hallo Welt“
 
-| Du willst … | Dann … |
-|---|---|
-| eine Funktion mit eigener Konfiguration, eigenen Endpunkten, eigenem Hintergrund-Loop oder Display-Bereich | **Modul** in `backend/app/modules/<id>/` |
-| dass Erika auf einen bestimmten Satz reagiert („Ich habe den Müll rausgebracht“) | **Skill** in `backend/app/skills/NNN_<name>.py` (siehe Abschnitt 9) |
-| Logik, die mehrere Module/Skills gemeinsam nutzen (z. B. HA-Zugriff, LLM) | **Dienst** in `backend/app/services/` |
+Ziel: Im Admin gibt es eine Seite **Erweiterungen → Hallo Welt** mit einem
+Schalter und einem Textfeld. Der Text erscheint auf dem Display als Widget,
+das du im Layout-Editor links oder rechts platzierst. Änderungen kommen ohne
+Neuladen am Display an.
 
-Ein Modul darf Dienste und Skills mitbringen bzw. nutzen. Bestehende Dienste
-(`liga_service`, `pv_service`, …) bleiben in `app/services`, wenn sie auch von
-anderen Stellen genutzt werden.
-
----
-
-## 2. Ordnerstruktur
+Am Ende sieht der Ordner so aus:
 
 ```
-backend/app/modules/<id>/
-├── __init__.py   # MODULE = ModuleSpec(...)  — Pflicht
-├── router.py     # FastAPI-Endpunkte          — optional
-├── loop.py       # Hintergrund-Loop(s)        — optional
-└── service.py    # Fachlogik                  — optional
+backend/app/modules/hallo/
+├── __init__.py      # Modulbeschreibung, Einstellungen
+├── router.py        # Endpunkt GET /hallo
+└── web/
+    ├── admin.js     # Admin-Seite
+    └── display.js   # Display-Widget
+backend/tests/test_hallo.py
 ```
 
-- `<id>` ist kurz, klein geschrieben, ohne Bindestrich (`appliances`, `webhooks`).
-  Sie ist gleichzeitig der Konfig-Schlüssel (`config["<id>"]`) und der
-  Display-Schalter (`modules.<id>`).
-- Ordner, die mit `_` beginnen, werden ignoriert.
-- Ein Modul, das beim Import scheitert, wird **übersprungen und im
-  Protokoll vermerkt** — der Core läuft weiter. Trotzdem: Imports schlank
-  halten, schwere Abhängigkeiten erst in Funktionen importieren.
-
----
-
-## 3. Die Modulbeschreibung (`__init__.py`)
+## Schritt 1: Modulbeschreibung (`__init__.py`)
 
 ```python
-"""Beispiel-Modul: kurz beschreiben, was es tut und wo Display/Admin liegen."""
+"""Hallo-Welt-Modul: ein Text aus dem Admin erscheint als Widget auf dem Display."""
 from __future__ import annotations
 
 from typing import Any
 
 from app.modules import ModuleSpec
 
-from .loop import beispiel_loop
 from .router import router
+
+MAX_LEN = 200
 
 
 def normalize_config(section: dict[str, Any]) -> dict[str, Any]:
     section["enabled"] = bool(section.get("enabled", False))
-    section["schwelle"] = max(1, min(100, int(section.get("schwelle") or 10)))
+    text = " ".join(str(section.get("text") or "").split())  # Zeilenumbrüche/Mehrfach-Leerzeichen weg
+    section["text"] = text[:MAX_LEN] or "Hallo Welt!"
     return section
 
 
 MODULE = ModuleSpec(
-    id="beispiel",
-    name="Beispiel",
+    id="hallo",
+    name="Hallo Welt",
     routers=(router,),
-    loops=(beispiel_loop,),
-    config_defaults={"enabled": False, "schwelle": 10},
+    config_defaults={"enabled": False, "text": "Hallo Welt!"},
     normalize_config=normalize_config,
-    display_enabled=lambda cfg: bool((cfg.get("beispiel") or {}).get("enabled")),
+    display_enabled=lambda cfg: bool((cfg.get("hallo") or {}).get("enabled")),
+    widgets=(("hallo", "Hallo Welt"),),
 )
 ```
+
+Das passiert damit automatisch:
+
+- **`config_defaults`**: Fehlt `config["hallo"]`, gelten diese Werte.
+- **`normalize_config`** läuft bei jedem Lesen und Speichern. Hier wird der
+  Text aufgeräumt (keine Zeilenumbrüche, höchstens 200 Zeichen, nie leer).
+  Was auch immer der Admin schickt, im Backend kommt nur Sauberes an.
+- **`display_enabled`** landet im Display als `_enabledModules.hallo`. Ist er
+  `false`, bleibt das Widget leer.
+- **`widgets`** macht „Hallo Welt“ im Layout-Editor wählbar
+  (Admin → Design → Layout).
+
+## Schritt 2: Endpunkt (`router.py`)
+
+```python
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter
+
+from app.services.integration_config_service import IntegrationConfigService
+
+router = APIRouter()
+
+
+@router.get("/hallo")
+def get_hallo() -> dict[str, Any]:
+    section = IntegrationConfigService().get_config().get("hallo") or {}
+    return {"enabled": bool(section.get("enabled")), "text": section.get("text", "")}
+```
+
+Das Display holt sich den Text hier ab. Der Router wird automatisch
+eingehängt, weil er in `routers=(router,)` steht.
+
+## Schritt 3: Admin-Seite (`web/admin.js`)
+
+```javascript
+// Admin-Seite „Hallo Welt“ (erscheint links unter „Erweiterungen“)
+ErikaAdmin.registerPage({
+  id: 'hallo',
+  title: 'Hallo Welt',
+  icon: '👋',
+  async render(el) {
+    const cfg = await ErikaAdmin.getConfig('hallo');
+    const esc = ErikaAdmin.escapeHtml;
+    el.innerHTML = `
+      <section class="module-card">
+        <label style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+          <input id="hallo-enabled" type="checkbox" style="width:auto;" ${cfg.enabled ? 'checked' : ''}>
+          <span>Auf dem Display anzeigen</span>
+        </label>
+        <label class="field-block">
+          <span class="field-label">Text</span>
+          <input id="hallo-text" class="field-input" type="text" maxlength="200" value="${esc(cfg.text)}">
+        </label>
+      </section>
+      <div class="stack-actions" style="align-items:center;padding:0 18px 18px;">
+        <button type="button" class="primary" id="hallo-save">Speichern</button>
+        <span id="hallo-status" style="font-size:0.8rem;color:var(--muted);margin-left:10px;"></span>
+      </div>`;
+    el.querySelector('#hallo-save').addEventListener('click', async () => {
+      const status = el.querySelector('#hallo-status');
+      status.textContent = 'Speichere…';
+      try {
+        const saved = await ErikaAdmin.saveConfig('hallo', {
+          enabled: el.querySelector('#hallo-enabled').checked,
+          text: el.querySelector('#hallo-text').value,
+        });
+        el.querySelector('#hallo-text').value = saved.text;   // bereinigt vom Backend
+        status.textContent = 'Gespeichert ✓';
+      } catch (e) {
+        status.textContent = 'Fehler: ' + e.message;
+      }
+    });
+  },
+});
+```
+
+- `ErikaAdmin.registerPage(...)` legt links in der Seitenleiste unter
+  **Erweiterungen** einen Eintrag an. `render(el)` wird bei jedem Klick
+  darauf aufgerufen und füllt die Seite.
+- `ErikaAdmin.getConfig('hallo')` / `saveConfig('hallo', {...})` lesen bzw.
+  speichern `config["hallo"]`. Beim Speichern wird nur dieser Abschnitt
+  zusammengeführt, und `normalize_config` räumt auf. Zurück kommt der bereinigte
+  Stand.
+- **Alles, was vom Backend kommt, mit `ErikaAdmin.escapeHtml(...)` ausgeben.**
+  Sonst könnte ein Text wie `<img onerror=…>` im Admin Code ausführen.
+- Klassen wie `module-card`, `field-block`, `field-input` und `primary` sind
+  die vorhandenen Admin-Stile.
+
+## Schritt 4: Display-Widget (`web/display.js`)
+
+```javascript
+// Display-Widget „Hallo Welt“ (im Admin unter Design → Layout platzieren)
+ErikaDisplay.registerWidget('hallo', {
+  label: 'Hallo Welt',
+  module: 'hallo',          // sichtbar nur, wenn display_enabled des Moduls true liefert
+  compact: true,            // natürliche Höhe statt Restplatz
+  async load() {
+    try {
+      const r = await fetch('/hallo', { cache: 'no-store' });
+      return r.ok ? await r.json() : null;
+    } catch {
+      return null;
+    }
+  },
+  render(data) {
+    if (!data?.text) return '';
+    return `<div style="font-size:1.5rem;font-weight:600;padding:10px 0;">👋 ${ErikaDisplay.escapeHtml(data.text)}</div>`;
+  },
+});
+```
+
+- `load()` holt die Daten, `render(data)` liefert das HTML. Das Display ruft
+  beides beim Aufbau der Seitenleisten auf, nach jeder Änderung der
+  Einstellungen (alle Displays bekommen das über die Konfig-Version mit) und
+  regelmäßig.
+- `module: 'hallo'` verknüpft das Widget mit dem Schalter aus
+  `display_enabled`.
+- `compact: true` heißt natürliche Höhe. Mit `false` füllt das Widget den
+  Restplatz der Spalte (wie Wetter oder Kalender).
+- Auch hier: **Texte immer mit `ErikaDisplay.escapeHtml(...)`.**
+
+## Schritt 5: Test (`backend/tests/test_hallo.py`)
+
+```python
+from __future__ import annotations
+
+import importlib
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.modules.hallo import normalize_config
+
+
+def test_normalize_cleans_text():
+    assert normalize_config({}) == {"enabled": False, "text": "Hallo Welt!"}
+    c = normalize_config({"enabled": "ja", "text": "  Hallo\n   Familie  " + "x" * 300})
+    assert c["enabled"] is True
+    assert c["text"].startswith("Hallo Familie x") and len(c["text"]) == 200
+
+
+def test_endpoint_returns_saved_text(temp_db):
+    from app.services.integration_config_service import IntegrationConfigService
+    IntegrationConfigService().update_config({"hallo": {"enabled": True, "text": "Moin!"}})
+    app = FastAPI()
+    app.include_router(importlib.import_module("app.modules.hallo.router").router)
+    assert TestClient(app).get("/hallo").json() == {"enabled": True, "text": "Moin!"}
+```
+
+`temp_db` gibt dem Test eine eigene, leere Datenbank.
+
+## Schritt 6: Ausprobieren
+
+1. Tests laufen lassen, **auf einem Gerät nur in einer Kopie** (siehe
+   Abschnitt 11):
+   `ROBOT_CORE_DB_PATH=/tmp/rcx/test.db python -m pytest -q tests/test_hallo.py`
+2. Container neu bauen bzw. Backend neu starten. Danach im Protokoll
+   nachsehen, ob es eine Meldung „Modul 'hallo' konnte nicht geladen werden“
+   gibt. Ein kaputtes Modul wird übersprungen, statt den Core zu stoppen.
+3. Admin öffnen → **Erweiterungen → Hallo Welt**: Haken setzen, Text
+   eingeben, **Speichern**.
+4. Admin → **Design → Layout**: Bei „+ Widget hinzufügen…“ links oder rechts
+   **Hallo Welt** wählen, Layout speichern.
+5. Das Display zeigt den Text nach wenigen Sekunden, ohne Neuladen. Ein neuer
+   Text im Admin erscheint ebenso, und ohne Haken bleibt das Widget leer.
+
+Nicht vergessen: Eintrag in `CHANGELOG.md` und vor dem Push nachfragen, denn
+ein Push auf `main` wird nachts an alle Erikas ausgerollt.
+
+---
+
+# Teil B: Nachschlagewerk
+
+## 1. Modul, Skill oder Dienst?
+
+| Du willst … | Dann … |
+|---|---|
+| eine Funktion mit eigener Konfiguration, eigenen Endpunkten, eigenem Hintergrund-Loop oder Display-/Admin-Bereich | **Modul** in `backend/app/modules/<ordner>/` |
+| dass Erika auf einen bestimmten Satz reagiert („Ich habe den Müll rausgebracht“) | **Skill** in `backend/app/skills/NNN_<name>.py` (siehe Abschnitt 9) |
+| Logik, die mehrere Module/Skills gemeinsam nutzen (z. B. HA-Zugriff, LLM, Sync-Server-Client) | **Dienst** in `backend/app/services/` |
+
+Ein Modul darf Dienste und Skills nutzen. Dienste, die auch andere Stellen
+brauchen (`pv_service`, `liga_service`, `sync_service`, …), bleiben in
+`app/services`.
+
+## 2. Ordnerstruktur
+
+```
+backend/app/modules/<ordner>/
+├── __init__.py   # MODULE = ModuleSpec(...)       — Pflicht
+├── router.py     # FastAPI-Endpunkte               — optional
+├── loop.py       # Hintergrund-Loop(s)             — optional
+├── service.py    # Fachlogik                       — optional
+└── web/
+    ├── display.js  # Display-Widget(s)             — optional
+    └── admin.js    # Admin-Seite                   — optional
+```
+
+- Die **ID** (`ModuleSpec.id`) ist kurz, klein geschrieben, ohne Bindestrich.
+  Sie ist der Konfig-Schlüssel (`config["<id>"]`), der Display-Schalter
+  (`_enabledModules.<id>`) und der Pfad der Oberflächen
+  (`/modules/web/<id>/…`). Normalerweise gleich dem Ordnernamen. Ausnahme ist
+  `fuel` mit der ID `fuel_prices`, weil der Konfig-Schlüssel älter ist.
+- Ordner, die mit `_` beginnen, werden ignoriert.
+- Unter `web/` werden **nur** `display.js` und `admin.js` ausgeliefert, alles
+  andere ist von außen nicht erreichbar.
+- Ein Modul, das beim Import scheitert, wird **übersprungen und im
+  Protokoll vermerkt**. Der Core läuft weiter. Trotzdem: Imports schlank
+  halten, schwere Abhängigkeiten erst in Funktionen importieren.
+- **Zirkuläre Imports vermeiden:** Core-Code (z. B. `IntegrationConfigService`)
+  importiert Modulcode nur innerhalb von Funktionen. Beim Import von
+  `app.modules.x.service` läuft immer erst `app/modules/x/__init__.py`, und
+  das lädt den Router.
+
+## 3. Die Modulbeschreibung (`ModuleSpec`)
 
 Alle Felder außer `id` und `name` sind optional.
 
 | Feld | Wirkung |
 |---|---|
 | `routers` | werden automatisch in die App eingehängt |
-| `loops` | async-Funktionen ohne Argumente; starten beim Hochfahren, werden beim Herunterfahren sauber beendet |
-| `config_defaults` | Standardwerte für `config["<id>"]`, wenn der Abschnitt fehlt |
-| `normalize_config` | bereinigt `config["<id>"]` beim **Lesen und beim Speichern** |
+| `loops` | async-Funktionen ohne Pflicht-Argumente; starten beim Hochfahren, werden beim Herunterfahren sauber beendet |
+| `config_defaults` | Standardwerte für `config["<id>"]`, wenn der Abschnitt oder einzelne Schlüssel fehlen |
+| `normalize_config` | bereinigt `config["<id>"]` beim **Lesen und beim Speichern**; der Rückgabewert ersetzt den Abschnitt |
 | `display_enabled` | `config -> bool`; erscheint in `/display/state` als `modules.<id>` und im Display als `_enabledModules.<id>` |
-
----
+| `widgets` | `(("widget_id", "Bezeichnung"), …)`: Display-Widgets, die im Layout-Editor wählbar sind |
 
 ## 4. Konfiguration
 
-- **Standardwerte** nur in `config_defaults` pflegen — nicht zusätzlich in
+- **Standardwerte** nur in `config_defaults` pflegen, nicht zusätzlich in
   `IntegrationConfigService.default_config()`.
 - **`normalize_config` muss robust sein:** jeden Typ annehmen (Strings aus
   Formularen, `None`, kaputte Listen), nie eine Ausnahme werfen, mehrfach
   hintereinander dasselbe Ergebnis liefern. Zahlen begrenzen, Strings
   `strip()`en, unbekannte Einträge verwerfen.
+- `normalize_config` sieht **nur den eigenen Abschnitt**. Übernahmen aus
+  anderen Abschnitten (alte Speicherorte) gehören als kleiner, kommentierter
+  Block in `IntegrationConfigService.get_config`. Beispiele sind
+  `system.weather → weather`, `ev → vehicles.items` und `pv → energy`.
 - Beim Speichern (`update_config`) werden **Dicts zusammengeführt, Listen
   ersetzt**. Wer eine Liste (z. B. Geräte) schickt, schickt immer die ganze.
 - **Keine Geheimnisse in die Konfiguration.** Sie wird gesichert und kann
-  synchronisiert werden. Schlüssel/Tokens gehören in `system_state` — am
+  synchronisiert werden. Schlüssel und Tokens gehören in `system_state`, am
   besten nur als Hash (siehe `webhooks/service.py`).
 - **Laufzeit-Zustand** (z. B. „Waschmaschine läuft seit …“) nicht in die
   Konfiguration, sondern per `read_state`/`write_state` in `system_state`,
@@ -115,33 +331,19 @@ Konfiguration lesen:
 
 ```python
 from app.services.integration_config_service import IntegrationConfigService
-cfg = IntegrationConfigService().get_config()
-section = cfg.get("beispiel") or {}
+section = IntegrationConfigService().get_config().get("beispiel") or {}
 ```
-
----
 
 ## 5. Endpunkte (`router.py`)
-
-```python
-from fastapi import APIRouter, HTTPException
-
-router = APIRouter()
-
-@router.get("/beispiel")
-def get_beispiel() -> dict: ...
-```
 
 - Pfade mit dem Modulnamen beginnen (`/beispiel`, `/ha/beispiel/...`), damit
   es keine Überschneidungen gibt.
 - Die API im LAN hat **keine Anmeldung**. Endpunkte, die von außerhalb des
-  Hauses erreichbar sein sollen, brauchen einen eigenen Schlüssel (Header,
-  nicht in der URL — URLs landen im Zugriffslog).
+  Hauses erreichbar sein sollen, brauchen einen eigenen Schlüssel im Header,
+  nicht in der URL, denn URLs landen im Zugriffslog.
 - Fehler als `HTTPException` mit verständlicher deutscher `detail`-Meldung.
 - Langsame Zugriffe (Home Assistant, Internet) gehören nicht in Endpunkte,
-  die das Display alle paar Sekunden abfragt — dafür Cache oder Loop.
-
----
+  die das Display alle paar Sekunden abfragt. Dafür Cache oder Loop nutzen.
 
 ## 6. Hintergrund-Loops (`loop.py`)
 
@@ -164,39 +366,41 @@ async def beispiel_loop() -> None:
         await asyncio.sleep(30)
 ```
 
-Regeln:
-
-- **Nie** blockierend im Event-Loop arbeiten (HTTP, Datenbank, HA) — immer
+- **Nie** blockierend im Event-Loop arbeiten (HTTP, Datenbank, HA), immer
   `asyncio.to_thread(...)`.
 - Jede Ausnahme abfangen und ins Protokoll schreiben; der Loop darf nicht sterben.
 - Erst prüfen, ob das Modul eingeschaltet ist, dann arbeiten.
-- Die Logik in eine **reine Funktion** auslagern (Zustand rein, Zustand +
-  Ergebnis raus, z. B. `appliances/service.py: step()`), dann ist sie ohne
-  HA und Uhr testbar.
+- Die Logik in eine **reine Funktion** auslagern (Zustand rein, Zustand und
+  Ergebnis raus, z. B. `appliances/service.py: step()`). Dann ist sie ohne HA
+  und Uhr testbar.
 
----
+## 7. Display (`web/display.js`)
 
-## 7. Display
+```javascript
+ErikaDisplay.registerWidget('<widget_id>', {
+  label: 'Bezeichnung',   // Überschrift der Spalte
+  module: '<modul_id>',   // Schalter: _enabledModules.<modul_id>
+  compact: true,          // true = natürliche Höhe, false = füllt Restplatz
+  async load() { ... },   // Daten holen (Fehler abfangen, null zurückgeben)
+  render(data, size) { return '<div>…</div>'; },   // '' = nichts anzeigen
+});
+```
 
-**Schalter:** Was `display_enabled` liefert, kommt automatisch als
-`_enabledModules.<id>` im Display an. Navigationsknopf oder Widget prüfen
-diesen Wert.
+- Die ID muss in `ModuleSpec.widgets` stehen, sonst lässt der Layout-Editor
+  das Widget nicht zu.
+- `ErikaDisplay.escapeHtml(text)` für alles, was aus dem Backend kommt.
+- Das Display lädt `display.js` einmal beim Start. Nach einem Update lädt
+  es sich in einer ruhigen Minute selbst neu.
 
 **Keine eigenen Abfrage-Intervalle.** Das Display fragt im Leerlauf alles,
 was regelmäßig gebraucht wird, über **eine** Sammelabfrage ab
-(`GET /display/bundle?parts=…`). Ein neues, regelmäßig abgefragtes Datum
-kommt so hinein:
+(`GET /display/bundle?parts=…`). Widgets werden beim Aufbau der Spalten
+geladen. Braucht ein Modul wirklich ein eigenes, regelmäßig abgefragtes Datum:
 
 1. Backend: in `app/api/routers/display_bundle.py` → `_parts()` den Teil
    eintragen (bei Modulen im `try/except ImportError`, wie `pv`).
 2. Display: in `frontend/display.html` → `_BUNDLE_PARTS` einen Eintrag mit
-   `every` (Vielfaches von 2000 ms, damit fällige Teile in dieselbe Anfrage
-   fallen), `apply` (bekommt die Daten) und ggf. `when` (nur abfragen, wenn
-   sinnvoll, z. B. nur im Leerlauf auf Home) und `single` (Rückfall bei
-   Fehler der Sammelabfrage).
-
-Kurze, schnelle Phasen (z. B. Untertitel während eines Gesprächs) dürfen
-einzeln abfragen, solange sie im Leerlauf wieder in die Sammelabfrage gehen.
+   `every` (Vielfaches von 2000 ms), `apply`, ggf. `when` und `single`.
 
 **Offline-Verhalten:** Daten aus dem Internet oder der Cloud über
 `app/services/last_good.py` absichern:
@@ -209,24 +413,31 @@ alt = last_good.recall("beispiel", max_age_s=48 * 3600)       # letzter Stand (+
 ```
 
 Das Display zeigt dann den letzten Stand mit „Stand HH:MM Uhr“, und der
-Ausfall erscheint im Admin unter „Ausfälle der letzten 30 Tage“.
+Ausfall erscheint im Admin unter „Ausfälle der letzten 30 Tage“. Ab 30 Minuten
+Ausfall kommt außerdem ein Push (Modul `outage_alerts`).
 
----
+## 8. Admin (`web/admin.js`)
 
-## 8. Admin-Oberfläche
+```javascript
+ErikaAdmin.registerPage({
+  id: '<modul_id>', title: 'Titel', icon: '🧩',
+  async render(el) { ... },        // füllt die Seite, bei jedem Öffnen
+});
+await ErikaAdmin.getConfig('<modul_id>');             // config[<modul_id>]
+await ErikaAdmin.saveConfig('<modul_id>', {...});     // speichert, liefert bereinigten Stand
+ErikaAdmin.escapeHtml(text);
+```
 
-- Neuer Abschnitt in `frontend/local-admin.html` im passenden Reiter (z. B.
-  „Benachrichtigungen“) als `<section class="module-card">`.
-- Daten beim Klick auf den Reiter laden:
-  `document.querySelector('[data-tab-target="tab-…"]')?.addEventListener('click', loadBeispiel);`
-- Alle Werte aus dem Backend mit `escapeHtml(...)` ausgeben.
-- Funktionen, die per `onclick` aufgerufen werden, im selben Skriptblock
-  definieren (wie die vorhandenen).
+- Die Seite erscheint links unter **Erweiterungen**. Die Gruppe ist nur
+  sichtbar, wenn mindestens ein Modul eine Admin-Seite hat.
+- Vorhandene Stile nutzen: `module-card`, `field-block`, `field-label`,
+  `field-input`, Knöpfe `primary`/`secondary`.
 - Nützlich: Vorschläge aus Home Assistant anbieten (`<datalist>`, siehe
   `/appliances/candidates`) und eine **Probe-Aktion** („Probe-Ansage“).
 - Löschen mit zweitem Klick bestätigen lassen (siehe `whDelete`).
 
----
+Ältere Module (Lichter, Kalender, News, …) haben ihre Admin-Seiten noch fest
+in `local-admin.html`. Neue Module nutzen `web/admin.js`.
 
 ## 9. Ansagen, Meldungen, Sprache
 
@@ -240,7 +451,8 @@ NotificationService().create_manual_notification(text, entity_id="beispiel.x",
 
 `quiet=True` zeigt und pusht nur, ohne Ansage.
 
-**Abwechslungsreiche Formulierungen** über das Sprachmodell — immer mit festem Rückfalltext:
+**Abwechslungsreiche Formulierungen** über das Sprachmodell, immer mit festem
+Rückfalltext:
 
 ```python
 from app.services import narration
@@ -263,72 +475,72 @@ SKILL = Skill(name="beispiel", reason="core_direct_answer",
               can_handle=lambda ctx: modul_eingeschaltet(), handle=_handle)
 ```
 
-- Skills laufen in der Reihenfolge der Dateinamen; `None` heißt „nicht
+- Skills laufen in der Reihenfolge der Dateinamen. `None` heißt „nicht
   zuständig“ und gibt an den nächsten Skill bzw. das Sprachmodell weiter.
 - **Lieber nichts tun als falsch handeln:** Fragen, Verneinungen und
   mehrdeutige Sätze nicht als Befehl werten (siehe `155_chores.py`).
 - Neuen Skill in `tests/test_skills_registry.py` (`EXPECTED_ORDER`) eintragen.
-
----
+- Nutzt der Skill ein Plus-Modul, importiert er es in `try/except ImportError`
+  und bleibt ohne Modul stumm.
 
 ## 10. Plus-Funktionen (kostenpflichtig)
 
-- Paid-Dateien werden im Community-Build in `backend/Dockerfile` gelöscht
-  (`EDITION=community`). Neue Plus-Dateien **und deren Tests** dort eintragen.
-- Code, der eine Plus-Datei nutzt, importiert sie in `try/except ImportError`
-  und verhält sich ohne sie still (kein Fehler, kein Endpunkt).
-- Tests für Plus-Code mit `pytest.importorskip("app.services.…")` beginnen.
-
----
+- Der Community-Build löscht Plus-Teile in `backend/Dockerfile`
+  (`EDITION=community`): ganze Modulordner per `rm -rf`
+  (z. B. `app/modules/chores`) oder einzelne Dateien (z. B.
+  `app/modules/pv/stats.py`). Neue Plus-Teile **und ihre Tests** dort eintragen.
+- Code, der einen Plus-Teil nutzt, importiert ihn in `try/except ImportError`
+  und verhält sich ohne ihn still (kein Fehler, kein Endpunkt). Ein Beispiel
+  ist `pv/__init__.py`, das den Statistik-Router nur einhängt, wenn er da ist.
+- Tests für Plus-Code mit `pytest.importorskip("app.modules.…")` beginnen
+  oder im Dockerfile mit löschen.
 
 ## 11. Tests
 
-- Datei `backend/tests/test_<id>.py`; die Fixture `temp_db` gibt jedem Test
+- Datei `backend/tests/test_<id>.py`. Die Fixture `temp_db` gibt jedem Test
   eine leere Datenbank.
 - Reine Logik direkt testen (Zustandsmaschine, Bereinigung, Texterkennung).
-- Endpunkte mit einer Mini-App testen, nicht mit der ganzen `app.main`:
-
-  ```python
-  from fastapi import FastAPI
-  from fastapi.testclient import TestClient
-  from app.modules.beispiel.router import router
-
-  app = FastAPI(); app.include_router(router)
-  client = TestClient(app)
-  ```
-
+- Endpunkte mit einer Mini-App testen, nicht mit der ganzen `app.main`. Den
+  Router per `importlib.import_module("app.modules.<x>.router")` holen, denn
+  `from app.modules.<x> import router` liefert das Router-Objekt aus
+  `__init__.py`, nicht das Modul.
 - Externe Dienste (HA, Push, Sprachmodell) per `monkeypatch` ersetzen.
 - **Nie gegen die echte Datenbank eines Geräts testen.** Auf einem Gerät nur
   in einer Kopie: `cp -a /app /tmp/rcx/app`, dann
   `ROBOT_CORE_DB_PATH=/tmp/rcx/test.db python -m pytest -q tests`.
 - Bei Umbauten bestehender Funktionen: Konfiguration, Routen und
-  Display-Schalter vorher/nachher auf einer **Kopie** der Gerätedatenbank
-  vergleichen — sie müssen identisch sein.
-
----
+  Display-Schalter vorher und nachher auf einer **Kopie** der
+  Gerätedatenbank vergleichen. Sie müssen identisch sein.
 
 ## 12. Checkliste
 
-- [ ] Ordner `app/modules/<id>/` mit `MODULE = ModuleSpec(...)`
-- [ ] `config_defaults` + robuste `normalize_config`
+- [ ] Ordner `app/modules/<ordner>/` mit `MODULE = ModuleSpec(...)`
+- [ ] `config_defaults` und robuste `normalize_config`
 - [ ] keine Geheimnisse in der Konfiguration, Laufzeit-Zustand in `system_state`
 - [ ] Loops: versetzter Start, Arbeit im Thread, Ausnahmen protokolliert
-- [ ] Display: Schalter über `display_enabled`, Abfragen über `/display/bundle`
+- [ ] Display: `web/display.js` mit `escapeHtml`, Widget in `ModuleSpec.widgets`,
+      Schalter über `display_enabled`
+- [ ] Admin: `web/admin.js` mit `escapeHtml`, Probe-Aktion, Bestätigung beim Löschen
 - [ ] Offline: `last_good` für externe Daten
-- [ ] Admin: Abschnitt mit `escapeHtml`, Probe-Aktion, Bestätigung beim Löschen
-- [ ] Plus? → `Dockerfile`-Liste + `ImportError`-Absicherung
+- [ ] Plus? → `Dockerfile`-Liste und `ImportError`-Absicherung
 - [ ] Tests grün (ganze Suite), auf einem Gerät nur in der Kopie
 - [ ] Eintrag in `CHANGELOG.md` unter `[Unreleased]`
-- [ ] **Vor dem Push nachfragen:** ein Push auf `main` wird nachts um 03:00
+- [ ] **Vor dem Push nachfragen:** Ein Push auf `main` wird nachts um 03:00
       an alle Erikas ausgerollt.
 
----
+## 13. Was im Kern bleibt
 
-## Noch nicht im Modul-System
+Alle Funktionsbereiche sind Module (`app/modules/`): Abfall, Geräte fertig,
+Hausaufgaben, Kalender, Kameras/Klingel, Kraftstoff, Fahrzeuge, Lichter,
+Liga, Nachrichten, News, PV, Roboter, Strom, Sync, Turnier, Wetter, Webhooks,
+Drucker, Ausfall-Push und Protokoll-Pflege.
 
-Diese Bereiche sind noch klassisch verdrahtet (`main.py`, `content.py`,
-`IntegrationConfigService`) und können nach diesem Muster umziehen:
-Lichter, Kameras, Kalender, Nachrichten, Wetter, Fahrzeuge/Kraftstoff/Klingel
-(teilen sich `ha_devices.py`), Strom (`energy`, hängt an der PV-Migration),
-Aufgaben (`chores`, Plus), Nachrichten zwischen Haushalten (`messages`) und
-der Sync.
+Im Kern bleiben, weil alles darauf aufbaut: Gespräch/Sprachmodell
+(`conversation`, `integrations/robot_core.py`), Sprache (STT/TTS), Skills,
+Personen, Erinnerungen und Timer, Notizen, Benachrichtigungen, Layout und
+Design, Lizenz, Backup, Updates, Admin-PIN, der Sync-Server-Client
+(`services/sync_service.py`) sowie die Einstellungen für Home Assistant,
+Standort, Aufmerksamkeit/Begrüßung und Insights. Ebenfalls noch im Kern sind
+die Admin- und Display-Oberflächen der älteren Module, die fest in
+`local-admin.html`/`display.html` stehen. Sie können nach und nach nach
+`web/` umziehen.
