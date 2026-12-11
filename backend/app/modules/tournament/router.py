@@ -52,6 +52,11 @@ def _effective_competition(cfg: dict[str, Any]) -> tuple[str, bool]:
 
     concluded_since = _final_concluded_since(data)
     if concluded_since is None:
+        if not (data.get("live") or data.get("matchday")):
+            # Keine Spieldaten (Quelle nicht erreichbar, z. B. IPv4-Störung):
+            # nicht so tun, als liefe das Turnier — sonst verdeckt ein leeres
+            # Overlay („Keine Spiele verfügbar“) das Gesicht.
+            return configured_code, False
         return configured_code, True  # Turnier läuft noch — normaler Betrieb
     if now < concluded_since + timedelta(hours=_POST_FINAL_HIDE_HOURS):
         return configured_code, True  # Gnadenfrist nach dem Finale

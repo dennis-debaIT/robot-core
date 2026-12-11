@@ -175,3 +175,17 @@ def test_new_module_display_flags():
     assert f({"tournament": {"enabled": True, "api_key": "k"}})["tournament"] is True
     assert f({})["robots"] is False
     assert f({"robots": {"selected_entities": ["vacuum.x"]}})["robots"] is True
+
+
+def test_tournament_hidden_without_match_data(monkeypatch):
+    import importlib
+    trn = importlib.import_module("app.modules.tournament.router")
+    from app.services import tournament_service
+    cfg = {"enabled": True, "api_key": "x", "competition_code": "WC"}
+    monkeypatch.setattr(tournament_service.TournamentService, "get_current",
+                        lambda self: {"live": [], "matchday": [], "matchday_nr": None, "error": True})
+    assert trn._effective_competition(cfg) == ("WC", False)
+    monkeypatch.setattr(tournament_service.TournamentService, "get_current",
+                        lambda self: {"live": [], "matchday": [{"id": 1}], "matchday_nr": 2})
+    monkeypatch.setattr(trn, "_final_concluded_since", lambda data: None)
+    assert trn._effective_competition(cfg) == ("WC", True)
