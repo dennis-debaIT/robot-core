@@ -1418,6 +1418,24 @@
             <button type="button" class="primary" id="notif-add-btn">+ Regel hinzufügen</button>
           </header>
           <div id="notif-rule-list" class="field-stack"></div>
+
+          <section class="module-card" style="margin-top:18px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div class="section-copy">
+                <div class="section-title">Geräte fertig melden</div>
+                <p>Erika sagt an, wenn Waschmaschine, Trockner oder Spülmaschine fertig sind — über eine smarte Steckdose (Leistung) oder einen Status-Sensor des Geräts aus Home Assistant.</p>
+              </div>
+              <label class="mini-check" style="margin:0;"><input type="checkbox" id="appl-enabled"><span>Aktiv</span></label>
+            </div>
+            <div id="appl-list" class="field-stack" style="margin-top:10px;"></div>
+            <datalist id="appl-power-list"></datalist>
+            <datalist id="appl-status-list"></datalist>
+            <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+              <button type="button" class="secondary" onclick="applAdd()">+ Gerät</button>
+              <button type="button" class="primary" onclick="applSave()">Speichern</button>
+              <span id="appl-msg" style="font-size:0.8rem;color:var(--muted);align-self:center;"></span>
+            </div>
+          </section>
         </article>
 
         <!-- ── ERIKA ─────────────────────────────────────────── -->
@@ -6421,6 +6439,100 @@
 
     document.getElementById('notif-add-btn')?.addEventListener('click', showAddNotifForm);
     document.querySelector('[data-tab-target="tab-notifications"]')?.addEventListener('click', loadNotifRules);
+    document.querySelector('[data-tab-target="tab-notifications"]')?.addEventListener('click', loadAppliances);
+
+    // ── Geräte fertig (Waschmaschine & Co.) ─────────────────────
+    let _applDevices = [];
+    let _applStatus = {};
+    const _APPL_PHASE = { idle: 'aus', running: 'läuft', ending: 'läuft aus' };
+    async function loadAppliances() {
+      const d = await fetch('/appliances').then(r => r.json()).catch(() => null);
+      if (!d) return;
+      document.getElementById('appl-enabled').checked = !!d.enabled;
+      _applDevices = (d.devices || []).map(x => ({ ...x }));
+      _applStatus = Object.fromEntries((d.status || []).map(x => [x.id, x]));
+      _applRender();
+      fetch('/appliances/candidates').then(r => r.json()).then(c => {
+        const opt = x => `<option value="${escapeHtml(x.entity_id)}">${escapeHtml(x.name)} (${escapeHtml(String(x.state ?? ''))}${x.unit ? ' ' + escapeHtml(x.unit) : ''})</option>`;
+        document.getElementById('appl-power-list').innerHTML = (c.power || []).map(opt).join('');
+        document.getElementById('appl-status-list').innerHTML = (c.status || []).map(opt).join('');
+      }).catch(() => {});
+    }
+    function _applRead() {
+      document.querySelectorAll('[data-appl-idx]').forEach(row => {
+        const i = +row.dataset.applIdx, dev = _applDevices[i];
+        row.querySelectorAll('[data-k]').forEach(inp => {
+          const k = inp.dataset.k;
+          dev[k] = inp.type === 'checkbox' ? inp.checked : (inp.type === 'number' ? Number(inp.value) : inp.value.trim());
+        });
+      });
+    }
+    function _applRender() {
+      const list = document.getElementById('appl-list');
+      if (!_applDevices.length) {
+        list.innerHTML = '<div class="empty-state">Noch kein Gerät. Füge z.B. die Waschmaschine hinzu.</div>';
+        return;
+      }
+      const num = (k, v, label, unit) => `<label style="display:flex;flex-direction:column;gap:3px;font-size:0.75rem;color:var(--muted);">${label}
+          <span style="display:flex;gap:4px;align-items:center;"><input class="field-input" style="width:80px;" type="number" min="0" data-k="${k}" value="${escapeHtml(String(v ?? ''))}"> ${unit}</span></label>`;
+      list.innerHTML = _applDevices.map((d, i) => {
+        const st = _applStatus[d.id];
+        const live = st ? `${_APPL_PHASE[st.phase] || st.phase}${st.last_watts != null ? ' · ' + st.last_watts + ' W' : ''}${st.last_status ? ' · ' + escapeHtml(st.last_status) : ''}` : '';
+        return `<div class="module-card" data-appl-idx="${i}" style="padding:12px;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+            <input class="field-input" style="flex:1;min-width:160px;font-weight:700;" data-k="name" placeholder="Name, z.B. Waschmaschine" value="${escapeHtml(d.name || '')}">
+            <label class="mini-check" style="margin:0;"><input type="checkbox" data-k="enabled" ${d.enabled !== false ? 'checked' : ''}><span>Aktiv</span></label>
+            ${live ? `<span style="font-size:0.75rem;color:var(--muted);">Jetzt: ${live}</span>` : ''}
+            ${d.id ? `<button type="button" class="secondary" style="padding:4px 10px;font-size:0.75rem;" onclick="applTest('${escapeHtml(d.id)}')">Probe-Ansage</button>` : ''}
+            <button type="button" class="secondary" style="padding:4px 10px;font-size:0.75rem;" onclick="applRemove(${i})">Entfernen</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <label style="font-size:0.75rem;color:var(--muted);">Leistungssensor (Steckdose)
+              <input class="field-input" list="appl-power-list" data-k="power_entity" placeholder="sensor.waschmaschine_leistung" value="${escapeHtml(d.power_entity || '')}"></label>
+            <label style="font-size:0.75rem;color:var(--muted);">oder Status-Sensor des Geräts
+              <input class="field-input" list="appl-status-list" data-k="status_entity" placeholder="sensor.waschmaschine_status" value="${escapeHtml(d.status_entity || '')}"></label>
+          </div>
+          <details style="margin-top:8px;"><summary style="font-size:0.78rem;color:var(--muted);cursor:pointer;">Schwellen</summary>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+              ${num('start_watts', d.start_watts ?? 10, 'Läuft ab', 'W')}
+              ${num('stop_watts', d.stop_watts ?? 5, 'Fertig unter', 'W')}
+              ${num('stop_minutes', d.stop_minutes ?? 5, 'für mindestens', 'Min')}
+              ${num('min_run_minutes', d.min_run_minutes ?? 10, 'Mindestlaufzeit', 'Min')}
+              <label style="display:flex;flex-direction:column;gap:3px;font-size:0.75rem;color:var(--muted);flex:1;min-width:200px;">Status gilt als fertig bei
+                <input class="field-input" data-k="done_states" value="${escapeHtml((d.done_states || []).join(', '))}" placeholder="finished, end, fertig"></label>
+            </div>
+          </details>
+        </div>`;
+      }).join('');
+    }
+    function applAdd() {
+      _applRead();
+      _applDevices.push({ name: _applDevices.length ? '' : 'Waschmaschine', enabled: true });
+      _applRender();
+    }
+    function applRemove(i) { _applRead(); _applDevices.splice(i, 1); _applRender(); }
+    async function applSave() {
+      _applRead();
+      const msg = document.getElementById('appl-msg');
+      const payload = { enabled: document.getElementById('appl-enabled').checked,
+        devices: _applDevices.map(d => ({ ...d, done_states: typeof d.done_states === 'string' ? d.done_states : (d.done_states || []).join(',') })) };
+      const r = await fetch('/appliances', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).catch(() => null);
+      if (!r?.ok) { msg.textContent = 'Speichern fehlgeschlagen'; msg.style.color = 'var(--danger)'; return; }
+      const d = await r.json();
+      const dropped = _applDevices.length - (d.devices || []).length;
+      _applDevices = d.devices || [];
+      _applStatus = Object.fromEntries((d.status || []).map(x => [x.id, x]));
+      _applRender();
+      msg.style.color = dropped ? 'var(--warning)' : 'var(--success)';
+      msg.textContent = dropped ? `Gespeichert — ${dropped} Gerät(e) ohne Name oder Sensor verworfen` : 'Gespeichert';
+    }
+    async function applTest(id) {
+      const msg = document.getElementById('appl-msg');
+      msg.style.color = 'var(--muted)'; msg.textContent = 'Erika formuliert…';
+      const d = await fetch(`/appliances/${encodeURIComponent(id)}/test`, { method: 'POST' }).then(r => r.json()).catch(() => null);
+      msg.style.color = d?.ok ? 'var(--success)' : 'var(--danger)';
+      msg.textContent = d?.ok ? `Angesagt: „${d.message}“` : (d?.error || 'Probe fehlgeschlagen');
+    }
 
     // ── Zeitpläne ──────────────────────────────────────────────
     async function loadSchedules() {
