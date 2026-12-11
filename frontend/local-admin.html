@@ -4594,13 +4594,17 @@
         if (!patch.name) { await _loadChoreTasks(); return; }
       }
       try {
-        await fetch(`/chores/tasks/${id}`, {
+        const r = await fetch(`/chores/tasks/${id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(patch),
         });
-        await _loadChoreTasks();
-      } catch {}
+        if (!r.ok) {
+          const d = await r.json().catch(() => ({}));
+          alert(d.detail || `Speichern fehlgeschlagen (${r.status}).`);
+        }
+      } catch { alert('Speichern fehlgeschlagen – keine Verbindung.'); }
+      await _loadChoreTasks();
     }
 
     async function _deleteChoreTask(id) {

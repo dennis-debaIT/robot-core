@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from app.services.chore_service import ChoreService
+from app.services.chore_service import ChoreService, TaskNameTaken
 from app.services.integration_config_service import IntegrationConfigService
 
 router = APIRouter()
@@ -57,15 +57,18 @@ def update_chore_task(task_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     except (TypeError, ValueError):
         points = None
     extra = {"interval_days": payload.get("interval_days")} if "interval_days" in payload else {}
-    result = ChoreService().update_task(
-        task_id,
-        name=name,
-        icon=icon,
-        points=points,
-        sort_order=sort_order,
-        active=active,
-        **extra,
-    )
+    try:
+        result = ChoreService().update_task(
+            task_id,
+            name=name,
+            icon=icon,
+            points=points,
+            sort_order=sort_order,
+            active=active,
+            **extra,
+        )
+    except TaskNameTaken:
+        raise HTTPException(status_code=409, detail=f"Es gibt schon eine Aufgabe „{name}“.")
     if result is None:
         raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden")
     return result

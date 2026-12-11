@@ -30,6 +30,10 @@ def clean_interval(value: Any) -> int | None:
     return n if 1 <= n <= MAX_INTERVAL_DAYS else None
 
 
+class TaskNameTaken(ValueError):
+    """Eine andere aktive Aufgabe heißt schon so."""
+
+
 class ChoreService:
     @staticmethod
     def _local_tz():
@@ -80,6 +84,16 @@ class ChoreService:
             next_sort = conn.execute(
                 "SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM chore_tasks"
             ).fetchone()["n"]
+            # Gleichnamige gelöschte Aufgabe → wiederherstellen (Statistik bleibt)
+            old = conn.execute(
+                "SELECT id FROM chore_tasks WHERE name = ? AND active = 0", (name,)).fetchone()
+            if old:
+                conn.execute(
+                    "UPDATE chore_tasks SET active=1, icon=COALESCE(?, icon), points=?, interval_days=?, "
+                    "sort_order=?, updated_at=? WHERE id=?",
+                    (icon, points, interval, next_sort, now, old["id"]))
+                row = conn.execute("SELECT * FROM chore_tasks WHERE id = ?", (old["id"],)).fetchone()
+                return self._task_row_to_dict(row)
             existing = {
                 row["name"]
                 for row in conn.execute("SELECT name FROM chore_tasks").fetchall()
@@ -120,6 +134,24 @@ class ChoreService:
             new_sort = sort_order if sort_order is not None else row["sort_order"]
             new_active = int(active) if active is not None else row["active"]
             new_interval = row["interval_days"] if interval_days is _UNSET else clean_interval(interval_days)
+            if new_name != row["name"]:
+                other = conn.execute(
+                    "SELECT id, active FROM chore_tasks WHERE name = ? AND id != ?",
+                    (new_name, task_id)).fetchone()
+                if other and other["active"]:
+                    raise TaskNameTaken(new_name)
+                if other:
+                    # Umbenennen auf den Namen einer gelöschten Aufgabe: die alte
+                    # Aufgabe samt Statistik zurückholen (mit den Einstellungen
+                    # dieser Zeile) und diese Zeile stattdessen ausblenden.
+                    conn.execute(
+                        "UPDATE chore_tasks SET active=0, updated_at=? WHERE id=?", (now, task_id))
+                    conn.execute(
+                        "UPDATE chore_tasks SET icon=?, points=?, interval_days=?, sort_order=?, active=?, "
+                        "updated_at=? WHERE id=?",
+                        (new_icon, new_points, new_interval, new_sort, new_active, now, other["id"]))
+                    row = conn.execute("SELECT * FROM chore_tasks WHERE id = ?", (other["id"],)).fetchone()
+                    return self._task_row_to_dict(row)
             conn.execute(
                 "UPDATE chore_tasks SET name=?, icon=?, points=?, interval_days=?, sort_order=?, active=?, updated_at=? WHERE id=?",
                 (new_name, new_icon, new_points, new_interval, new_sort, new_active, now, task_id),

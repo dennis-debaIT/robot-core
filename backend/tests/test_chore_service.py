@@ -177,3 +177,26 @@ def test_list_completions_filters_and_delete(temp_db):
     svc.delete_completion(second["id"])
     recent = svc.list_completions(task["id"], "week")
     assert [r["id"] for r in recent] == [first["id"]]
+
+
+def test_rename_to_deleted_name_restores_old_task(temp_db):
+    import pytest
+    from app.services.chore_service import TaskNameTaken
+    svc = ChoreService()
+    p = _insert_person("Anna")
+    old = svc.create_task("Treppe saugen", "🧹", points=2)
+    _insert_completion(old["id"], p, datetime.now(timezone.utc).isoformat())
+    svc.delete_task(old["id"])
+    new = svc.create_task("Neue Aufgabe")
+    restored = svc.update_task(new["id"], name="Treppe saugen")
+    assert restored["id"] == old["id"] and restored["active"] is True
+    ids = [t["id"] for t in svc.list_tasks()]
+    assert old["id"] in ids and new["id"] not in ids
+    # Anlegen mit dem Namen einer gelöschten Aufgabe holt sie ebenfalls zurück
+    svc.delete_task(old["id"])
+    again = svc.create_task("Treppe saugen", points=3)
+    assert again["id"] == old["id"] and again["points"] == 3
+    # Name einer aktiven Aufgabe → Fehler statt stillem Scheitern
+    other = svc.create_task("Bad putzen")
+    with pytest.raises(TaskNameTaken):
+        svc.update_task(other["id"], name="Treppe saugen")
