@@ -12,7 +12,11 @@ def _client():
     return TestClient(main_module.app)
 
 
-def test_backup_endpoints_blocked_without_license(temp_db):
+def test_backup_endpoints_blocked_without_license(temp_db, monkeypatch):
+    # Ohne das las der Test die echte Lizenzdatei des Geräts (/data) — auf
+    # einer lizenzierten Erika lief /admin/backup/info dann zu Recht durch (200).
+    from app.services.license_service import LicenseService
+    monkeypatch.setattr(LicenseService, "load", lambda self: None)
     with _client() as client:
         assert client.get("/admin/backup/info").status_code == 403
         assert client.post("/admin/backup/create").status_code == 403
