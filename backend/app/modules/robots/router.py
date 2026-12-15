@@ -62,3 +62,17 @@ def robot_eta(entity_id: str) -> dict[str, Any]:
         return EtaService().eta(entity_id)
     except Exception as exc:  # noqa: BLE001 — HA nicht erreichbar o.ä.
         return {"available": False, "reason": "error", "detail": type(exc).__name__}
+
+
+@router.get("/ha/robots/{entity_id}/eta/preview")
+def robot_eta_preview(entity_id: str, segments: str = "", mode: str = "", cycles: int = 1) -> dict[str, Any]:
+    """Ungefähre Dauer einer Reinigung vor dem Start (Räume als Segment-IDs,
+    z.B. ?segments=4,7&mode=mopping_after_sweeping&cycles=2)."""
+    if not entity_id.startswith("vacuum.") or "/" in entity_id:
+        raise HTTPException(status_code=400, detail="Nur für Saugroboter (vacuum.*) verfügbar.")
+    segs = [x for x in (p.strip() for p in segments.split(",")) if x.isdigit()][:30]
+    from .eta import EtaService
+    try:
+        return EtaService().preview(entity_id, segs, mode, max(1, min(int(cycles), 5)))
+    except Exception as exc:  # noqa: BLE001
+        return {"available": False, "reason": "error", "detail": type(exc).__name__}
