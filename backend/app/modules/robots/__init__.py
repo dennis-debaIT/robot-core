@@ -1,6 +1,7 @@
 """Roboter-Modul: Saug-/Wischroboter aus Home Assistant.
 
-Router (``/ha/robots*``), Fehlerhistorie-Loop, Standard-Konfiguration,
+Router (``/ha/robots*``), Fehlerhistorie-Loop, Restlaufzeit (``eta.py``,
+Lern-Loop alle 6 h), Standard-Konfiguration,
 Bereinigung und Display-Schalter. Dienst: ``app/services/robot_service.py``.
 Die Entitäts-Auswahl für die Einrichtung (``capabilities``) bleibt im
 IntegrationConfigService, weil sie Lichter/Fahrzeuge gemeinsam erkennt.
@@ -11,7 +12,8 @@ from typing import Any
 
 from app.modules import ModuleSpec
 
-from .loop import robot_error_history_loop
+from .context import situation_line
+from .loop import robot_error_history_loop, robot_eta_learn_loop
 from .router import router
 
 
@@ -33,8 +35,9 @@ MODULE = ModuleSpec(
     id="robots",
     name="Roboter",
     routers=(router,),
-    loops=(robot_error_history_loop,),
+    loops=(robot_error_history_loop, robot_eta_learn_loop),
     config_defaults={"enabled": True, "selected_entities": [], "state_mappings": {}, "vacuum_configs": {}},
     normalize_config=normalize_config,
     display_enabled=_display_enabled,
+    context=situation_line,
 )

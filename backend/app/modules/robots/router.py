@@ -49,3 +49,16 @@ def get_robot_sensors(robot_name: str) -> dict[str, Any]:
 def detect_vacuum_config(entity_id: str) -> dict[str, Any]:
     """Erkennt Vacuum-Konfiguration automatisch aus HA-Entities (Räume, Kamera, Modi)."""
     return RobotService().detect_vacuum_config(entity_id)
+
+
+@router.get("/ha/robots/{entity_id}/eta")
+def robot_eta(entity_id: str) -> dict[str, Any]:
+    """Geschätzte Restlaufzeit einer laufenden Saugroboter-Reinigung
+    (gelernt aus der HA-Historie, siehe modules/robots/eta.py)."""
+    if not entity_id.startswith("vacuum.") or "/" in entity_id:
+        raise HTTPException(status_code=400, detail="Nur für Saugroboter (vacuum.*) verfügbar.")
+    from .eta import EtaService
+    try:
+        return EtaService().eta(entity_id)
+    except Exception as exc:  # noqa: BLE001 — HA nicht erreichbar o.ä.
+        return {"available": False, "reason": "error", "detail": type(exc).__name__}
