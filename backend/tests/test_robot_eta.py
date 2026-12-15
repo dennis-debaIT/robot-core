@@ -202,3 +202,13 @@ def test_planned_rooms_are_merged_with_rooms_already_cleaned():
     job = {"start": at(0), "kind": "room", "mode": "", "rooms": {"Raum 3": 240.0}}
     res = E.estimate(prof, job, ["Raum 1", "Raum 2"], "Raum 1", at(6))
     assert res["basis"] == "same_job" and res["remaining_min"] == 24
+
+
+def test_mode_skips_unavailable_after_integration_reload():
+    """Neuladen der Integration mitten in der Reinigung: Modus und Status
+    melden kurz "unavailable" — der letzte gültige Modus zählt."""
+    status = [(at(0), "idle"), (at(50), "unavailable"), (at(50.1), "room_cleaning")]
+    rooms = [(at(0), "Flur")]
+    modes = [(at(0), "mopping_after_sweeping"), (at(50), "unavailable")]
+    job = E.split_jobs(status, rooms, at(60), modes)[-1]
+    assert job["mode"] == "mopping_after_sweeping"
