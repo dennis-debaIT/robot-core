@@ -10,6 +10,14 @@ stundenlang nichts — "lange still" allein ist kein Hänger):
    gemeldet (Krümel am 15.12.: Dreame-Integration seit 04:01 still, die
    zweite meldete "cleaning").
 
+3. Ein Saugroboter putzt laut Auftrag-Status, aber Reinigungszeit, Fläche
+   und Status haben sich seit WAIT_SILENT_S nicht geändert (Krümel am
+   15.12.: beide Integrationen sagten "reinigt", die Reinigungszeit stand
+   25 Minuten auf 2 und später 14 Minuten auf 0, obwohl er wischte). In 25
+   normalen Reinigungen vom 12.–14.12. änderte sich die Reinigungszeit jede
+   Minute, die längste Pause war 3 Minuten. Das Kartenbild zählt nicht: es
+   lief am Morgen weiter, als der Rest hing.
+
 Leitplanken: je Integration höchstens ein Neuladen in COOLDOWN_S; jedes
 Neuladen kommt ins Protokoll und als stille Meldung (Glocke + Push, keine
 Ansage). Hilft es nicht, meldet Erika das einmal und versucht es erst nach
@@ -24,6 +32,9 @@ FAILED_STATES = {"setup_error", "setup_retry"}
 ACTIVE_STATES = {"cleaning", "returning", "mowing"}
 WAIT_FAILED_S = 30 * 60
 WAIT_CONFLICT_S = 5 * 60
+WAIT_SILENT_S = 15 * 60
+TASK_WORKING = {"cleaning", "room_cleaning", "segment_cleaning", "zone_cleaning", "spot_cleaning",
+                "mopping", "sweeping"}
 COOLDOWN_S = 6 * 3600
 STATE_KEY = "ha_watchdog_state"
 LOG_KEY = "ha_watchdog_log"
@@ -87,7 +98,35 @@ def find_problems(entries: list[dict[str, Any]], states: list[dict[str, Any]], b
                                             f"{active[0]['entity_id']} seit {since.astimezone():%H:%M} Uhr "
                                             f"„{active[0].get('state')}“ meldet"),
                                  "service_data": {"entity_id": m["entity_id"]}})
+    problems += _silent_robots(states, now, {p["key"] for p in problems})
     return problems, seen
+
+
+def _silent_robots(states: list[dict[str, Any]], now: datetime, known: set[str]) -> list[dict[str, Any]]:
+    """Saugroboter, deren Auftrag läuft, deren Integration aber verstummt ist."""
+    from app.services.robot_service import RobotService
+    by_id = {str(s.get("entity_id", "")): s for s in states or []}
+    out = []
+    for eid, st in by_id.items():
+        if not eid.startswith("vacuum.") or f"entity:{eid}" in known:
+            continue
+        slug = RobotService._resolve_robot_slug(eid.split(".", 1)[1], set(by_id))
+        task = by_id.get(f"sensor.{slug}_status")
+        if not task or str(task.get("state", "")).lower() not in TASK_WORKING:
+            continue
+        progress = by_id.get(f"sensor.{slug}_cleaning_time")
+        if not progress:
+            continue   # ohne Reinigungszeit-Sensor lässt sich Stille nicht sicher erkennen
+        own = [task, progress, by_id.get(f"sensor.{slug}_cleaned_area") or {}]
+        stamps = [_ts(s.get("last_changed")) for s in own]
+        latest = max((t for t in stamps if t), default=None)
+        if latest is None or (now - latest).total_seconds() < WAIT_SILENT_S:
+            continue
+        name = " ".join(str((st.get("attributes") or {}).get("friendly_name") or eid).split("  ")[0].split())
+        out.append({"key": f"entity:{eid}", "label": name,
+                    "reason": f"Reinigungszeit steht seit {latest.astimezone():%H:%M} Uhr still, obwohl die Reinigung läuft",
+                    "service_data": {"entity_id": eid}})
+    return out
 
 
 class WatchdogService:

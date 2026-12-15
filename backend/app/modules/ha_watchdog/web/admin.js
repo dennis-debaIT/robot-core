@@ -17,8 +17,8 @@ ErikaAdmin.registerPage({
       <section class="module-card">
         <p style="margin:0;color:var(--muted);font-size:0.9rem;">Erika prüft alle 5 Minuten, ob eine Integration in Home Assistant hängt, und lädt sie dann neu.
         Sie greift nur bei sicheren Anzeichen ein: Home Assistant meldet die Integration seit 30 Minuten als
-        fehlgeschlagen, oder bei einem Roboter meldet eine Integration „reinigt“, während die andere seitdem
-        schweigt. Je Integration höchstens einmal in 6 Stunden; jeder Eingriff kommt als Meldung.</p>
+        fehlgeschlagen, bei einem Roboter meldet eine Integration „reinigt“, während die andere seitdem
+        schweigt, oder ein Saugroboter putzt, aber seine Integration meldet seit 15 Minuten nichts mehr. Je Integration höchstens einmal in 6 Stunden; jeder Eingriff kommt als Meldung.</p>
         <label style="display:flex;align-items:center;gap:10px;margin:12px 0 0;">
           <input type="checkbox" id="hw-enabled" style="width:auto;" ${cfg.enabled !== false ? 'checked' : ''}>
           <span><strong>Hängende Integrationen automatisch neu laden</strong></span>
