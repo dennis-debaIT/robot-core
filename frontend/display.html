@@ -5910,6 +5910,7 @@
     charging: '⚡', charging_completed: '✅', returning: '🏠', returning_to_charge: '🏠', returning_to_wash: '🫧',
     paused: '⏸', idle: '💤', sleeping: '💤', standby: '💤',
     emptying: '🗑️', self_cleaning: '🔄', error: '⚠️',
+    auto_emptying: '🗑️', clean_add_water: '🚰', adding_water: '🚰', station_cleaning: '🔄',
   };
 
   // Landroid erkennen: lawn_mower Domain
@@ -6078,6 +6079,12 @@
     'drying': 'Pads trocknen', 'self_cleaning': 'Selbstreinigung',
     'emptying': 'Entleert', 'sleeping': 'Standby', 'standby': 'Standby',
     'fast_mapping': 'Kartiert', 'updating': 'Aktualisiert',
+    // Stationsarbeiten mitten in der Reinigung (Dreame)
+    'auto_emptying': 'Absaugen', 'clean_add_water': 'Wasser auffüllen',
+    'adding_water': 'Wasser auffüllen', 'washing_paused': 'Waschen pausiert',
+    'station_cleaning': 'Station reinigt', 'water_check': 'Wasser prüfen',
+    'mopping_after_sweeping': 'Saugen, dann Wischen', 'building': 'Kartiert',
+    'room_cleaning': 'Raumreinigung', 'returning_to_drain': 'Kehrt zum Abpumpen',
   };
   const _VAC_IN_BASE  = new Set(['docked','charging','charging_completed','idle']);
   const _VAC_CLEANING = new Set([
@@ -6502,15 +6509,26 @@
       });
       const roomLabel = _haRoomMap[curRoom.toLowerCase()] || curRoom;
       // Geschätzte Restlaufzeit (gelernt aus der HA-Historie, Backend cacht 30 s)
+      // Restlaufzeit auch während Zwischenstopps an der Station (Mopps waschen,
+      // Wasser auffüllen, Absaugen zwischen Saugen und Wischen): das Backend
+      // weiß, ob der Auftrag noch läuft, der Roboter-Zustand allein nicht.
       let etaHtml = '';
-      if (isCleaning && entityId.startsWith('vacuum.')) {
+      const idleNow = ['idle', 'sleeping', 'standby', 'charging_completed', 'error', ''].includes(rawState);
+      if (entityId.startsWith('vacuum.') && (isCleaning || !idleNow)) {
         try {
           const er = await fetch(`/ha/robots/${encodeURIComponent(entityId)}/eta`, { cache: 'no-store' });
           if (er.ok) etaHtml = _vacEtaText(await er.json());
         } catch (_) {}
       }
+      const midJobStop = !isCleaning && !!etaHtml;
       let progressHtml = '';
-      if (isCleaning && (roomLabel || progress > 0 || etaHtml)) {
+      if (midJobStop) {
+        progressHtml = `
+          <div style="background:rgba(255,255,255,0.04);border-radius:8px;padding:7px 10px;margin-top:8px;">
+            <div style="font-size:0.71rem;color:var(--muted);margin-bottom:5px;">Zwischenstopp an der Station, die Reinigung geht weiter</div>
+            <div style="font-size:0.78rem;font-weight:600;">${etaHtml}</div>
+          </div>`;
+      } else if (isCleaning && (roomLabel || progress > 0 || etaHtml)) {
         const meta = [
           roomLabel ? `📍 ${roomLabel}` : '',
           !_bad.has(areaNow) ? `${parseFloat(areaNow).toFixed(1)} m²` : '',
