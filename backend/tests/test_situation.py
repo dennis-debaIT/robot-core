@@ -246,5 +246,7 @@ def test_situation_module_endpoints(temp_db, monkeypatch):
     assert p["enabled"] and p["text"].startswith("Jetzt: ") and p["text"].endswith("Zeile.")
 
     from app.modules.situation import normalize_config
-    assert normalize_config({"enabled": "x", "sources": {" a ": 1, "": True}}) == {"enabled": True, "sources": {"a": True}}
-    assert normalize_config({"sources": "kaputt"}) == {"enabled": True, "sources": {}}
+    assert normalize_config({"enabled": "x", "sources": {" a ": 1, "": True}}) == \
+        {"enabled": True, "sources": {"a": True}, "actions_enabled": True, "actions": {}}
+    assert normalize_config({"sources": "kaputt", "actions_enabled": 0, "actions": {"x": 0}}) == \
+        {"enabled": True, "sources": {}, "actions_enabled": False, "actions": {"x": False}}

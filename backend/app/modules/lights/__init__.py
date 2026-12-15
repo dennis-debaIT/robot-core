@@ -16,6 +16,7 @@ from app.modules import ModuleSpec
 
 from .loop import ha_lights_ws_loop, light_command_poll_loop
 from .router import router
+from .tools import tools as _tools
 
 
 def _string_list(value: Any) -> list[str]:
@@ -39,4 +40,5 @@ MODULE = ModuleSpec(
     normalize_config=normalize_config,
     display_enabled=lambda cfg: bool((cfg.get("lights") or {}).get("enabled", True))
     and bool((cfg.get("lights") or {}).get("selected_entities")),
+    tools=_tools,
 )

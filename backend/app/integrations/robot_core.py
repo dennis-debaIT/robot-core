@@ -11,6 +11,7 @@ from app.brain.initiative import InitiativeEngine
 from app.brain.llm_client import LLMRouter
 from app.brain.personality import PersonalityService
 from app.brain.prompt_builder import PromptBuilder
+from app.brain.tools import ToolCalls
 from app.audit.service import AuditService
 from app.cloud.service import CloudBoundaryService
 from app.conversation.service import ConversationService
@@ -740,6 +741,16 @@ class RobotCore:
         """Generiert eine Begrüßung per LLM. Gibt None zurück bei Fehler → Template-Fallback."""
         try:
             context_lines: list[str] = []
+            situation = None
+            try:
+                from app.services.situation_service import build_situation
+                situation = build_situation()
+            except Exception as exc:  # noqa: BLE001
+                self.audit.log_warn(source="situation", message=f"Lagebild für Begrüßung fehlgeschlagen: {type(exc).__name__}: {exc}")
+            if situation:
+                # Das Lagebild enthält Uhrzeit, Termine, Wetter, PV … schon — die
+                # Einzelabfragen unten entfallen dann.
+                ctx_calendar = ctx_pv = False
 
             if ctx_time:
                 from datetime import datetime as _dt
@@ -804,13 +815,18 @@ class RobotCore:
             }
 
             context_block = ("\n".join(f"- {l}" for l in context_lines)) if context_lines else "Kein zusätzlicher Kontext."
+            situation_block = f"\nAktuelle Lage im Haushalt:\n{situation}\n" if situation else ""
             prompt = (
                 f"Begrüße {name}. Ton: {_TONE_HINT.get(tone, 'freundlich')}. "
                 f"Situation: {name} {_ABSENCE_HINT.get(absence, '')}.\n"
-                f"Kontext:\n{context_block}\n\n"
+                f"Kontext:\n{context_block}\n{situation_block}\n"
                 "Formuliere eine kurze, natürliche Begrüßung auf Deutsch (max. 2 Sätze). "
-                "Keine Fragen außer einer konkreten wenn der Kontext dazu passt. "
-                "Kein 'Wie kann ich helfen?'. Kein Markdown."
+                + ("Steht in der Lage etwas, das für die Person in den nächsten Stunden wirklich zählt "
+                   "(Termin bald, Regen, Müll heute/morgen, Auto-Akku knapp, Aufgabe überfällig), "
+                   "erwähne genau den wichtigsten Punkt beiläufig — sonst nichts davon, keine Aufzählung. "
+                   if situation else "")
+                + "Keine Fragen außer einer konkreten wenn der Kontext dazu passt. "
+                "Kein 'Wie kann ich helfen?'. Kein Markdown. Nichts erfinden, was nicht im Kontext steht."
             )
 
             result = self.llm.generate(
@@ -823,11 +839,18 @@ class RobotCore:
                         )},
                         {"role": "user", "content": prompt},
                     ],
-                    "llm_max_tokens": 80,
+                    "llm_max_tokens": 120 if situation else 80,
                 },
                 timeout_seconds=8,
             )
             text = (result.get("reply") or "").strip()
+            if text and situation:
+                # Im Verlauf ablegen: nimmt die Person einen Hinweis/ein Angebot aus
+                # der Begrüßung auf („ja, erinnere mich“), kennt das Gespräch ihn.
+                try:
+                    self._log_message("assistant", text, name)
+                except Exception:  # noqa: BLE001
+                    pass
             return text if text else None
         except Exception as exc:
             self.audit.log_warn(source="llm", message=f"LLM-Begrüßung fehlgeschlagen: {type(exc).__name__}: {exc}")
@@ -1019,6 +1042,12 @@ class RobotCore:
         except Exception as exc:  # noqa: BLE001 — ohne Lagebild weiter wie bisher
             self.audit.log_warn(source="situation", message=f"Lagebild fehlgeschlagen: {type(exc).__name__}: {exc}")
             situation = None
+        try:
+            from app.brain.tools import active_tools, schemas
+            tool_schemas = schemas(active_tools())
+        except Exception as exc:  # noqa: BLE001 — ohne Werkzeuge weiter wie bisher
+            self.audit.log_warn(source="assistant.action", message=f"Werkzeuge nicht ladbar: {type(exc).__name__}: {exc}")
+            tool_schemas = []
         payload = self.prompt_builder.build_chat_payload(
             message=message,
             person_name=person_name,
@@ -1038,7 +1067,10 @@ class RobotCore:
             notes_lines=notes_lines,
             session_memory=session_memory,
             situation=situation,
+            has_tools=bool(tool_schemas),
         )
+        if tool_schemas:
+            payload["tools"] = tool_schemas
         payload["llm_max_tokens"] = settings.llm_max_tokens
         payload["context"]["selection"] = selection_meta
         return payload
@@ -1172,7 +1204,14 @@ class RobotCore:
             r"klingt\s+gut|mach\s+das|go|yes)\s*[!.?]?\s*$",
             re.IGNORECASE,
         )
-        if not search_result and _AFFIRMATION.match(captured.strip()):
+        try:
+            from app.services.situation_service import is_enabled as _situation_on
+            situation_on = _situation_on()
+        except Exception:  # noqa: BLE001
+            situation_on = False
+        # Mit Lagebild stehen Wetter/Termine schon im Prompt — ein „Ja“ gilt dann
+        # meist einem Angebot („Soll ich dich erinnern?“), keiner Suche.
+        if not search_result and not situation_on and _AFFIRMATION.match(captured.strip()):
             try:
                 with get_connection() as conn:
                     row = conn.execute(
@@ -1510,6 +1549,8 @@ class RobotCore:
             self.audit.log_error(source="llm", message=f"LLM nicht erreichbar: {type(_llm_exc).__name__}: {_llm_exc}")
             llm_result = {"reply": "Das kann ich leider gerade nicht beantworten.", "provider": "mock", "used_fallback": True}
 
+        llm_result = self._run_tool_rounds(payload, llm_result, person_name, settings)
+
         # Reaktive Websuche: das LLM signalisiert selbst Unsicherheit via SUCHE:-Marker
         # (siehe Anweisung in prompt_builder.py), statt dass wir Hedging-Phrasen raten müssen.
         search_query = self._extract_search_marker(llm_result.get("reply", ""))
@@ -1634,8 +1675,12 @@ class RobotCore:
             provider, fragments, used_fallback = self.llm.stream_generate(
                 payload, timeout_seconds=settings.llm_timeout_seconds
             )
+            tool_calls = None
             try:
                 for fragment in fragments:
+                    if isinstance(fragment, ToolCalls):
+                        tool_calls = list(fragment)
+                        continue
                     full_reply += fragment
                     if peeking:
                         peek_buffer += fragment
@@ -1674,10 +1719,16 @@ class RobotCore:
                 peeking = False
                 if peek_buffer.strip().upper().startswith(self._SEARCH_MARKER):
                     is_search = True
-                else:
+                elif peek_buffer:
                     for piece in self._stream_delta_pieces(peek_buffer):
                         yield self._sse_event("delta", {"text": piece})
                         self._store_reply_text(full_reply, done=False)
+
+            if tool_calls and not is_search:
+                spoken = full_reply.strip()
+                more = yield from self._stream_tool_rounds(payload, full_reply, tool_calls, person_name, settings,
+                                                           already_spoken=spoken)
+                full_reply = f"{spoken} {more}".strip() if spoken else more
 
             if is_search:
                 search_query = self._extract_search_marker(full_reply) or ""
@@ -1735,6 +1786,90 @@ class RobotCore:
             })
 
         return llm_generate()
+
+    # ------------------------------------------------------ Werkzeuge
+
+    def _run_tool_rounds(self, payload: dict[str, Any], llm_result: dict[str, Any],
+                         person_name: str | None, settings: Any) -> dict[str, Any]:
+        """Führt angeforderte Werkzeuge aus und holt die Antwort danach
+        (höchstens ``MAX_ROUNDS`` Runden). Ohne Werkzeugaufruf unverändert."""
+        from app.brain import tools as T
+        if not llm_result.get("tool_calls"):
+            return llm_result
+        ctx = T.ToolContext(person_name=person_name, core=self)
+        messages = payload["messages"]
+        all_results: list = []
+        for round_no in range(1, T.MAX_ROUNDS + 1):
+            calls = llm_result.get("tool_calls")
+            if not calls:
+                break
+            results = T.run_calls(calls, ctx)
+            all_results += results
+            if T.all_ok(results):
+                # Geklappt → selbst bestätigen, keine zweite Anfrage (Groq-Kontingent)
+                llm_result = {**llm_result, "reply": T.confirm_reply(llm_result.get("reply"), results)}
+                llm_result.pop("tool_calls", None)
+                break
+            messages = T.followup_messages(messages, llm_result.get("reply"), results)
+            follow = {**payload, "messages": messages}
+            if round_no >= T.MAX_ROUNDS:
+                follow.pop("tools", None)
+            try:
+                llm_result = self.llm.generate(follow, timeout_seconds=settings.llm_timeout_seconds)
+            except Exception as exc:  # noqa: BLE001
+                self.audit.log_warn(source="assistant.action", message=f"Antwort nach Aktion fehlgeschlagen: {type(exc).__name__}: {exc}")
+                llm_result = {"reply": "", "provider": "external", "used_fallback": True}
+                break
+        if not str(llm_result.get("reply") or "").strip() or llm_result.get("tool_calls"):
+            llm_result = {**llm_result, "reply": T.summary_reply(all_results)}
+        llm_result.pop("tool_calls", None)
+        llm_result["actions"] = [{"name": (c.get("function") or {}).get("name"), "result": r} for c, r in all_results]
+        return llm_result
+
+    def _stream_tool_rounds(self, payload: dict[str, Any], content: str, calls: list,
+                            person_name: str | None, settings: Any, already_spoken: str = "") -> Any:
+        """Stream-Variante: führt Werkzeuge aus, streamt die Antwort danach.
+        Gibt (per ``yield from``) den zusätzlich gesprochenen Text zurück."""
+        from app.brain import tools as T
+        ctx = T.ToolContext(person_name=person_name, core=self)
+        messages = payload["messages"]
+        all_results: list = []
+        text = ""
+        for round_no in range(1, T.MAX_ROUNDS + 1):
+            results = T.run_calls(calls, ctx)
+            all_results += results
+            if T.all_ok(results):
+                # Geklappt → selbst bestätigen, keine zweite Anfrage (Groq-Kontingent)
+                extra = T.confirm_reply(None, results)
+                text = f"{text} {extra}".strip()
+                yield self._sse_event("delta", {"text": (" " if already_spoken or content else "") + extra})
+                return text
+            messages = T.followup_messages(messages, content, results)
+            follow = {**payload, "messages": messages}
+            if round_no >= T.MAX_ROUNDS:
+                follow.pop("tools", None)
+            calls, content = None, ""
+            try:
+                _provider, fragments, _fb = self.llm.stream_generate(
+                    follow, timeout_seconds=settings.llm_timeout_seconds)
+                for fragment in fragments:
+                    if isinstance(fragment, T.ToolCalls):
+                        calls = list(fragment)
+                        continue
+                    content += fragment
+                    text += fragment
+                    for piece in self._stream_delta_pieces(fragment):
+                        yield self._sse_event("delta", {"text": piece})
+                        self._store_reply_text(f"{already_spoken} {text}".strip(), done=False)
+            except Exception as exc:  # noqa: BLE001
+                self.audit.log_warn(source="assistant.action", message=f"Antwort nach Aktion fehlgeschlagen: {type(exc).__name__}: {exc}")
+                break
+            if not calls:
+                break
+        if not text.strip():
+            text = T.summary_reply(all_results)
+            yield self._sse_event("delta", {"text": text})
+        return text
 
     @staticmethod
     def _stream_delta_pieces(fragment: str, max_chars: int = 80) -> list[str]:

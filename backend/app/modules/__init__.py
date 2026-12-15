@@ -22,6 +22,8 @@ Was ein Modul mitbringen kann (alles optional außer ``id``/``name``):
                          bekommt (``app/services/situation_service.py``);
                          muss schnell sein (Cache/letzter Stand), ``None`` =
                          nichts zu sagen
+* ``tools``            – ``config -> [Tool]``: Werkzeuge, mit denen das
+                         Sprachmodell im Gespräch handelt (``app/brain/tools.py``)
 * Ordner ``web/``      – ``display.js`` und ``admin.js`` werden von Display
                          bzw. Admin automatisch geladen (``/modules/web``)
 
@@ -55,6 +57,7 @@ class ModuleSpec:
     display_enabled: Callable[[Config], bool] | None = None
     widgets: tuple[tuple[str, str], ...] = ()
     context: Callable[[Config], str | None] | None = None
+    tools: Callable[[Config], list[Any]] | None = None
 
 
 _modules: list[ModuleSpec] | None = None

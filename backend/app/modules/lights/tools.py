@@ -1,0 +1,80 @@
+"""Werkzeug: Licht schalten (nur die im Admin freigegebenen Lichter)."""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from app.brain.tools import Tool, ToolContext
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9äöüß]+", " ", str(s or "").lower()).strip()
+
+
+def _switch(args: dict[str, Any], ctx: ToolContext) -> str:
+    from app.services.integration_config_service import IntegrationConfigService
+    from .service import LightService
+
+    action = str(args.get("aktion") or "").strip().lower()
+    service = {"an": "turn_on", "ein": "turn_on", "aus": "turn_off", "umschalten": "toggle"}.get(action)
+    if not service:
+        return "FEHLER: aktion muss 'an', 'aus' oder 'umschalten' sein."
+    svc = LightService()
+    lights = svc.list_lights(IntegrationConfigService().get_config())
+    if not lights:
+        return "FEHLER: Es sind keine Lichter freigegeben (Admin → Lichter)."
+    wanted = args.get("lichter")
+    wanted = wanted if isinstance(wanted, list) else [wanted]
+    wanted = [_norm(w) for w in wanted if _norm(w)]
+    if not wanted:
+        return "FEHLER: Welche Lichter? Verfügbar: " + ", ".join(l["name"] for l in lights)
+    if any(w in {"alle", "alles", "alle lichter"} for w in wanted):
+        targets = [l for l in lights if not l.get("is_group")] or lights
+    else:
+        targets = []
+        for w in wanted:
+            exact = [l for l in lights if _norm(l["name"]) == w]
+            hits = exact or [l for l in lights if w in _norm(l["name"]) or _norm(l["name"]) in w]
+            if not hits:
+                return (f"FEHLER: Kein Licht passt zu „{w}“. Verfügbar: "
+                        + ", ".join(l["name"] for l in lights))
+            targets.extend(h for h in hits if h not in targets)
+    brightness = args.get("helligkeit_prozent")
+    done, failed = [], []
+    for light in targets[:12]:
+        payload: dict[str, Any] = {"entity_id": light["entity_id"], "service": service}
+        if service == "turn_on" and brightness is not None and light.get("supports_brightness"):
+            try:
+                payload["brightness_pct"] = max(1, min(100, int(brightness)))
+            except (TypeError, ValueError):
+                pass
+        try:
+            ok = svc.control_light(payload).get("success")
+        except Exception:  # noqa: BLE001
+            ok = False
+        (done if ok else failed).append(light["name"])
+    if ctx.core is not None and hasattr(ctx.core, "_set_lights_display_intent"):
+        ctx.core._set_lights_display_intent()
+    verb = {"turn_on": "eingeschaltet", "turn_off": "ausgeschaltet", "toggle": "umgeschaltet"}[service]
+    parts = []
+    if done:
+        parts.append(f"OK: {verb}: " + ", ".join(done))
+    if failed:
+        parts.append("FEHLER bei: " + ", ".join(failed))
+    return "; ".join(parts) + "."
+
+
+def tools(config: dict[str, Any]) -> list[Tool]:
+    if not (config.get("lights") or {}).get("enabled", True):
+        return []
+    return [Tool(
+        name="licht_schalten", label="Licht schalten",
+        description=("Schaltet Lichter im Haus an oder aus. Namen so, wie die Person sie nennt "
+                     "(z. B. 'Wohnzimmer', 'Küche'), oder 'alle'. Passt kein Name, kommt die Liste der Lichter zurück."),
+        parameters={"properties": {
+            "lichter": {"type": "array", "items": {"type": "string"}, "description": "Namen der Lichter oder ['alle']"},
+            "aktion": {"type": "string", "enum": ["an", "aus", "umschalten"]},
+            "helligkeit_prozent": {"type": "integer", "description": "Optional 1–100 beim Einschalten"},
+        }},
+        required=("lichter", "aktion"), run=_switch,
+    )]

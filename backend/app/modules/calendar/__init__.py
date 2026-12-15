@@ -18,6 +18,7 @@ from app.modules import ModuleSpec
 
 from .context import situation_line
 from .router import router
+from .tools import tools as _tools
 
 
 def normalize_config(section: dict[str, Any]) -> dict[str, Any]:
@@ -49,4 +50,5 @@ MODULE = ModuleSpec(
     normalize_config=normalize_config,
     display_enabled=lambda cfg: bool((cfg.get("calendar") or {}).get("enabled", True)),
     context=situation_line,
+    tools=_tools,
 )
