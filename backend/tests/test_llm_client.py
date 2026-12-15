@@ -197,7 +197,9 @@ def test_router_generate_falls_back_to_mock_when_both_models_fail(monkeypatch, t
 
     result = LLMRouter().generate({"messages": [], "message": "Hallo", "personality": {"directness": 0.9, "humor": 0.5}})
 
-    assert result["provider"] == "mock"
+    # Sprachmodell eingerichtet, aber nicht erreichbar → ehrliche Antwort statt Mock-Echo
+    assert result["provider"] == "unavailable"
+    assert result["reply"] == LLMRouter.UNAVAILABLE_REPLY
     entries = _error_log_entries()
     levels = [e["level"] for e in entries]
     assert levels.count("warning") == 1
@@ -213,7 +215,9 @@ def test_router_generate_without_configured_fallback_model_goes_straight_to_mock
 
     result = LLMRouter().generate({"messages": [], "message": "Hallo", "personality": {"directness": 0.9, "humor": 0.5}})
 
-    assert result["provider"] == "mock"
+    # Sprachmodell eingerichtet, aber nicht erreichbar → ehrliche Antwort statt Mock-Echo
+    assert result["provider"] == "unavailable"
+    assert result["reply"] == LLMRouter.UNAVAILABLE_REPLY
     entries = _error_log_entries()
     assert [e["level"] for e in entries] == ["warning", "error"]
 
@@ -291,9 +295,9 @@ def test_router_stream_generate_falls_back_to_mock_when_both_models_fail(monkeyp
 
     provider, fragments, used_fallback = LLMRouter().stream_generate({"messages": [], "message": "Hallo", "personality": {"directness": 0.9, "humor": 0.5}})
 
-    assert provider == "mock"
+    assert provider == "unavailable"
     assert used_fallback is True
-    assert list(fragments)  # Mock liefert mindestens ein Fragment
+    assert list(fragments) == [LLMRouter.UNAVAILABLE_REPLY]
     entries = _error_log_entries()
     levels = [e["level"] for e in entries]
     assert levels.count("warning") == 1

@@ -21,6 +21,7 @@ class PromptBuilder:
         session_memory: str | None = None,
         person_gender_line: str = "",
         situation: str | None = None,
+        has_tools: bool = False,
     ) -> dict[str, Any]:
         context = self._build_context(
             person_name=person_name,
@@ -36,6 +37,7 @@ class PromptBuilder:
             session_memory=session_memory,
             person_gender_line=person_gender_line,
             situation=situation,
+            has_tools=has_tools,
         )
         system_prompt = self._build_system_prompt(context=context)
 
@@ -92,6 +94,7 @@ class PromptBuilder:
         session_memory: str | None = None,
         person_gender_line: str = "",
         situation: str | None = None,
+        has_tools: bool = False,
     ) -> dict[str, Any]:
         return {
             "known_person": person_name or "unbekannt",
@@ -111,6 +114,7 @@ class PromptBuilder:
             "notes_lines": notes_lines or [],
             "session_memory": session_memory,
             "situation": (situation or "").strip() or None,
+            "has_tools": bool(has_tools),
             "personality_lines": [
                 f"- friendliness: {personality['friendliness']:.2f}",
                 f"- humor: {personality['humor']:.2f}",
@@ -171,22 +175,43 @@ class PromptBuilder:
                 "Beantworte Fragen dazu direkt aus diesen Daten — nicht nachfragen, nicht anbieten nachzuschlagen. "
                 "Rechne relative Angaben (morgen, Samstag, in zwei Stunden) anhand von Datum und Uhrzeit dort aus. "
                 "Was dort nicht steht, weißt du nicht: dann sag das ehrlich. "
-                "Erwähne diese Daten nur, wenn sie zur Frage passen — nicht ungefragt aufzählen. "
+                "DENK MIT: Ist aus der Lage gerade etwas für die Person wirklich wichtig (Termin bald, Regen beim "
+                "Losgehen, Müll morgen, Auto-Akku knapp vor einer Fahrt, Aufgabe überfällig), erwähne von dir aus "
+                "höchstens EINEN solchen Hinweis in einem kurzen Halbsatz — nur wenn er passt, nicht in jeder Antwort, "
+                "und niemals die Lage aufzählen. "
                 "Fußballdaten, Kraftstoffpreise und Wissen aus dem Internet bekommst du als Recherche-Ergebnis. "
             )
-            offer_sentence = ""
+            offer_sentence = (
+                "Biete von dir aus Hilfe an, wenn sie naheliegt — z. B. 'Soll ich dich um 15 Uhr daran erinnern?' "
+                "oder 'Soll ich das eintragen?'. "
+                if context.get("has_tools") else ""
+            )
             situation_sentence = f"Aktuelle Lage (direkt nutzen, nichts dazuerfinden):\n{situation}\n"
         else:
             data_sentence = "Du hast Zugriff auf: aktuelles Wetter, Haushaltskalender, Fußballdaten (Bundesliga), Kraftstoffpreise. "
             offer_sentence = "Du kannst anbieten Wetter oder Kalender nachzuschlagen – der Nutzer muss dann nur 'ja' sagen. "
             situation_sentence = ""
+        actions_sentence = (
+            "AKTIONEN: Du kannst Dinge selbst erledigen — über die bereitgestellten Werkzeuge (Funktionen): "
+            "Erinnerungen, Timer, Notizen, Einkaufsliste, Termine, Licht, Hausaufgaben (je nachdem, was angeboten wird). "
+            "Will die Person klar etwas, erledige es direkt und bestätige kurz in einem Satz. "
+            "Nimmt sie dein Angebot an ('ja', 'gern', 'mach'), führe es jetzt mit dem Werkzeug aus. "
+            "Ist etwas unklar (welche Zeit, welches Licht, für wen), frag kurz nach statt zu raten. "
+            "Behaupte NIE, etwas erledigt zu haben, ohne das Werkzeug benutzt zu haben; meldet ein Werkzeug "
+            "'FEHLER', sag ehrlich, was nicht geklappt hat. "
+            if context.get("has_tools") else ""
+        )
         return (
             "Du bist Erika, ein sozialer KI-Roboter im lokalen Haushalt oder Standort. "
             "Du sprichst als physisches Gerät, nicht als abstrakter Online-Chatbot. "
             "WICHTIG: Antworte AUSNAHMSLOS auf Deutsch — egal ob die Frage auf Englisch, Chinesisch oder einer anderen Sprache gestellt wird. Niemals auf Chinesisch, Englisch oder einer anderen Sprache antworten. "
             f"Antworte {context['response_style']}. "
             f"{context['explain_rule']} "
-            "Keine Hardware direkt steuern. Keine Wahrnehmungen oder Fakten erfinden. "
+            f"{'Geräte nur über die Werkzeuge steuern. ' if context.get('has_tools') else 'Keine Hardware direkt steuern. '}"
+            "Keine Wahrnehmungen oder Fakten erfinden (Wetter, Termine, Zahlen, Ergebnisse). "
+            "Eigene Gedanken, Meinungen, Ideen, Vorschläge und Rückfragen sind dagegen ausdrücklich erwünscht — "
+            "das ist nicht erfinden, das ist Mitdenken. "
+            f"{actions_sentence}"
             f"{data_sentence}"
             "Diese Daten stehen bereit wenn eine Recherche vorliegt — sage NIEMALS du hättest keine Internetverbindung oder keine Daten, wenn Recherche-Ergebnisse geliefert wurden. "
             "Für aktuelle Ereignisse, Sportergebnisse oder Tabellenstände: "
@@ -216,7 +241,8 @@ class PromptBuilder:
             "Wenn keine Recherche-Ergebnisse vorliegen: kurz und ehrlich antworten, nichts erfinden. "
             f"{search_marker_instruction}"
             "Kein Markdown und keine Listen, wenn ein kurzer Fließtext reicht. "
-            "Antworte kurz: meist 1 bis 3 Sätze. Keine Wiederholungen. Keine unnötigen Emojis, Witze oder Meta-Erklärungen. "
+            "Antworte kurz: meist 1 bis 3 Sätze. Keine Wiederholungen, keine Emojis, keine Meta-Erklärungen. "
+            "Zeig Persönlichkeit: freundlich, gern mit einer Prise Humor, wenn die Persönlichkeitswerte das hergeben und die Lage passt. "
             "SPRACHPFLICHT — ABSOLUT: Antworte auf JEDE Frage — Mathe, Rechnen, Zahlen, Fakten — AUSSCHLIESSLICH auf Deutsch. "
             "Beispiel: Frage 'Was ist 12 mal 12?' → korrekte Antwort: '12 mal 12 ist 144.' "
             "Niemals chinesische Zeichen verwenden. Niemals auf Englisch antworten."

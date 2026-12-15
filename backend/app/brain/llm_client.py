@@ -108,6 +108,10 @@ class ExternalLLMClient:
             raise RuntimeError(f"LLM request failed: {exc}") from exc
 
         reply = self._extract_reply(body)
+        tool_calls = self._extract_tool_calls(body)
+        if tool_calls:
+            return {"reply": str(reply or ""), "tool_calls": tool_calls,
+                    "provider": "external", "used_fallback": False}
         if not reply:
             raise RuntimeError("LLM response did not contain reply text")
 
@@ -120,6 +124,7 @@ class ExternalLLMClient:
         try:
             body = self._build_request_body(payload, stream=True)
             emitted_fragment = False
+            pending: dict[int, dict[str, Any]] = {}
             response = self._open_request(body, timeout_seconds=timeout_seconds)
             with response:
                 self._save_rate_limit_headers(response.headers)
@@ -130,10 +135,16 @@ class ExternalLLMClient:
                     data = line[6:]
                     if data == "[DONE]":
                         break
-                    fragment = self._extract_stream_fragment(json.loads(data))
+                    chunk = json.loads(data)
+                    self._collect_tool_call_deltas(chunk, pending)
+                    fragment = self._extract_stream_fragment(chunk)
                     if fragment:
                         emitted_fragment = True
                         yield fragment
+            if pending:
+                from app.brain.tools import ToolCalls
+                yield ToolCalls(pending[i] for i in sorted(pending))
+                return
             if not emitted_fragment:
                 yield from self._stream_via_nonstream_fallback(payload, timeout_seconds)
         except (error.URLError, TimeoutError, json.JSONDecodeError, RuntimeError) as exc:
@@ -166,7 +177,12 @@ class ExternalLLMClient:
                 # knappem max_tokens-Budget den gesamten Rahmen und liefert leere
                 # Antworten. reasoning_effort=none (Groq, u.a. Qwen-3.6-Reihe) schaltet
                 # das Nachdenken stattdessen komplett ab.
-                body["reasoning_effort"] = "none"
+                # gpt-oss (Fallback-Modell) kennt kein "none" → 400 bei JEDER
+                # Anfrage; dort das kleinste erlaubte Maß.
+                body["reasoning_effort"] = "low" if "gpt-oss" in (self.model or "").lower() else "none"
+            if payload.get("tools"):
+                body["tools"] = payload["tools"]
+                body["tool_choice"] = "auto"
             if stream:
                 body["stream"] = True
             return body
@@ -183,10 +199,13 @@ class ExternalLLMClient:
         fallback_body = self._build_request_body(payload, stream=False)
         fallback = self._post_json(fallback_body, timeout_seconds=timeout_seconds)
         reply = self._extract_reply(fallback)
-        if not reply:
-            return
-        for piece in self._chunk_text(str(reply)):
-            yield piece
+        tool_calls = self._extract_tool_calls(fallback)
+        if reply:
+            for piece in self._chunk_text(str(reply)):
+                yield piece
+        if tool_calls:
+            from app.brain.tools import ToolCalls
+            yield ToolCalls(tool_calls)
 
     def _post_json(self, body: dict[str, Any], timeout_seconds: int) -> dict[str, Any]:
         with self._open_request(body, timeout_seconds=timeout_seconds) as response:
@@ -222,7 +241,7 @@ class ExternalLLMClient:
     def _open_request(self, body: dict[str, Any], timeout_seconds: int):
         req = request.Request(
             self.api_url,
-            data=json.dumps(body).encode("utf-8"),
+            data=json.dumps({k: v for k, v in body.items() if not k.startswith("_")}).encode("utf-8"),
             headers=self._request_headers(),
             method="POST",
         )
@@ -235,6 +254,11 @@ class ExternalLLMClient:
                 error_body = ""
             if exc.code == 429:
                 raise RateLimitError(f"Rate limit erreicht (429): {error_body[:200]}") from exc
+            if "tool_use_failed" in error_body and body.get("tools") and not body.get("_retried"):
+                # Modell hat einen Werkzeugaufruf verpfuscht (Groq prüft das Schema) —
+                # einmal neu würfeln lassen, bevor aufs Fallback-Modell gewechselt wird.
+                retry = {**body, "_retried": True}
+                return self._open_request(retry, timeout_seconds=timeout_seconds)
             if self._supports_only_user_and_assistant(error_body):
                 fallback_body = self._merge_system_into_first_user(body)
                 fallback_req = request.Request(
@@ -311,6 +335,32 @@ class ExternalLLMClient:
                 if isinstance(text, str):
                     return text
         return body.get("reply") or body.get("message") or body.get("text")
+
+    @staticmethod
+    def _extract_tool_calls(body: dict[str, Any]) -> list[dict[str, Any]]:
+        choices = body.get("choices") or []
+        if not choices:
+            return []
+        calls = (choices[0].get("message") or {}).get("tool_calls") or []
+        return [c for c in calls if isinstance(c, dict) and (c.get("function") or {}).get("name")]
+
+    @staticmethod
+    def _collect_tool_call_deltas(chunk: dict[str, Any], pending: dict[int, dict[str, Any]]) -> None:
+        """Werkzeugaufrufe kommen im Stream in Stücken (Name, dann Argumente
+        portionsweise) — hier je Index zusammensetzen."""
+        for choice in chunk.get("choices") or []:
+            for d in (choice.get("delta") or {}).get("tool_calls") or []:
+                idx = int(d.get("index") or 0)
+                cur = pending.setdefault(idx, {"id": "", "type": "function",
+                                               "function": {"name": "", "arguments": ""}})
+                if d.get("id"):
+                    cur["id"] = d["id"]
+                fn = d.get("function") or {}
+                if fn.get("name"):
+                    cur["function"]["name"] += fn["name"]
+                if fn.get("arguments"):
+                    args = fn["arguments"]
+                    cur["function"]["arguments"] += args if isinstance(args, str) else json.dumps(args)
 
     def _extract_stream_fragment(self, body: dict[str, Any]) -> str | None:
         if self.provider == "openai_compat":
@@ -402,7 +452,25 @@ class LLMRouter:
                         )
         self._log_issue("Kein LLM erreichbar — Mock-Antwort wird verwendet", error=True)
         _llm_failed(external)
+        if external.is_configured():
+            return self._unavailable(payload)
         return self.mock.generate(payload)
+
+    UNAVAILABLE_REPLY = ("Ich komme gerade nicht an mein Sprachmodell heran – vermutlich ist das "
+                         "Kontingent kurz erschöpft. Frag mich bitte gleich noch einmal.")
+
+    @classmethod
+    def _unavailable(cls, payload: dict[str, Any]) -> dict[str, Any]:
+        """Sprachmodell eingerichtet, aber weder Haupt- noch Ersatzmodell
+        erreichbar (z. B. Groq-Limit 429). Früher kam dann die Mock-Antwort,
+        die den Satz nur nachplappert („Klar. Brauche ich morgen …?“).
+
+        Im Gespräch (Payload mit ``message``) jetzt eine ehrliche Antwort. Für
+        andere Aufrufer (Meldungstexte, Begrüßung …) wie bisher ein Fehler —
+        die haben eigene feste Rückfalltexte."""
+        if "message" not in payload:
+            raise RuntimeError("Kein Sprachmodell erreichbar")
+        return {"reply": cls.UNAVAILABLE_REPLY, "provider": "unavailable", "used_fallback": True}
 
     @staticmethod
     def _prime(fragments: Any) -> Any:
@@ -448,4 +516,7 @@ class LLMRouter:
                         )
         self._log_issue("Kein LLM erreichbar — Mock-Antwort wird verwendet", error=True)
         _llm_failed(external)
+        if external.is_configured():
+            reply = self._unavailable(payload)["reply"]
+            return "unavailable", iter([reply]), True
         return "mock", self.mock.stream_generate(payload), True

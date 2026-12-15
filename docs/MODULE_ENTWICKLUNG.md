@@ -305,6 +305,7 @@ Alle Felder außer `id` und `name` sind optional.
 | `display_enabled` | `config -> bool`; erscheint in `/display/state` als `modules.<id>` und im Display als `_enabledModules.<id>` |
 | `widgets` | `(("widget_id", "Bezeichnung"), …)`: Display-Widgets, die im Layout-Editor wählbar sind |
 | `context` | `config -> Text oder None`: **eine** kurze Zeile für das Lagebild, das das Sprachmodell in jedem Gespräch bekommt (siehe Abschnitt 9) |
+| `tools` | `config -> [Tool]`: Werkzeuge, mit denen Erika im Gespräch selbst handelt, z. B. Termin eintragen oder Licht schalten (siehe Abschnitt 9) |
 
 ## 4. Konfiguration
 
@@ -459,8 +460,42 @@ Müll?“ direkt. Regeln für die Zeile (Beispiele: `weather/context.py`,
   eine Vermutung. Ein alter Stand wird als solcher benannt.
 - Ist das Modul ausgeschaltet, `None` zurückgeben.
 
-Im Admin unter **Erweiterungen → Lagebild** lässt sich das Lagebild ganz
-oder je Quelle abschalten. Dort gibt es auch eine Vorschau.
+Im Admin unter **Erweiterungen → Lagebild & Aktionen** lässt sich das
+Lagebild ganz oder je Quelle abschalten. Dort gibt es auch eine Vorschau.
+
+**Aktionen (Werkzeuge):** Das Sprachmodell kann im Gespräch selbst handeln,
+egal wie etwas formuliert ist („Wir brauchen noch Milch“, „Denk dran, dass
+…“). Ein Modul bietet dafür Werkzeuge an (`ModuleSpec.tools`, Beispiele:
+`calendar/tools.py`, `lights/tools.py`, `chores/tools.py`):
+
+```python
+from app.brain.tools import Tool, ToolContext
+
+def _run(args: dict, ctx: ToolContext) -> str:
+    ...                                   # ctx.person_name, ctx.core
+    return "OK: Waschmaschine gestartet."  # oder "FEHLER: …"
+
+def tools(config: dict) -> list[Tool]:
+    if not (config.get("beispiel") or {}).get("enabled"):
+        return []
+    return [Tool(name="beispiel_starten", label="Beispiel starten",
+                 description="Wann das Modell das Werkzeug nutzen soll …",
+                 parameters={"properties": {"wert": {"type": "string", "description": "…"}}},
+                 required=("wert",), run=_run)]
+```
+
+- **Jeden Parameter beschreiben.** Ohne Beschreibung füllt das Modell ihn
+  öfter falsch aus.
+- **Ergebnis als kurzer Satz** mit `OK:` oder `FEHLER:` am Anfang, nie eine
+  Ausnahme. Bei `OK` bestätigt Erika mit genau diesem Satz, ohne zweite
+  Anfrage, um das Groq-Kontingent zu schonen. Er muss also für sich verständlich
+  sein. Bei `FEHLER` bekommt das Modell das Ergebnis und kann nachfragen,
+  etwa wenn kein Licht passt: Dann gibt das Werkzeug die verfügbaren Namen
+  zurück.
+- **Schnell beim Anbieten:** `tools(config)` läuft bei jedem Gespräch, darf
+  also nicht Home Assistant fragen. Namen erst beim Ausführen auflösen.
+- **Nur, was im Haushalt sicher ist.** Jede Ausführung steht im Protokoll und
+  lässt sich im Admin einzeln abschalten.
 
 **Meldung an die Familie** (Glocke, Push, Ansage im Zeitfenster):
 
@@ -544,6 +579,7 @@ SKILL = Skill(name="beispiel", reason="core_direct_answer",
 - [ ] Admin: `web/admin.js` mit `escapeHtml`, Probe-Aktion, Bestätigung beim Löschen
 - [ ] Offline: `last_good` für externe Daten
 - [ ] Lagebild: `context`-Zeile, schnell, kurz, ohne Geheimnisse
+- [ ] Aktionen: `tools` mit beschriebenen Parametern, Ergebnis `OK:`/`FEHLER:`
 - [ ] Plus? → `Dockerfile`-Liste und `ImportError`-Absicherung
 - [ ] Tests grün (ganze Suite), auf einem Gerät nur in der Kopie
 - [ ] Eintrag in `CHANGELOG.md` unter `[Unreleased]`

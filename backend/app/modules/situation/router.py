@@ -22,3 +22,18 @@ def get_situation_preview() -> dict[str, Any]:
         return {"enabled": False, "text": ""}
     text = build_situation(use_cache=False)
     return {"enabled": True, "text": text, "chars": len(text)}
+
+
+@router.get("/situation/actions")
+def get_situation_actions() -> dict[str, Any]:
+    """Alle Werkzeuge (Aktionen) mit Bezeichnung und Schalterstand."""
+    from app.brain.tools import all_tools
+    from app.services.integration_config_service import IntegrationConfigService
+    config = IntegrationConfigService().get_config()
+    section = config.get("situation") or {}
+    chosen = section.get("actions") or {}
+    return {
+        "enabled": bool(section.get("actions_enabled", True)),
+        "actions": [{"id": t.name, "name": t.label, "enabled": bool(chosen.get(t.name, True))}
+                    for t in all_tools(config)],
+    }
