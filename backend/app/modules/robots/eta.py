@@ -52,6 +52,21 @@ def _at(timeline: Timeline, t: datetime) -> str:
     return value
 
 
+_INVALID = ("", "unavailable", "unknown", "none")
+
+
+def _valid_at(timeline: Timeline, t: datetime) -> str:
+    """Letzter gültiger Wert <= t. Nach dem Neuladen der Integration (oder
+    während der Reinigung) meldet z.B. der Reinigungsmodus "unavailable"."""
+    value = ""
+    for ts, v in timeline:
+        if ts > t:
+            break
+        if v.lower() not in _INVALID:
+            value = v
+    return value
+
+
 def _working_intervals(status: Timeline, end: datetime) -> list[tuple[datetime, datetime]]:
     out: list[tuple[datetime, datetime]] = []
     for i, (ts, v) in enumerate(status):
@@ -102,9 +117,7 @@ def split_jobs(status: Timeline, rooms: Timeline, end: datetime, modes: Timeline
                 if room and room.lower() not in ("unavailable", "unknown"):
                     per_room[room] = per_room.get(room, 0.0) + (y - x).total_seconds()
         kind = "room" if _at(status, start).lower() in ("room_cleaning", "segment_cleaning") else "full"
-        mode = _at(modes or [], start).lower()
-        if mode in ("unavailable", "unknown"):
-            mode = ""
+        mode = _valid_at(modes or [], start).lower()
         jobs.append({
             "start": start, "end": finish, "running": running, "kind": kind, "mode": mode,
             "working_s": sum((b - a).total_seconds() for a, b in group),
@@ -396,6 +409,11 @@ class EtaService:
         status, rooms, modes = self._history(slug, now - timedelta(hours=6), now, chunk_hours=6)
         jobs = split_jobs(status, rooms, now, modes)
         job = jobs[-1] if jobs else None
+        if job and not job.get("mode"):
+            # kein gültiger Modus in der Historie → Live-Attribut ("Mopping after sweeping")
+            live = str(((self.ha.get_state(entity_id) or {}).get("attributes") or {}).get("cleaning_mode") or "")
+            if live.lower() not in _INVALID:
+                job["mode"] = "_".join(live.lower().split())
         if not job or not job["running"]:
             return {"available": False, "reason": "not_running"}
         if not prof:
