@@ -154,10 +154,21 @@ def _keys(room: str, kind: str, mode: str) -> list[str]:
     return [f"{room}|{kind}|", f"{room}|{kind}", room]
 
 
-def _sig_keys(rooms: Any, mode: str) -> list[str]:
-    """Schlüssel für "gleicher Auftrag": dieselben Räume (+ Reinigungsmodus)."""
+def _sig_keys(rooms: Any, mode: str, cycles: int = 1) -> list[str]:
+    """Schlüssel für "gleicher Auftrag": dieselben Räume (+ Reinigungsmodus,
+    + Zyklen, wenn mehr als einer). Läufe ohne bekannte Zyklenzahl (z.B. aus
+    der Handy-App gestartet) gelten als 1×."""
     sig = "+".join(sorted(rooms))
+    if cycles > 1:
+        return [f"{sig}#{mode}#x{cycles}"]
     return [f"{sig}#{mode}"] if mode else [f"{sig}#", sig]
+
+
+def _cycles(job: dict[str, Any]) -> int:
+    try:
+        return max(1, int(job.get("cycles") or 1))
+    except (TypeError, ValueError):
+        return 1
 
 
 def learn_profile(jobs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -171,15 +182,19 @@ def learn_profile(jobs: list[dict[str, Any]]) -> dict[str, Any]:
         if job["running"]:
             continue
         total = (job["end"] - job["start"]).total_seconds()
+        cycles = _cycles(job)
+        rooms_of_job = list(job.get("planned") or []) or list(cleaned_rooms(job))
+        if rooms_of_job:
+            for key in _sig_keys(rooms_of_job, job.get("mode", ""), cycles):
+                per_sig.setdefault(key, []).append(total)
+        if cycles > 1:
+            continue   # Raumzeiten und Nebenzeit nur aus 1×-Läufen
         counted = 0.0
         for room, secs in cleaned_rooms(job).items():
             for key in _keys(room, job.get("kind", ""), job.get("mode", "")):
                 per_key.setdefault(key, []).append(secs)
             counted += secs
         overhead.append(max(total - counted, 0.0))
-        if cleaned_rooms(job):
-            for key in _sig_keys(cleaned_rooms(job), job.get("mode", "")):
-                per_sig.setdefault(key, []).append(total)
         if job.get("kind") == "full":
             full.setdefault(job.get("mode", ""), []).append(total)
             full.setdefault("*", []).append(total)
@@ -204,7 +219,9 @@ def _lookup(learned: dict[str, Any], room: str, kind: str, mode: str) -> dict[st
 
 def estimate(profile: dict[str, Any], job: dict[str, Any], planned: list[str], current_room: str,
              now: datetime) -> dict[str, Any]:
-    """Restlaufzeit einer laufenden Reinigung."""
+    """Restlaufzeit einer laufenden (oder für die Vorschau: geplanten)
+    Reinigung. ``job["cycles"]`` > 1 ohne Erfahrungswert → 1×-Dauer mal Zyklen."""
+    cycles = _cycles(job)
     learned = profile.get("rooms") or {}
     done = job.get("rooms") or {}
     elapsed = (now - job["start"]).total_seconds()
@@ -232,7 +249,7 @@ def estimate(profile: dict[str, Any], job: dict[str, Any], planned: list[str], c
             rooms_out.append({"room": room, "status": "current" if room == current_room else "open",
                               "expected_min": None, "done_min": round(spent / 60)})
             continue
-        expected = float(info["median_s"])
+        expected = float(info["median_s"]) * cycles
         rest = max(expected - spent, 0.0)
         if room == current_room:
             rest = max(rest, min(60.0, expected * 0.1))   # im aktuellen Raum nie "0"
@@ -252,19 +269,31 @@ def estimate(profile: dict[str, Any], job: dict[str, Any], planned: list[str], c
     if planned:
         candidates.append(list(dict.fromkeys(list(planned) + ([current_room] if current_room else []))))
     candidates.append(order)
-    same = None
+    same, factor = None, 1
+    by_rooms = profile.get("jobs_by_rooms") or {}
     for rooms_set in candidates:
-        for key in _sig_keys(rooms_set, mode):
-            same = (profile.get("jobs_by_rooms") or {}).get(key)
+        for key in _sig_keys(rooms_set, mode, cycles):
+            same = by_rooms.get(key)
             if same:
                 break
+        if not same and cycles > 1:
+            # noch nie mit so vielen Zyklen gelaufen → 1×-Dauer hochrechnen
+            for key in _sig_keys(rooms_set, mode, 1):
+                same = by_rooms.get(key)
+                if same:
+                    factor = cycles
+                    break
         if same:
             break
     if same and order:
-        total = float(same["median_s"])
+        total = float(same["median_s"]) * factor
         result = _result(max(total - elapsed, 60.0), now, rooms_out, unknown, basis="same_job")
         result["overdue"] = elapsed > total   # dauert länger als sonst
         result["usual_min"] = round(total / 60)
+        result["samples"] = same.get("samples", 0)
+        if factor > 1:
+            result["rough"] = True
+            result["scaled_cycles"] = factor
         return result
 
     working_so_far = sum(float(s) for s in done.values())
@@ -314,6 +343,128 @@ def _timeline(rows: list[dict[str, Any]]) -> Timeline:
     return out
 
 
+# ── Reinigungs-Protokoll ─────────────────────────────────────────────────────
+# Home Assistant hält die Historie nur ~10 Tage vor. Erika schreibt deshalb
+# jede abgeschlossene Reinigung dauerhaft mit (Tabelle robot_runs) und lernt
+# aus dem ganzen Protokoll. Über Erika gestartete Reinigungen bringen die
+# exakten Angaben mit (Räume, Modus, Zyklen, Saugleistung) — die kennt HA
+# bei Starts aus der Handy-App nicht vollständig.
+
+STARTS_KEY = "robot_eta_starts:"
+START_MATCH_BEFORE_S = 60
+START_MATCH_AFTER_S = 5 * 60
+RUN_LOG_DAYS = 365
+
+_RUNS_SQL = """
+CREATE TABLE IF NOT EXISTS robot_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_id TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    ended_at TEXT NOT NULL,
+    duration_s REAL NOT NULL,
+    kind TEXT,
+    mode TEXT,
+    cycles INTEGER,
+    suction TEXT,
+    planned TEXT,
+    rooms TEXT,
+    source TEXT,
+    recorded_at TEXT NOT NULL,
+    UNIQUE(entity_id, started_at)
+)
+"""
+
+
+def _conn():
+    from app.database.db import get_connection
+    return get_connection()
+
+
+def record_start(entity_id: str, rooms: list[str], mode: str, cycles: int, suction: str | None = None,
+                 at: datetime | None = None) -> None:
+    """Merkt sich eine über Erika gestartete Reinigung, damit der passende
+    Lauf später mit den exakten Angaben ins Protokoll kommt."""
+    from app.database.db import read_state, write_state
+    entry = {"at": (at or datetime.now(timezone.utc)).isoformat(), "rooms": list(rooms),
+             "mode": mode or "", "cycles": max(1, int(cycles or 1)), "suction": suction}
+    with _conn() as conn:
+        starts = read_state(conn, STARTS_KEY + entity_id, [])
+        starts = (starts if isinstance(starts, list) else [])[-29:] + [entry]
+        write_state(conn, STARTS_KEY + entity_id, starts)
+
+
+def _starts(entity_id: str) -> list[dict[str, Any]]:
+    from app.database.db import read_state
+    with _conn() as conn:
+        starts = read_state(conn, STARTS_KEY + entity_id, [])
+    return starts if isinstance(starts, list) else []
+
+
+def match_start(job_start: datetime, starts: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Über Erika gestarteter Auftrag zu diesem Lauf (Start kurz davor)."""
+    best = None
+    for entry in starts:
+        at = _parse_ts(entry.get("at"))
+        if at is None:
+            continue
+        delta = (job_start - at).total_seconds()
+        if -START_MATCH_BEFORE_S <= delta <= START_MATCH_AFTER_S:
+            best = entry
+    return best
+
+
+def apply_start(job: dict[str, Any], start: dict[str, Any] | None) -> dict[str, Any]:
+    if start:
+        job["planned"] = list(start.get("rooms") or [])
+        job["mode"] = str(start.get("mode") or job.get("mode") or "")
+        job["cycles"] = max(1, int(start.get("cycles") or 1))
+        job["suction"] = start.get("suction")
+        job["source"] = "erika"
+    return job
+
+
+def store_runs(entity_id: str, jobs: list[dict[str, Any]]) -> int:
+    """Schreibt abgeschlossene Läufe ins Protokoll (doppelte werden ignoriert)."""
+    import json
+    now = datetime.now(timezone.utc).isoformat()
+    added = 0
+    with _conn() as conn:
+        conn.execute(_RUNS_SQL)
+        for job in jobs:
+            if job.get("running"):
+                continue
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO robot_runs(entity_id, started_at, ended_at, duration_s, kind, mode, cycles,"
+                " suction, planned, rooms, source, recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (entity_id, job["start"].isoformat(), job["end"].isoformat(),
+                 (job["end"] - job["start"]).total_seconds(), job.get("kind"), job.get("mode") or "",
+                 job.get("cycles"), job.get("suction"), json.dumps(job.get("planned") or [], ensure_ascii=False),
+                 json.dumps(job.get("rooms") or {}, ensure_ascii=False), job.get("source") or "ha", now),
+            )
+            added += cur.rowcount or 0
+    return added
+
+
+def load_runs(entity_id: str, days: int = RUN_LOG_DAYS) -> list[dict[str, Any]]:
+    import json
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    with _conn() as conn:
+        conn.execute(_RUNS_SQL)
+        rows = conn.execute(
+            "SELECT * FROM robot_runs WHERE entity_id=? AND started_at>=? ORDER BY started_at", (entity_id, since)
+        ).fetchall()
+    out = []
+    for r in rows:
+        start, end = _parse_ts(r["started_at"]), _parse_ts(r["ended_at"])
+        if not start or not end:
+            continue
+        out.append({"start": start, "end": end, "running": False, "kind": r["kind"] or "",
+                    "mode": r["mode"] or "", "cycles": r["cycles"], "suction": r["suction"],
+                    "planned": json.loads(r["planned"] or "[]"), "rooms": json.loads(r["rooms"] or "{}"),
+                    "source": r["source"]})
+    return out
+
+
 _live_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _plan_memory: dict[str, tuple[str, list[str]]] = {}
 
@@ -349,7 +500,14 @@ class EtaService:
             return None
         now = now or datetime.now(timezone.utc)
         status, rooms, modes = self._history(slug, now - timedelta(days=LEARN_DAYS), now, chunk_hours=24)
-        profile = learn_profile(split_jobs(status, rooms, now, modes))
+        starts = _starts(entity_id)
+        window_start = now - timedelta(days=LEARN_DAYS)
+        jobs = [apply_start(j, match_start(j["start"], starts)) for j in split_jobs(status, rooms, now, modes)
+                # am Fensteranfang abgeschnittene Läufe (Start = Fensterbeginn) nicht speichern
+                if (j["start"] - window_start).total_seconds() > 1]
+        store_runs(entity_id, jobs)
+        # Aus dem ganzen Protokoll lernen (reicht weiter zurück als HA)
+        profile = learn_profile(load_runs(entity_id))
         profile["learned_at"] = now.isoformat()
         profile["slug"] = slug
         from app.database.db import get_connection, write_state
@@ -375,6 +533,13 @@ class EtaService:
         active = attrs.get("active_segments")
         if not isinstance(active, list) or not active:
             return []
+        return self.segment_names(entity_id, active, attrs)
+
+    def segment_names(self, entity_id: str, segments: list[Any], attrs: dict[str, Any] | None = None) -> list[str]:
+        """Segment-IDs (Dreame) → Raumnamen wie im Sensor current_room."""
+        if attrs is None:
+            attrs = ((self.ha.get_state(entity_id) or {}).get("attributes") or {})
+        active = segments
         names: dict[int, str] = {}
         rooms = attrs.get("rooms")
         if isinstance(rooms, dict):
@@ -418,12 +583,14 @@ class EtaService:
             return {"available": False, "reason": "not_running"}
         if not prof:
             return {"available": False, "reason": "learning"}
+        started_by_erika = match_start(job["start"], _starts(entity_id))
+        apply_start(job, started_by_erika)
         current_room = _at(rooms, now)
         if not _at(status, now).lower() in WORKING:
             current_room = ""   # an der Station: kein aktueller Raum
         # Geplante Räume: die Integration meldet sie nicht durchgehend (an der
         # Station oft leer) — den letzten bekannten Plan dieser Reinigung merken.
-        planned = self._planned_rooms(entity_id)
+        planned = list(job.get("planned") or []) or self._planned_rooms(entity_id)
         start_key = job["start"].isoformat()
         remembered = _plan_memory.get(entity_id)
         if planned:
@@ -432,5 +599,24 @@ class EtaService:
             planned = remembered[1]
         result = estimate(prof, job, planned, current_room, now)
         result["started_at"] = job["start"].astimezone().isoformat()
-        result["samples"] = prof.get("jobs", 0)
+        result.setdefault("samples", prof.get("jobs", 0))
+        result["started_by_erika"] = bool(started_by_erika)
+        return result
+
+    def preview(self, entity_id: str, segments: list[Any], mode: str, cycles: int = 1) -> dict[str, Any]:
+        """Wie lange würde diese Reinigung ungefähr dauern? (vor dem Start)"""
+        prof = self.profile(entity_id)
+        if not prof:
+            return {"available": False, "reason": "learning"}
+        rooms = self.segment_names(entity_id, segments)
+        if not rooms:
+            return {"available": False, "reason": "no_rooms"}
+        now = datetime.now(timezone.utc)
+        job = {"start": now, "kind": "room", "mode": (mode or "").lower(), "rooms": {},
+               "cycles": max(1, int(cycles or 1))}
+        result = estimate(prof, job, rooms, "", now)
+        result.pop("finish_at", None)
+        result.pop("finish_hm", None)
+        result.pop("overdue", None)
+        result["planned_rooms"] = rooms
         return result

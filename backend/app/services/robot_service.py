@@ -453,6 +453,18 @@ class RobotService:
             service_data["repeats"] = cleaning_times
 
         ok = self.ha.call_service("dreame_vacuum", "vacuum_clean_segment", service_data)
+        if ok:
+            # Für die Restlaufzeit mitschreiben, was genau gestartet wurde
+            # (Räume, Modus, Zyklen) — HA kennt bei Starts nicht alles davon.
+            try:
+                from app.modules.robots.eta import EtaService, record_start
+                attrs = (state_map.get(entity_id) or {}).get("attributes") or {}
+                rooms = EtaService(ha=self.ha, provider=object()).segment_names(entity_id, segments, attrs)
+                suction = (self._SUCTION_OPTIONS[suction_idx]
+                           if suction_idx is not None and 0 <= suction_idx < len(self._SUCTION_OPTIONS) else None)
+                record_start(entity_id, rooms, mode_option or "", cleaning_times, suction)
+            except Exception:  # noqa: BLE001 — Mitschreiben darf den Start nie stören
+                pass
         return {"ok": ok, "segments": segments, "mode": mode_option}
 
     def detect_vacuum_config(self, entity_id: str) -> dict[str, Any]:

@@ -212,3 +212,112 @@ def test_mode_skips_unavailable_after_integration_reload():
     modes = [(at(0), "mopping_after_sweeping"), (at(50), "unavailable")]
     job = E.split_jobs(status, rooms, at(60), modes)[-1]
     assert job["mode"] == "mopping_after_sweeping"
+
+
+# ── Zyklen, Protokoll, Starts über Erika, Vorschau ───────────────────────────
+
+def _job(start_min: float, minutes: float, rooms: dict, mode="mopping_after_sweeping", cycles=None, planned=None):
+    return {"start": at(start_min), "end": at(start_min + minutes), "running": False, "kind": "room",
+            "mode": mode, "rooms": {r: s * 60 for r, s in rooms.items()}, "cycles": cycles, "planned": planned or []}
+
+
+def test_cycles_scale_one_cycle_duration_when_never_seen():
+    prof = E.learn_profile([_job(k * 100, 33, {"Flur": 28}) for k in range(3)])
+    now = at(1000)
+    job = {"start": now, "kind": "room", "mode": "mopping_after_sweeping", "rooms": {}, "cycles": 2}
+    r = E.estimate(prof, job, ["Flur"], "", now)
+    assert r["basis"] == "same_job" and r["remaining_min"] == 66
+    assert r["scaled_cycles"] == 2 and r["rough"] is True
+
+
+def test_cycles_learned_separately_once_seen():
+    jobs = [_job(k * 100, 33, {"Flur": 28}) for k in range(3)]
+    jobs += [_job(500 + k * 100, 58, {"Flur": 52}, cycles=2) for k in range(2)]
+    prof = E.learn_profile(jobs)
+    now = at(2000)
+    r2 = E.estimate(prof, {"start": now, "kind": "room", "mode": "mopping_after_sweeping", "rooms": {}, "cycles": 2},
+                    ["Flur"], "", now)
+    assert r2["remaining_min"] == 58 and not r2.get("scaled_cycles")
+    # 2×-Läufe verfälschen die Raumzeiten für 1× nicht
+    assert prof["rooms"]["Flur|room|mopping_after_sweeping"]["median_s"] == 28 * 60
+    r1 = E.estimate(prof, {"start": now, "kind": "room", "mode": "mopping_after_sweeping", "rooms": {}},
+                    ["Flur"], "", now)
+    assert r1["remaining_min"] == 33
+
+
+def test_start_via_erika_matches_run_and_sets_exact_plan():
+    starts = [{"at": at(-0.5).isoformat(), "rooms": ["Küche", "Flur"], "mode": "sweeping", "cycles": 2}]
+    job = {"start": at(0), "mode": "", "kind": "room"}
+    E.apply_start(job, E.match_start(job["start"], starts))
+    assert job["planned"] == ["Küche", "Flur"] and job["mode"] == "sweeping" and job["cycles"] == 2
+    assert job["source"] == "erika"
+    assert E.match_start(at(30), starts) is None      # später gestartete Reinigung: anderer Auftrag
+
+
+def test_runs_are_logged_once_and_learned_from(temp_db):
+    eid = "vacuum.krumel_knecht"
+    now = datetime.now(timezone.utc)
+    job = {"start": now - timedelta(minutes=40), "end": now - timedelta(minutes=7), "running": False,
+           "kind": "room", "mode": "mopping_after_sweeping", "rooms": {"Flur": 1700.0}}
+    running = dict(job, running=True, start=now - timedelta(minutes=5))
+    assert E.store_runs(eid, [job, running]) == 1
+    assert E.store_runs(eid, [job]) == 0                # schon im Protokoll
+    runs = E.load_runs(eid)
+    assert len(runs) == 1 and runs[0]["rooms"] == {"Flur": 1700.0} and runs[0]["source"] == "ha"
+    prof = E.learn_profile(runs)
+    assert prof["jobs_by_rooms"]["Flur#mopping_after_sweeping"]["samples"] == 1
+
+
+def test_record_start_keeps_recent_entries(temp_db):
+    for k in range(35):
+        E.record_start("vacuum.x", ["Flur"], "sweeping", 1, at=at(k))
+    starts = E._starts("vacuum.x")
+    assert len(starts) == 30 and starts[-1]["at"] == at(34).isoformat()
+
+
+def test_preview_maps_segments_and_estimates(temp_db, monkeypatch):
+    class HA:
+        def get_state(self, entity_id):
+            return {"attributes": {"rooms": {"Karte": [{"id": 4, "name": "Flur"}, {"id": 7, "name": "Küche"}]}}}
+
+    prof = E.learn_profile([_job(k * 100, 33, {"Flur": 28}) for k in range(3)])
+    svc = E.EtaService(provider=object(), ha=HA())
+    monkeypatch.setattr(svc, "profile", lambda eid: prof)
+    r = svc.preview("vacuum.krumel_knecht", ["4"], "Mopping_after_sweeping", 1)
+    assert r["available"] and r["remaining_min"] == 33 and r["planned_rooms"] == ["Flur"]
+    assert "finish_at" not in r
+    assert svc.preview("vacuum.krumel_knecht", ["99"], "sweeping")["reason"] == "no_rooms"
+    assert svc.preview("vacuum.krumel_knecht", ["7"], "mopping_after_sweeping")["available"] is False
+
+
+def test_preview_endpoint_rejects_non_vacuum():
+    router = importlib.import_module("app.modules.robots.router").router
+    app = FastAPI()
+    app.include_router(router)
+    assert TestClient(app).get("/ha/robots/lawn_mower.robert/eta/preview?segments=1").status_code == 400
+
+
+def test_clean_segments_records_start(temp_db, monkeypatch):
+    from app.services.robot_service import RobotService
+
+    class HA:
+        def __init__(self):
+            self.calls = []
+
+        def get_states(self):
+            return [{"entity_id": "vacuum.krumel_knecht", "state": "docked",
+                     "attributes": {"rooms": {"Karte": [{"id": 4, "name": "Flur"}]}}},
+                    {"entity_id": "select.krumel_knecht_cleaning_mode", "state": "sweeping"}]
+
+        def call_service(self, *a):
+            self.calls.append(a)
+            return True
+
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    svc = RobotService.__new__(RobotService)
+    svc.ha = HA()
+    svc.clean_segments({"entity_id": "vacuum.krumel_knecht", "segments": [4],
+                        "cleaning_mode_option": "mopping_after_sweeping", "cleaning_times": 2, "suction_level": 3})
+    starts = E._starts("vacuum.krumel_knecht")
+    assert starts[-1]["rooms"] == ["Flur"] and starts[-1]["cycles"] == 2
+    assert starts[-1]["mode"] == "mopping_after_sweeping" and starts[-1]["suction"] == "turbo"

@@ -6182,6 +6182,7 @@
     _vacuumWater   = mode?.water_volume  ?? null;
     const overlay = document.getElementById('cal-overlay');
     if (overlay && robot) overlay.innerHTML = renderRobotDetail(robot, null);
+    _updateVacuumPreview(true);
   }
 
   function setVacuumSuction(n) {
@@ -6200,6 +6201,51 @@
     _vacuumCycles = n;
     document.querySelectorAll('.vac-cycle-btn').forEach(b =>
       b.classList.toggle('selected', parseInt(b.dataset.cycles) === n));
+    _updateVacuumPreview();
+  }
+
+  // Vorschau "Wie lange würde diese Auswahl dauern?" — gelernt aus bisherigen
+  // Reinigungen (Backend: /ha/robots/<id>/eta/preview). Nur bei Änderung neu laden.
+  let _vacPreviewKey = '', _vacPreviewAt = 0, _vacPreviewTimer = null;
+  function _updateVacuumPreview(force) {
+    clearTimeout(_vacPreviewTimer);
+    _vacPreviewTimer = setTimeout(() => _loadVacuumPreview(force), 250);
+  }
+  async function _loadVacuumPreview(force) {
+    const entityId = _selectedRobot || '';
+    if (!entityId.startsWith('vacuum.')) return;
+    const el = document.getElementById(`vac-preview-${_robotNameSlug(entityId)}`);
+    if (!el) return;
+    const robot = (_robotsData || []).find(r => r.entity_id === entityId);
+    const vcfg = _robotVacuumCfg(robot);
+    const mode = vcfg.modes.find(m => m.key === (_vacuumMode || vcfg.defaultMode)) || vcfg.modes[0];
+    const segs = [..._selectedRooms].map(x => parseInt(x)).filter(n => !isNaN(n)).sort((a, b) => a - b);
+    if (!segs.length) { el.textContent = ''; _vacPreviewKey = ''; return; }
+    const key = `${entityId}|${segs.join(',')}|${mode?.cleaning_mode_option || ''}|${_vacuumCycles}`;
+    if (!force && key === _vacPreviewKey && Date.now() - _vacPreviewAt < 300000 && el.textContent) return;
+    _vacPreviewKey = key; _vacPreviewAt = Date.now();
+    try {
+      const q = new URLSearchParams({ segments: segs.join(','), mode: mode?.cleaning_mode_option || '', cycles: String(_vacuumCycles || 1) });
+      const r = await fetch(`/ha/robots/${encodeURIComponent(entityId)}/eta/preview?${q}`, { cache: 'no-store' });
+      const e = r.ok ? await r.json() : null;
+      if (key !== _vacPreviewKey) return;   // inzwischen andere Auswahl
+      el.innerHTML = _vacPreviewText(e);
+    } catch (_) { el.textContent = ''; }
+  }
+  function _vacPreviewText(e) {
+    if (!e) return '';
+    if (!e.available) {
+      if (e.reason === 'no_data') return '⏱ Für diese Auswahl gibt es noch keine Erfahrungswerte.';
+      if (e.reason === 'learning') return '⏱ Erika sammelt noch Erfahrungswerte.';
+      return '';
+    }
+    const mins = Number(e.remaining_min) || 0;
+    const dur = mins >= 90 ? `${Math.floor(mins / 60)} Std ${mins % 60} Min` : `${mins} Min`;
+    const extra = [];
+    if (e.scaled_cycles) extra.push(`${Number(e.scaled_cycles)}× hochgerechnet`);
+    else if (e.basis === 'same_job' && e.samples) extra.push(`aus ${Number(e.samples)} gleichen Reinigungen`);
+    if (e.rough && !e.scaled_cycles) extra.push('grob');
+    return `<span style="color:var(--text);font-weight:600;">⏱ Dauer ca. ${dur}</span>${extra.length ? ` · ${extra.join(' · ')}` : ''}`;
   }
 
   function renderRobotDetailVacuum(robot) {
@@ -6258,6 +6304,7 @@
         </div>
         <div class="panel-label" style="margin-bottom:8px;">Räume</div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;">${roomsHtml}</div>
+        <div id="vac-preview-${slug}" style="min-height:20px;font-size:0.78rem;margin-top:10px;color:var(--muted);"></div>
       </div>
       <div class="robot-actions" id="vac-actions-${slug}" style="margin-top:4px;">
         <div style="color:var(--muted);font-size:0.74rem;">Lade Status…</div>
@@ -6513,6 +6560,7 @@
     }
 
     // Stats werden separat via _loadVacuumStats() geladen
+    _updateVacuumPreview();
 
     // Räume — nur beim ersten Laden befüllen
     const rmEl = document.getElementById(`vac-rooms-${slug}`);
@@ -6533,6 +6581,7 @@
     else _selectedRooms.add(num);
     document.querySelectorAll('.room-btn[data-room]').forEach(b =>
       b.classList.toggle('selected', _selectedRooms.has(b.dataset.room)));
+    _updateVacuumPreview();
   }
 
   function toggleAllRooms() {
@@ -6542,6 +6591,7 @@
     _selectedRooms = allSelected ? new Set() : new Set(all);
     document.querySelectorAll('.room-btn[data-room]').forEach(b =>
       b.classList.toggle('selected', _selectedRooms.has(b.dataset.room)));
+    _updateVacuumPreview();
   }
 
   function _vacuumFeedback(slug, msg, type) {
