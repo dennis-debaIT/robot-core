@@ -3,8 +3,31 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from app.database.db import get_connection
+from app.database.db import get_connection, read_state, write_state
 from app.services.homeassistant_service import HomeAssistantService
+
+
+# Rückkehr-Zustände von Robotern: Saugroboter fahren mitten in der Reinigung
+# zur Station (Absaugen, Mopp waschen, Nachladen) und putzen nach ~30 s
+# weiter. Solche Zwischenstopps wurden als "fertig" gemeldet (bis zu 11
+# Meldungen am Tag statt 6). Darum wird bei diesen Zuständen erst nach
+# RETURN_SETTLE_SECONDS gemeldet, und nur, wenn er nicht weiterarbeitet.
+RETURN_STATES = {"returning", "returning_to_charge", "returning_home", "return_to_base", "seeking_charger"}
+WORKING_STATES = {
+    "cleaning", "room_cleaning", "segment_cleaning", "zone_cleaning", "spot_cleaning",
+    "mopping", "sweeping", "mowing", "edgecut",
+}
+RETURN_SETTLE_SECONDS = 300
+PENDING_PREFIX = "notification_pending:"
+
+_DEVICE_KINDS = {"vacuum": "Saugroboter", "lawn_mower": "Mähroboter"}
+
+
+def _seconds_since(iso: Any) -> float:
+    try:
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(str(iso))).total_seconds()
+    except Exception:
+        return float("inf")   # kaputter Eintrag → nicht ewig warten
 
 
 class NotificationService:
@@ -159,14 +182,30 @@ class NotificationService:
                 entity_id = rule["entity_id"]
                 condition_type = rule["condition_type"]
                 condition_value = rule["condition_value"] or ""
-                custom_msg = rule["message"] or ""
-                label = rule["label"]
 
                 state_row = self.ha.get_state(entity_id)
                 if not state_row:
                     continue
                 current_value = str(state_row.get("state") or "").strip()
                 if current_value in ("unavailable", "unknown", ""):
+                    continue
+
+                pending = read_state(conn, PENDING_PREFIX + str(rule_id))
+                if isinstance(pending, dict):
+                    if current_value.lower() in WORKING_STATES:
+                        # Zwischenstopp: er arbeitet weiter → keine Meldung
+                        write_state(conn, PENDING_PREFIX + str(rule_id), None)
+                    elif _seconds_since(pending.get("since")) >= RETURN_SETTLE_SECONDS:
+                        write_state(conn, PENDING_PREFIX + str(rule_id), None)
+                        triggered.append(self._fire(conn, rule, str(pending.get("value") or current_value)))
+                        conn.execute(
+                            "UPDATE notification_rule_state SET last_fired_at=? WHERE rule_id=?",
+                            (datetime.now(timezone.utc).isoformat(), rule_id),
+                        )
+                    conn.execute(
+                        "UPDATE notification_rule_state SET last_value=? WHERE rule_id=?",
+                        (current_value, rule_id),
+                    )
                     continue
 
                 prev = conn.execute(
@@ -206,24 +245,21 @@ class NotificationService:
                             (rule_id, current_value, last_fired),
                         )
 
-                if fire:
-                    if rule["use_llm"]:
-                        from app.services import narration
-                        style_examples = self._sibling_style_examples(conn, label, rule_id)
-                        history_key = f"rule:{rule_id}"
-                        llm_msg = self._llm_message(label, condition_type, condition_value, current_value,
-                                                    style_examples, narration.recent(history_key, conn=conn))
-                        if llm_msg:
-                            narration.record(history_key, llm_msg, conn=conn)
-                        msg = llm_msg or custom_msg or self._auto_message(label, condition_type, condition_value, current_value)
-                    else:
-                        msg = custom_msg or self._auto_message(label, condition_type, condition_value, current_value)
-                    notif_id = self._create_notification(conn, rule_id, msg, entity_id, title=label or "Erika")
+                if fire and condition_type == "changed_to" and condition_value.strip().lower() in RETURN_STATES:
+                    # Erst abwarten, ob es ein Zwischenstopp ist (siehe RETURN_STATES)
+                    # last_fired_at bleibt alt: ein verworfener Zwischenstopp
+                    # darf die echte Fertig-Meldung nicht per Cooldown sperren.
+                    write_state(conn, PENDING_PREFIX + str(rule_id), {"since": now_iso, "value": current_value})
+                    conn.execute(
+                        "INSERT OR REPLACE INTO notification_rule_state(rule_id, last_value, last_fired_at, condition_active) VALUES (?,?,?,1)",
+                        (rule_id, current_value, last_fired),
+                    )
+                elif fire:
+                    triggered.append(self._fire(conn, rule, current_value))
                     conn.execute(
                         "INSERT OR REPLACE INTO notification_rule_state(rule_id, last_value, last_fired_at, condition_active) VALUES (?,?,?,1)",
                         (rule_id, current_value, now_iso),
                     )
-                    triggered.append({"id": notif_id, "message": msg, "entity_id": entity_id})
                 else:
                     conn.execute(
                         "INSERT OR IGNORE INTO notification_rule_state(rule_id, last_value, condition_active) VALUES (?,?,?)",
@@ -235,6 +271,67 @@ class NotificationService:
                     )
 
         return triggered
+
+    def _fire(self, conn: Any, rule: Any, current_value: str) -> dict[str, Any]:
+        """Formuliert und verschickt die Meldung einer ausgelösten Regel."""
+        rule_id = rule["id"]
+        entity_id = rule["entity_id"]
+        condition_type = rule["condition_type"]
+        condition_value = rule["condition_value"] or ""
+        custom_msg = rule["message"] or ""
+        label = rule["label"]
+        if rule["use_llm"]:
+            from app.services import narration
+            device_name, device_kind = self._device_info(entity_id)
+            style_examples = self._sibling_style_examples(conn, label, rule_id)
+            history_key = f"rule:{rule_id}"
+            llm_msg = self._llm_message(label, condition_type, condition_value, current_value,
+                                        style_examples, narration.recent(history_key, conn=conn),
+                                        meaning=custom_msg, device_name=device_name, device_kind=device_kind)
+            if llm_msg:
+                narration.record(history_key, llm_msg, conn=conn)
+            msg = llm_msg or custom_msg or self._auto_message(label, condition_type, condition_value, current_value)
+        else:
+            msg = custom_msg or self._auto_message(label, condition_type, condition_value, current_value)
+        notif_id = self._create_notification(conn, rule_id, msg, entity_id, title=label or "Erika")
+        return {"id": notif_id, "message": msg, "entity_id": entity_id}
+
+    def _device_info(self, entity_id: str | None) -> tuple[str, str]:
+        """(Gerätename, Gerätetyp) zum Regel-Entity, z.B. ("Krümel Knecht",
+        "Saugroboter") für sensor.krumel_knecht_status. Ohne Treffer ("", "").
+        Das Sprachmodell kannte den Typ nicht und machte aus dem Saugroboter
+        einen Mähroboter ("Mäharbeit erledigt", "kräuselt die Klingen")."""
+        if not entity_id or "." not in entity_id:
+            return "", ""
+        domain, object_id = entity_id.split(".", 1)
+        try:
+            states = self.ha.get_states()
+        except Exception:
+            return "", ""
+
+        def _names(st: dict[str, Any]) -> list[str]:
+            raw = str((st.get("attributes") or {}).get("friendly_name") or "").strip()
+            # HA doppelt Namen manchmal ("Carsten  Carsten")
+            first = raw.split("  ")[0].strip()
+            return [n for n in dict.fromkeys((first, " ".join(raw.split()))) if n]
+
+        by_id = {st.get("entity_id"): st for st in states if isinstance(st, dict)}
+        if domain in _DEVICE_KINDS:
+            own = by_id.get(entity_id) or {}
+            return ((_names(own) or [""])[0]), _DEVICE_KINDS[domain]
+        rule_name = " ".join(str(((by_id.get(entity_id) or {}).get("attributes") or {}).get("friendly_name") or "").split())
+        best: tuple[int, str, str] = (0, "", "")
+        for eid, st in by_id.items():
+            d = str(eid or "").split(".", 1)[0]
+            if d not in _DEVICE_KINDS:
+                continue
+            oid = str(eid).split(".", 1)[1]
+            for name in _names(st):
+                if rule_name.lower().startswith(name.lower() + " ") and len(name) > best[0]:
+                    best = (len(name), name, _DEVICE_KINDS[d])
+            if object_id.startswith(oid + "_") and len(oid) > best[0]:
+                best = (len(oid), (_names(st) or [oid])[0], _DEVICE_KINDS[d])
+        return best[1], best[2]
 
     @staticmethod
     def _evaluate(condition_type: str, current: str, target: str, last: str | None) -> bool:
@@ -288,13 +385,17 @@ class NotificationService:
 
     @staticmethod
     def _llm_message(label: str, condition_type: str, target: str, current: str, style_examples: list[str] | None = None,
-                     recent_messages: list[str] | None = None) -> str | None:
+                     recent_messages: list[str] | None = None, *, meaning: str = "", device_name: str = "",
+                     device_kind: str = "") -> str | None:
         """Lässt das LLM eine natürliche Formulierung für ein ausgelöstes
         Ereignis bauen. Gibt bei jedem Fehler/leerer Antwort None zurück —
         der Aufrufer fällt dann auf die feste Vorlage zurück, es entsteht
-        nie eine leere Benachrichtigung."""
+        nie eine leere Benachrichtigung.
+
+        meaning = der Text, den der Nutzer in der Regel hinterlegt hat; er gibt
+        den Inhalt vor (früher sah das Modell ihn nicht und hat geraten).
+        device_name/device_kind = z.B. "Krümel Knecht"/"Saugroboter"."""
         try:
-            from app.brain.llm_client import LLMRouter
             # Rohe HA-Zustandswerte (z.B. "outside_wire") sagen dem LLM nichts —
             # es hat "outside_wire" zuletzt fälschlich als "wartet auf sein Kabel"
             # gedeutet statt "außerhalb des Begrenzungsdrahts". Über dieselbe
@@ -309,11 +410,20 @@ class NotificationService:
                 "lt": f"ist unter {target_de} gefallen (aktuell {current_de})",
                 "gt": f"ist über {target_de} gestiegen (aktuell {current_de})",
                 "eq": f"hat den Wert {target_de} erreicht",
-                "changed_to": f"ist jetzt im Zustand '{target_de}'",
-                "changed": f"hat sich geändert auf '{current_de}'",
+                "changed_to": f"neuer Zustand: {target_de}",
+                "changed": f"neuer Zustand: {current_de}",
             }
             event = cond_map.get(condition_type, f"{condition_type} ({current_de})")
 
+            lines = []
+            if device_name:
+                kind = f" ({device_kind})" if device_kind else ""
+                lines.append(f"Gerät: {device_name}{kind}.")
+            lines.append(f"Ereignis: {label} — {event}.")
+            if meaning.strip():
+                lines.append(
+                    f"Bedeutung (gibt den Inhalt vor, nur umformulieren): {meaning.strip()}"
+                )
             examples_block = ""
             if style_examples:
                 examples_lines = "\n".join(f"- {e}" for e in style_examples[:4])
@@ -323,13 +433,30 @@ class NotificationService:
                 )
 
             prompt = (
-                f"Ereignis: {label} {event}."
-                f"{examples_block}\n\n"
-                "Formuliere daraus eine kurze, NEUE Benachrichtigung im selben Tonfall wie oben "
+                "\n".join(lines)
+                + f"{examples_block}\n\n"
+                "Formuliere daraus eine kurze, NEUE Benachrichtigung "
                 "(max. 1 Satz, kein Markdown, keine Anführungszeichen, auf Deutsch). "
+                "Nur mitteilen, was passiert ist — keine Fragen, Aufforderungen oder Tipps an die Familie "
+                "(z.B. nicht 'Weg freihalten'), wenn die Bedeutung sie nicht enthält. "
+                "Den Zustand in eigenen Worten sagen, nie in Anführungszeichen zitieren. "
                 "Nicht eines der Beispiele wiederholen, sondern eine eigene, passende Formulierung finden."
             )
+
+            if device_kind == "Saugroboter":
+                device_rules = (
+                    "Das Gerät ist ein Saugroboter (saugt und wischt Böden): Er hat Bürsten, keine "
+                    "Klingen, und er mäht nicht — nie von Mähen, Rasen oder Klingen sprechen. "
+                )
+            else:
+                device_rules = (
+                    "Ein Mähroboter hat z.B. Klingen, keine Gabel, und atmet nicht. "
+                    "'Außerhalb Begrenzungsdraht' bedeutet, dass der Mähroboter beim Mähen den "
+                    "Begrenzungsdraht verloren hat, nicht dass er irgendwo weggelaufen oder "
+                    "geflohen ist. "
+                )
             from app.services import narration
+            import random
             return narration.generate(
                 (
                             "Du bist Erika, ein Haushaltsassistent mit trocken-humorvollem, leicht "
@@ -339,8 +466,9 @@ class NotificationService:
                             "zurück) bleibt der Ton locker mit einem Augenzwinkern, nicht übertrieben. "
                             "Erfinde dabei keine Gegenstände, Werkzeuge, Körperteile oder biologischen "
                             "Handlungen (Atmen, Luft anhalten, Gefühle spüren o.ä.), die zum jeweiligen "
-                            "Gerät nicht passen — es ist eine Maschine, kein Lebewesen (ein Mähroboter hat "
-                            "z.B. Klingen, keine Gabel, und atmet nicht). Ein Zustand wie 'Angehoben' "
+                            "Gerät nicht passen — es ist eine Maschine, kein Lebewesen. "
+                            f"{device_rules}"
+                            "Ein Zustand wie 'Angehoben' "
                             "bedeutet, dass der Hubsensor kurz ausgelöst hat (z.B. weil er hochgehoben "
                             "wurde) — nicht, dass er dauerhaft in der Luft schwebt oder darauf wartet, "
                             "wieder den Boden zu berühren. Boden-Roboter (Mähroboter, Saugroboter) fahren "
@@ -349,16 +477,16 @@ class NotificationService:
                             "Der Humor darf die Formulierung würzen, aber NIE die tatsächliche Bedeutung "
                             "des Ereignisses verändern oder durch eine erfundene Handlung/Erklärung "
                             "ersetzen — kein zusätzliches Ölen, Reinigen, Reparieren o.ä. erwähnen, das im "
-                            "Ereignis nicht genannt ist, und keine alternative Geschichte erfinden (z.B. "
-                            "bedeutet 'Außerhalb Begrenzungsdraht', dass der Mähroboter beim Mähen den "
-                            "Begrenzungsdraht verloren hat, nicht dass er irgendwo weggelaufen oder "
-                            "geflohen ist). Vermeide Formulierungen, die sich innerhalb eines Satzes "
+                            "Ereignis nicht genannt ist, und keine alternative Geschichte erfinden. "
+                            "Keine Aussagen über Wochentage, Wochenende oder Feierabend-Zeiten, die nicht aus "
+                            "dem Zeitpunkt folgen, und keine Pausen, Mahlzeiten oder Tagesabläufe dazuerfinden. Vermeide Formulierungen, die sich innerhalb eines Satzes "
                             "selbst widersprechen (z.B. nicht 'schleppt sich selbstbewusst'). Schreibe den "
                             "Gerätenamen exakt wie im Ereignis angegeben, inklusive Umlauten. "
                             "Antworte ausschließlich auf Deutsch, kurz und natürlich."
                 ),
                 prompt,
                 avoid=recent_messages,
+                angle=random.choice(narration.STATUS_ANGLES),
             )
         except Exception as exc:
             from app.audit.service import AuditService

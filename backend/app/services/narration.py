@@ -48,6 +48,18 @@ ANGLES = [
     "Sag es locker und umgangssprachlich, wie ein Mitbewohner.",
 ]
 
+# Für Gerätemeldungen (Roboter fertig, Fehler …) nur neutrale Blickwinkel:
+# "als Frage/Anregung", "als Tipp", "Folge für die Familie" und "Bezug zum
+# Wochentag" erzeugten erfundene Inhalte ("Hat jemand einen Platz an der
+# Ladestation frei?", "Weg freihalten", "vor dem Wochenende" an einem Montag).
+STATUS_ANGLES = [
+    ANGLES[0],
+    ANGLES[1],
+    "Beginne mit einer kurzen Einleitung wie 'Kurzer Hinweis:', 'Übrigens' oder 'Gut zu wissen:' — aber nicht immer dieselbe.",
+    ANGLES[4],
+    ANGLES[9],
+]
+
 _WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 
 

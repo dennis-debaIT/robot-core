@@ -77,6 +77,18 @@ class RobotService:
         "obstacle": "Hindernis erkannt",
         "lifted_during_mowing": "Angehoben während Mähens",
         "dust_bag_full": "Staubbeutel voll",
+        # Statuswerte von Saugrobotern — ohne Übersetzung landeten Rohwerte
+        # wie 'completed' wörtlich in Meldungen ("Carsten meldet 'completed'")
+        "completed": "Fertig",
+        "cleaning": "Reinigt",
+        "room_cleaning": "Reinigt Räume",
+        "segment_cleaning": "Reinigt Räume",
+        "zone_cleaning": "Reinigt Bereich",
+        "spot_cleaning": "Reinigt Stelle",
+        "sleeping": "Ruht",
+        "charging_completed": "Fertig geladen",
+        "returning_home": "Kehrt zurück",
+        "return_to_base": "Kehrt zurück",
     }
     _LAWN_COMMANDS = {"start_mowing", "dock", "pause"}
     _VACUUM_COMMANDS = {"start", "pause", "stop", "return_to_base", "clean_spot"}
