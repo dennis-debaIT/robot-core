@@ -1,10 +1,68 @@
 """Saugroboter/Mähroboter-Status und -Befehle (Fragen und Aktionen gebündelt,
 wie im Original-Code: robot_reply = _try_robot_query(...) or _try_robot_command(...))."""
+import re
+from datetime import datetime
+
 from app.skills.base import Skill, SkillContext
+
+# "Wie lange braucht Krümel noch?", "Wann ist der Saugroboter fertig?"
+_ETA_QUESTION = re.compile(
+    r"\bwie\s+lange\s+(?:braucht|dauert|putzt|saugt|wischt|noch|ist|wird)\b"
+    r"|\bwann\s+(?:ist|wird|sind)\s+.{0,40}\bfertig\b"
+    r"|\bnoch\s+lange\b",
+    re.IGNORECASE,
+)
+_GENERIC_ROBOT = re.compile(r"roboter|sauger|staubsauger", re.IGNORECASE)
+
+
+def _eta_reply(query: str) -> str | None:
+    """Restlaufzeit-Frage zu einem Saugroboter. None = nicht zuständig."""
+    if not _ETA_QUESTION.search(query):
+        return None
+    from app.services.integration_config_service import IntegrationConfigService
+    from app.services.robot_service import RobotService
+    try:
+        from app.modules.robots.eta import EtaService
+    except ImportError:
+        return None
+    robots = [r for r in RobotService().list_robots_with_config(IntegrationConfigService().get_config())
+              if r.get("domain") == "vacuum"]
+    q = query.lower()
+    named = [r for r in robots
+             if any(w in q for w in re.split(r"\s+", str(r.get("name", "")).lower()) if len(w) > 2)]
+    if not named and not _GENERIC_ROBOT.search(query):
+        return None   # z.B. "Wie lange dauert der Film?" — nicht unsere Frage
+    svc = EtaService()
+    parts = []
+    for robot in named or robots:
+        name = robot.get("name") or robot["entity_id"]
+        eta = svc.eta(robot["entity_id"])
+        if eta.get("available"):
+            if eta.get("overdue"):
+                parts.append(f"{name} braucht heute länger als üblich (sonst etwa {eta.get('usual_min')} Minuten), "
+                             "sollte aber gleich fertig sein.")
+            else:
+                finish = datetime.fromisoformat(eta["finish_at"]).astimezone().strftime("%H:%M")
+                rough = " grob geschätzt" if eta.get("rough") else ""
+                n = eta["remaining_min"]
+                parts.append(f"{name} braucht{rough} noch etwa {n} Minute{'n' if n != 1 else ''}, "
+                             f"fertig gegen {finish} Uhr.")
+        elif eta.get("reason") == "not_running":
+            if named:
+                parts.append(f"{name} putzt gerade nicht.")
+        elif eta.get("reason") in ("learning", "no_data"):
+            parts.append(f"{name} putzt gerade, aber für diesen Auftrag habe ich noch keine Erfahrungswerte.")
+    if not parts:
+        return "Gerade putzt keiner der Saugroboter." if robots else None
+    return " ".join(parts)
 
 
 def _handle(ctx: SkillContext):
-    reply = ctx.core._try_robot_query(ctx.captured) or ctx.core._try_robot_command(ctx.captured)
+    try:
+        eta = _eta_reply(ctx.captured)
+    except Exception:  # noqa: BLE001 — dann normale Roboter-Antwort
+        eta = None
+    reply = eta or ctx.core._try_robot_query(ctx.captured) or ctx.core._try_robot_command(ctx.captured)
     return reply, None
 
 

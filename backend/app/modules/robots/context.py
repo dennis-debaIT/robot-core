@@ -1,0 +1,41 @@
+"""Lagebild-Zeile: Saugroboter, die gerade putzen, mit Restlaufzeit."""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+_ACTIVE = {"cleaning", "returning", "paused"}
+
+
+def situation_line(config: dict[str, Any]) -> str | None:
+    if (config.get("robots") or {}).get("enabled") is False:
+        return None
+    from app.services.robot_service import RobotService
+    from .eta import EtaService
+
+    parts = []
+    svc = None
+    for robot in RobotService().list_robots_with_config(config):
+        if robot.get("domain") != "vacuum":
+            continue
+        attrs = robot.get("attributes") or {}
+        states = {str(attrs.get("status") or "").lower(), str(robot.get("state") or "").lower()}
+        # "started" bleibt auch beim Zwischenstopp an der Station gesetzt
+        if not (states & _ACTIVE or attrs.get("started") is True):
+            continue
+        svc = svc or EtaService()
+        eta = svc.eta(robot["entity_id"])
+        name = robot.get("name") or robot["entity_id"]
+        if not eta.get("available"):
+            if eta.get("reason") != "not_running":
+                parts.append(f"{name} putzt gerade")
+            continue
+        if eta.get("overdue"):
+            parts.append(f"{name} putzt gerade, dauert länger als üblich (sonst ca. {eta.get('usual_min')} Min)")
+            continue
+        finish = datetime.fromisoformat(eta["finish_at"]).astimezone().strftime("%H:%M")
+        rough = ", grob geschätzt" if eta.get("rough") else ""
+        parts.append(f"{name} putzt gerade, noch ca. {eta['remaining_min']} Min (fertig gegen {finish} Uhr{rough})")
+    if not parts:
+        return None
+    return "Saugroboter: " + "; ".join(parts) + "."

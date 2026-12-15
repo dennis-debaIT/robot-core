@@ -1,0 +1,418 @@
+"""Geschätzte Restlaufzeit von Saugrobotern.
+
+Idee: Aus der Home-Assistant-Historie lernen, wie lange der Roboter pro Raum
+braucht (Sensoren ``sensor.<slug>_status`` und ``sensor.<slug>_current_room``),
+und während einer Reinigung die gelernten Dauern der noch offenen Räume
+aufsummieren.
+
+Was eine "Reinigung" ist: Saugroboter fahren mittendrin zur Station
+(Absaugen, Mopp waschen, beim Modus "erst saugen, dann wischen" zwischen den
+Durchgängen) und putzen nach ~30 s weiter. Eine Reinigung läuft deshalb vom
+ersten Arbeitszustand bis zur Ankunft an der Station, nach der er nicht
+innerhalb von ``RESUME_GAP_S`` weiterarbeitet. Die Zwischenstopps zählen zur
+Laufzeit (als "Nebenzeit" je Reinigung).
+
+Welche Räume geplant sind, kommt live aus den Attributen der Dreame-
+Integration (``active_segments`` + ``rooms``). Fehlt das, gelten die bisher
+besuchten Räume plus der aktuelle — bei Raumreinigungen hier im Haushalt
+meist genau ein Raum.
+
+Die Logik (``split_jobs``, ``learn_profile``, ``estimate``) ist rein und ohne
+HA testbar; ``EtaService`` holt die Daten und cacht.
+"""
+from __future__ import annotations
+
+import statistics
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+WORKING = {
+    "cleaning", "room_cleaning", "segment_cleaning", "zone_cleaning", "spot_cleaning",
+    "sweeping", "mopping", "sweeping_and_mopping", "auto", "customized_cleaning",
+}
+RESUME_GAP_S = 6 * 60          # Zwischenstopp, wenn er innerhalb dieser Zeit weiterputzt
+MIN_ROOM_S = 60                # kürzer = Durchfahrt, zählt nicht als Raum
+MIN_ROOM_SHARE = 0.07          # Anteil an der Reinigung, ab dem ein Raum "gereinigt" statt durchfahren wurde
+LEARN_DAYS = 30
+PROFILE_MAX_AGE_S = 12 * 3600
+LIVE_CACHE_S = 30
+STATE_KEY = "robot_eta_profile:"
+
+Timeline = list[tuple[datetime, str]]   # (Zeitpunkt, Zustand), aufsteigend
+
+
+def _at(timeline: Timeline, t: datetime) -> str:
+    """Zustand der Zeitleiste zum Zeitpunkt t (letzter Wert <= t)."""
+    value = ""
+    for ts, v in timeline:
+        if ts > t:
+            break
+        value = v
+    return value
+
+
+def _working_intervals(status: Timeline, end: datetime) -> list[tuple[datetime, datetime]]:
+    out: list[tuple[datetime, datetime]] = []
+    for i, (ts, v) in enumerate(status):
+        if v.lower() not in WORKING:
+            continue
+        nxt = status[i + 1][0] if i + 1 < len(status) else end
+        if out and (ts - out[-1][1]).total_seconds() <= 1:
+            out[-1] = (out[-1][0], nxt)
+        else:
+            out.append((ts, nxt))
+    return out
+
+
+def split_jobs(status: Timeline, rooms: Timeline, end: datetime, modes: Timeline | None = None) -> list[dict[str, Any]]:
+    """Zerlegt die Status-Zeitleiste in Reinigungen.
+
+    Ergebnis je Reinigung: start, end (Ankunft an der Station bzw. ``end``),
+    working_s, rooms {Raum: Arbeitssekunden}, running (läuft noch?),
+    kind ("room" bei Raumreinigung, sonst "full").
+    """
+    jobs: list[dict[str, Any]] = []
+    intervals = _working_intervals(status, end)
+    current: list[tuple[datetime, datetime]] = []
+
+    def _close(group: list[tuple[datetime, datetime]]) -> None:
+        start, last_end = group[0][0], group[-1][1]
+        # Ende = erster Zustand nach der letzten Arbeit, der kein Zurückfahren ist
+        finish, running = last_end, last_end >= end
+        if not running:
+            finish = end
+            arrived = False
+            for ts, v in status:
+                if ts < last_end:
+                    continue
+                if not v.lower().startswith("return"):
+                    finish, arrived = ts, True
+                    break
+            # Kurz nach der Ankunft kann er noch weiterputzen (Zwischenstopp)
+            pausing = ((end - last_end).total_seconds() <= RESUME_GAP_S
+                       and _at(status, end).lower() not in ("idle", "sleeping"))
+            running = not arrived or pausing
+        per_room: dict[str, float] = {}
+        for a, b in group:
+            # Raumwechsel innerhalb des Intervalls aufteilen
+            cuts = [a] + [ts for ts, _ in rooms if a < ts < b] + [b]
+            for x, y in zip(cuts, cuts[1:]):
+                room = _at(rooms, x)
+                if room and room.lower() not in ("unavailable", "unknown"):
+                    per_room[room] = per_room.get(room, 0.0) + (y - x).total_seconds()
+        kind = "room" if _at(status, start).lower() in ("room_cleaning", "segment_cleaning") else "full"
+        mode = _at(modes or [], start).lower()
+        if mode in ("unavailable", "unknown"):
+            mode = ""
+        jobs.append({
+            "start": start, "end": finish, "running": running, "kind": kind, "mode": mode,
+            "working_s": sum((b - a).total_seconds() for a, b in group),
+            "rooms": per_room,
+        })
+
+    for iv in intervals:
+        if current and (iv[0] - current[-1][1]).total_seconds() > RESUME_GAP_S:
+            _close(current)
+            current = []
+        current.append(iv)
+    if current:
+        _close(current)
+    return jobs
+
+
+def cleaned_rooms(job: dict[str, Any]) -> dict[str, float]:
+    """Räume, die in der Reinigung wirklich gereinigt (nicht nur durchfahren)
+    wurden — z.B. steht die Station im Flur, dann fährt er bei jeder
+    Küchenreinigung ~3 Min durch den Flur."""
+    rooms = job.get("rooms") or {}
+    total = sum(rooms.values()) or 1.0
+    return {r: s for r, s in rooms.items() if s >= MIN_ROOM_S and s / total >= MIN_ROOM_SHARE}
+
+
+def _keys(room: str, kind: str, mode: str) -> list[str]:
+    """Nachschlage-Reihenfolge: genau (Raum, Art, Modus) → (Raum, Art) → Raum.
+    Derselbe Raum dauert je nach Art sehr verschieden: Küche allein mit
+    "erst saugen, dann wischen" ~56 Min, im Gesamtdurchgang ~23 Min."""
+    # Den Modus nie weglassen, wenn er bekannt ist: "nur saugen" (~10 Min)
+    # und "erst saugen, dann wischen" (~60 Min) sind nicht vergleichbar.
+    if mode:
+        return [f"{room}|{kind}|{mode}", f"{room}|*|{mode}"]
+    return [f"{room}|{kind}|", f"{room}|{kind}", room]
+
+
+def _sig_keys(rooms: Any, mode: str) -> list[str]:
+    """Schlüssel für "gleicher Auftrag": dieselben Räume (+ Reinigungsmodus)."""
+    sig = "+".join(sorted(rooms))
+    return [f"{sig}#{mode}"] if mode else [f"{sig}#", sig]
+
+
+def learn_profile(jobs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Median-Dauer je Raum (Sekunden, mehrere Schlüssel-Ebenen), Nebenzeit
+    je Reinigung und Dauer ganzer Reinigungen. Nur abgeschlossene Reinigungen."""
+    per_key: dict[str, list[float]] = {}
+    per_sig: dict[str, list[float]] = {}
+    overhead: list[float] = []
+    full: dict[str, list[float]] = {}
+    for job in jobs:
+        if job["running"]:
+            continue
+        total = (job["end"] - job["start"]).total_seconds()
+        counted = 0.0
+        for room, secs in cleaned_rooms(job).items():
+            for key in _keys(room, job.get("kind", ""), job.get("mode", "")):
+                per_key.setdefault(key, []).append(secs)
+            counted += secs
+        overhead.append(max(total - counted, 0.0))
+        if cleaned_rooms(job):
+            for key in _sig_keys(cleaned_rooms(job), job.get("mode", "")):
+                per_sig.setdefault(key, []).append(total)
+        if job.get("kind") == "full":
+            full.setdefault(job.get("mode", ""), []).append(total)
+            full.setdefault("*", []).append(total)
+    return {
+        "rooms": {k: {"median_s": statistics.median(v), "samples": len(v)} for k, v in per_key.items()},
+        # Ganze Aufträge: bei Krümel deutlich treffsicherer als Räume aufzusummieren
+        # (Küche allein ~55 Min, im Mehr-Raum-Durchgang ~25 Min)
+        "jobs_by_rooms": {k: {"median_s": statistics.median(v), "samples": len(v)} for k, v in per_sig.items()},
+        "overhead_s": statistics.median(overhead) if overhead else 0.0,
+        "full_s": {m: statistics.median(v) for m, v in full.items()},
+        "jobs": len([j for j in jobs if not j["running"]]),
+    }
+
+
+def _lookup(learned: dict[str, Any], room: str, kind: str, mode: str) -> dict[str, Any] | None:
+    for key in _keys(room, kind, mode):
+        info = learned.get(key)
+        if info and info.get("samples", 0) >= 1:
+            return info
+    return None
+
+
+def estimate(profile: dict[str, Any], job: dict[str, Any], planned: list[str], current_room: str,
+             now: datetime) -> dict[str, Any]:
+    """Restlaufzeit einer laufenden Reinigung."""
+    learned = profile.get("rooms") or {}
+    done = job.get("rooms") or {}
+    elapsed = (now - job["start"]).total_seconds()
+    rooms_out: list[dict[str, Any]] = []
+    unknown: list[str] = []
+    remaining = 0.0
+
+    kind, mode = job.get("kind", ""), job.get("mode", "")
+    full_s = profile.get("full_s") or {}
+    if not planned and kind == "full" and (full_s.get(mode) or full_s.get("*")):
+        total = float(full_s.get(mode) or full_s["*"])
+        remaining = max(total - elapsed, 60.0)
+        return _result(remaining, now, [], [], basis="full")
+
+    # Die Dreame-Integration meldet in active_segments nur die noch offenen
+    # Räume (Carsten: [1, 5, 2], nachdem Raum 3 fertig war) → mit den schon
+    # geputzten zusammenführen, damit der ganze Auftrag wiedererkannt wird.
+    order = list(dict.fromkeys(list(cleaned_rooms(job)) + list(planned or [])
+                               + ([current_room] if current_room else [])))
+    for room in order:
+        info = _lookup(learned, room, kind, mode)
+        spent = float(done.get(room, 0.0))
+        if not info:
+            unknown.append(room)
+            rooms_out.append({"room": room, "status": "current" if room == current_room else "open",
+                              "expected_min": None, "done_min": round(spent / 60)})
+            continue
+        expected = float(info["median_s"])
+        rest = max(expected - spent, 0.0)
+        if room == current_room:
+            rest = max(rest, min(60.0, expected * 0.1))   # im aktuellen Raum nie "0"
+            status = "current"
+        elif spent >= MIN_ROOM_S and rest < 60:
+            status = "done"
+        else:
+            status = "open"
+        remaining += rest
+        rooms_out.append({"room": room, "status": status, "expected_min": round(expected / 60),
+                          "done_min": round(spent / 60), "remaining_min": round(rest / 60)})
+
+    # Auftrag wiedererkennen: erst nur die gemeldeten Räume (früh in der
+    # Reinigung zählt eine Durchfahrt durch den Flur sonst als geputzt),
+    # dann zusammen mit den schon geputzten (active_segments = nur offene Räume).
+    candidates = []
+    if planned:
+        candidates.append(list(dict.fromkeys(list(planned) + ([current_room] if current_room else []))))
+    candidates.append(order)
+    same = None
+    for rooms_set in candidates:
+        for key in _sig_keys(rooms_set, mode):
+            same = (profile.get("jobs_by_rooms") or {}).get(key)
+            if same:
+                break
+        if same:
+            break
+    if same and order:
+        total = float(same["median_s"])
+        result = _result(max(total - elapsed, 60.0), now, rooms_out, unknown, basis="same_job")
+        result["overdue"] = elapsed > total   # dauert länger als sonst
+        result["usual_min"] = round(total / 60)
+        return result
+
+    working_so_far = sum(float(s) for s in done.values())
+    overhead_left = max(float(profile.get("overhead_s") or 0.0) - max(elapsed - working_so_far, 0.0), 0.0)
+    if unknown and len(unknown) == len(order):
+        return _result(None, now, rooms_out, unknown, basis="rooms")
+    result = _result(remaining + overhead_left, now, rooms_out, unknown, basis="rooms")
+    # Aus Einzelräumen zusammengesetzt: im Rückblick deutlich ungenauer als
+    # ein wiedererkannter Auftrag → als grob kennzeichnen
+    result["rough"] = True
+    return result
+
+
+def _result(remaining_s: float | None, now: datetime, rooms: list[dict[str, Any]], unknown: list[str],
+            basis: str) -> dict[str, Any]:
+    if remaining_s is None:
+        return {"available": False, "reason": "no_data", "rooms": rooms, "unknown_rooms": unknown}
+    minutes = max(1, round(remaining_s / 60))
+    finish = (now + timedelta(seconds=remaining_s)).astimezone()
+    return {
+        "available": True, "remaining_min": minutes, "finish_at": finish.isoformat(),
+        "finish_hm": finish.strftime("%H:%M"), "rooms": rooms, "unknown_rooms": unknown,
+        "basis": basis, "partial": bool(unknown),
+    }
+
+
+# ── Home Assistant ───────────────────────────────────────────────────────────
+
+def _parse_ts(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _timeline(rows: list[dict[str, Any]]) -> Timeline:
+    out: Timeline = []
+    for row in rows or []:
+        ts = _parse_ts(row.get("last_changed") or row.get("last_updated"))
+        if ts is None:
+            continue
+        value = str(row.get("state") or "")
+        if out and out[-1][1] == value:
+            continue
+        out.append((ts, value))
+    out.sort(key=lambda x: x[0])
+    return out
+
+
+_live_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_plan_memory: dict[str, tuple[str, list[str]]] = {}
+
+
+class EtaService:
+    def __init__(self, provider: Any = None, ha: Any = None) -> None:
+        if provider is None:
+            from app.search.providers.homeassistant import HomeAssistantProvider
+            provider = HomeAssistantProvider()
+        if ha is None:
+            from app.services.homeassistant_service import HomeAssistantService
+            ha = HomeAssistantService(provider=provider)
+        self.provider = provider
+        self.ha = ha
+
+    # Slug der Sensoren (vacuum.carsten_carsten → "carsten")
+    def _slug(self, entity_id: str) -> str | None:
+        from app.services.robot_service import RobotService
+        ids = {s.get("entity_id", "") for s in self.ha.get_states()}
+        slug = RobotService._resolve_robot_slug(entity_id.split(".", 1)[-1], ids)
+        if f"sensor.{slug}_status" in ids and f"sensor.{slug}_current_room" in ids:
+            return slug
+        return None
+
+    def _history(self, slug: str, start: datetime, end: datetime, chunk_hours: int) -> tuple[Timeline, Timeline, Timeline]:
+        def _get(entity: str) -> Timeline:
+            return _timeline(self.provider.get_history(entity, start, end, chunk_hours=chunk_hours))
+        return _get(f"sensor.{slug}_status"), _get(f"sensor.{slug}_current_room"), _get(f"select.{slug}_cleaning_mode")
+
+    def learn(self, entity_id: str, now: datetime | None = None) -> dict[str, Any] | None:
+        slug = self._slug(entity_id)
+        if not slug:
+            return None
+        now = now or datetime.now(timezone.utc)
+        status, rooms, modes = self._history(slug, now - timedelta(days=LEARN_DAYS), now, chunk_hours=24)
+        profile = learn_profile(split_jobs(status, rooms, now, modes))
+        profile["learned_at"] = now.isoformat()
+        profile["slug"] = slug
+        from app.database.db import get_connection, write_state
+        with get_connection() as conn:
+            write_state(conn, STATE_KEY + entity_id, profile)
+        return profile
+
+    def profile(self, entity_id: str) -> dict[str, Any] | None:
+        from app.database.db import get_connection, read_state
+        with get_connection() as conn:
+            prof = read_state(conn, STATE_KEY + entity_id)
+        return prof if isinstance(prof, dict) else None
+
+    def profile_fresh(self, entity_id: str) -> bool:
+        prof = self.profile(entity_id)
+        learned = _parse_ts((prof or {}).get("learned_at"))
+        return bool(learned) and (datetime.now(timezone.utc) - learned).total_seconds() < PROFILE_MAX_AGE_S
+
+    def _planned_rooms(self, entity_id: str) -> list[str]:
+        """Geplante Räume aus den Dreame-Attributen (active_segments → Namen)."""
+        state = self.ha.get_state(entity_id) or {}
+        attrs = state.get("attributes") or {}
+        active = attrs.get("active_segments")
+        if not isinstance(active, list) or not active:
+            return []
+        names: dict[int, str] = {}
+        rooms = attrs.get("rooms")
+        if isinstance(rooms, dict):
+            for items in rooms.values():
+                for item in items or []:
+                    if isinstance(item, dict) and "id" in item:
+                        names[int(item["id"])] = str(item.get("name") or "")
+        out = []
+        for seg in active:
+            try:
+                name = names.get(int(seg))
+            except (TypeError, ValueError):
+                name = None
+            if name:
+                out.append(name)
+        return out
+
+    def eta(self, entity_id: str, now: datetime | None = None) -> dict[str, Any]:
+        cached = _live_cache.get(entity_id)
+        if cached and now is None and time.monotonic() - cached[0] < LIVE_CACHE_S:
+            return cached[1]
+        result = self._eta(entity_id, now or datetime.now(timezone.utc))
+        if now is None:
+            _live_cache[entity_id] = (time.monotonic(), result)
+        return result
+
+    def _eta(self, entity_id: str, now: datetime) -> dict[str, Any]:
+        prof = self.profile(entity_id)
+        slug = (prof or {}).get("slug") or self._slug(entity_id)
+        if not slug:
+            return {"available": False, "reason": "unsupported"}
+        status, rooms, modes = self._history(slug, now - timedelta(hours=6), now, chunk_hours=6)
+        jobs = split_jobs(status, rooms, now, modes)
+        job = jobs[-1] if jobs else None
+        if not job or not job["running"]:
+            return {"available": False, "reason": "not_running"}
+        if not prof:
+            return {"available": False, "reason": "learning"}
+        current_room = _at(rooms, now)
+        if not _at(status, now).lower() in WORKING:
+            current_room = ""   # an der Station: kein aktueller Raum
+        # Geplante Räume: die Integration meldet sie nicht durchgehend (an der
+        # Station oft leer) — den letzten bekannten Plan dieser Reinigung merken.
+        planned = self._planned_rooms(entity_id)
+        start_key = job["start"].isoformat()
+        remembered = _plan_memory.get(entity_id)
+        if planned:
+            _plan_memory[entity_id] = (start_key, planned)
+        elif remembered and remembered[0] == start_key:
+            planned = remembered[1]
+        result = estimate(prof, job, planned, current_room, now)
+        result["started_at"] = job["start"].astimezone().isoformat()
+        result["samples"] = prof.get("jobs", 0)
+        return result

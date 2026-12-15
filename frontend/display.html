@@ -6398,6 +6398,16 @@
     _mapRefreshTimer = null;
   }
 
+  // Text der Restlaufzeit: "⏱ noch ca. 25 Min · fertig gegen 14:40"
+  function _vacEtaText(e) {
+    if (!e || !e.available) return '';
+    if (e.overdue) return `⏱ dauert länger als üblich (sonst ~${Number(e.usual_min) || '?'} Min)`;
+    const mins = Number(e.remaining_min) || 0;
+    let at = '';
+    try { at = new Date(e.finish_at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); } catch (_) {}
+    return `⏱ noch ca. ${mins} Min${at ? ` · fertig gegen ${at}` : ''}${e.rough ? ' <span style="font-weight:400;color:var(--muted);">(grob)</span>' : ''}`;
+  }
+
   async function _updateVacuumDetail(entityId, slug) {
     const data = await _loadVacuumSensors(slug);
     if (!data) return;
@@ -6444,8 +6454,16 @@
           _haRoomMap[s.state.toLowerCase()] = conf.name;
       });
       const roomLabel = _haRoomMap[curRoom.toLowerCase()] || curRoom;
+      // Geschätzte Restlaufzeit (gelernt aus der HA-Historie, Backend cacht 30 s)
+      let etaHtml = '';
+      if (isCleaning && entityId.startsWith('vacuum.')) {
+        try {
+          const er = await fetch(`/ha/robots/${encodeURIComponent(entityId)}/eta`, { cache: 'no-store' });
+          if (er.ok) etaHtml = _vacEtaText(await er.json());
+        } catch (_) {}
+      }
       let progressHtml = '';
-      if (isCleaning && (roomLabel || progress > 0)) {
+      if (isCleaning && (roomLabel || progress > 0 || etaHtml)) {
         const meta = [
           roomLabel ? `📍 ${roomLabel}` : '',
           !_bad.has(areaNow) ? `${parseFloat(areaNow).toFixed(1)} m²` : '',
@@ -6454,6 +6472,7 @@
         progressHtml = `
           <div style="background:rgba(255,255,255,0.04);border-radius:8px;padding:7px 10px;margin-top:8px;">
             ${meta ? `<div style="font-size:0.71rem;color:var(--muted);margin-bottom:5px;">${meta}</div>` : ''}
+            ${etaHtml ? `<div style="font-size:0.78rem;font-weight:600;margin-bottom:5px;">${etaHtml}</div>` : ''}
             <div style="height:4px;background:var(--border);border-radius:2px;">
               <div style="width:${progress}%;height:100%;background:var(--success);border-radius:2px;transition:width 0.8s;"></div>
             </div>
