@@ -17,6 +17,7 @@ from typing import Any
 from app.modules import ModuleSpec
 
 from .loop import vehicle_location_history_loop
+from .context import situation_line
 from .router import router
 
 
@@ -81,4 +82,5 @@ MODULE = ModuleSpec(
     config_defaults={"enabled": True, "location_history_days": 14, "poll_seconds": 30, "items": []},
     normalize_config=normalize_config,
     display_enabled=_has_vehicles,
+    context=situation_line,
 )

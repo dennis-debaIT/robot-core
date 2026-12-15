@@ -18,6 +18,7 @@ from typing import Any
 from app.modules import ModuleSpec
 
 from .loop import chore_reminders_loop
+from .context import situation_line
 from .router import router
 
 _HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -55,4 +56,5 @@ MODULE = ModuleSpec(
     },
     normalize_config=normalize_config,
     display_enabled=lambda cfg: bool((cfg.get("chores") or {}).get("enabled", False)),
+    context=situation_line,
 )

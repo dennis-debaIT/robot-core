@@ -31,3 +31,17 @@ def _reset_audit_throttle():
     reset_throttle()
     yield
     reset_throttle()
+
+
+@pytest.fixture(autouse=True)
+def _no_live_situation(monkeypatch, request):
+    """Das Lagebild (Wetter, HA, Kalender …) würde in Gesprächs-Tests echte
+    Dienste abfragen. Standardmäßig leer; test_situation.py prüft es gezielt."""
+    if "test_situation" in request.node.nodeid:
+        yield
+        return
+    from app.services import situation_service
+    monkeypatch.setattr(situation_service, "collect_lines", lambda *a, **k: [])
+    situation_service.clear_cache()
+    yield
+    situation_service.clear_cache()

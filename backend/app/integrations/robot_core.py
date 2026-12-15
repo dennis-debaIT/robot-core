@@ -1013,6 +1013,12 @@ class RobotCore:
         notes_lines = self._notes_for_prompt(person_name)
         from app.services.memory_service import MemoryService
         session_memory = MemoryService().build_session_context(person_name)
+        try:
+            from app.services.situation_service import build_situation
+            situation = build_situation()
+        except Exception as exc:  # noqa: BLE001 — ohne Lagebild weiter wie bisher
+            self.audit.log_warn(source="situation", message=f"Lagebild fehlgeschlagen: {type(exc).__name__}: {exc}")
+            situation = None
         payload = self.prompt_builder.build_chat_payload(
             message=message,
             person_name=person_name,
@@ -1031,6 +1037,7 @@ class RobotCore:
             search_context=search_context,
             notes_lines=notes_lines,
             session_memory=session_memory,
+            situation=situation,
         )
         payload["llm_max_tokens"] = settings.llm_max_tokens
         payload["context"]["selection"] = selection_meta

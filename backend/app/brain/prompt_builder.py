@@ -20,6 +20,7 @@ class PromptBuilder:
         notes_lines: list[str] | None = None,
         session_memory: str | None = None,
         person_gender_line: str = "",
+        situation: str | None = None,
     ) -> dict[str, Any]:
         context = self._build_context(
             person_name=person_name,
@@ -34,6 +35,7 @@ class PromptBuilder:
             notes_lines=notes_lines or [],
             session_memory=session_memory,
             person_gender_line=person_gender_line,
+            situation=situation,
         )
         system_prompt = self._build_system_prompt(context=context)
 
@@ -89,6 +91,7 @@ class PromptBuilder:
         notes_lines: list[str] | None = None,
         session_memory: str | None = None,
         person_gender_line: str = "",
+        situation: str | None = None,
     ) -> dict[str, Any]:
         return {
             "known_person": person_name or "unbekannt",
@@ -107,6 +110,7 @@ class PromptBuilder:
             "search_context": search_context,
             "notes_lines": notes_lines or [],
             "session_memory": session_memory,
+            "situation": (situation or "").strip() or None,
             "personality_lines": [
                 f"- friendliness: {personality['friendliness']:.2f}",
                 f"- humor: {personality['humor']:.2f}",
@@ -159,6 +163,23 @@ class PromptBuilder:
             f"nutze diese Information für Anschlussfragen und Kontext): {session_memory} "
             if session_memory else ""
         )
+        situation = context.get("situation")
+        if situation:
+            data_sentence = (
+                "Unter 'Aktuelle Lage' am Ende stehen Datum, Uhrzeit und aktuelle Daten aus dem Haushalt "
+                "(z. B. Wetter, Termine, Müllabfuhr, Hausaufgaben, Fahrzeuge, PV, Timer, Erinnerungen). "
+                "Beantworte Fragen dazu direkt aus diesen Daten — nicht nachfragen, nicht anbieten nachzuschlagen. "
+                "Rechne relative Angaben (morgen, Samstag, in zwei Stunden) anhand von Datum und Uhrzeit dort aus. "
+                "Was dort nicht steht, weißt du nicht: dann sag das ehrlich. "
+                "Erwähne diese Daten nur, wenn sie zur Frage passen — nicht ungefragt aufzählen. "
+                "Fußballdaten, Kraftstoffpreise und Wissen aus dem Internet bekommst du als Recherche-Ergebnis. "
+            )
+            offer_sentence = ""
+            situation_sentence = f"Aktuelle Lage (direkt nutzen, nichts dazuerfinden):\n{situation}\n"
+        else:
+            data_sentence = "Du hast Zugriff auf: aktuelles Wetter, Haushaltskalender, Fußballdaten (Bundesliga), Kraftstoffpreise. "
+            offer_sentence = "Du kannst anbieten Wetter oder Kalender nachzuschlagen – der Nutzer muss dann nur 'ja' sagen. "
+            situation_sentence = ""
         return (
             "Du bist Erika, ein sozialer KI-Roboter im lokalen Haushalt oder Standort. "
             "Du sprichst als physisches Gerät, nicht als abstrakter Online-Chatbot. "
@@ -166,11 +187,11 @@ class PromptBuilder:
             f"Antworte {context['response_style']}. "
             f"{context['explain_rule']} "
             "Keine Hardware direkt steuern. Keine Wahrnehmungen oder Fakten erfinden. "
-            "Du hast Zugriff auf: aktuelles Wetter, Haushaltskalender, Fußballdaten (Bundesliga), Kraftstoffpreise. "
+            f"{data_sentence}"
             "Diese Daten stehen bereit wenn eine Recherche vorliegt — sage NIEMALS du hättest keine Internetverbindung oder keine Daten, wenn Recherche-Ergebnisse geliefert wurden. "
             "Für aktuelle Ereignisse, Sportergebnisse oder Tabellenstände: "
             "Nutze ausschließlich bereitgestellte Recherche-Ergebnisse. "
-            "Wenn KEINE Recherche vorliegt und du Wetter oder Kalender nachschlagen könntest, biete das kurz an. "
+            f"{'' if situation else 'Wenn KEINE Recherche vorliegt und du Wetter oder Kalender nachschlagen könntest, biete das kurz an. '}"
             "Erfinde niemals Tabellenstände, Spielergebnisse, Wetterdaten oder aktuelle Fakten. "
             f"Aktuell erkannte oder adressierte Person: {context['known_person']}. "
             f"{context['person_gender_line']}"
@@ -191,7 +212,7 @@ class PromptBuilder:
             "diese Fakten KOMPLETT ignorieren und NICHT erwähnen. "
             "Verboten: Essen, Farben oder Hobbys als Reaktion auf Termine oder Feiertage einbauen. "
             f"{search_sentence}"
-            "Du kannst anbieten Wetter oder Kalender nachzuschlagen – der Nutzer muss dann nur 'ja' sagen. "
+            f"{offer_sentence}"
             "Wenn keine Recherche-Ergebnisse vorliegen: kurz und ehrlich antworten, nichts erfinden. "
             f"{search_marker_instruction}"
             "Kein Markdown und keine Listen, wenn ein kurzer Fließtext reicht. "
@@ -199,4 +220,5 @@ class PromptBuilder:
             "SPRACHPFLICHT — ABSOLUT: Antworte auf JEDE Frage — Mathe, Rechnen, Zahlen, Fakten — AUSSCHLIESSLICH auf Deutsch. "
             "Beispiel: Frage 'Was ist 12 mal 12?' → korrekte Antwort: '12 mal 12 ist 144.' "
             "Niemals chinesische Zeichen verwenden. Niemals auf Englisch antworten."
+            + (f"\n{situation_sentence}" if situation_sentence else "")
         )

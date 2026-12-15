@@ -304,6 +304,7 @@ Alle Felder außer `id` und `name` sind optional.
 | `normalize_config` | bereinigt `config["<id>"]` beim **Lesen und beim Speichern**; der Rückgabewert ersetzt den Abschnitt |
 | `display_enabled` | `config -> bool`; erscheint in `/display/state` als `modules.<id>` und im Display als `_enabledModules.<id>` |
 | `widgets` | `(("widget_id", "Bezeichnung"), …)`: Display-Widgets, die im Layout-Editor wählbar sind |
+| `context` | `config -> Text oder None`: **eine** kurze Zeile für das Lagebild, das das Sprachmodell in jedem Gespräch bekommt (siehe Abschnitt 9) |
 
 ## 4. Konfiguration
 
@@ -441,6 +442,26 @@ in `local-admin.html`. Neue Module nutzen `web/admin.js`.
 
 ## 9. Ansagen, Meldungen, Sprache
 
+**Lagebild fürs Gespräch:** Das Sprachmodell bekommt in jedem Gespräch ein
+kurzes Lagebild (`app/services/situation_service.py`): Datum und Uhrzeit,
+Timer, Erinnerungen und je Modul eine Zeile aus `ModuleSpec.context`. Damit
+beantwortet Erika „Brauche ich morgen einen Schirm?“ oder „Wann kommt der
+Müll?“ direkt. Regeln für die Zeile (Beispiele: `weather/context.py`,
+`calendar/context.py`):
+
+- **Schnell:** nur Cache, letzter Stand oder die Funktion hinter einem
+  Display-Endpunkt. Alle Zeilen haben zusammen 1,5 s; was länger braucht,
+  fehlt diesmal und wird beim nächsten Gespräch nachgereicht.
+- **Kurz und sachlich:** eine Zeile, höchstens 600 Zeichen, nur Fakten, mit
+  Einheit. Keine Beschreibungen, Links, E-Mail-Adressen oder Geheimnisse,
+  denn das Sprachmodell kann in der Cloud laufen.
+- **Ehrlich:** Fehlen Daten, lieber `None` oder „gerade keine Messwerte“ als
+  eine Vermutung. Ein alter Stand wird als solcher benannt.
+- Ist das Modul ausgeschaltet, `None` zurückgeben.
+
+Im Admin unter **Erweiterungen → Lagebild** lässt sich das Lagebild ganz
+oder je Quelle abschalten. Dort gibt es auch eine Vorschau.
+
 **Meldung an die Familie** (Glocke, Push, Ansage im Zeitfenster):
 
 ```python
@@ -522,6 +543,7 @@ SKILL = Skill(name="beispiel", reason="core_direct_answer",
       Schalter über `display_enabled`
 - [ ] Admin: `web/admin.js` mit `escapeHtml`, Probe-Aktion, Bestätigung beim Löschen
 - [ ] Offline: `last_good` für externe Daten
+- [ ] Lagebild: `context`-Zeile, schnell, kurz, ohne Geheimnisse
 - [ ] Plus? → `Dockerfile`-Liste und `ImportError`-Absicherung
 - [ ] Tests grün (ganze Suite), auf einem Gerät nur in der Kopie
 - [ ] Eintrag in `CHANGELOG.md` unter `[Unreleased]`
@@ -533,7 +555,7 @@ SKILL = Skill(name="beispiel", reason="core_direct_answer",
 Alle Funktionsbereiche sind Module (`app/modules/`): Abfall, Geräte fertig,
 Hausaufgaben, Kalender, Kameras/Klingel, Kraftstoff, Fahrzeuge, Lichter,
 Liga, Nachrichten, News, PV, Roboter, Strom, Sync, Turnier, Wetter, Webhooks,
-Drucker, Ausfall-Push und Protokoll-Pflege.
+Drucker, Ausfall-Push, Protokoll-Pflege und Lagebild.
 
 Im Kern bleiben, weil alles darauf aufbaut: Gespräch/Sprachmodell
 (`conversation`, `integrations/robot_core.py`), Sprache (STT/TTS), Skills,
