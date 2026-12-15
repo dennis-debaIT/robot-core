@@ -74,3 +74,30 @@ def test_reload_once_then_warn_once(temp_db, monkeypatch):
     # nach der Sperrzeit wieder ein Versuch
     ha.states = robots(other_changed=7 * 60, dreame_reported=8 * 60)
     assert svc.check(NOW + timedelta(hours=7))[0]["result"] == "neu geladen"
+
+
+def _silent_states(task="room_cleaning", sensor_minutes=16, camera_minutes=0):
+    return [
+        {"entity_id": "vacuum.krumel_knecht", "state": "cleaning", "last_changed": iso(40),
+         "last_reported": iso(sensor_minutes), "attributes": {"friendly_name": "Krümel Knecht  Krümel Knecht"}},
+        {"entity_id": "sensor.krumel_knecht_status", "state": task, "last_changed": iso(sensor_minutes)},
+        {"entity_id": "sensor.krumel_knecht_cleaning_time", "state": "0", "last_changed": iso(sensor_minutes)},
+        {"entity_id": "sensor.krumel_knecht_task_type", "state": "standard", "last_changed": iso(0)},
+        {"entity_id": "camera.krumel_knecht_map", "state": "x", "last_changed": iso(camera_minutes)},
+    ]
+
+
+def test_silent_integration_during_cleaning_is_detected():
+    problems, _ = W.find_problems([], _silent_states(), {}, NOW)
+    assert [p["service_data"] for p in problems] == [{"entity_id": "vacuum.krumel_knecht"}]
+    assert "Krümel Knecht" == problems[0]["label"]
+
+
+def test_silent_rule_ignores_idle_robot_and_short_silence():
+    assert W.find_problems([], _silent_states(task="charging"), {}, NOW)[0] == []
+    assert W.find_problems([], _silent_states(sensor_minutes=10), {}, NOW)[0] == []
+
+
+def test_silent_rule_needs_progress_sensor():
+    states = [s for s in _silent_states() if not s["entity_id"].endswith("_cleaning_time")]
+    assert W.find_problems([], states, {}, NOW)[0] == []
