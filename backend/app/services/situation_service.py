@@ -1,0 +1,276 @@
+"""Lagebild für das Sprachmodell.
+
+Das Sprachmodell bekam bisher im Gespräch nur Akkustand und Display-Status —
+weder Datum noch Uhrzeit, Wetter oder Termine. Dieser Dienst baut ein kurzes
+Lagebild, das in jeden Gesprächs-Prompt kommt:
+
+* Kern: Wochentag/Datum/Uhrzeit, laufende Timer, offene Erinnerungen
+* Module: jedes Modul mit ``ModuleSpec.context`` liefert eine Zeile
+  (Wetter, Termine, Müll, Hausaufgaben, Fahrzeuge, PV …)
+
+Regeln:
+
+* schnell — die Modulzeilen werden parallel gesammelt, mit Zeitbudget
+  (``MODULE_BUDGET_S``); wer zu lange braucht, fehlt diesmal einfach
+* die Modulzeilen werden ``CACHE_TTL_S`` lang zwischengespeichert, Datum und
+  Uhrzeit sind immer frisch; eine Quelle, die das Budget reißt, liefert ihr
+  Ergebnis nach — es wird beim nächsten Mal genutzt (bis ``LATE_MAX_AGE_S``)
+* ``config["situation"]`` (Modul „Lagebild“) schaltet das Ganze bzw. einzelne
+  Quellen ab — das Sprachmodell kann in der Cloud laufen
+* ein Fehler in einem Modul kostet nur dessen Zeile (wird protokolliert)
+* jede Zeile wird gekürzt (``MAX_LINE``), damit der Prompt klein bleibt
+"""
+from __future__ import annotations
+
+import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable
+
+MODULE_BUDGET_S = 1.5
+CACHE_TTL_S = 60.0
+MAX_LINE = 600
+LATE_MAX_AGE_S = 15 * 60
+
+WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
+          "September", "Oktober", "November", "Dezember")
+
+# Eigener, dauerhafter Pool: ein hängendes Modul blockiert so weder den
+# Aufrufer (kein ``with``, das auf alle Threads wartet) noch spätere Aufrufe.
+_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="situation")
+_lock = threading.Lock()
+_cache: dict[str, Any] = {"at": 0.0, "lines": []}
+# Letzte Zeile je Quelle (monotonic-Zeit, Zeile) — auch von verspäteten Abrufen
+_last: dict[str, tuple[float, str | None]] = {}
+
+
+def local_tz() -> Any:
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(os.environ.get("TZ") or "Europe/Berlin")
+    except Exception:  # noqa: BLE001
+        return timezone.utc
+
+
+def now_local() -> datetime:
+    return datetime.now(local_tz())
+
+
+def date_line(now: datetime | None = None) -> str:
+    now = now or now_local()
+    return (f"Jetzt: {WEEKDAYS[now.weekday()]}, {now.day}. {MONTHS[now.month - 1]} "
+            f"{now.year}, {now:%H:%M} Uhr.")
+
+
+def relative_day(day: Any, today: Any | None = None) -> str:
+    """'heute', 'morgen', 'übermorgen' oder 'Freitag, 19.12.'."""
+    today = today or now_local().date()
+    delta = (day - today).days
+    if delta == 0:
+        return "heute"
+    if delta == 1:
+        return "morgen"
+    if delta == 2:
+        return "übermorgen"
+    if delta == -1:
+        return "gestern"
+    return f"{WEEKDAYS[day.weekday()]}, {day.day:02d}.{day.month:02d}."
+
+
+def short(text: Any, limit: int = 80) -> str:
+    s = " ".join(str(text or "").split())
+    return s if len(s) <= limit else s[: limit - 1].rstrip() + "…"
+
+
+def _clip(line: Any) -> str | None:
+    if not isinstance(line, str):
+        return None
+    s = " ".join(line.split())
+    if not s:
+        return None
+    return s if len(s) <= MAX_LINE else s[: MAX_LINE - 1].rstrip() + "…"
+
+
+def _audit_warn(source: str, message: str) -> None:
+    try:
+        from app.audit.service import AuditService
+        AuditService().log_warn(source=source, message=message)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# ---------------------------------------------------------------- Kern-Zeilen
+
+def _timer_line() -> str | None:
+    from app.database.db import get_connection, read_state
+    with get_connection() as conn:
+        timers = read_state(conn, "active_timers")  # wie api/routers/timer.py
+    if isinstance(timers, dict) and "started_at" in timers:
+        timers = [timers]
+    if not isinstance(timers, list) or not timers:
+        return None
+    now = time.time()
+    parts = []
+    for t in timers:
+        try:
+            remaining = float(t["duration_seconds"]) - (now - float(t["started_at"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        label = short(t.get("label") or "Timer", 40)
+        if remaining <= 0:
+            parts.append(f"{label} abgelaufen")
+        else:
+            m, s = divmod(int(remaining), 60)
+            parts.append(f"{label} noch {m} Min {s:02d} s" if m < 60
+                         else f"{label} noch {m // 60} Std {m % 60} Min")
+    return "Timer: " + "; ".join(parts) + "." if parts else None
+
+
+def _reminder_line() -> str | None:
+    from app.database.db import get_connection
+    tz = local_tz()
+    now = datetime.now(timezone.utc)
+    until = (now + timedelta(hours=36)).isoformat()
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT text, fire_at, person_name, notified FROM reminders "
+            "WHERE dismissed=0 AND fire_at <= ? ORDER BY fire_at ASC LIMIT 6",
+            (until,),
+        ).fetchall()
+    if not rows:
+        return None
+    today = datetime.now(tz).date()
+    parts = []
+    for r in rows:
+        try:
+            at = datetime.fromisoformat(str(r["fire_at"]))
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=timezone.utc)
+            at = at.astimezone(tz)
+        except (TypeError, ValueError):
+            continue
+        who = f" (für {r['person_name']})" if r["person_name"] else ""
+        when = "fällig" if r["notified"] else f"{relative_day(at.date(), today)} {at:%H:%M}"
+        parts.append(f"{short(r['text'], 60)}{who} – {when}")
+    return "Erinnerungen: " + "; ".join(parts) + "." if parts else None
+
+
+_CORE: tuple[tuple[str, Callable[[], str | None]], ...] = (
+    ("timer", _timer_line),
+    ("reminders", _reminder_line),
+)
+_CORE_NAMES = {"timer": "Laufende Timer", "reminders": "Erinnerungen"}
+
+
+def _settings(config: dict[str, Any] | None = None) -> dict[str, Any]:
+    if config is None:
+        from app.services.integration_config_service import IntegrationConfigService
+        config = IntegrationConfigService().get_config()
+    section = config.get("situation")
+    return section if isinstance(section, dict) else {}
+
+
+def is_enabled(config: dict[str, Any] | None = None) -> bool:
+    return bool(_settings(config).get("enabled", True))
+
+
+def list_sources() -> list[dict[str, Any]]:
+    """Alle Quellen (Kern und Module) mit Namen und Schalterstand."""
+    from app.modules import all_modules
+    chosen = _settings().get("sources") or {}
+    items = [(sid, _CORE_NAMES.get(sid, sid)) for sid, _ in _CORE]
+    items += [(m.id, m.name) for m in all_modules() if m.context is not None]
+    return [{"id": sid, "name": name, "enabled": bool(chosen.get(sid, True))} for sid, name in items]
+
+
+# -------------------------------------------------------------- Sammeln
+
+def _sources() -> list[tuple[str, Callable[[], str | None]]]:
+    """Alle Quellen: Kern-Zeilen und Module mit ``context``."""
+    from app.modules import all_modules
+    from app.services.integration_config_service import IntegrationConfigService
+
+    config = IntegrationConfigService().get_config()
+    if not is_enabled(config):
+        return []
+    chosen = _settings(config).get("sources") or {}
+    sources: list[tuple[str, Callable[[], str | None]]] = list(_CORE)
+    for m in all_modules():
+        if m.context is not None:
+            fn = m.context
+            sources.append((m.id, (lambda fn=fn: fn(config))))
+    return [(sid, fn) for sid, fn in sources if chosen.get(sid, True)]
+
+
+def _run(name: str, fn: Callable[[], str | None]) -> str | None:
+    try:
+        return _clip(fn())
+    except Exception as exc:  # noqa: BLE001 — ein Modul darf das Lagebild nicht kippen
+        _audit_warn("situation", f"Lagebild-Zeile '{name}' fehlgeschlagen: {type(exc).__name__}: {exc}")
+        return None
+
+
+def collect_lines(budget_s: float = MODULE_BUDGET_S) -> list[str]:
+    """Zeilen aller Quellen, parallel, mit gemeinsamem Zeitbudget."""
+    try:
+        sources = _sources()
+    except Exception as exc:  # noqa: BLE001
+        _audit_warn("situation", f"Lagebild-Quellen nicht ladbar: {type(exc).__name__}: {exc}")
+        sources = list(_CORE)
+    futures = []
+    for name, fn in sources:
+        fut = _pool.submit(_run, name, fn)
+        # Auch ein verspätetes Ergebnis merken — es dient beim nächsten Mal
+        fut.add_done_callback(lambda f, name=name: _last.__setitem__(name, (time.monotonic(), f.result())))
+        futures.append((name, fut))
+    wait([f for _, f in futures], timeout=budget_s)
+    lines: list[str] = []
+    late: list[str] = []
+    for name, fut in futures:
+        if fut.done():
+            line = fut.result()
+        else:
+            at, line = _last.get(name, (0.0, None))
+            if time.monotonic() - at > LATE_MAX_AGE_S:
+                line = None
+            late.append(name if line is None else f"{name} (vorheriger Stand genutzt)")
+        if line:
+            lines.append(line)
+    if late:
+        _audit_warn("situation", "Lagebild: zu langsam (über " + f"{budget_s:g} s): " + ", ".join(late))
+    return lines
+
+
+def build_situation(*, use_cache: bool = True) -> str | None:
+    """Das Lagebild als ein Textblock (Datum immer frisch, Rest bis 60 s alt).
+    ``None``, wenn es im Admin ausgeschaltet ist."""
+    key = ""
+    try:
+        settings = _settings()
+        if not settings.get("enabled", True):
+            return None
+        # Schalter im Admin geändert → Cache sofort ungültig
+        key = repr(sorted((settings.get("sources") or {}).items()))
+    except Exception:  # noqa: BLE001 — Konfiguration nicht lesbar: Lagebild trotzdem
+        pass
+    now = time.monotonic()
+    with _lock:
+        cached = use_cache and now - _cache["at"] < CACHE_TTL_S and _cache.get("key") == key
+        lines = list(_cache["lines"]) if cached else None
+    if lines is None:
+        lines = collect_lines()
+        with _lock:
+            _cache["at"] = time.monotonic()
+            _cache["lines"] = list(lines)
+            _cache["key"] = key
+    return "\n".join([date_line(), *lines])
+
+
+def clear_cache() -> None:
+    with _lock:
+        _cache["at"] = 0.0
+        _cache["lines"] = []
+        _last.clear()

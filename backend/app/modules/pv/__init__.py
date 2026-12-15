@@ -14,6 +14,7 @@ from typing import Any
 from app.modules import ModuleSpec
 
 from .loop import pv_fast_sync_loop
+from .context import situation_line
 from .router import router
 
 try:  # Plus: PV-Statistik
@@ -72,4 +73,5 @@ MODULE = ModuleSpec(
     },
     normalize_config=normalize_config,
     display_enabled=lambda cfg: bool((cfg.get("pv") or {}).get("enabled", False)),
+    context=situation_line,
 )

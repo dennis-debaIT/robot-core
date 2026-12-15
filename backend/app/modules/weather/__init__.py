@@ -13,6 +13,7 @@ from typing import Any
 
 from app.modules import ModuleSpec
 
+from .context import situation_line
 from .router import router
 
 PROVIDERS = ("open_meteo", "yrno", "openweathermap")
@@ -62,4 +63,5 @@ MODULE = ModuleSpec(
         "show_hourly": True,
     },
     normalize_config=normalize_config,
+    context=situation_line,
 )
