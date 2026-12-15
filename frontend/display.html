@@ -6500,7 +6500,7 @@
       const _bad = new Set(['unavailable','unknown','']);
       const isCleaning = _VAC_CLEANING.has(rawState);
       const curRoom  = sensors[`sensor.${ss}_current_room`]?.state || '';
-      const progress = parseInt(sensors[`sensor.${ss}_cleaning_progress`]?.state || '0') || 0;
+      let progress = parseInt(sensors[`sensor.${ss}_cleaning_progress`]?.state || '0') || 0;
       const areaNow  = sensors[`sensor.${ss}_cleaned_area`]?.state || '';
       const timeNow  = sensors[`sensor.${ss}_cleaning_time`]?.state || '';
       const vcfg = _robotVacuumCfg(robot);
@@ -6523,7 +6523,18 @@
       if (entityId.startsWith('vacuum.') && (isCleaning || !idleNow)) {
         try {
           const er = await fetch(`/ha/robots/${encodeURIComponent(entityId)}/eta`, { cache: 'no-store' });
-          if (er.ok) etaHtml = _vacEtaText(await er.json());
+          if (er.ok) {
+            const eta = await er.json();
+            etaHtml = _vacEtaText(eta);
+            // Balken passend zur Restlaufzeit (bisherige Zeit / erwartete Gesamtzeit)
+            // statt des Dreame-Fortschritts: der zählt je Abschnitt (Saugen, dann
+            // Wischen) neu und bleibt stehen, wenn die Integration hängt.
+            const t0 = Date.parse(eta.started_at), t1 = Date.parse(eta.finish_at);
+            if (eta.available && t0 && t1 && t1 > t0) {
+              progress = eta.almost_done ? 97
+                : Math.max(1, Math.min(97, Math.round((Date.now() - t0) / (t1 - t0) * 100)));
+            }
+          }
         } catch (_) {}
       }
       const midJobStop = !isCleaning && !!etaHtml;
