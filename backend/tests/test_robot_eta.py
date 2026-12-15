@@ -321,3 +321,68 @@ def test_clean_segments_records_start(temp_db, monkeypatch):
     starts = E._starts("vacuum.krumel_knecht")
     assert starts[-1]["rooms"] == ["Flur"] and starts[-1]["cycles"] == 2
     assert starts[-1]["mode"] == "mopping_after_sweeping" and starts[-1]["suction"] == "turbo"
+
+
+# ── Länger als üblich: Schätzung über den letzten Abschnitt ──────────────────
+
+def _flur_run(offset, sweep=13, mop=16):
+    status = [(at(offset), "room_cleaning"), (at(offset + sweep), "returning"),
+              (at(offset + sweep + 0.6), "charging"), (at(offset + sweep + 1.2), "room_cleaning"),
+              (at(offset + sweep + 1.2 + mop), "returning"), (at(offset + sweep + 2 + mop), "charging"),
+              (at(offset + sweep + 60 + mop), "idle")]
+    rooms = [(at(offset), "Flur")]
+    return status, rooms
+
+
+def _flur_profile():
+    status, rooms = [], []
+    for k in range(3):
+        s, r = _flur_run(k * 300)
+        status += s
+        rooms += r
+    jobs = E.split_jobs(status, rooms, at(2000), [(at(-10), "mopping_after_sweeping")])
+    return E.learn_profile(jobs)
+
+
+def test_last_phase_is_learned():
+    prof = _flur_profile()
+    info = prof["jobs_by_rooms"]["Flur#mopping_after_sweeping"]
+    assert round(info["median_s"] / 60) == 31 and round(info["last_phase_s"] / 60) == 17
+
+
+def test_overdue_in_mop_phase_estimates_from_last_phase():
+    prof = _flur_profile()
+    # heute: Saugen dauerte 28 statt 13 Min, Wischen läuft seit 5 Min
+    status, rooms = _flur_run(3000, sweep=28, mop=999)
+    now = at(3000 + 28 + 1.2 + 5)
+    job = E.split_jobs(status, rooms, now, [(at(2990), "mopping_after_sweeping")])[-1]
+    r = E.estimate(prof, job, ["Flur"], "Flur", now)
+    assert r["overdue"] and r["rough"] and not r["almost_done"]
+    assert r["remaining_min"] == 12          # ~17 Min Wischen, 5 davon geschafft
+
+
+def test_overdue_after_typical_last_phase_says_almost_done():
+    prof = _flur_profile()
+    status, rooms = _flur_run(3000, sweep=28, mop=999)
+    now = at(3000 + 28 + 1.2 + 20)
+    job = E.split_jobs(status, rooms, now, [(at(2990), "mopping_after_sweeping")])[-1]
+    assert E.estimate(prof, job, ["Flur"], "Flur", now)["almost_done"] is True
+
+
+def test_reload_blip_does_not_start_new_phase():
+    status = [(at(0), "room_cleaning"), (at(10), "unavailable"), (at(10.1), "room_cleaning")]
+    job = E.split_jobs(status, [(at(0), "Flur")], at(20))[-1]
+    assert job["phases"] == 1
+
+
+def test_old_run_rows_get_phases_backfilled(temp_db):
+    eid = "vacuum.krumel_knecht"
+    now = datetime.now(timezone.utc)
+    job = {"start": now - timedelta(minutes=40), "end": now - timedelta(minutes=7), "running": False,
+           "kind": "room", "mode": "mopping_after_sweeping", "rooms": {"Flur": 1700.0}}
+    E.store_runs(eid, [job])
+    E.store_runs(eid, [dict(job, phases=2, last_phase_s=900.0)])
+    run = E.load_runs(eid)[0]
+    assert run["phases"] == 2 and run["last_phase_s"] == 900.0
+    E.store_runs(eid, [dict(job, phases=5, last_phase_s=1.0)])      # nichts überschreiben
+    assert E.load_runs(eid)[0]["phases"] == 2

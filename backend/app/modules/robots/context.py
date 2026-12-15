@@ -31,7 +31,9 @@ def situation_line(config: dict[str, Any]) -> str | None:
                 parts.append(f"{name} putzt gerade")
             continue
         if eta.get("overdue"):
-            parts.append(f"{name} putzt gerade, dauert länger als üblich (sonst ca. {eta.get('usual_min')} Min)")
+            rest = ("sollte gleich fertig sein" if eta.get("almost_done") or not eta.get("rough")
+                    else f"grob noch ca. {eta.get('remaining_min')} Min")
+            parts.append(f"{name} putzt gerade, dauert länger als üblich (sonst ca. {eta.get('usual_min')} Min), {rest}")
             continue
         finish = datetime.fromisoformat(eta["finish_at"]).astimezone().strftime("%H:%M")
         rough = ", grob geschätzt" if eta.get("rough") else ""

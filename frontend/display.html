@@ -6455,7 +6455,13 @@
   // Text der Restlaufzeit: "⏱ noch ca. 25 Min · fertig gegen 14:40"
   function _vacEtaText(e) {
     if (!e || !e.available) return '';
-    if (e.overdue) return `⏱ dauert länger als üblich (sonst ~${Number(e.usual_min) || '?'} Min)`;
+    if (e.overdue) {
+      const usual = `<span style="font-weight:400;color:var(--muted);">(sonst ~${Number(e.usual_min) || '?'} Min)</span>`;
+      if (e.almost_done || !e.rough) return `⏱ dauert länger als üblich · sollte gleich fertig sein ${usual}`;
+      let at = '';
+      try { at = new Date(e.finish_at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); } catch (_) {}
+      return `⏱ dauert länger als üblich · noch ca. ${Number(e.remaining_min) || 1} Min${at ? ` · gegen ${at}` : ''} ${usual}`;
+    }
     const mins = Number(e.remaining_min) || 0;
     let at = '';
     try { at = new Date(e.finish_at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); } catch (_) {}

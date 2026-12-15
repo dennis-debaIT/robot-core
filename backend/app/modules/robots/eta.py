@@ -31,6 +31,7 @@ WORKING = {
     "cleaning", "room_cleaning", "segment_cleaning", "zone_cleaning", "spot_cleaning",
     "sweeping", "mopping", "sweeping_and_mopping", "auto", "customized_cleaning",
 }
+STATION_STOP_S = 150           # Absaugen + Mopps waschen + Wasser auffüllen (Krümel, 14.12.: ~2,5 Min)
 RESUME_GAP_S = 6 * 60          # Zwischenstopp, wenn er innerhalb dieser Zeit weiterputzt
 MIN_ROOM_S = 60                # kürzer = Durchfahrt, zählt nicht als Raum
 MIN_ROOM_SHARE = 0.07          # Anteil an der Reinigung, ab dem ein Raum "gereinigt" statt durchfahren wurde
@@ -38,6 +39,7 @@ LEARN_DAYS = 30
 PROFILE_MAX_AGE_S = 12 * 3600
 LIVE_CACHE_S = 30
 STATE_KEY = "robot_eta_profile:"
+BLIP_S = 120                   # kurzes "unavailable" (Integration neu geladen) unterbricht die Arbeit nicht
 
 Timeline = list[tuple[datetime, str]]   # (Zeitpunkt, Zustand), aufsteigend
 
@@ -73,7 +75,10 @@ def _working_intervals(status: Timeline, end: datetime) -> list[tuple[datetime, 
         if v.lower() not in WORKING:
             continue
         nxt = status[i + 1][0] if i + 1 < len(status) else end
-        if out and (ts - out[-1][1]).total_seconds() <= 1:
+        gap = (ts - out[-1][1]).total_seconds() if out else None
+        blip = gap is not None and gap <= BLIP_S and all(
+            x.lower() in _INVALID for t, x in status if out[-1][1] <= t < ts)
+        if out and (gap <= 1 or blip):
             out[-1] = (out[-1][0], nxt)
         else:
             out.append((ts, nxt))
@@ -122,6 +127,10 @@ def split_jobs(status: Timeline, rooms: Timeline, end: datetime, modes: Timeline
             "start": start, "end": finish, "running": running, "kind": kind, "mode": mode,
             "working_s": sum((b - a).total_seconds() for a, b in group),
             "rooms": per_room,
+            # Abschnitte zwischen Stationsstopps (Saugen | Wischen …)
+            "phase_starts": [a for a, _ in group],
+            "phases": len(group),
+            "last_phase_s": (finish - group[-1][0]).total_seconds(),
         })
 
     for iv in intervals:
@@ -176,6 +185,7 @@ def learn_profile(jobs: list[dict[str, Any]]) -> dict[str, Any]:
     je Reinigung und Dauer ganzer Reinigungen. Nur abgeschlossene Reinigungen."""
     per_key: dict[str, list[float]] = {}
     per_sig: dict[str, list[float]] = {}
+    per_sig_last: dict[str, list[float]] = {}
     overhead: list[float] = []
     full: dict[str, list[float]] = {}
     for job in jobs:
@@ -187,6 +197,8 @@ def learn_profile(jobs: list[dict[str, Any]]) -> dict[str, Any]:
         if rooms_of_job:
             for key in _sig_keys(rooms_of_job, job.get("mode", ""), cycles):
                 per_sig.setdefault(key, []).append(total)
+                if (job.get("phases") or 1) >= 2 and job.get("last_phase_s"):
+                    per_sig_last.setdefault(key, []).append(float(job["last_phase_s"]))
         if cycles > 1:
             continue   # Raumzeiten und Nebenzeit nur aus 1×-Läufen
         counted = 0.0
@@ -202,7 +214,10 @@ def learn_profile(jobs: list[dict[str, Any]]) -> dict[str, Any]:
         "rooms": {k: {"median_s": statistics.median(v), "samples": len(v)} for k, v in per_key.items()},
         # Ganze Aufträge: bei Krümel deutlich treffsicherer als Räume aufzusummieren
         # (Küche allein ~55 Min, im Mehr-Raum-Durchgang ~25 Min)
-        "jobs_by_rooms": {k: {"median_s": statistics.median(v), "samples": len(v)} for k, v in per_sig.items()},
+        "jobs_by_rooms": {k: {"median_s": statistics.median(v), "samples": len(v),
+                              # letzter Abschnitt nach dem letzten Stationsstopp (z.B. das Wischen)
+                              **({"last_phase_s": statistics.median(per_sig_last[k])} if per_sig_last.get(k) else {})}
+                          for k, v in per_sig.items()},
         "overhead_s": statistics.median(overhead) if overhead else 0.0,
         "full_s": {m: statistics.median(v) for m, v in full.items()},
         "jobs": len([j for j in jobs if not j["running"]]),
@@ -287,8 +302,26 @@ def estimate(profile: dict[str, Any], job: dict[str, Any], planned: list[str], c
             break
     if same and order:
         total = float(same["median_s"]) * factor
-        result = _result(max(total - elapsed, 60.0), now, rooms_out, unknown, basis="same_job")
-        result["overdue"] = elapsed > total   # dauert länger als sonst
+        overdue = elapsed > total
+        rest = max(total - elapsed, 60.0)
+        phase_rest = None
+        if overdue and same.get("last_phase_s") and factor == 1:
+            # Länger als üblich (Stühle, Katze, langsames Saugen): ab dem letzten
+            # Stationsstopp wie sonst der letzte Abschnitt (beim Wischen nach
+            # dem Saugen ~15 Min für den Flur); noch im ersten Abschnitt →
+            # mindestens Stationsstopp + letzter Abschnitt.
+            phases = job.get("phase_starts") or []
+            last = float(same["last_phase_s"])
+            if len(phases) >= 2:
+                phase_rest = last - (now - phases[-1]).total_seconds()
+            else:
+                phase_rest = last + STATION_STOP_S
+            rest = max(phase_rest, 60.0)
+        result = _result(rest, now, rooms_out, unknown, basis="same_job")
+        result["overdue"] = overdue   # dauert länger als sonst
+        if phase_rest is not None:
+            result["rough"] = True
+            result["almost_done"] = phase_rest <= 60
         result["usual_min"] = round(total / 60)
         result["samples"] = same.get("samples", 0)
         if factor > 1:
@@ -369,6 +402,8 @@ CREATE TABLE IF NOT EXISTS robot_runs (
     planned TEXT,
     rooms TEXT,
     source TEXT,
+    phases INTEGER,
+    last_phase_s REAL,
     recorded_at TEXT NOT NULL,
     UNIQUE(entity_id, started_at)
 )
@@ -378,6 +413,14 @@ CREATE TABLE IF NOT EXISTS robot_runs (
 def _conn():
     from app.database.db import get_connection
     return get_connection()
+
+
+def _ensure_runs(conn: Any) -> None:
+    conn.execute(_RUNS_SQL)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(robot_runs)").fetchall()}
+    for col, typ in (("phases", "INTEGER"), ("last_phase_s", "REAL")):
+        if col not in cols:
+            conn.execute(f"ALTER TABLE robot_runs ADD COLUMN {col} {typ}")
 
 
 def record_start(entity_id: str, rooms: list[str], mode: str, cycles: int, suction: str | None = None,
@@ -429,17 +472,23 @@ def store_runs(entity_id: str, jobs: list[dict[str, Any]]) -> int:
     now = datetime.now(timezone.utc).isoformat()
     added = 0
     with _conn() as conn:
-        conn.execute(_RUNS_SQL)
+        _ensure_runs(conn)
         for job in jobs:
             if job.get("running"):
                 continue
             cur = conn.execute(
-                "INSERT OR IGNORE INTO robot_runs(entity_id, started_at, ended_at, duration_s, kind, mode, cycles,"
-                " suction, planned, rooms, source, recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO robot_runs(entity_id, started_at, ended_at, duration_s, kind, mode, cycles,"
+                " suction, planned, rooms, source, phases, last_phase_s, recorded_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                # ältere Einträge ohne Abschnitte nachtragen, sonst nichts überschreiben
+                " ON CONFLICT(entity_id, started_at) DO UPDATE SET phases=excluded.phases,"
+                " last_phase_s=excluded.last_phase_s"
+                " WHERE robot_runs.phases IS NULL AND excluded.phases IS NOT NULL",
                 (entity_id, job["start"].isoformat(), job["end"].isoformat(),
                  (job["end"] - job["start"]).total_seconds(), job.get("kind"), job.get("mode") or "",
                  job.get("cycles"), job.get("suction"), json.dumps(job.get("planned") or [], ensure_ascii=False),
-                 json.dumps(job.get("rooms") or {}, ensure_ascii=False), job.get("source") or "ha", now),
+                 json.dumps(job.get("rooms") or {}, ensure_ascii=False), job.get("source") or "ha",
+                 job.get("phases"), job.get("last_phase_s"), now),
             )
             added += cur.rowcount or 0
     return added
@@ -449,7 +498,7 @@ def load_runs(entity_id: str, days: int = RUN_LOG_DAYS) -> list[dict[str, Any]]:
     import json
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
     with _conn() as conn:
-        conn.execute(_RUNS_SQL)
+        _ensure_runs(conn)
         rows = conn.execute(
             "SELECT * FROM robot_runs WHERE entity_id=? AND started_at>=? ORDER BY started_at", (entity_id, since)
         ).fetchall()
@@ -461,7 +510,7 @@ def load_runs(entity_id: str, days: int = RUN_LOG_DAYS) -> list[dict[str, Any]]:
         out.append({"start": start, "end": end, "running": False, "kind": r["kind"] or "",
                     "mode": r["mode"] or "", "cycles": r["cycles"], "suction": r["suction"],
                     "planned": json.loads(r["planned"] or "[]"), "rooms": json.loads(r["rooms"] or "{}"),
-                    "source": r["source"]})
+                    "source": r["source"], "phases": r["phases"], "last_phase_s": r["last_phase_s"]})
     return out
 
 
