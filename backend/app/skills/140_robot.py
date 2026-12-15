@@ -38,7 +38,11 @@ def _eta_reply(query: str) -> str | None:
         name = robot.get("name") or robot["entity_id"]
         eta = svc.eta(robot["entity_id"])
         if eta.get("available"):
-            if eta.get("overdue"):
+            if eta.get("overdue") and not eta.get("almost_done") and eta.get("remaining_min") and eta.get("rough"):
+                n = eta["remaining_min"]
+                parts.append(f"{name} braucht heute länger als üblich (sonst etwa {eta.get('usual_min')} Minuten), "
+                             f"grob geschätzt noch etwa {n} Minute{'n' if n != 1 else ''}.")
+            elif eta.get("overdue"):
                 parts.append(f"{name} braucht heute länger als üblich (sonst etwa {eta.get('usual_min')} Minuten), "
                              "sollte aber gleich fertig sein.")
             else:
