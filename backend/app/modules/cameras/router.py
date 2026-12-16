@@ -135,6 +135,10 @@ def get_camera_mjpeg(entity_id: str) -> StreamingResponse:
                     if not chunk:
                         break
                     yield chunk
+            except (TimeoutError, OSError):
+                # HA liefert keine Bilder mehr (Kamera weg, HA-Neustart):
+                # Stream sauber beenden statt ASGI-Traceback.
+                pass
             finally:
                 resp.close()
 
