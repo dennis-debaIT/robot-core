@@ -621,9 +621,11 @@ def test_llm_config() -> dict[str, Any]:
 
 @router.get("/llm/usage")
 def get_llm_usage() -> dict[str, Any]:
+    from app.brain import llm_usage
     with get_connection() as conn:
         data = read_state(conn, "llm_rate_limit", {}) or {}
-    return data
+    # Zählung je Tag (Anfragen, Tokens, Limit-Treffer), siehe app/brain/llm_usage.py
+    return {**data, "daily": llm_usage.summary()}
 
 
 @router.post("/llm/usage/refresh")

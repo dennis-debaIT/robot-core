@@ -126,6 +126,7 @@ class ExternalLLMClient:
             emitted_fragment = False
             pending: dict[int, dict[str, Any]] = {}
             response = self._open_request(body, timeout_seconds=timeout_seconds)
+            usage: dict[str, Any] = {}
             with response:
                 self._save_rate_limit_headers(response.headers)
                 for raw_line in response:
@@ -136,11 +137,13 @@ class ExternalLLMClient:
                     if data == "[DONE]":
                         break
                     chunk = json.loads(data)
+                    usage = chunk.get("usage") or (chunk.get("x_groq") or {}).get("usage") or usage
                     self._collect_tool_call_deltas(chunk, pending)
                     fragment = self._extract_stream_fragment(chunk)
                     if fragment:
                         emitted_fragment = True
                         yield fragment
+            self._record_usage(body, usage)
             if pending:
                 from app.brain.tools import ToolCalls
                 yield ToolCalls(pending[i] for i in sorted(pending))
@@ -148,6 +151,10 @@ class ExternalLLMClient:
             if not emitted_fragment:
                 yield from self._stream_via_nonstream_fallback(payload, timeout_seconds)
         except (error.URLError, TimeoutError, json.JSONDecodeError, RuntimeError) as exc:
+            if isinstance(exc, RateLimitError):
+                # Limit erreicht: derselbe Versuch ohne Streaming würde nur eine
+                # weitere Anfrage verbrauchen und ebenfalls abgelehnt.
+                raise RuntimeError(f"LLM stream request failed: {exc}") from exc
             try:
                 yield from self._stream_via_nonstream_fallback(payload, timeout_seconds)
             except Exception:
@@ -211,7 +218,18 @@ class ExternalLLMClient:
         with self._open_request(body, timeout_seconds=timeout_seconds) as response:
             data = json.loads(response.read().decode("utf-8"))
             self._save_rate_limit_headers(response.headers)
+            self._record_usage(body, data.get("usage") if isinstance(data, dict) else None)
             return data
+
+    @staticmethod
+    def _usage_kind(body: dict[str, Any]) -> str:
+        return "gespraech" if body.get("tools") else "sonstiges"
+
+    def _record_usage(self, body: dict[str, Any], usage: Any) -> None:
+        from app.brain import llm_usage
+        usage = usage if isinstance(usage, dict) else {}
+        prompt = usage.get("prompt_tokens") or llm_usage.estimate_tokens(body.get("messages"))
+        llm_usage.record(self._usage_kind(body), int(prompt or 0), int(usage.get("completion_tokens") or 0))
 
     @staticmethod
     def _save_rate_limit_headers(headers: Any) -> None:
@@ -253,6 +271,8 @@ class ExternalLLMClient:
             except Exception:
                 error_body = ""
             if exc.code == 429:
+                from app.brain import llm_usage
+                llm_usage.record(self._usage_kind(body), rate_limited=True)
                 raise RateLimitError(f"Rate limit erreicht (429): {error_body[:200]}") from exc
             if "tool_use_failed" in error_body and body.get("tools") and not body.get("_retried"):
                 # Modell hat einen Werkzeugaufruf verpfuscht (Groq prüft das Schema) —
