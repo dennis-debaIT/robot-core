@@ -159,7 +159,9 @@ class RobotCore:
             if template:
                 lines.append(template.format(v=v))
             elif tt not in {"person_profile", "response_humor_preference",
-                            "response_style_preference", "response_length_preference"}:
+                            "response_style_preference", "response_length_preference",
+                            # Einstellung (in welchen Kalender Erika einträgt), kein Wissen über die Person
+                            "write_calendar_entity"}:
                 lines.append(f"{tt.replace('_', ' ').capitalize()}: {v}.")
         return lines
 
