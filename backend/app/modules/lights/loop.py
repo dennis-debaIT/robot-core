@@ -19,6 +19,11 @@ async def light_command_poll_loop(interval_seconds: int = 1) -> None:
         cfg = _ICS().get_config()
         if not (cfg.get("sync") or {}).get("modules", {}).get("lights", False):
             return 0
+        # Läuft das Erika-Relay, holt es die Lichtbefehle mit ab — sonst
+        # würden beide Loops dieselben Befehle doppelt ausführen.
+        from app.modules.sync import erika_relay as _relay
+        if _relay.active_areas(cfg):
+            return 0
         return _sync.poll_light_commands()
 
     while True:

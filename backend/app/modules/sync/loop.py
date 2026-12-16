@@ -3,6 +3,8 @@
 * ``sync_loop`` – alle 60 s je nach ``sync.modules`` Notizen, Erinnerungen,
   Hausaufgaben, Abfall, News, PV, Kalender und Lichtszenen
 * ``shopping_fast_sync_loop`` – Einkaufsliste alle 3 s
+* ``erika_relay_loop`` – jede Sekunde Befehle/Fragen aus der App (nur wenn ein
+  Relay-Bereich an ist, siehe ``erika_relay.py``)
 """
 from __future__ import annotations
 
@@ -59,6 +61,9 @@ async def sync_loop(interval_seconds: int = 60) -> None:
 
                 if modules.get("lights", False):
                     _sync.push_light_scenes()
+
+                from app.modules.sync import erika_relay as _relay
+                _relay.push_snapshots()
         except Exception as exc:
             _audit.log_warn(source="sync_loop", message=f"Sync mit Sync Server fehlgeschlagen: {type(exc).__name__}: {exc}")
 
@@ -95,3 +100,35 @@ async def shopping_fast_sync_loop(interval_seconds: int = 3) -> None:
     while True:
         await asyncio.to_thread(_tick)
         await asyncio.sleep(interval_seconds)
+
+
+async def erika_relay_loop(interval_seconds: float = 1.0) -> None:
+    """Holt jede Sekunde Befehle, Fragen und (wenn das Lichtmodul an ist)
+    Lichtbefehle in EINEM Abruf. Ruht, solange kein Relay-Bereich an ist —
+    dann übernimmt light_command_poll_loop die Lichtbefehle wie bisher."""
+    from app.modules.sync import erika_relay as _relay
+    from app.services import sync_service as _sync
+    from app.services.integration_config_service import IntegrationConfigService as _ICS
+    from app.audit.service import AuditService
+    _audit = AuditService()
+    await asyncio.sleep(36)
+
+    def _tick() -> tuple[bool, int]:
+        cfg = _ICS().get_config()
+        if not _relay.active_areas(cfg):
+            return False, 0
+        url, tok = _sync.get_credentials()
+        if not (url and tok):
+            return False, 0
+        return True, _relay.poll(cfg)
+
+    while True:
+        active = False
+        try:
+            active, executed_lights = await asyncio.to_thread(_tick)
+            if executed_lights:
+                await asyncio.sleep(0.3)
+                await asyncio.to_thread(_sync.push_lights)
+        except Exception as exc:
+            _audit.log_warn(source="erika_relay_loop", message=f"Relay-Abruf fehlgeschlagen: {type(exc).__name__}: {exc}")
+        await asyncio.sleep(interval_seconds if active else 10)

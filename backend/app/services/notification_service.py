@@ -105,18 +105,22 @@ class NotificationService:
     def mark_read(self, notification_id: int) -> None:
         with get_connection() as conn:
             conn.execute("UPDATE notifications SET read=1 WHERE id=?", (notification_id,))
+        self._relay_changed()
 
     def mark_all_read(self) -> None:
         with get_connection() as conn:
             conn.execute("UPDATE notifications SET read=1")
+        self._relay_changed()
 
     def delete_notification(self, notification_id: int) -> None:
         with get_connection() as conn:
             conn.execute("DELETE FROM notifications WHERE id=?", (notification_id,))
+        self._relay_changed()
 
     def delete_all(self) -> None:
         with get_connection() as conn:
             conn.execute("DELETE FROM notifications")
+        self._relay_changed()
 
     def _create_notification(
         self, conn: Any, rule_id: int | None, message: str, entity_id: str | None, title: str = "Erika",
@@ -134,7 +138,18 @@ class NotificationService:
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="push", message=f"Push-Weiterleitung fehlgeschlagen: {type(exc).__name__}: {exc}")
+        self._relay_changed()
         return cur.lastrowid
+
+    @staticmethod
+    def _relay_changed() -> None:
+        """Erika-Relay: geänderte Liste binnen ~1 s an die App (nur ein Flag,
+        das eigentliche Hochladen macht erika_relay_loop)."""
+        try:
+            from app.modules.sync.erika_relay import notify_changed
+            notify_changed()
+        except Exception:
+            pass
 
     @staticmethod
     def _is_within_announce_window() -> bool:
