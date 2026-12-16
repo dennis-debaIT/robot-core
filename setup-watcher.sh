@@ -181,6 +181,8 @@ while true; do
             thorsten-high)             _tts_label="Thorsten" ;;
             eva_k-x_low)               _tts_label="Eva" ;;
             ramona-low)                _tts_label="Ramona" ;;
+            dii-high)                  _tts_label="Dii" ;;
+            miro-high)                 _tts_label="Miro" ;;
             *)                         _tts_label="" ;;
         esac
         if [ -z "$_tts_label" ]; then
