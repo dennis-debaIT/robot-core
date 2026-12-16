@@ -67,3 +67,21 @@ def test_supertonic_engine_and_generation(tmp_path, monkeypatch):
 def test_erika_in_voice_catalog():
     from app.api.routers.system import _TTS_MODELS
     assert _TTS_MODELS["erika"]["label"] == "Erika"
+
+
+import pytest
+
+
+@pytest.mark.parametrize("raw,spoken", [
+    ("Diesel kostet gerade 2,089 €.", "Diesel kostet gerade 2 Euro 8."),
+    ("Super E10: 1,759 €/l bei Aral", "Super E10: 1 Euro 75 pro Liter bei Aral"),
+    ("Diesel 1,999 Euro pro Liter", "Diesel 1 Euro 99 pro Liter"),
+    ("Das macht 12,50 €", "Das macht 12 Euro 50"),
+    ("nur 0,99 €", "nur 99 Cent"),
+    ("genau 3,00 €", "genau 3 Euro"),
+    ("Price 2.09 €", "Price 2 Euro 9"),
+    ("Die Rechnung: 2.089 €", "Die Rechnung: 2.089 Euro"),   # Tausenderpunkt bleibt
+    ("50 €", "50 Euro"),
+])
+def test_money_spoken_like_people_say_it(raw, spoken):
+    assert V.TtsService.normalize_text(raw) == spoken
