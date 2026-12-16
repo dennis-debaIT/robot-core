@@ -1,7 +1,7 @@
 fastapi==0.115.0
 uvicorn[standard]==0.30.6
 pydantic==2.9.2
-sherpa-onnx>=1.12.34,<1.13
+sherpa-onnx>=1.13.8,<1.14  # 1.13: Supertonic 3 mit Deutsch; 2.x kann Piper nicht mehr ohne externen Phonemizer
 duckduckgo-search==7.5.5
 # primp ist eine transitive Abhängigkeit von duckduckgo-search (HTTP-Backend
 # mit Browser-Impersonation). Ohne festen Pin installierte ein Rebuild

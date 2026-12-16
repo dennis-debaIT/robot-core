@@ -59,6 +59,10 @@ class CoreSettings(BaseModel):
     tts_data_dir: str = ""
     tts_lexicon: str = ""
     tts_rule_fsts: str = ""
+    # Supertonic 3 (Stimme "Erika"): Ordner mit tts.json usw.; gesetzt → statt Piper/VITS
+    tts_supertonic_dir: str = ""
+    tts_num_steps: int = Field(default=8, ge=1, le=32)
+    tts_lang: str = "de"
 
 
 class SettingsService:
@@ -100,6 +104,9 @@ class SettingsService:
             tts_data_dir=env_str("ROBOT_TTS_DATA_DIR", ""),
             tts_lexicon=env_str("ROBOT_TTS_LEXICON", ""),
             tts_rule_fsts=env_str("ROBOT_TTS_RULE_FSTS", ""),
+            tts_supertonic_dir=env_str("ROBOT_TTS_SUPERTONIC_DIR", ""),
+            tts_num_steps=env_int("ROBOT_TTS_NUM_STEPS", 8),
+            tts_lang=env_str("ROBOT_TTS_LANG", "de"),
         )
 
     def ensure_runtime_state(self) -> None:

@@ -82,11 +82,14 @@ class TtsService:
                 "speed": config.tts_speed,
             }
 
-        missing = [
-            path
-            for path in (config.tts_vits_model, config.tts_tokens, config.tts_data_dir)
-            if not path or not os.path.exists(path)
-        ]
+        if config.tts_supertonic_dir:
+            missing = [config.tts_supertonic_dir] if not os.path.exists(os.path.join(config.tts_supertonic_dir, "tts.json")) else []
+        else:
+            missing = [
+                path
+                for path in (config.tts_vits_model, config.tts_tokens, config.tts_data_dir)
+                if not path or not os.path.exists(path)
+            ]
         if missing:
             return {
                 "provider": provider,
@@ -117,7 +120,7 @@ class TtsService:
             "voice_label": config.tts_voice_label,
             "speaker_id": config.tts_speaker_id,
             "speed": config.tts_speed,
-            "model": config.tts_vits_model,
+            "model": config.tts_supertonic_dir or config.tts_vits_model,
             "model_name": self._read_model_name(config.tts_vits_model),
         }
 
@@ -355,6 +358,9 @@ class TtsService:
         generation.sid = config.tts_speaker_id
         generation.speed = config.tts_speed
         generation.silence_scale = 0.2
+        if config.tts_supertonic_dir:
+            generation.num_steps = config.tts_num_steps
+            generation.extra["lang"] = config.tts_lang or "de"
         audio = engine.generate(text, generation)
         samples = list(audio.samples)
         if not samples:
@@ -377,11 +383,16 @@ class TtsService:
             config.tts_lexicon,
             config.tts_rule_fsts,
             config.tts_num_threads,
+            config.tts_supertonic_dir,
         )
         if self._engine is not None and self._engine_signature == signature:
             return self._engine
 
         sherpa_onnx = importlib.import_module("sherpa_onnx")
+        if config.tts_supertonic_dir:
+            self._engine = sherpa_onnx.OfflineTts(self._supertonic_config(sherpa_onnx, config))
+            self._engine_signature = signature
+            return self._engine
         tts_config = sherpa_onnx.OfflineTtsConfig(
             model=sherpa_onnx.OfflineTtsModelConfig(
                 vits=sherpa_onnx.OfflineTtsVitsModelConfig(
@@ -405,6 +416,40 @@ class TtsService:
         self._engine = sherpa_onnx.OfflineTts(tts_config)
         self._engine_signature = signature
         return self._engine
+
+    @staticmethod
+    def _supertonic_config(sherpa_onnx: Any, config: Any) -> Any:
+        """Supertonic 3 (Stimme "Erika"): neuere, natürlicher klingende Technik
+        als Piper; auf erika ~0,7 s für einen kurzen Satz (Piper ~0,03 s,
+        Edge TTS online ~1,5 s)."""
+        d = config.tts_supertonic_dir
+
+        def pick(stem: str) -> str:
+            for name in (f"{stem}.int8.onnx", f"{stem}.onnx"):
+                if os.path.exists(os.path.join(d, name)):
+                    return os.path.join(d, name)
+            return os.path.join(d, f"{stem}.int8.onnx")
+
+        tts_config = sherpa_onnx.OfflineTtsConfig(
+            model=sherpa_onnx.OfflineTtsModelConfig(
+                supertonic=sherpa_onnx.OfflineTtsSupertonicModelConfig(
+                    duration_predictor=pick("duration_predictor"),
+                    text_encoder=pick("text_encoder"),
+                    vector_estimator=pick("vector_estimator"),
+                    vocoder=pick("vocoder"),
+                    tts_json=os.path.join(d, "tts.json"),
+                    unicode_indexer=os.path.join(d, "unicode_indexer.bin"),
+                    voice_style=os.path.join(d, "voice.bin"),
+                ),
+                provider="cpu",
+                debug=False,
+                num_threads=config.tts_num_threads,
+            ),
+            max_num_sentences=1,
+        )
+        if not tts_config.validate():
+            raise RuntimeError("Supertonic-Konfiguration ist ungültig.")
+        return tts_config
 
     @staticmethod
     def _wav_bytes(samples: list[float], sample_rate: int) -> bytes:

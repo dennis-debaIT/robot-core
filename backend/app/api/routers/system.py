@@ -370,6 +370,8 @@ _TTS_MODELS: dict[str, dict[str, Any]] = {
     # OpenVoiceOS-Stimmen (sherpa-onnx tts-models), 22 kHz, auf erika ~0,03 s für einen kurzen Satz
     "dii-high": {"label": "Dii", "gender": "weiblich", "quality": "hoch", "size_mb": 64},
     "miro-high": {"label": "Miro", "gender": "männlich", "quality": "hoch", "size_mb": 64},
+    # Supertonic 3, Sprecher 1 — von Dennis am 16.12.2026 als Erikas Stimme ausgesucht
+    "erika": {"label": "Erika", "gender": "weiblich", "quality": "sehr hoch", "size_mb": 123},
 }
 
 
@@ -389,9 +391,21 @@ def install_tts_model(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     try:
         flag_payload = {"model_id": model_id, "requested_at": datetime.now(timezone.utc).isoformat()}
         Path("/tts-model.flag").write_text(json.dumps(flag_payload))
-        return {"ok": True}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+    # Nach der Installation soll die lokale Stimme auch sprechen: eine im Admin
+    # gespeicherte Auswahl (z.B. Edge TTS) hätte sonst Vorrang vor der neuen Stimme.
+    try:
+        from app.database.db import get_connection, read_state, write_state
+        from app.core.settings import SettingsService
+        SettingsService().update_runtime_overrides({"tts_provider": "sherpa_onnx"})
+        with get_connection() as conn:
+            cfg = dict(read_state(conn, "tts_runtime_config", {}) or {})
+            cfg["provider"] = "sherpa_onnx"
+            write_state(conn, "tts_runtime_config", cfg)
+    except Exception:
+        pass
+    return {"ok": True}
 
 
 @router.get("/system/resources")
