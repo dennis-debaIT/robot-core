@@ -2353,12 +2353,15 @@ class RobotCore:
             if not selected:
                 return None
 
-            svc.clean_segments({
+            res = svc.clean_segments({
                 "entity_id": eid,
                 "segments": selected,
                 "cleaning_mode_option": mode_option,
                 "cleaning_times": 1,
             })
+            if not (res or {}).get("ok"):
+                return (f"{robot['name']} hat den Startbefehl nicht angenommen. Die Dreame-Cloud "
+                        "antwortet gerade nicht, versuch es bitte gleich nochmal.")
 
             room_names = [r["name"] for r in rooms if r["id"] in selected]
             room_str = " und ".join(room_names)

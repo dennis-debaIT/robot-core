@@ -411,7 +411,7 @@ def clean_rooms(cfg: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
     schedule_robots_push()
-    return {"ok": bool(res.get("ok"))}
+    return {"ok": bool(res.get("ok")), **({"error": res["error"]} if res.get("error") else {})}
 
 
 # ── Gespräch ─────────────────────────────────────────────────────────────────
