@@ -163,17 +163,8 @@ class TournamentService:
         self.competition_code = competition_code.upper()
 
     def _fetch(self, path: str) -> dict[str, Any] | None:
-        try:
-            req = Request(
-                f"{BASE_URL}{path}",
-                headers={"X-Auth-Token": self.api_key},
-            )
-            with urlopen(req, timeout=8) as resp:
-                return json.loads(resp.read().decode())
-        except Exception as exc:
-            from app.audit.service import AuditService
-            AuditService().log_warn(source="tournament", message=f"football-data.org nicht erreichbar ({path}): {type(exc).__name__}: {exc}")
-            return None
+        from app.services.fdorg_http import fetch
+        return fetch(path, self.api_key, source="tournament")
 
     def _enrich_with_details(self, live_matches: list[dict[str, Any]], now: float) -> None:
         """Holt goals + bookings via /matches/{id} für die ersten Live-Spiele.

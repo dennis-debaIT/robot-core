@@ -37,7 +37,10 @@ def ensure_db_directory() -> None:
 
 
 def create_connection() -> sqlite3.Connection:
-    conn = sqlite3.connect(get_db_path(), check_same_thread=False)
+    # timeout=30: Viele Hintergrund-Loops schreiben parallel. Mit dem
+    # Standard von 5 s scheiterten sie mit "database is locked", sobald ein
+    # anderer Schreiber die DB etwas länger hielt.
+    conn = sqlite3.connect(get_db_path(), check_same_thread=False, timeout=30)
     conn.row_factory = sqlite3.Row
     # WAL: Schreiber blockieren keine gleichzeitigen Leser mehr (Standardmodus
     # tut das) — jede der zahlreichen Hintergrund-Loops (Fahrzeug, PV, Einkaufsliste,

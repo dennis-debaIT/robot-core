@@ -37,6 +37,7 @@ STATE_TTL    = 55    # Live-Daten
 TABLE_TTL    = 300   # Tabelle 5 Min
 TEAMS_TTL    = 21600 # Teams 6h
 LAST5_TTL    = 300   # Letzte 5 Spiele: 5 Min
+RETRY_AFTER_FAIL_S = 60  # nach Fehlschlag so lange nicht neu fragen
 
 _state_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _table_cache: dict[str, tuple[float, list[dict]]]     = {}
@@ -61,7 +62,7 @@ def _team_matches(a: str, b: str) -> bool:
 def _fetch(url: str) -> Any:
     try:
         req = Request(url, headers={"User-Agent": "robot-core/1.0"})
-        with urlopen(req, timeout=8) as resp:
+        with urlopen(req, timeout=5) as resp:
             return json.loads(resp.read().decode())
     except (URLError, OSError, json.JSONDecodeError, Exception) as exc:
         from app.audit.service import AuditService
@@ -218,7 +219,12 @@ def get_state(fdorg_code: str) -> dict[str, Any] | None:
 
     raw = _get_current_matches(oldb_code)
     if not raw:
-        return cached[1] if cached else None
+        # Fehlschlag merken: frühestens nach RETRY_AFTER_FAIL_S neu fragen.
+        # Sonst löste jeder Display-Aufruf bei hängender API bis zu vier
+        # Abrufe à Timeout aus.
+        fallback = cached[1] if cached else None
+        _state_cache[fdorg_code] = (now - STATE_TTL + RETRY_AFTER_FAIL_S, fallback)
+        return fallback
 
     matches = [_oldb_to_match(m, fdorg_code) for m in raw]
 
