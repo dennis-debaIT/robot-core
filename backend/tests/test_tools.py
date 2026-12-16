@@ -325,3 +325,34 @@ def test_chat_answers_from_lookup(temp_db, monkeypatch):
     assert reply == "Der Dacia steht gerade am Markt 1 in Husum."
     assert len(seen) == 2 and seen[1]["messages"][-1]["content"].startswith("DATEN:")
     assert "tools" not in seen[1]                          # nur nachgeschlagen → ohne Werkzeuge antworten
+
+
+def test_obvious_question_gets_details_without_extra_request(temp_db, monkeypatch):
+    from app.services import situation_service as sit
+    from app.services.integration_config_service import IntegrationConfigService
+    IntegrationConfigService().update_config({"vehicles": {"items": [{"id": "d", "label": "Dacia"}]}})
+    assert sit.topics_for("Kannst du mir sagen, wo der Dacia gerade ist?") == ["vehicles"]
+    assert sit.topics_for("Brauche ich morgen einen Schirm?") == ["weather"]
+    assert sit.topics_for("Wann kommt die Biotonne?") == ["waste"]
+    assert sit.topics_for("Erzähl mir einen Witz") == []
+
+    asked = []
+    monkeypatch.setattr(sit, "lookup", lambda areas=None, budget_s=8: asked.append(areas) or
+                        ["Fahrzeuge – Dacia: ist unterwegs, Standort: Markt 1, Husum."])
+    from app.integrations.robot_core import RobotCore
+    prompt = RobotCore().preview_chat_prompt("Wo ist der Dacia gerade?", person_name=None)["system_prompt"]
+    assert asked == [["vehicles"]]
+    assert "Nachgeschlagen zu dieser Frage:\nFahrzeuge – Dacia: ist unterwegs, Standort: Markt 1, Husum." in prompt
+    assert "veraltet" in prompt
+
+
+def test_repeated_question_drops_old_answer(temp_db):
+    from app.integrations.robot_core import RobotCore
+    hist = [
+        {"role": "user", "content": "Wo ist der Dacia gerade?"},
+        {"role": "assistant", "content": "Steht mir nicht zur Verfügung."},
+        {"role": "user", "content": "Licht an"},
+        {"role": "assistant", "content": "Licht an."},
+        {"role": "user", "content": "wo ist der  Dacia gerade"},
+    ]
+    assert RobotCore._drop_repeated_question(hist, "Wo ist der Dacia gerade?") == hist[2:]

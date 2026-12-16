@@ -323,6 +323,52 @@ def lookup(areas: list[str] | None = None, budget_s: float = LOOKUP_BUDGET_S) ->
     return _gather(sources, budget_s, "lookup:", lookup=True)
 
 
+# Woran man erkennt, welche Details eine Frage braucht (Kleinschreibung,
+# Wortanfang). Fahrzeugnamen aus der Konfiguration kommen dazu.
+_TOPICS: dict[str, tuple[str, ...]] = {
+    "weather": ("wetter", "regen", "regnet", "schirm", "temperatur", "grad", "wind", "sonne", "schnee",
+                "frost", "kalt", "warm", "jacke", "gewitter", "sturm"),
+    "calendar": ("termin", "kalender", "steht an", "stehen an", "vor mir", "geplant", "verabredung"),
+    "waste": ("müll", "tonne", "abfall", "abfuhr", "biotonne", "restmüll", "gelber sack"),
+    "chores": ("hausaufgabe", "aufgabe", "putzen", "aufräumen", "erledigen"),
+    "vehicles": ("auto", "wagen", "fahrzeug", "akku vom", "reichweite", "laden", "geladen", "tank", "steht der",
+                 "steht das", "wo ist der", "wo ist das", "geparkt"),
+    "pv": ("pv", "solar", "photovoltaik", "einspeis", "strom", "hausakku"),
+    "robots": ("roboter", "sauger", "saugt", "saugen", "putzt", "krümel"),
+    "timer": ("timer", "wecker", "wie lange noch"),
+    "reminders": ("erinner",),
+}
+PREFETCH_BUDGET_S = 4.0
+
+
+def _vehicle_names() -> list[str]:
+    from app.services.integration_config_service import IntegrationConfigService
+    items = ((IntegrationConfigService().get_config().get("vehicles") or {}).get("items")) or []
+    return [str(v.get("label") or "").strip().lower() for v in items
+            if isinstance(v, dict) and str(v.get("label") or "").strip()]
+
+
+def topics_for(message: str) -> list[str]:
+    """Bereiche, nach denen eine Nachricht offensichtlich fragt."""
+    text = f" {' '.join(str(message or '').lower().split())} "
+    found = [area for area, words in _TOPICS.items()
+             if any(f" {w}" in text or text.startswith(w) for w in words)]
+    try:
+        if "vehicles" not in found and any(name and name in text for name in _vehicle_names()):
+            found.append("vehicles")
+    except Exception:  # noqa: BLE001
+        pass
+    return found
+
+
+def prefetch_for(message: str) -> list[str]:
+    """Details, die die Frage offensichtlich braucht — gleich mitgeschickt,
+    damit das Modell nicht erst nachschlagen muss (spart eine Anfrage) und
+    sich nicht auf eine alte Antwort im Verlauf verlässt."""
+    areas = topics_for(message)
+    return lookup(areas, budget_s=PREFETCH_BUDGET_S) if areas else []
+
+
 def clear_cache() -> None:
     with _lock:
         _cache.clear()
