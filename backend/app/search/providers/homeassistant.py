@@ -351,61 +351,26 @@ class HomeAssistantProvider:
         return bool(self._CALENDAR_PATTERN.search(query))
 
     def search(self, query: str) -> dict[str, Any] | None:
-        """Liefert Kalendereinträge aus HA als Suchkontext für den LLM."""
-        data = self.get_display_data()
+        """Liefert Kalendereinträge aus HA als Suchkontext für den LLM —
+        kurz und auf den gefragten Zeitraum (heute / morgen / Woche)."""
+        selected = None
+        try:
+            from app.services.integration_config_service import IntegrationConfigService
+            cal_cfg = IntegrationConfigService().get_config().get("calendar") or {}
+            selected = [c for c in (cal_cfg.get("selected_calendars") or []) if c] or None
+        except Exception:  # noqa: BLE001
+            pass
+        data = self.get_display_data(selected_calendars=selected)
         if not data:
             return None
 
         days = data.get("days", [])
         date_str = data.get("date", "heute")
 
-        # Zeitbezug aus Query erkennen
         q = query.lower()
         focus_tomorrow = bool(re.search(r"\bmorgen\b", q))
-        focus_week = bool(re.search(r"\bwoche\b|\bwochenende\b", q))
-
-        def _ev_str(ev: dict, label: str, date: str) -> str:
-            loc = f" in {ev['location']}" if ev.get("location") else ""
-            t = ev.get("time", "")
-            is_allday = not t or t.lower() in ("ganztags", "allday", "all day", "00:00")
-            time_part = "ganztags" if is_allday else f"um {t} Uhr"
-            return f"{label}, {date}: {time_part} {ev['title']}{loc}"
-
-        if not days:
-            snippet = "Laut Kalender gibt es in den nächsten 7 Tagen keine eingetragenen Termine."
-        else:
-            sentences: list[str] = []
-            for day in days[:7]:
-                label = day["label"]
-                events = day.get("events", [])
-                if not events:
-                    continue
-                day_parts = [_ev_str(ev, label, day["date"]) for ev in events]
-                sentences.append(". ".join(day_parts))
-
-            if focus_tomorrow:
-                tom_sentences = [s for s in sentences if s.startswith("Morgen")]
-                other_sentences = [s for s in sentences if not s.startswith("Morgen")]
-                if tom_sentences:
-                    snippet = ". ".join(tom_sentences)
-                    if other_sentences:
-                        snippet += ". Weitere Termine: " + ". ".join(other_sentences[:3])
-                else:
-                    snippet = "Morgen sind keine Termine eingetragen."
-                    if sentences:
-                        snippet += " Diese Woche: " + ". ".join(sentences[:3])
-            else:
-                snippet = ". ".join(sentences[:8])
-
-        next_ev = data.get("next_event")
-        if next_ev and not focus_tomorrow and not days:
-            t = next_ev.get("time", "")
-            is_allday = not t or t.lower() in ("ganztags", "allday", "all day", "00:00")
-            time_part = "ganztags" if is_allday else f"um {t} Uhr"
-            snippet += (
-                f" Nächster Termin: {next_ev['weekday']}, {next_ev['date']}"
-                f" {time_part} — {next_ev['title']}."
-            )
+        focus_week = bool(re.search(r"\bwoche\b|\bwochenende\b|\bnächsten\s+tage", q))
+        snippet = self.calendar_snippet(days, "tomorrow" if focus_tomorrow else ("week" if focus_week else "today"))
 
         return {
             "snippet": snippet,
@@ -415,6 +380,48 @@ class HomeAssistantProvider:
             "provider": "calendar",
             "focus": "tomorrow" if focus_tomorrow else ("week" if focus_week else "today"),
         }
+
+    @staticmethod
+    def calendar_snippet(days: list[dict], focus: str = "today", max_week_days: int = 5) -> str:
+        """Kurze Kalender-Antwort: 'Heute: 07:00–12:00 Kurs, 20:00 Radio.'"""
+        def items(day: dict) -> str:
+            out = []
+            seen = set()
+            for ev in day.get("events") or []:
+                title = str(ev.get("title") or "").strip()
+                t = str(ev.get("time") or "")
+                allday = not t or t.lower() in ("ganztags", "allday", "all day", "00:00")
+                key = (title.lower(), "" if allday else t)
+                if not title or key in seen:
+                    continue
+                seen.add(key)
+                if allday:
+                    out.append(f"ganztägig {title}")
+                else:
+                    end = f"–{ev['end_time']}" if ev.get("end_time") else ""
+                    out.append(f"{t}{end} {title}")
+            return ", ".join(out)
+
+        by_label = {str(d.get("label") or "").lower(): d for d in days}
+        today, tomorrow = by_label.get("heute"), by_label.get("morgen")
+        if focus == "tomorrow":
+            text = items(tomorrow) if tomorrow else ""
+            return f"Morgen: {text}." if text else "Morgen sind keine Termine eingetragen."
+        if focus == "week":
+            parts = []
+            for d in days:
+                text = items(d)
+                if text:
+                    parts.append(f"{d.get('label')}: {text}")
+                if len(parts) >= max_week_days:
+                    break
+            return ". ".join(parts) + "." if parts else "In den nächsten Tagen sind keine Termine eingetragen."
+        text = items(today) if today else ""
+        snippet = f"Heute: {text}." if text else "Heute stehen keine Termine an."
+        tom = items(tomorrow) if tomorrow else ""
+        if tom:
+            snippet += f" Morgen: {tom}."
+        return snippet
 
     # ── Kraftstoffpreise (Tankerkönig via HA) ────────────────
 
@@ -508,15 +515,42 @@ class HomeAssistantProvider:
         result = self._get("/calendars")
         return result if isinstance(result, list) else []
 
+    _WASTE_WORDS = ("abfall", "müll", "mull", "waste", "tonne", "entsorgung")
+
+    @classmethod
+    def is_waste_calendar(cls, cal: dict, waste_entity: str = "") -> bool:
+        """Müll-/Abfuhrkalender? (eigener Abfall-Bereich, nicht im normalen Kalender)"""
+        entity = str(cal.get("entity_id") or "")
+        if waste_entity and entity == waste_entity:
+            return True
+        text = f"{entity} {cal.get('name') or ''}".lower()
+        return any(w in text for w in cls._WASTE_WORDS)
+
+    def _filter_calendars(self, calendars: list[dict], selected: list[str] | None,
+                          exclude: list[str] | None) -> list[dict]:
+        """Auswahl anwenden; Müllkalender fallen raus, außer sie sind
+        ausdrücklich gewählt (z. B. vom Abfall-Bereich selbst)."""
+        if selected:
+            calendars = [c for c in calendars if c.get("entity_id") in selected]
+        if exclude:
+            calendars = [c for c in calendars if c.get("entity_id") not in exclude]
+        waste_entity = ""
+        try:
+            from app.services.integration_config_service import IntegrationConfigService
+            waste_entity = str(((IntegrationConfigService().get_config().get("waste") or {})
+                                .get("calendar_entity")) or "").strip()
+        except Exception:  # noqa: BLE001
+            pass
+        chosen = set(selected or [])
+        return [c for c in calendars
+                if c.get("entity_id") in chosen or not self.is_waste_calendar(c, waste_entity)]
+
     def get_events_upcoming(self, days: int = 7, selected_calendars: list[str] | None = None,
                             exclude_calendars: list[str] | None = None) -> list[dict]:
         calendars = self.list_calendars()
         if not calendars:
             return []
-        if selected_calendars:
-            calendars = [c for c in calendars if c.get("entity_id") in selected_calendars]
-        if exclude_calendars:
-            calendars = [c for c in calendars if c.get("entity_id") not in exclude_calendars]
+        calendars = self._filter_calendars(calendars, selected_calendars, exclude_calendars)
         if not calendars:
             return []
 
@@ -555,10 +589,7 @@ class HomeAssistantProvider:
         calendars = self.list_calendars()
         if not calendars:
             return []
-        if selected_calendars:
-            calendars = [c for c in calendars if c.get("entity_id") in selected_calendars]
-        if exclude_calendars:
-            calendars = [c for c in calendars if c.get("entity_id") not in exclude_calendars]
+        calendars = self._filter_calendars(calendars, selected_calendars, exclude_calendars)
         if not calendars:
             return []
         last_day = _cal.monthrange(year, month)[1]
