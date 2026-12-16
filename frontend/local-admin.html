@@ -146,7 +146,9 @@
           _pinBuffer = '';
           _pinRender();
           const err = document.getElementById('pin-error');
-          err.textContent = 'Falscher PIN';
+          err.textContent = d.locked
+            ? `Zu viele Fehlversuche – bitte ${d.retry_after} s warten`
+            : 'Falscher PIN';
           const card = document.getElementById('pin-card');
           card.classList.remove('pin-shake');
           void card.offsetWidth;
@@ -909,7 +911,7 @@
           <section class="module-card">
             <div class="section-copy">
               <div class="section-title">Stromverbrauch-Sensoren</div>
-              <p>Trage hier Leistungssensoren (W) ein, die im Strom-Bereich angezeigt werden sollen. Genau ein Sensor kann die Rolle <b>„Gesamt-Netzbezug"</b> haben (signiert: positiv = Netzbezug, negativ = Einspeisung — versorgt sowohl die PV-Hausverbrauchsberechnung oben als auch Saldo &amp; Grundpreis hier). Alle weiteren Sensoren sind <b>„Ger&auml;t"</b> (z. B. Waschmaschine, Trockner, Backofen) und zeigen Verbrauch + Kosten des jeweiligen Ger&auml;ts.</p>
+              <p>Trage hier Leistungssensoren (W) ein, die im Strom-Bereich angezeigt werden sollen. Genau ein Sensor kann die Rolle <b>„Gesamt-Netzbezug"</b> haben (signiert: positiv = Einspeisung, negativ = Netzbezug — versorgt sowohl die PV-Hausverbrauchsberechnung oben als auch Saldo &amp; Grundpreis hier). Alle weiteren Sensoren sind <b>„Ger&auml;t"</b> (z. B. Waschmaschine, Trockner, Backofen) und zeigen Verbrauch + Kosten des jeweiligen Ger&auml;ts.</p>
             </div>
             <div style="display:flex;gap:10px;padding:0 36px 6px 2px;font-size:0.68rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;">
               <span style="flex:1;min-width:150px;">Entity-ID (Leistung, W)</span>

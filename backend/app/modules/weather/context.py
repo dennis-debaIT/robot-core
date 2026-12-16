@@ -67,6 +67,20 @@ def situation_line(config: dict[str, Any]) -> str | None:
     return f"Wetter{where}{stale}: " + "; ".join(parts) + "."
 
 
+def _as_of_today(as_of: Any) -> bool:
+    """True, wenn der Zeitstempel (ISO, UTC) auf den heutigen lokalen Tag fällt."""
+    from datetime import datetime, timezone
+
+    from app.services.situation_service import local_tz, now_local
+    try:
+        ts = datetime.fromisoformat(str(as_of))
+    except (TypeError, ValueError):
+        return False
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=timezone.utc)
+    return ts.astimezone(local_tz()).date() == now_local().date()
+
+
 def highlight(config: dict[str, Any]) -> str | None:
     """Kurzlage: Wetter jetzt, Regen heute, Sturm heute/morgen."""
     if not (config.get("weather") or {}).get("enabled", True):
@@ -76,6 +90,8 @@ def highlight(config: dict[str, Any]) -> str | None:
     data = get_weather_display()
     if not isinstance(data, dict) or data.get("error") or data.get("enabled") is False:
         return None
+    if data.get("stale") and not _as_of_today(data.get("as_of")):
+        return None   # Stand von gestern: "jetzt"/"heute" wären falsch
     parts: list[str] = []
     cur = data.get("current") or {}
     if cur.get("temperature") is not None:

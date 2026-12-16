@@ -157,7 +157,7 @@ def test_calendar_line_hides_descriptions_and_calendar_names(monkeypatch):
         {"label": "Donnerstag", "weekday": "Donnerstag", "date": "17. Dezember", "events": [
             {"title": "Ferien", "is_allday": True}]},
     ]})
-    line = ctx.situation_line({"calendar": {"enabled": True}})
+    line = ctx.situation_line({"calendar": {"enabled": True, "days_count": 3}})
     assert line == ("Termine der nächsten 3 Tage: Heute (Dienstag 15. Dezember): 15:30–17:30 Weihnachtsfeier; "
                     "Donnerstag 17. Dezember: ganztägig Ferien.")
     assert "example.com" not in line and "html" not in line

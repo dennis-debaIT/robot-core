@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
-from app.brain.tools import Tool, ToolContext, parse_local_datetime
+from app.brain.tools import Tool, ToolContext, local_tz, parse_local_datetime
 
 
 def _add_event(args: dict[str, Any], ctx: ToolContext) -> str:
@@ -22,7 +22,8 @@ def _add_event(args: dict[str, Any], ctx: ToolContext) -> str:
     except (TypeError, ValueError):
         minutes = 60
     minutes = max(5, min(minutes, 24 * 60))
-    start = start.replace(tzinfo=None)          # HA erwartet lokale Zeit ohne Zone
+    # HA erwartet lokale Zeit ohne Zone — erst umrechnen (z. B. "…Z"), dann Zone weg
+    start = start.astimezone(local_tz()).replace(tzinfo=None)
     end = start + timedelta(minutes=minutes)
     if not svc.create_event(entity, title, start, end):
         return "FEHLER: Home Assistant hat den Termin nicht angenommen."

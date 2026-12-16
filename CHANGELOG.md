@@ -8,6 +8,21 @@ Format: neueste Einträge oben.
 ## [Unreleased]
 
 ### Behoben
+- **PV-Statistik: Einspeisung und Netzbezug waren vertauscht.** Der Netzsensor auf erika (`sensor.stromzahler_wirkleistung`) meldet positiv = Einspeisung, nachts also negativ. Die Statistik rechnete umgekehrt, und Ersparnis und Autarkie stimmten nicht. Auch der Admin-Hilfetext war falsch. Der laufende Monat in der Jahresansicht wird nicht mehr auf den ganzen Monat hochgerechnet (am 17.12. etwa 1,8-fach zu viel). Sensoren in kW werden umgerechnet.
+- **Unwetterwarnung:** Endete eine Warnung, merkte sich Erika ihre Überschrift trotzdem. Beim nächsten Sturm mit derselben DWD-Überschrift kam dann keine Warnung.
+- **Wochensieger der Hausaufgaben:** Gruppiert wird jetzt nach ISO-Kalenderwoche in Ortszeit. Vorher war die KW um eins verschoben, und der Jahreswechsel 2026/27 hätte eine Woche in zwei geteilt, mit zwei Siegern.
+- **Morgen-Zusammenfassung** sagt wieder das Wetter an. Sie las das falsche Feld und nutzte fest Open-Meteo statt des eingestellten Anbieters.
+- **Kalender-Kurzlage:**
+  - Ein laufender mehrtägiger Termin (Urlaub) blendet „heute“ nicht mehr aus.
+  - Der Zeitraum („nächste N Tage“) kommt aus der Einstellung.
+  - Ohne Termine heißt es „keine Termine“.
+- **Termin per Sprachmodell** mit Zeitzone (`…Z`) landete eine bis zwei Stunden falsch.
+- **Haushaltsgeräte:** Fiel die Steckdose nach dem Waschgang aus, hing das Gerät in „endet“. Der nächste Lauf meldete dann z. B. „Laufzeit 26 Std“.
+- **Kleinigkeiten:**
+  - Deutsche Wochentage im Lade-Diagramm.
+  - Die Wetter-Kurzlage meldet kein veraltetes Wetter als „heute“.
+  - Die Müll-Erinnerung fragt an Abenden ohne Abholung nicht mehr jede Minute Home Assistant.
+  - Der HA-Wächter räumt alte Einträge auf.
 - **Display im Dauerbetrieb:**
   - Kalendertermine, News-Titel und HA-Namen werden escaped. Ein Termin mit HTML im Titel (z. B. aus einer fremden Einladung) konnte sonst Code im Display ausführen. Feed- und Artikel-HTML wird vor dem Anzeigen entschärft.
   - Wird ein Timer per Sprache oder an einem anderen Gerät quittiert, hört das Piepen jetzt auf. Timer von anderen Geräten erkennt das Display jetzt auch, und OK bzw. Abbrechen am Timer geht nicht mehr verloren.
