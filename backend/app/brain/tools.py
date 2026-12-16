@@ -93,6 +93,24 @@ def _when(dt: datetime) -> str:
     return f"{relative_day(local.date())} um {local:%H:%M} Uhr"
 
 
+def format_duration_de(seconds: int) -> str:
+    """Dauer sprechbar mit korrekter Einzahl: "1 Minute", "1 Stunde und 30 Minuten"."""
+    seconds = int(round(seconds))
+    if seconds <= 0:
+        return "0 Sekunden"
+    h = seconds // 3600
+    m = (seconds % 3600) // 60
+    s = seconds % 60
+    parts = []
+    if h:
+        parts.append(f"{h} Stunde{'n' if h != 1 else ''}")
+    if m:
+        parts.append(f"{m} Minute{'n' if m != 1 else ''}")
+    if s and not h:
+        parts.append(f"{s} Sekunde{'n' if s != 1 else ''}")
+    return " und ".join(parts) if len(parts) <= 2 else ", ".join(parts[:-1]) + " und " + parts[-1]
+
+
 # ------------------------------------------------------- Kern-Werkzeuge
 
 def _reminder(args: dict[str, Any], ctx: ToolContext) -> str:
@@ -126,8 +144,7 @@ def _timer(args: dict[str, Any], ctx: ToolContext) -> str:
     result = set_timer({"duration_seconds": seconds, "label": label})
     if not result.get("ok"):
         return f"FEHLER: {result.get('error') or 'Timer nicht gesetzt'} (1 Sekunde bis 24 Stunden)."
-    m, s = divmod(seconds, 60)
-    dauer = f"{m} Minuten" + (f" {s} Sekunden" if s else "")
+    dauer = format_duration_de(seconds)
     return f"OK: Timer „{label or 'Timer ' + str(result.get('id'))}“ über {dauer} läuft."
 
 

@@ -1907,22 +1907,9 @@ class RobotCore:
 
     @staticmethod
     def _stream_delta_pieces(fragment: str, max_chars: int = 80) -> list[str]:
-        text = str(fragment)
-        if len(text) <= max_chars:
-            return [text]
-
-        pieces: list[str] = []
-        current = ""
-        for token in text.split(" "):
-            candidate = token if not current else f"{current} {token}"
-            if len(candidate) > max_chars and current:
-                pieces.append(current)
-                current = token
-            else:
-                current = candidate
-        if current:
-            pieces.append(current)
-        return pieces or [text]
+        # Leerzeichen an Stückgrenzen erhalten (Empfänger hängt Stücke direkt an)
+        from app.brain.llm_client import chunk_text_keep_spaces
+        return chunk_text_keep_spaces(fragment, max_chars)
 
     @staticmethod
     def _sse_event(event: str, payload: dict[str, Any]) -> str:
@@ -2380,8 +2367,9 @@ class RobotCore:
         re.IGNORECASE,
     )
     _TIMER_CANCEL_PATTERN = re.compile(
-        r"\b(?:stopp?|abbr[eü]ch?|beend[e]?|lösch[e]?|cancel|reset|abschalten)\s+(?:den\s+|alle\s+)?(?:timer|alarm|wecker)\b"
-        r"|\b(?:timer|alarm|wecker)\s+(?:stopp?|abbr[eü]ch?|beend[e]?|lösch[e]?|aus|weg)\b"
+        r"\b(?:stopp?|abbr[eü]ch?|beend[e]?|lösch[e]?|cancel|reset|abschalten)\s+(?:den\s+|die\s+|alle\s+)?"
+        r"(?:(?:ersten|zweiten|dritten|letzten)\s+)?(?:[a-zäöüß]+-?)?(?:timer|alarm|wecker)\b"
+        r"|\b(?:timer|alarm|wecker)\s+(?:stopp?|stoppen|abbr[eü]ch?|abbrechen|beend[e]?|beenden|lösch[e]?|löschen|aus|weg)\b"
         r"|\b(?:timer|alarm|wecker)\s+(?:nicht\s+mehr|deaktivieren)\b"
         r"|\balle\s+(?:timer|alarme?|wecker)\b",
         re.IGNORECASE,
@@ -2420,12 +2408,69 @@ class RobotCore:
     _TIMER_LABEL_BLACKLIST = frozenset([
         "timer", "alarm", "wecker", "mich", "dich", "uns", "euch", "ihn", "sie", "es",
         "minuten", "sekunden", "stunden", "minute", "sekunde", "stunde", "mal",
+        # Zahl-/Mengenwörter ("Timer für zehn Minuten" → kein Name "Zehn")
+        "halbe", "halben", "halber", "einer", "eine", "einen", "einem", "ein",
+        "anderthalb", "eineinhalb", "zweieinhalb", "paar", "ca", "circa", "etwa",
     ])
+    # Zahl (Ziffern oder Zahlwort) + Einheit. Zahlwörter werden in
+    # _number_from_word aufgelöst; Wörter, die keine Zahl sind, werden übersprungen.
     _DURATION_RE = re.compile(
-        r"(eine?|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|fünfzehn|zwanzig|dreißig|vierzig|fünfzig|sechzig|\d+(?:[.,]\d+)?)"
-        r"\s*(stunde[n]?|std?|h(?:our)?|minute[n]?|min?|sekunde[n]?|sek?|s(?:ec)?)\b",
+        r"(?:\b(\d+(?:[.,]\d+)?)\s*|\b((?:eine[rnm]?\s+)?halbe[nr]?|[a-zäöüß]+)\s+)"
+        r"(stunde[n]?|std?|h(?:our)?|minute[n]?|min?|sekunde[n]?|sek?|s(?:ec)?)\b",
         re.IGNORECASE,
     )
+    _UNIT_WORDS = {
+        "ein": 1, "eine": 1, "einer": 1, "einem": 1, "einen": 1, "eins": 1,
+        "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6, "sieben": 7, "acht": 8, "neun": 9,
+    }
+    _TEEN_WORDS = {
+        "zehn": 10, "elf": 11, "zwölf": 12, "dreizehn": 13, "vierzehn": 14, "fünfzehn": 15,
+        "sechzehn": 16, "siebzehn": 17, "achtzehn": 18, "neunzehn": 19,
+    }
+    _TENS_WORDS = {
+        "zwanzig": 20, "dreißig": 30, "dreissig": 30, "vierzig": 40, "fünfzig": 50,
+        "sechzig": 60, "siebzig": 70, "achtzig": 80, "neunzig": 90,
+    }
+
+    @classmethod
+    def _number_from_word(cls, word: str) -> float | None:
+        """Zahlwort → Zahl (bis 99, halbe/anderthalb). None wenn kein Zahlwort."""
+        w = re.sub(r"\s+", " ", word.strip().lower())
+        if re.fullmatch(r"\d+(?:[.,]\d+)?", w):
+            return float(w.replace(",", "."))
+        if re.fullmatch(r"(?:eine[rnm]?\s+)?halbe[nr]?", w):
+            return 0.5
+        if w == "anderthalb":
+            return 1.5
+        m = re.fullmatch(r"([a-zäöüß]+?)einhalb", w)
+        if m and m.group(1) in cls._UNIT_WORDS:
+            return cls._UNIT_WORDS[m.group(1)] + 0.5
+        if w in cls._UNIT_WORDS:
+            return float(cls._UNIT_WORDS[w])
+        if w in cls._TEEN_WORDS:
+            return float(cls._TEEN_WORDS[w])
+        if w in cls._TENS_WORDS:
+            return float(cls._TENS_WORDS[w])
+        m = re.fullmatch(r"(ein|zwei|drei|vier|fünf|sechs|sieben|acht|neun)und([a-zß]+)", w)
+        if m and m.group(2) in cls._TENS_WORDS:
+            return float(cls._UNIT_WORDS[m.group(1)] + cls._TENS_WORDS[m.group(2)])
+        return None
+
+    @classmethod
+    def _parse_duration_seconds(cls, text: str) -> int | None:
+        """Erste erkennbare Dauer ("in einer halben Stunde", "fünfundzwanzig Minuten") in Sekunden."""
+        for m in cls._DURATION_RE.finditer(text):
+            amount = cls._number_from_word(m.group(1) or m.group(2) or "")
+            if amount is None:
+                continue
+            unit = m.group(3).lower()
+            # "stunde"/"std" beginnen auch mit "s" → Stunden zuerst prüfen
+            if unit.startswith(("st", "h")):
+                return int(round(amount * 3600))
+            if unit.startswith("m"):
+                return int(round(amount * 60))
+            return int(round(amount))
+        return None
     _WORD_NUMBERS = {
         "eine": 1, "ein": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5,
         "sechs": 6, "sieben": 7, "acht": 8, "neun": 9, "zehn": 10,
@@ -2438,7 +2483,10 @@ class RobotCore:
         r"|\b(trag[e]?|erstell[e]?|anlegen?|notier[e]?|füg[e]?\s+ein|merk[e]?\s+(?:dir|vor)|speicher[e]?).{0,60}\b(termin|eintrag|event|kalender|appointment|verabredung|besprechung|meeting)\b"
         r"|\b(termin|event|besprechung|meeting|verabredung).{0,40}\b(tragen?|erstellen?|anlegen?|eintragen?|einplanen?|merken?|speichern?)\b"
         r"|\b(kalender|terminkalender).{0,40}\b(eintragen?|erstellen?|anlegen?|notieren?|hinzufügen?|ergänzen?)\b"
-        r"|\btrag[e]?\s+(?:bitte\s+)?(?:für\s+)?(?:mich\s+)?.{0,60}\b(?:ein|im\s+kalender)\b",
+        # "trag … ein" nur als Aufforderung am Satzanfang ("Ich trage heute ein rotes Kleid" ist keiner)
+        r"|^\W*(?:(?:bitte|erika|hey\s+erika|kannst\s+du|könntest\s+du|würdest\s+du)[\s,]+)*"
+        r"trag[e]?\s+(?:bitte\s+)?.{0,60}\bein[\s.!?]*$"
+        r"|\btrag[e]?\s+.{0,60}\bim\s+kalender\b",
         re.IGNORECASE,
     )
 
@@ -2788,8 +2836,8 @@ class RobotCore:
 
     _NOTE_SAVE_PATTERN = re.compile(
         r"\b(?:merk(?:e|)\s+dir|notier(?:e|)|speicher(?:e|)\s+(?:die\s+)?notiz|leg(?:e|)\s+(?:eine?\s+)?notiz\s+an"
-        r"|erinner(?:e|)\s+dich\s+an|denk\s+daran\s+dass?|behalte?\s+(?:im\s+kopf|in\s+erinnerung))"
-        r"\s*[:\-–]?\s*(.+)",
+        r"|erinner(?:e|)\s+dich\s+an|denk\s+daran\s+dass?|behalte?\s+(?:im\s+kopf|in\s+erinnerung))\b"
+        r"\s*[:\-–,]?\s*(.+)",
         re.IGNORECASE,
     )
     _NOTE_QUERY_PATTERN = re.compile(
@@ -2820,7 +2868,12 @@ class RobotCore:
         if not self._CONVERSATION_SUMMARY_PATTERN.search(captured):
             return None
         try:
-            today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+            # "heute" = ab lokaler Mitternacht (created_at ist UTC)
+            today_start = (
+                datetime.now(timezone.utc).astimezone()
+                .replace(hour=0, minute=0, second=0, microsecond=0)
+                .astimezone(timezone.utc).isoformat()
+            )
             with get_connection() as conn:
                 rows = conn.execute(
                     """
@@ -2892,7 +2945,11 @@ class RobotCore:
         # Notiz speichern
         m = self._NOTE_SAVE_PATTERN.search(captured)
         if m:
-            raw = m.group(1).strip().rstrip(".,!?")
+            # Einkaufsliste gehört zum Einkaufs-Skill, nicht in die Notizen
+            if re.search(r"einkaufs(?:liste|zettel)", captured, re.IGNORECASE):
+                return None
+            raw = re.sub(r"^[\s,:;\-–]*(?:dass\s+)?", "", m.group(1), flags=re.IGNORECASE)
+            raw = raw.strip().rstrip(".,!?")
             # Titel: erstes Wort / Phrase bis zum Doppelpunkt oder erstem Satzzeichen
             # Inhalt: der Rest (oder alles wenn kein klarer Split)
             if ":" in raw:
@@ -2954,7 +3011,7 @@ class RobotCore:
         re.IGNORECASE,
     )
     _REMINDER_CANCEL_PATTERN = re.compile(
-        r"\b(?:lösch[e]?|abbr[eü]ch?|beend[e]?|cancel|stopp?)\s+(?:die\s+|alle\s+)?erinnerung(?:en)?\b"
+        r"\b(?:lösch[e]?|abbr[eü]ch?|beend[e]?|cancel|stopp?)\s+(?:die\s+|alle\s+|meine\s+|alle\s+meine\s+)?erinnerung(?:en)?\b"
         r"|\berinnerung(?:en)?\s+(?:lösch[e]?|abbr[eü]ch?|aus|weg|löschen)\b",
         re.IGNORECASE,
     )
@@ -2964,8 +3021,41 @@ class RobotCore:
         re.IGNORECASE,
     )
 
+    _REMINDER_DAY_RE = re.compile(r"\b(übermorgen|morgen|heute)\b", re.IGNORECASE)
+    # Angaben, die der einfache Parser nicht auflöst → Sprachmodell (Werkzeug) entscheidet
+    _REMINDER_UNSUPPORTED_RE = re.compile(
+        r"\b(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|wochenende"
+        r"|nächste[nmr]?\s+woche|halb\s+\w+|viertel\s+(?:vor|nach)|früh|abends?|mittags?|nachmittags?|vormittags?"
+        r"|morgens|nachts?)\b"
+        r"|\bam\s+\d{1,2}\.",
+        re.IGNORECASE,
+    )
+
+    @staticmethod
+    def _parse_clock(text: str) -> tuple[int, int] | None | bool:
+        """Uhrzeit aus "15:30", "15.30 Uhr", "15 Uhr 30", "um 15 Uhr".
+        None = keine Uhrzeit, False = ungültig/unklar."""
+        unit_after = r"(?!\s*(?:[.,:]\d|minute|stunde|sekunde|min\b|std\b|h\b))"
+        for pat in (
+            r"\b(\d{1,2})[:.](\d{2})\s*uhr\b",
+            r"\b(\d{1,2}):(\d{2})\b",
+            r"\b(\d{1,2})\s*uhr\s+(\d{1,2})\b" + unit_after,
+            r"\b(\d{1,2})\s*uhr\b",
+        ):
+            m = re.search(pat, text, re.IGNORECASE)
+            if m:
+                hour = int(m.group(1))
+                minute = int(m.group(2)) if m.lastindex and m.lastindex >= 2 and m.group(2) else 0
+                if hour > 23 or minute > 59:
+                    return False
+                return hour, minute
+        return None
+
     def _try_reminder_command(self, captured: str, person_name: str | None) -> str | None:
         from app.database.db import get_connection
+        # Erinnerungen löschen — VOR dem Auflisten ("Lösche alle Erinnerungen")
+        if self._REMINDER_CANCEL_PATTERN.search(captured):
+            return self._cancel_reminders(captured)
         # Erinnerungen auflisten
         if self._REMINDER_LIST_PATTERN.search(captured):
             with get_connection() as conn:
@@ -2983,61 +3073,65 @@ class RobotCore:
                 except Exception:
                     parts.append(r["text"])
             return "Deine Erinnerungen: " + ", ".join(parts) + "."
-        # Erinnerungen löschen
-        if self._REMINDER_CANCEL_PATTERN.search(captured):
-            with get_connection() as conn:
-                conn.execute("UPDATE reminders SET dismissed=1 WHERE dismissed=0")
-            return "Alle Erinnerungen gelöscht."
         if not self._REMINDER_PATTERN.search(captured):
             return None
         try:
             from datetime import datetime, timezone, timedelta
 
-            # Erinnerungstext extrahieren — alles nach "an" oder "dass"
+            # Erinnerungstext: alles nach "an", "daran," oder "dass" bis zum Satzende
             text_match = re.search(
-                r'\b(?:erinner[e]?\s+mich|erinnerung)\b.{0,40}?\b(?:an|dass)\s+(.+?)(?:\.|,|$)',
+                r'\b(?:erinner[e]?\s+mich|erinnerung)\b.{0,60}?\b(?:daran|an|dass)\b\s*,?\s*(?:dass\s+)?(.+?)\s*(?:[.!?](?=\s|$)|$)',
                 captured, re.IGNORECASE
             )
-            reminder_text = text_match.group(1).strip().rstrip('.,!?') if text_match else "Erinnerung"
+            reminder_text = text_match.group(1).strip() if text_match else ""
+            # Zeitangaben aus dem Text entfernen ("den Zahnarzt um 15 Uhr" → "den Zahnarzt")
+            reminder_text = re.sub(
+                r"\b(?:um\s+)?\d{1,2}(?:[:.]\d{2})?\s*uhr(?:\s+\d{1,2}\b)?|\bum\s+\d{1,2}:\d{2}\b"
+                r"|\b(?:in\s+)?(?:\d+(?:[.,]\d+)?|(?:eine[rnm]?\s+)?halben?|[a-zäöüß]+)\s+(?:stunden?|minuten?|sekunden?)\b"
+                r"|\b(?:übermorgen|morgen|heute)\b",
+                lambda m: "" if (m.group(0).lower().split()[0] in ("um", "in", "heute", "morgen", "übermorgen")
+                                 or m.group(0)[0].isdigit()
+                                 or self._parse_duration_seconds(m.group(0)) is not None) else m.group(0),
+                reminder_text, flags=re.IGNORECASE,
+            )
+            reminder_text = re.sub(r"\s{2,}", " ", reminder_text).strip(" ,.!?")
             if not reminder_text:
                 reminder_text = "Erinnerung"
 
-            # Uhrzeitangabe ("um 14:15 Uhr") hat Vorrang vor Dauer
-            tm = self._CLOCK_TIME_RE.search(captured)
-            if tm:
-                hour = int(tm.group(1) if tm.group(1) is not None else tm.group(3))
-                minute = int(tm.group(2) if tm.group(2) is not None else (tm.group(4) or 0))
+            if self._REMINDER_UNSUPPORTED_RE.search(captured):
+                return None
+            day_m = self._REMINDER_DAY_RE.search(captured)
+            day_word = day_m.group(1).lower() if day_m else None
+            day_offset = {"heute": 0, "morgen": 1, "übermorgen": 2}.get(day_word or "", 0)
+
+            # Uhrzeitangabe ("um 14:15 Uhr", "15.30 Uhr", "15 Uhr 30") hat Vorrang vor Dauer
+            clock = self._parse_clock(captured)
+            if clock is False:
+                return None
+            if clock:
+                hour, minute = clock
                 now_local = datetime.now(timezone.utc).astimezone()
                 target = now_local.replace(hour=hour, minute=minute, second=0, microsecond=0)
-                if target <= now_local:
+                if day_offset:
+                    target += timedelta(days=day_offset)
+                elif target <= now_local:
+                    if day_word == "heute":
+                        return None   # "heute um 8 Uhr" liegt schon zurück → unklar
                     target += timedelta(days=1)
                 fire_at = target.astimezone(timezone.utc).isoformat()
-                confirm = f"um {hour:02d}:{minute:02d} Uhr"
+                day_label = {1: "morgen ", 2: "übermorgen "}.get(day_offset, "")
+                confirm = f"{day_label}um {hour:02d}:{minute:02d} Uhr"
             else:
+                if day_offset:
+                    return None   # "morgen" ohne Uhrzeit → unklar
                 # Fallback: relative Dauer ("in 30 Minuten")
-                m = self._DURATION_RE.search(captured.lower())
-                if not m:
+                seconds = self._parse_duration_seconds(captured)
+                if seconds is None:
                     return None
-                raw = m.group(1).lower()
-                amount = float(self._WORD_NUMBERS.get(raw, raw.replace(",", ".")))
-                unit = m.group(2).lower()
-                if unit.startswith("s"):
-                    seconds = int(amount)
-                elif unit.startswith("m"):
-                    seconds = int(amount * 60)
-                else:
-                    seconds = int(amount * 3600)
                 if seconds <= 0 or seconds > 86400:
                     return "Ungültige Dauer für die Erinnerung."
                 fire_at = (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat()
-                if seconds < 60:
-                    confirm = f"in {seconds} Sekunden"
-                elif seconds < 3600:
-                    mins = seconds // 60
-                    confirm = f"in {mins} Minute{'n' if mins != 1 else ''}"
-                else:
-                    hours = seconds // 3600
-                    confirm = f"in {hours} Stunde{'n' if hours != 1 else ''}"
+                confirm = f"in {self._format_duration(seconds)}"
 
             from app.database.db import get_connection
             with get_connection() as conn:
@@ -3049,35 +3143,111 @@ class RobotCore:
         except Exception:
             return None
 
+    def _cancel_reminders(self, captured: str) -> str:
+        """Löscht gezielt: "alle" → alle, sonst nur passende (Text enthält Suchbegriff)."""
+        from app.database.db import get_connection
+        with get_connection() as conn:
+            rows = conn.execute(
+                "SELECT id, text FROM reminders WHERE dismissed=0 ORDER BY fire_at ASC"
+            ).fetchall()
+        if not rows:
+            return "Du hast keine aktiven Erinnerungen."
+        if re.search(r"\balle\b", captured, re.IGNORECASE):
+            ids = [r["id"] for r in rows]
+            reply = "Alle Erinnerungen gelöscht."
+        else:
+            term_m = re.search(
+                r"\berinnerung(?:en)?\b\s*(?:(?:an|für|zu|zum|zur|wegen|mit|über)\b)?\s*(?:(?:den|die|das|dem|der|meine[nm]?)\b)?\s*(.+)",
+                captured, re.IGNORECASE,
+            )
+            term = term_m.group(1) if term_m else ""
+            term = re.sub(r"\b(?:lösch(?:en|e)?|abbrechen|entfernen|bitte|wieder|aus|weg)\b", "", term, flags=re.IGNORECASE)
+            term = re.sub(r"\s{2,}", " ", term).strip(" ,.!?")
+            if term:
+                t = term.casefold()
+                hits = [r for r in rows if t in (r["text"] or "").casefold()]
+                if not hits:
+                    return f"Ich habe keine Erinnerung zu „{term}“ gefunden."
+                ids = [r["id"] for r in hits]
+                reply = f"Erinnerung „{hits[0]['text']}“ gelöscht." if len(hits) == 1 else f"{len(hits)} Erinnerungen zu „{term}“ gelöscht."
+            elif len(rows) == 1:
+                ids = [rows[0]["id"]]
+                reply = f"Erinnerung „{rows[0]['text']}“ gelöscht."
+            else:
+                names = ", ".join(r["text"] for r in rows[:5])
+                return f"Welche Erinnerung soll ich löschen? Aktiv sind: {names}."
+        with get_connection() as conn:
+            conn.executemany("UPDATE reminders SET dismissed=1 WHERE id=?", [(i,) for i in ids])
+        return reply
+
     @staticmethod
     def _format_duration(seconds: int) -> str:
-        if seconds <= 0:
-            return "0 Sekunden"
-        h = seconds // 3600
-        m = (seconds % 3600) // 60
-        s = seconds % 60
-        parts = []
-        if h:
-            parts.append(f"{h} Stunde{'n' if h != 1 else ''}")
-        if m:
-            parts.append(f"{m} Minute{'n' if m != 1 else ''}")
-        if s and not h:
-            parts.append(f"{s} Sekunde{'n' if s != 1 else ''}")
-        return " und ".join(parts) if len(parts) <= 2 else ", ".join(parts[:-1]) + " und " + parts[-1]
+        from app.brain.tools import format_duration_de
+        return format_duration_de(seconds)
 
     def _extract_timer_label(self, text: str) -> str | None:
-        m = self._TIMER_LABEL_RE.search(text)
-        if not m:
-            return None
-        candidate = next((g for g in m.groups() if g), None)
-        if not candidate:
-            return None
-        candidate = candidate.strip().rstrip(".,!?")
-        if candidate.lower() in self._TIMER_LABEL_BLACKLIST:
-            return None
-        return candidate.capitalize()
+        # Erster Kandidat, der weder Füllwort noch Zahlwort ist ("für zehn Minuten für die Nudeln")
+        for m in self._TIMER_LABEL_RE.finditer(text):
+            candidate = next((g for g in m.groups() if g), None)
+            if not candidate:
+                continue
+            candidate = candidate.strip().rstrip(".,!?")
+            words = candidate.lower().split()
+            if any(w in self._TIMER_LABEL_BLACKLIST or self._number_from_word(w) is not None for w in words):
+                continue
+            return candidate.capitalize()
+        return None
 
     _TIMER_ORDINALS = {"ersten": 0, "erste": 0, "zweiten": 1, "zweite": 1, "dritten": 2, "dritte": 2}
+
+    def _cancel_timers(self, captured: str) -> str:
+        """Stoppt gezielt: Name/Ordinalzahl → dieser Timer; alle nur bei "alle"
+        oder wenn genau einer läuft; sonst nachfragen."""
+        from app.api.routers.timer import get_timer_status, cancel_timer, cancel_timer_by_id
+        q = captured.lower()
+        all_timers = get_timer_status().get("timers") or []
+        timers = [t for t in all_timers if not t.get("finished")]
+        if re.search(r"\balle\b", q):
+            cancel_timer()
+            return "Alle Timer gestoppt."
+        if not timers:
+            if all_timers:   # nur abgelaufene (klingelnde) Timer
+                cancel_timer()
+                return "Timer gestoppt."
+            return "Es läuft gerade kein Timer."
+        target = None
+        for word, idx in self._TIMER_ORDINALS.items():
+            if re.search(r"\b" + word + r"\b", q) and idx < len(timers):
+                target = timers[idx]
+                break
+        if not target and re.search(r"\bletzten\b", q):
+            target = timers[-1]
+        name = None
+        if not target:
+            # Name aus "Nudel-Timer"/"Nudeltimer" oder "Timer für die Nudeln"
+            compound = re.search(r"\b([a-zäöüß]{3,}?)-?(?:timer|wecker|alarm)\b", q)
+            name = compound.group(1) if compound and compound.group(1) not in ("den", "die", "alle") else None
+            if not name:
+                label = self._extract_timer_label(captured)
+                name = label.lower() if label else None
+            if name:
+                target = next((t for t in timers
+                               if name in (t.get("label") or "").lower()
+                               or (t.get("label") or "").lower().startswith(name[:4])), None)
+            if not target:
+                target = next((t for t in timers
+                               if len((t.get("label") or "").strip()) >= 3
+                               and re.search(r"\b" + re.escape((t.get("label") or "").strip().lower()), q)), None)
+        if target:
+            cancel_timer_by_id(target["id"])
+            return f"Timer „{target.get('label') or 'Timer'}“ gestoppt."
+        if name:
+            return f"Ich habe keinen Timer mit dem Namen „{name.capitalize()}“ gefunden."
+        if len(timers) == 1:
+            cancel_timer_by_id(timers[0]["id"])
+            return "Timer gestoppt."
+        names = ", ".join(t.get("label") or "Timer" for t in timers)
+        return f"Welchen Timer soll ich stoppen? Es laufen: {names}."
 
     def _try_timer_command(self, captured: str) -> str | None:
         try:
@@ -3100,7 +3270,17 @@ class RobotCore:
             parts = [f"{t.get('label') or 'Timer'} ({self._format_duration(int(t.get('remaining_seconds') or 0))})" for t in timers]
             return f"{len(timers)} Timer laufen: " + ", ".join(parts) + "."
 
-        if self._TIMER_REMAINING_PATTERN.search(q):
+        remaining_m = self._TIMER_REMAINING_PATTERN.search(q)
+        if remaining_m and not re.search(r"timer|wecker|alarm", q):
+            # "Wie lange dauert ein Flug …?" ist keine Timer-Frage — nur wenn ein
+            # laufender Timer beim Namen genannt wird
+            from app.api.routers.timer import get_timer_status
+            running = [t for t in (get_timer_status().get("timers") or []) if not t.get("finished")]
+            if not any(len((t.get("label") or "").strip()) >= 3
+                       and re.search(r"\b" + re.escape((t.get("label") or "").strip().lower()), q)
+                       for t in running):
+                remaining_m = None
+        if remaining_m:
             from app.api.routers.timer import get_timer_status
             status = get_timer_status()
             timers = [t for t in (status.get("timers") or []) if not t.get("finished")]
@@ -3157,9 +3337,7 @@ class RobotCore:
             return f"Timer '{old_label}' wurde in '{new_label}' umbenannt."
 
         if self._TIMER_CANCEL_PATTERN.search(q):
-            from app.api.routers.timer import cancel_timer
-            cancel_timer()
-            return "Timer gestoppt."
+            return self._cancel_timers(captured)
 
         if self._TIMER_DISMISS_PATTERN.match(q):
             from app.api.routers.timer import get_timer_status, dismiss_timer
@@ -3170,23 +3348,10 @@ class RobotCore:
 
         if not self._TIMER_PATTERN.search(q):
             return None
-        m = self._DURATION_RE.search(q)
-        if not m:
+        seconds = self._parse_duration_seconds(q)
+        if seconds is None or seconds <= 0 or seconds > 86400:
             return None
-        raw = m.group(1).lower()
-        amount = float(self._WORD_NUMBERS.get(raw, raw.replace(",", ".")))
-        unit   = m.group(2).lower()
-        if unit.startswith("s"):
-            seconds = int(amount)
-            duration_label = f"{seconds} Sekunden"
-        elif unit.startswith("m") or unit == "min":
-            seconds = int(amount * 60)
-            duration_label = f"{int(amount)} Minuten" if amount == int(amount) else f"{amount} Minuten"
-        else:
-            seconds = int(amount * 3600)
-            duration_label = f"{int(amount)} Stunde{'n' if amount != 1 else ''}"
-        if seconds <= 0 or seconds > 86400:
-            return None
+        duration_label = self._format_duration(seconds)
         subject = self._extract_timer_label(captured)
         label = subject or duration_label
         from app.api.routers.timer import set_timer
@@ -3278,21 +3443,35 @@ class RobotCore:
                     return "remove", item
 
         # ── Hinzufügen ────────────────────────────────────────────────────────
+        _list = r"(?:auf\s+(?:die\s+|der\s+|den\s+|dem\s+)?(?:einkaufsliste|einkaufszettel)|zur?\s+(?:die?\s+)?(?:einkaufsliste|einkaufszettel))"
         for pat in [
-            # "füge ITEM zur Einkaufsliste hinzu"
-            r"\b(?:füge?|pack[e]?|schreib[e]?|notier[e]?|tue?)\s+(.+?)\s+(?:auf\s+(?:den?\s+)?einkaufszettel|zur?\s+(?:die?\s+)?einkaufsliste)\b",
+            # "füge/schreib ITEM zur/auf die Einkaufsliste (hinzu)"
+            r"\b(?:füge?|pack[e]?|schreib[e]?|notier[e]?|tue?)\s+(.+?)\s+" + _list + r"\b",
             # "setze/stelle ITEM auf die Einkaufsliste"
-            r"\b(?:setz[e]?|stell[e]?)\s+(.+?)\s+auf\s+(?:die\s+)?einkaufsliste\b",
+            r"\b(?:setz[e]?|stell[e]?)\s+(.+?)\s+" + _list + r"\b",
             # "füge zur Einkaufsliste ITEM hinzu"
             r"\b(?:füge?|pack[e]?)\s+(?:zur?\s+)?(?:die\s+)?einkaufsliste\s+(.+?)\s*(?:hinzu|dazu)?\s*$",
             # "ITEM auf die Einkaufsliste"
-            r"^(.+?)\s+(?:auf\s+(?:die\s+)?einkaufsliste|zur?\s+(?:die?\s+)?einkaufsliste)\b",
+            r"^(.+?)\s+" + _list + r"\b",
             # "Einkaufsliste: ITEM" oder trailing nach "Einkaufsliste"
             r"\beinkaufsliste[:\s]+(.+)",
         ]:
             m = re.search(pat, t, re.IGNORECASE)
             if m:
-                item = re.sub(r"\s+(?:hinzu|dazu|bitte|noch)\s*$", "", m.group(1), flags=re.IGNORECASE).strip()
+                item = m.group(1).strip()
+                # Führende Verben/Füllwörter ("Schreib bitte", "Kannst du") abschneiden
+                lead = (r"^(?:kannst\s+du|könntest\s+du|würdest\s+du|kann\s+man|bitte|mal|noch|doch|mir|uns|"
+                        r"schreib[e]?|pack[e]?|tue?|füge?|setz[e]?|stell[e]?|notier[e]?)\b[\s,]*")
+                prev = None
+                while prev != item:
+                    prev = item
+                    item = re.sub(lead, "", item, flags=re.IGNORECASE).strip()
+                item = re.sub(r"\s+(?:hinzu|dazu|bitte|noch)\s*$", "", item, flags=re.IGNORECASE).strip()
+                item = item.strip(" ,.!?")
+                # Pronomen/Fragen sind kein Artikel → Sprachmodell
+                if re.fullmatch(r"(?:es|das|dies|sie|ihn|etwas|was)", item, re.IGNORECASE) or \
+                        re.match(r"(?:was|wer|wie|welche[rsmn]?|wann|warum|wo|ob)\b", item, re.IGNORECASE):
+                    return None
                 if item and len(item) > 1:
                     return "add", item
 
@@ -3310,10 +3489,13 @@ class RobotCore:
             create_item(item)
             self._set_shopping_display_intent()
             return f'"{item}" wurde zur Einkaufsliste hinzugefügt.'
-        # remove: case-insensitive substring match
+        # remove: exakte Übereinstimmung bevorzugen ("Milch" löscht nicht "Hafermilch"),
+        # Teilstring nur wenn nichts exakt passt
         items = list_items() or []
-        item_lower = item.lower()
-        matches = [i for i in items if item_lower in i["text"].lower()]
+        item_key = item.casefold()
+        matches = [i for i in items if i["text"].strip().casefold() == item_key]
+        if not matches:
+            matches = [i for i in items if item_key in i["text"].casefold()]
         if not matches:
             return f'"{item}" habe ich nicht auf der Einkaufsliste gefunden.'
         for m in matches:

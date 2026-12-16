@@ -2,10 +2,30 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from copy import deepcopy
 from typing import Any
 from urllib import error, request
 
+
+
+def chunk_text_keep_spaces(text: str, max_chars: int = 80) -> list[str]:
+    """Teilt Text in Stücke <= max_chars an Wortgrenzen. Leerzeichen bleiben am
+    Stückende erhalten: "".join(Stücke) == text (Empfänger hängen direkt an)."""
+    text = str(text)
+    if len(text) <= max_chars:
+        return [text]
+    pieces: list[str] = []
+    current = ""
+    for token in re.findall(r"\s*\S+\s*|\s+", text):
+        if current and len(current) + len(token) > max_chars:
+            pieces.append(current)
+            current = token
+        else:
+            current += token
+    if current:
+        pieces.append(current)
+    return pieces or [text]
 
 class MockLLMClient:
     def generate(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -121,9 +141,9 @@ class ExternalLLMClient:
         if not self.api_url:
             raise RuntimeError("LLM_API_URL is not configured")
 
+        emitted_fragment = False
         try:
             body = self._build_request_body(payload, stream=True)
-            emitted_fragment = False
             pending: dict[int, dict[str, Any]] = {}
             response = self._open_request(body, timeout_seconds=timeout_seconds)
             usage: dict[str, Any] = {}
@@ -155,6 +175,10 @@ class ExternalLLMClient:
                 # Limit erreicht: derselbe Versuch ohne Streaming würde nur eine
                 # weitere Anfrage verbrauchen und ebenfalls abgelehnt.
                 raise RuntimeError(f"LLM stream request failed: {exc}") from exc
+            if emitted_fragment:
+                # Teile wurden schon ausgegeben (gesprochen) — nicht neu anfordern,
+                # sonst käme die ganze Antwort ein zweites Mal.
+                return
             try:
                 yield from self._stream_via_nonstream_fallback(payload, timeout_seconds)
             except Exception:
@@ -324,21 +348,7 @@ class ExternalLLMClient:
 
     @staticmethod
     def _chunk_text(text: str, max_chars: int = 80) -> list[str]:
-        if len(text) <= max_chars:
-            return [text]
-
-        pieces: list[str] = []
-        current = ""
-        for token in text.split(" "):
-            candidate = token if not current else f"{current} {token}"
-            if len(candidate) > max_chars and current:
-                pieces.append(current)
-                current = token
-            else:
-                current = candidate
-        if current:
-            pieces.append(current)
-        return pieces or [text]
+        return chunk_text_keep_spaces(text, max_chars)
 
     def _extract_reply(self, body: dict[str, Any]) -> str | None:
         if self.provider == "openai_compat":
