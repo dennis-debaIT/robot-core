@@ -180,6 +180,28 @@ class TtsService:
         y = int(m.group(1))
         return _two(y // 100) + 'hundert' + _two(y % 100)
 
+    # Betrag mit Cent: Komma immer, Punkt nur mit genau 2 Stellen ("2.089 €" wären 2089 €)
+    _MONEY = re.compile(
+        r"(?<![\d.,])(\d{1,6})(?:,(\d{2,3})|\.(\d{2}))(?![\d])\s*"
+        r"(?:€|EUR\b|Euro\b)"
+        r"(?P<litre>\s*(?:/|je|pro)\s*(?:l\b|L\b|Liter\b))?",
+    )
+
+    @classmethod
+    def _money_spoken(cls, text: str) -> str:
+        def repl(m: re.Match) -> str:
+            euros = int(m.group(1))
+            cents = int((m.group(2) or m.group(3))[:2])   # 3. Stelle (Zehntel-Cent) fällt weg
+            per_litre = bool(m.group("litre"))
+            if euros == 0 and cents:
+                out = f"{cents} Cent"
+            elif cents:
+                out = f"{euros} Euro {cents}"
+            else:
+                out = f"{euros} Euro"
+            return out + (" pro Liter" if per_litre else "")
+        return cls._MONEY.sub(repl, text)
+
     @classmethod
     def normalize_text(cls, text: str) -> str:
         """
@@ -233,6 +255,10 @@ class TtsService:
         text = re.sub(rf"{n}\s*MHz\b",   r"\1 Megahertz", text)
         text = re.sub(rf"{n}\s*kHz\b",   r"\1 Kilohertz", text)
         text = re.sub(rf"{n}\s*Hz\b",    r"\1 Hertz", text)
+
+        # Geldbeträge wie man sie sagt: "2,089 €" → "2 Euro 8" (die Zehntel-Cent
+        # beim Sprit sagt niemand), "12,50 €" → "12 Euro 50", "0,99 €" → "99 Cent"
+        text = cls._money_spoken(text)
 
         # Prozent / Währung
         text = re.sub(rf"{n}\s*%",       r"\1 Prozent", text)
