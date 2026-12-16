@@ -2015,6 +2015,7 @@
               </button>
               <span id="llm-usage-updated" style="font-size:0.72rem;color:var(--muted);"></span>
             </div>
+            <div id="llm-usage-daily" style="margin-top:12px;font-size:0.78rem;"></div>
           </section>
 
           <section class="module-card">
@@ -7241,7 +7242,33 @@
       }
     }
 
+    // Zählung je Tag: Anfragen, Größe, meiste Tokens in einer Minute, Limit-Treffer
+    function _renderLlmDaily(daily, limTok) {
+      const el = document.getElementById('llm-usage-daily');
+      if (!el) return;
+      const days = Object.keys(daily || {}).sort().reverse().slice(0, 7);
+      if (!days.length) { el.innerHTML = ''; return; }
+      const sum = (d, f) => ['gespraech', 'sonstiges'].reduce((a, k) => a + ((d[k] || {})[f] || 0), 0);
+      const rows = days.map(day => {
+        const d = daily[day] || {}, g = d.gespraech || {};
+        const req = sum(d, 'requests'), hit = sum(d, 'rate_limited');
+        const avg = g.requests ? Math.round(g.prompt_tokens / g.requests) : null;
+        const peak = d.peak_minute_tokens || 0;
+        const warn = limTok && peak > limTok * 0.8 ? ' style="color:#ffab00;font-weight:700;"' : '';
+        return `<tr><td>${escapeHtml(new Date(day).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }))}</td>
+          <td style="text-align:right;">${req} (${g.requests || 0})</td>
+          <td style="text-align:right;">${avg != null ? avg.toLocaleString('de-DE') : '–'}</td>
+          <td style="text-align:right;"${warn}>${peak.toLocaleString('de-DE')}</td>
+          <td style="text-align:right;${hit ? 'color:#ff3d3d;font-weight:700;' : ''}">${hit}</td></tr>`;
+      }).join('');
+      el.innerHTML = `<table style="width:100%;border-collapse:collapse;">
+        <thead><tr style="color:var(--muted);text-align:left;"><th>Tag</th><th style="text-align:right;">Anfragen (Gespräch)</th>
+        <th style="text-align:right;">Ø Tokens/Gespräch</th><th style="text-align:right;">max. Tokens/Min</th>
+        <th style="text-align:right;">Limit erreicht</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }
+
     function _renderLlmUsage(d) {
+      _renderLlmDaily(d.daily, d.limit_tokens);
       const remReq  = d.remaining_requests;
       const limReq  = d.limit_requests;
       const remTok  = d.remaining_tokens;
