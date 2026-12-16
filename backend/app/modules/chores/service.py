@@ -348,27 +348,39 @@ class ChoreService:
 
         with get_connection() as conn:
             rows = conn.execute("""
-                SELECT p.id AS person_id, p.name AS person_name,
-                       CAST(strftime('%Y', c.completed_at) AS INTEGER) * 100 +
-                       CAST(strftime('%W', c.completed_at) AS INTEGER) AS week_num,
-                       SUM(COALESCE(t.points, 1)) AS total_points,
-                       COUNT(*) AS total_completions
+                SELECT p.id AS person_id, p.name AS person_name, c.completed_at AS completed_at,
+                       COALESCE(t.points, 1) AS points
                 FROM chore_completions c
                 JOIN persons p ON p.id = c.person_id
                 JOIN chore_tasks t ON t.id = c.task_id
                 WHERE c.completed_at < ?
-                GROUP BY week_num, p.id, p.name
-                ORDER BY week_num ASC, total_points DESC, p.name ASC
             """, (current_week_start_utc,)).fetchall()
 
-        weeks_data: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        # ISO-Kalenderwoche in lokaler Zeit (SQLite-%W rechnet in UTC und
+        # zerreißt die Woche über den Jahreswechsel)
+        agg: dict[int, dict[int, dict[str, Any]]] = defaultdict(dict)
         for r in rows:
-            weeks_data[r["week_num"]].append({
+            try:
+                ts = datetime.fromisoformat(r["completed_at"])
+            except (TypeError, ValueError):
+                continue
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            iso_year, iso_week, _ = ts.astimezone(tz).isocalendar()
+            week_num = iso_year * 100 + iso_week
+            entry = agg[week_num].setdefault(r["person_id"], {
                 "person_id": r["person_id"],
                 "name": r["person_name"],
-                "total_points": r["total_points"],
-                "total_completions": r["total_completions"],
+                "total_points": 0,
+                "total_completions": 0,
             })
+            entry["total_points"] += r["points"]
+            entry["total_completions"] += 1
+
+        weeks_data: dict[int, list[dict[str, Any]]] = {
+            wk: sorted(persons.values(), key=lambda p: (-p["total_points"], p["name"]))
+            for wk, persons in agg.items()
+        }
 
         winner_counts: dict[int, dict[str, Any]] = {}
         weeks: list[dict[str, Any]] = []

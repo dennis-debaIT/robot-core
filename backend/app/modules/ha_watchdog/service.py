@@ -129,6 +129,16 @@ def _silent_robots(states: list[dict[str, Any]], now: datetime, known: set[str])
     return out
 
 
+def prune_done(done: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """Einträge älter als COOLDOWN_S wirken nicht mehr → entfernen (State wächst sonst ewig)."""
+    out = {}
+    for key, entry in (done or {}).items():
+        at = _ts((entry or {}).get("at")) if isinstance(entry, dict) else None
+        if at and (now - at).total_seconds() < COOLDOWN_S:
+            out[key] = entry
+    return out
+
+
 class WatchdogService:
     def __init__(self, provider: Any = None, ha: Any = None) -> None:
         if provider is None:
@@ -157,7 +167,7 @@ class WatchdogService:
         with get_connection() as conn:
             state = read_state(conn, STATE_KEY, {}) or {}
         problems, bad_since = find_problems(entries, states, state.get("bad_since") or {}, now)
-        done = state.get("done") or {}
+        done = prune_done(state.get("done") or {}, now)
         actions = []
         for p in problems:
             last = done.get(p["key"]) or {}

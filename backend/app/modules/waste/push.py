@@ -31,11 +31,16 @@ def _hm(value: str, default: str) -> str:
 
 
 def reminder_step(now: datetime, state: dict[str, Any], bins_tomorrow: list[str],
-                  first_time: str, second_time: str) -> tuple[str | None, dict[str, Any]]:
-    """Was ist jetzt zu tun? → ("first" | "second" | None, neuer Stand)."""
+                  first_time: str, second_time: str,
+                  calendar_ok: bool = False) -> tuple[str | None, dict[str, Any]]:
+    """Was ist jetzt zu tun? → ("first" | "second" | None, neuer Stand).
+    calendar_ok: Kalender lieferte Termine (also kein HA-Fehler) — dann wird
+    "morgen keine Abholung" für den Abend gemerkt."""
     today = now.date().isoformat()
     if state.get("date") != today:
         state = {"date": today}
+    if not bins_tomorrow and calendar_ok and not state.get("none"):
+        state = {**state, "none": now.strftime("%H:%M")}
     if not bins_tomorrow or state.get("done"):
         return None, state
     hm = now.strftime("%H:%M")
@@ -77,11 +82,25 @@ def mark_done(now: datetime | None = None) -> dict[str, Any] | None:
     return state
 
 
-def bins_tomorrow(cfg: dict[str, Any], today: date | None = None) -> list[str]:
+def nothing_left_today(state: dict[str, Any], today: str, second_time: str) -> bool:
+    """Heute nichts mehr zu tun → HA nicht erneut abfragen."""
+    if state.get("date") != today:
+        return False
+    return bool(state.get("done") or state.get("second") or state.get("none")
+                or (state.get("first") and not second_time))
+
+
+def _bins_status(cfg: dict[str, Any], today: date | None = None) -> tuple[list[str], bool]:
+    """(Tonnen morgen, Kalender lieferte überhaupt Termine)."""
     from .service import WasteService
     tomorrow = ((today or date.today()) + timedelta(days=1)).isoformat()
     data = WasteService().get_display_data(cfg)
-    return [b["label"] for b in data.get("bins", []) if b.get("date") == tomorrow]
+    bins = data.get("bins", [])
+    return [b["label"] for b in bins if b.get("date") == tomorrow], bool(bins)
+
+
+def bins_tomorrow(cfg: dict[str, Any], today: date | None = None) -> list[str]:
+    return _bins_status(cfg, today)[0]
 
 
 async def waste_push_loop() -> None:
@@ -111,11 +130,10 @@ async def waste_push_loop() -> None:
                 return
             with get_connection() as conn:
                 state = dict(read_state(conn, STATE_KEY, {}) or {})
-            if state.get("date") == now.date().isoformat() and (state.get("done") or state.get("second")
-                                                                or (state.get("first") and not second)):
+            if nothing_left_today(state, now.date().isoformat(), second):
                 return      # heute nichts mehr zu tun — HA nicht abfragen
-            bins = bins_tomorrow(cfg, now.date())
-            kind, state = reminder_step(now, state, bins, first, second)
+            bins, calendar_ok = _bins_status(cfg, now.date())
+            kind, state = reminder_step(now, state, bins, first, second, calendar_ok)
             with get_connection() as conn:
                 write_state(conn, STATE_KEY, state)
             if not kind:

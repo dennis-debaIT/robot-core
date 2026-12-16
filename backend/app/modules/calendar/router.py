@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -30,8 +30,11 @@ def create_calendar_event(payload: dict[str, Any]) -> dict[str, Any]:
 
     try:
         start_dt = datetime.fromisoformat(start_iso)
+        # HA nimmt lokale Wandzeit: ohne Zone = lokal, mit Zone → lokal umrechnen
+        from app.services.situation_service import local_tz
         if start_dt.tzinfo is None:
-            start_dt = start_dt.replace(tzinfo=timezone.utc)
+            start_dt = start_dt.replace(tzinfo=local_tz())
+        start_dt = start_dt.astimezone(local_tz())
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=f"Ungültiges Datum: {start_iso}") from exc
 

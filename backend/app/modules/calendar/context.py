@@ -3,8 +3,17 @@ from __future__ import annotations
 
 from typing import Any
 
-MAX_DAYS = 7
+MAX_DAYS = 7      # höchstens so viele Tage mit Terminen aufzählen
 MAX_CHARS = 520   # unter situation_service.MAX_LINE: nie mitten im Termin abschneiden
+
+
+def _window_days(config: dict[str, Any]) -> int:
+    """Abfragefenster wie in router.get_calendar (days_count, 1–30)."""
+    try:
+        n = int((config.get("calendar") or {}).get("days_count") or 7)
+    except (TypeError, ValueError):
+        n = 7
+    return max(1, min(30, n))
 
 
 def situation_line(config: dict[str, Any]) -> str | None:
@@ -17,6 +26,9 @@ def situation_line(config: dict[str, Any]) -> str | None:
     days = data.get("days") if isinstance(data, dict) else None
     if not isinstance(days, list):
         return None
+    # days enthält nur Tage MIT Terminen → Spanne aus der Konfiguration
+    span = _window_days(config)
+    truncated = len(days) > MAX_DAYS
     days = days[:MAX_DAYS]
     out: list[str] = []
     used = 0
@@ -47,10 +59,9 @@ def situation_line(config: dict[str, Any]) -> str | None:
             out.append(f"{head}: " + ", ".join(items))
         if more:
             break
-    span = len(days)
     if not out:
-        return f"Termine: keine in den nächsten {span} Tagen." if span else None
-    tail = " (weitere Termine nicht aufgeführt)" if more else ""
+        return f"Termine: keine in den nächsten {span} Tagen."
+    tail = " (weitere Termine nicht aufgeführt)" if more or truncated else ""
     return f"Termine der nächsten {span} Tage{tail}: " + "; ".join(out) + "."
 
 
@@ -68,8 +79,10 @@ def highlight(config: dict[str, Any]) -> str | None:
     days = data.get("days") if isinstance(data, dict) else None
     if not isinstance(days, list) or not days:
         return None
-    today = days[0]
-    if str(today.get("label") or "").strip().lower() != "heute":
+    # days[0] kann ein früher begonnener Mehrtagestermin sein → "Heute" suchen
+    today = next((d for d in days if isinstance(d, dict)
+                  and str(d.get("label") or "").strip().lower() == "heute"), None)
+    if today is None:
         return None
     now = now_local()
     now_min = now.hour * 60 + now.minute

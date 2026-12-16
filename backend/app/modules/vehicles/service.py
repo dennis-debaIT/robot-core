@@ -7,6 +7,7 @@ from app.database.db import get_connection
 from app.services.homeassistant_service import HomeAssistantService
 
 
+_DE_WEEKDAYS_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 _DE_MONTHS_SHORT = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun",
                     "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
 
@@ -180,7 +181,9 @@ class VehicleService:
             day_keys = [(start + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(days_count)]
         else:
             start    = (now - timedelta(days=6)).replace(hour=0, minute=0, second=0, microsecond=0)
-            labels   = [(now - timedelta(days=6 - i)).strftime("%a %d.%m") for i in range(7)]
+            # deutsche Kurz-Wochentage statt locale-abhängigem %a (im Container englisch)
+            labels   = [f"{_DE_WEEKDAYS_SHORT[d.weekday()]} {d:%d.%m}"
+                        for d in (now - timedelta(days=6 - i) for i in range(7))]
             day_keys = [(now - timedelta(days=6 - i)).strftime("%Y-%m-%d") for i in range(7)]
 
         start_utc = start.astimezone(timezone.utc)

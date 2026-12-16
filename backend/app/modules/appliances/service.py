@@ -147,7 +147,19 @@ def step(dev: dict[str, Any], st: dict[str, Any], watts: float | None, status: s
             st.update(phase="running", since=iso, low_since=None)
     elif phase in ("running", "ending"):
         if watts >= dev["stop_watts"] and watts > 0.5:
-            st.update(phase="running", low_since=None)
+            low_raw = st.get("low_since") if phase == "ending" else None
+            low_since = datetime.fromisoformat(low_raw) if low_raw else None
+            if low_since and (now - low_since).total_seconds() >= dev["stop_minutes"] * 60:
+                # Pause war lang genug (Prüflauf verpasst) → alter Lauf ist fertig, neuer beginnt
+                run = (low_since - datetime.fromisoformat(st["since"])).total_seconds()
+                if run >= dev["min_run_minutes"] * 60 and finished is None:
+                    finished = run
+                if watts >= dev["start_watts"]:
+                    st.update(phase="running", since=iso, low_since=None)
+                else:
+                    st.update(phase="idle", since=None, low_since=None)
+            else:
+                st.update(phase="running", low_since=None)
         else:
             if phase == "running":
                 st.update(phase="ending", low_since=iso)

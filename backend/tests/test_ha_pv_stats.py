@@ -290,4 +290,9 @@ def test_history_endpoint_year_power_sensor_uses_monthly_stats(temp_db, monkeypa
         data = resp.json()
         assert data["view"] == "year"
         assert data["labels"] == ["Jan"]
-        assert data["values"] == [round(100.0 * 31 * 24 / 1000, 1)]
+        if now_loc.month == 1:
+            # laufender Monat zählt nur bis jetzt
+            hours = mod._month_hours(now_loc, datetime.now(mod._LOCAL_TZ))
+            assert abs(data["values"][0] - 100.0 * hours / 1000) < 0.2
+        else:
+            assert data["values"] == [round(100.0 * 31 * 24 / 1000, 1)]

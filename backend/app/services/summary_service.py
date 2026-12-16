@@ -167,13 +167,14 @@ def _module_reminders(now: datetime, tz: Any) -> str | None:
 
 def _module_weather(int_cfg: dict) -> str | None:
     try:
-        from app.search.providers.weather import WeatherProvider
-        wp = WeatherProvider()
-        data = wp.get_display_data()
-        if not data:
-            return None
-        temp = data.get("temperature")
-        desc = data.get("description") or data.get("condition") or ""
+        # Eingestellten Anbieter nutzen (Open-Meteo/yr.no/OWM); Werte liegen unter "current"
+        from app.modules.weather.router import get_weather_display
+        data = get_weather_display()
+        if not isinstance(data, dict) or data.get("error") or data.get("enabled") is False or data.get("stale"):
+            return None   # alter Stand wäre kein "aktuelles" Wetter
+        cur = data.get("current") or {}
+        temp = cur.get("temperature")
+        desc = cur.get("description") or ""
         if temp is not None:
             return f"Das Wetter: {desc}, {round(temp)} Grad."
         return f"Das Wetter: {desc}." if desc else None

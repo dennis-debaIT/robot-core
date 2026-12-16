@@ -562,19 +562,27 @@ class InsightService:
         if not entity_id:
             return None
         state = self.ha.get_state(entity_id)
-        if not state:
-            return None
-
-        attrs = state.get("attributes") or {}
-        try:
-            level = int(state.get("state"))
-        except (TypeError, ValueError):
+        attrs = (state or {}).get("attributes") or {}
+        level: int | None = None
+        if state:
             try:
-                level = int(attrs.get("warning_1_level"))
+                level = int(state.get("state"))
             except (TypeError, ValueError):
-                return None
+                try:
+                    level = int(attrs.get("warning_1_level"))
+                except (TypeError, ValueError):
+                    level = None
 
+        if level is None:
+            # HA kurz weg/Sensor unlesbar: nichts zurücksetzen, sonst käme
+            # eine noch laufende Warnung nach jedem Aussetzer erneut
+            return None
         if level < 3:
+            # Warnung vorbei → Signatur zurücksetzen, damit eine erneute
+            # gleiche Warnung (Wochen später) wieder gemeldet wird
+            with get_connection() as conn:
+                if read_state(conn, "insight_severe_weather_last_signature", None) is not None:
+                    write_state(conn, "insight_severe_weather_last_signature", None)
             return None
 
         headline = str(attrs.get("warning_1_headline") or "Unwetterwarnung").strip()

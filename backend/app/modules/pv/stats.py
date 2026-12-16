@@ -84,12 +84,32 @@ def _calc_savings(
     return result
 
 
+def _watts_scale(ha: "HomeAssistantProvider", entity_id: str) -> float:
+    """Faktor auf Watt: kW-Sensoren ×1000, sonst 1.0 (wie im Strom-Modul)."""
+    try:
+        state = ha.get_state(entity_id)
+        unit = ((state or {}).get("attributes") or {}).get("unit_of_measurement", "")
+        return 1000.0 if str(unit).strip().lower() == "kw" else 1.0
+    except Exception:
+        return 1.0
+
+
 def _safe_float(v: Any) -> float | None:
     try:
         f = float(v)
         return None if f != f else f  # NaN → None
     except (TypeError, ValueError):
         return None
+
+
+def _month_hours(month_start: datetime, now_loc: datetime) -> float:
+    """Stunden des Monats, die schon vergangen sind (laufender Monat nur bis
+    jetzt — der HA-Mittelwert umfasst nur diese Stunden). DST-genau."""
+    start = datetime(month_start.year, month_start.month, 1, tzinfo=_LOCAL_TZ)
+    days = calendar.monthrange(start.year, start.month)[1]
+    end = (start + timedelta(days=days)).replace(day=1)
+    end = min(end, now_loc.astimezone(_LOCAL_TZ))
+    return max(0.0, (end.astimezone(timezone.utc) - start.astimezone(timezone.utc)).total_seconds() / 3600)
 
 
 def _to_local(raw: str) -> datetime | None:
@@ -169,6 +189,7 @@ def _integrate_power_to_daily_kwh_from_history(
     ist die Genauigkeit ausreichend.
     """
     states = ha.get_history(power_id, start_utc, end_utc, chunk_hours=24)
+    scale = _watts_scale(ha, power_id)
 
     # Zeitstempel → epoch für präzise Δt-Berechnung
     by_date: dict[str, list[tuple[float, float]]] = defaultdict(list)
@@ -176,6 +197,7 @@ def _integrate_power_to_daily_kwh_from_history(
         v = _safe_float(s.get("state"))
         if v is None or v < 0:
             continue
+        v *= scale
         ts_str = s.get("last_changed") or s.get("last_updated") or ""
         if not ts_str:
             continue
@@ -219,12 +241,14 @@ async def _integrate_power_to_daily_kwh_from_stats(
     rows = stats.get(power_id) or []
     if not rows:
         return {}
+    scale = _watts_scale(ha, power_id)
 
     result: dict[str, float] = {}
     for r in rows:
         mean_w = _safe_float(r.get("mean"))
         if mean_w is None or mean_w < 0:
             continue
+        mean_w *= scale
         dt_loc = _stat_to_local(r.get("start"))
         if not dt_loc:
             continue
@@ -273,14 +297,17 @@ def _integrate_signed_power_to_daily_kwh_from_history(
 ) -> tuple[dict[str, float], dict[str, float]]:
     """Integriert vorzeichenbehafteten Leistungssensor (W) → (import_daily, export_daily) in kWh.
 
-    Positiv = Netzbezug (Strom kaufen), Negativ = Einspeisung (Strom verkaufen).
+    Positiv = Einspeisung (Strom verkaufen), Negativ = Netzbezug (Strom kaufen)
+    — wie pv_service, Strom-Modul und Huawei-Netzzähler.
     """
     states = ha.get_history(power_id, start_utc, end_utc, chunk_hours=24)
+    scale = _watts_scale(ha, power_id)
     by_date: dict[str, list[tuple[float, float]]] = defaultdict(list)
     for s in states:
         v = _safe_float(s.get("state"))
         if v is None:
             continue
+        v *= scale
         ts_str = s.get("last_changed") or s.get("last_updated") or ""
         if not ts_str:
             continue
@@ -305,9 +332,9 @@ def _integrate_signed_power_to_daily_kwh_from_history(
                 w = readings[i][1]
                 kwh = abs(w) * dt_secs / 3_600_000
                 if w >= 0:
-                    imp += kwh
-                else:
                     exp += kwh
+                else:
+                    imp += kwh
         import_daily[date_key] = round(imp, 2)
         export_daily[date_key] = round(exp, 2)
     return import_daily, export_daily
@@ -321,13 +348,14 @@ async def _integrate_signed_power_to_daily_kwh_from_stats(
 ) -> tuple[dict[str, float], dict[str, float]]:
     """Wie _integrate_signed_power_to_daily_kwh_from_history, aber aus HA-Statistik.
 
-    Nutzt stündliche Mittelwerte; positive → Import, negative → Export.
+    Nutzt stündliche Mittelwerte; positive → Export, negative → Import.
     Liefert ({}, {}) wenn keine Statistik verfügbar.
     """
     stats = await ha.get_pv_statistics([power_id], start_utc, end_utc, "hour", ["mean"])
     rows = stats.get(power_id) or []
     if not rows:
         return {}, {}
+    scale = _watts_scale(ha, power_id)
 
     import_daily: dict[str, float] = {}
     export_daily: dict[str, float] = {}
@@ -339,11 +367,11 @@ async def _integrate_signed_power_to_daily_kwh_from_stats(
         if not dt_loc:
             continue
         date_key = dt_loc.strftime("%Y-%m-%d")
-        kwh = abs(mean_w) / 1000.0  # mean W über 1h → kWh
+        kwh = abs(mean_w) * scale / 1000.0  # mean W über 1h → kWh
         if mean_w >= 0:
-            import_daily[date_key] = round(import_daily.get(date_key, 0.0) + kwh, 2)
-        else:
             export_daily[date_key] = round(export_daily.get(date_key, 0.0) + kwh, 2)
+        else:
+            import_daily[date_key] = round(import_daily.get(date_key, 0.0) + kwh, 2)
     return import_daily, export_daily
 
 
@@ -574,13 +602,14 @@ async def get_pv_history(view: str = Query("today")) -> dict[str, Any]:
             stats = await ha.get_pv_statistics([power_id], sy_utc, now_utc, "month", ["mean"])
             rows  = stats.get(power_id) or []
             if rows and any(r.get("mean") is not None for r in rows):
+                scale = _watts_scale(ha, power_id)
                 labels, values = [], []
                 for r in rows:
                     dt = _stat_to_local(r.get("start"))
                     if dt:
                         mean_w = _safe_float(r.get("mean"))
-                        hours = calendar.monthrange(dt.year, dt.month)[1] * 24
-                        kwh = round(mean_w * hours / 1000, 1) if mean_w is not None else None
+                        hours = _month_hours(dt, now_loc)
+                        kwh = round(mean_w * scale * hours / 1000, 1) if mean_w is not None else None
                         labels.append(_DE_MONTHS_SHORT[dt.month - 1])
                         values.append(kwh)
             else:
