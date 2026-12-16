@@ -33,6 +33,7 @@ MODULE = ModuleSpec(
         "push_notifications": {
             "enabled": True,
             "notify_time": "18:00",
+            "second_time": "20:30",     # zweite Erinnerung, falls noch keiner "Müll ist draußen" gesagt hat ("" = aus)
         },
     },
     normalize_config=normalize_config,
