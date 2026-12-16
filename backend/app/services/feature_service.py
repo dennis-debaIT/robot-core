@@ -120,5 +120,7 @@ class FeatureService:
         required = FEATURES.get(feature_id)
         if required is None:
             return True  # nicht gelistet = community = immer frei
-        edition, _ = self._effective_edition()
+        # Nur die Lizenz zählt — der Admin-Preview gilt bloß für die Anzeige
+        # (enabled_features), sonst schaltet er Paid-Funktionen frei.
+        edition = self.get_edition()
         return _TIER_RANK[edition] >= _TIER_RANK[required]

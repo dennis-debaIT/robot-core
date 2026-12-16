@@ -74,26 +74,25 @@ class NoteService:
 
     def delete(self, note_id: int) -> bool:
         with get_connection() as conn:
+            row = conn.execute("SELECT sync_server_id FROM person_notes WHERE id=?", (note_id,)).fetchone()
             rc = conn.execute("DELETE FROM person_notes WHERE id=?", (note_id,)).rowcount
+            if rc and row and row["sync_server_id"]:
+                # Löschung beim nächsten Sync dem Server melden (push_note_deletions)
+                from app.database.db import read_state, write_state
+                from app.services.sync_service import NOTES_DELETE_QUEUE_KEY
+                queue = read_state(conn, NOTES_DELETE_QUEUE_KEY, []) or []
+                if row["sync_server_id"] not in queue:
+                    write_state(conn, NOTES_DELETE_QUEUE_KEY, [*queue, row["sync_server_id"]])
         return rc > 0
 
     def search(self, query: str, person_id: int | None = None) -> list[dict[str, Any]]:
-        """Sucht in Titel und Inhalt (case-insensitiv)."""
-        q = f"%{query.lower()}%"
-        with get_connection() as conn:
-            if person_id is not None:
-                rows = conn.execute(
-                    """SELECT * FROM person_notes
-                    WHERE (person_id = ? OR person_id IS NULL)
-                      AND (lower(title) LIKE ? OR lower(content) LIKE ?)
-                    ORDER BY updated_at DESC""",
-                    (person_id, q, q),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    """SELECT * FROM person_notes
-                    WHERE lower(title) LIKE ? OR lower(content) LIKE ?
-                    ORDER BY updated_at DESC""",
-                    (q, q),
-                ).fetchall()
-        return [dict(r) for r in rows]
+        """Sucht in Titel und Inhalt (case-insensitiv, auch Umlaute).
+
+        SQLite lower()/LIKE kennen nur ASCII ("Größe" ≠ "größe") — darum wird in
+        Python mit casefold verglichen."""
+        needle = query.casefold().strip()
+        notes = self.list_notes(person_id=person_id)
+        return [
+            n for n in notes
+            if needle in (n.get("title") or "").casefold() or needle in (n.get("content") or "").casefold()
+        ]

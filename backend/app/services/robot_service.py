@@ -226,7 +226,10 @@ class RobotService:
                 continue
             self._store_error_entry(entity_id, sensor_entity_id, state, when, "ha_history")
 
-        logbook_raw = self.ha.get_history(f"/logbook/{since}") or []
+        # Logbook serverseitig auf den Fehlersensor filtern (sonst lädt HA
+        # das komplette Logbuch der letzten Tage)
+        entity_q = urllib.parse.quote(sensor_entity_id, safe="")
+        logbook_raw = self.ha.get_history(f"/logbook/{since}?entity={entity_q}") or []
         if isinstance(logbook_raw, list):
             for item in logbook_raw:
                 if (item.get("entity_id") or "") != sensor_entity_id:
