@@ -397,3 +397,30 @@ def test_full_run_uses_whole_house_duration_even_with_planned_rooms():
     assert not r["overdue"]
     late = E.estimate(prof, job, ["Flur"], "Flur", at(200))
     assert late["overdue"] and late["almost_done"]
+
+
+@pytest.mark.parametrize("task,state,running", [
+    ("completed", "charging", False),     # Auftrag abgeschlossen
+    ("cleaning", "drying", False),        # Pads trocknen = Ende (16.12.: Anzeige "Zwischenstopp")
+    ("cleaning", "washing", True),        # Mopps waschen mitten im Auftrag
+])
+def test_robot_end_signal_ends_job_without_waiting(temp_db, task, state, running):
+    """Krümel 16.12.: um 10:04 fertig, die Anzeige zeigte bis 10:10 noch "Zwischenstopp"."""
+    status = [(at(0), "cleaning"), (at(40), "returning"), (at(41), "charging")]
+    rooms = [(at(0), "Küche")]
+
+    class HA:
+        def get_state(self, entity_id):
+            if entity_id.endswith("_task_status"):
+                return {"state": task}
+            if entity_id.endswith("_state"):
+                return {"state": state}
+            return {"attributes": {}}
+
+    svc = E.EtaService(provider=object(), ha=HA())
+    svc.profile = lambda entity_id: {"slug": "krumel_knecht", "rooms": {"Küche||": {"median_s": 2400, "samples": 3}},
+                                     "jobs_by_rooms": {}, "overhead_s": 60, "full_s": {}}
+    svc._history = lambda slug, start, end, chunk_hours: (status, rooms, [])
+    svc._planned_rooms = lambda entity_id: ["Küche"]
+    res = svc._eta("vacuum.krumel_knecht", at(44))           # 3 Min nach der Ankunft
+    assert (res.get("reason") != "not_running") is running

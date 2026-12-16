@@ -44,6 +44,17 @@ BLIP_S = 120                   # kurzes "unavailable" (Integration neu geladen) 
 Timeline = list[tuple[datetime, str]]   # (Zeitpunkt, Zustand), aufsteigend
 
 
+def finished_signal(task_status: str, state: str) -> bool:
+    """Meldet der Roboter selbst, dass der Auftrag vorbei ist?
+
+    Nach der letzten Arbeit wartet ``split_jobs`` ``RESUME_GAP_S``, ob er
+    weiterputzt. Dreame meldet das Ende aber direkt: Auftrag "completed" oder
+    Pads trocknen ("drying"). In 10 Tagen Historie (Krümel 92/36, Carsten
+    61/15) kam danach nie Arbeit ohne neuen Auftrag.
+    """
+    return (task_status or "").lower() == "completed" or (state or "").lower() == "drying"
+
+
 def _at(timeline: Timeline, t: datetime) -> str:
     """Zustand der Zeitleiste zum Zeitpunkt t (letzter Wert <= t)."""
     value = ""
@@ -637,6 +648,11 @@ class EtaService:
             live = str(((self.ha.get_state(entity_id) or {}).get("attributes") or {}).get("cleaning_mode") or "")
             if live.lower() not in _INVALID:
                 job["mode"] = "_".join(live.lower().split())
+        if job and job["running"] and _at(status, now).lower() not in WORKING:
+            task = (self.ha.get_state(f"sensor.{slug}_task_status") or {}).get("state", "")
+            state = (self.ha.get_state(f"sensor.{slug}_state") or {}).get("state", "")
+            if finished_signal(str(task), str(state)):
+                job["running"] = False
         if not job or not job["running"]:
             return {"available": False, "reason": "not_running"}
         if not prof:
