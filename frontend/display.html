@@ -511,6 +511,8 @@
     if (previous && previous !== current) {
       clearRuntimeCaches();
       scheduleHomeRefreshAfterConfigChange();
+      // Wake-Word/Gesichtserkennung-Einstellungen neu laden (sonst nur beim Start)
+      _loadAttentionConfig();
     }
     localStorage.setItem('display_config_version', current);
   }
@@ -1409,12 +1411,12 @@
           </div>`;
       day.events.forEach(ev => {
         const loc = ev.location
-          ? `<div class="cal-sub">${ev.location}</div>` : '';
+          ? `<div class="cal-sub">${escapeHTML(ev.location)}</div>` : '';
         html += `
           <div class="cal-item" style="margin-bottom:4px;">
             <div class="cal-time">${ev.time}</div>
             <div class="cal-body">
-              <div class="cal-title">${ev.title}</div>
+              <div class="cal-title">${escapeHTML(ev.title)}</div>
               ${loc}
             </div>
           </div>`;
@@ -1627,9 +1629,20 @@
   let _timerBeepDoneIds   = new Set();
   let _timerFinishedAtMap = new Map();
 
+  // Gemeinsamen _audioCtx nutzen; nur ohne ihn einen eigenen Kontext anlegen und danach schließen
+  // (Android-WebView erlaubt nur wenige AudioContexts → sonst nach Tagen stumm)
+  function _getSharedAudioCtx() {
+    if (_audioCtx) {
+      if (_audioCtx.state === 'suspended') _audioCtx.resume().catch(() => {});
+      return { ctx: _audioCtx, own: false };
+    }
+    return { ctx: new (window.AudioContext || window.webkitAudioContext)(), own: true };
+  }
+
   function _playTimerBeep() {
     try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const { ctx, own } = _getSharedAudioCtx();
+      if (own) setTimeout(() => ctx.close().catch(() => {}), 1500);
       [0, 0.32, 0.64, 0.96].forEach((t, i) => {
         const osc  = ctx.createOscillator();
         const gain = ctx.createGain();
@@ -1655,12 +1668,18 @@
       });
       if (!r.ok) return;
       const buf = await r.arrayBuffer();
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const audioBuf = await ctx.decodeAudioData(buf);
-      const source = ctx.createBufferSource();
-      source.buffer = audioBuf;
-      source.connect(ctx.destination);
-      source.start(0);
+      const { ctx, own } = _getSharedAudioCtx();
+      try {
+        const audioBuf = await ctx.decodeAudioData(buf);
+        const source = ctx.createBufferSource();
+        source.buffer = audioBuf;
+        source.connect(ctx.destination);
+        if (own) source.onended = () => ctx.close().catch(() => {});
+        source.start(0);
+      } catch (e) {
+        if (own) ctx.close().catch(() => {});
+        throw e;
+      }
     } catch {}
   }
 
@@ -1708,6 +1727,11 @@
         return;
       }
       _startTimerPolling();
+      // Quittierte/verschwundene fertige Timer (z.B. auf anderem Gerät) vergessen
+      const finIds = new Set(d.timers.filter(t => t.finished).map(t => t.id));
+      for (const id of [..._timerFinishedAtMap.keys()]) if (!finIds.has(id)) _timerFinishedAtMap.delete(id);
+      for (const id of [..._timerBeepDoneIds]) if (!finIds.has(id)) _timerBeepDoneIds.delete(id);
+      if (!finIds.size) _stopTimerBeepLoop();
       for (const t of d.timers) {
         if (t.finished && !_timerBeepDoneIds.has(t.id)) {
           _timerBeepDoneIds.add(t.id);
@@ -1738,7 +1762,8 @@
     const circ    = 2 * Math.PI * 54;
     const overdue = fin ? Math.round((Date.now() - (_timerFinishedAtMap.get(t.id) || Date.now())) / 1000) : 0;
     const color   = fin ? '#ff3d3d' : '#00c8ff';
-    const label   = t.label || '';
+    const label   = escapeHTML(t.label || '');
+    const tid     = escapeAttr(t.id);
     return `
       <div style="display:flex;flex-direction:column;align-items:center;gap:8px;
         background:rgba(0,0,0,0.4);border:1px solid rgba(255,255,255,0.12);
@@ -1758,12 +1783,12 @@
         </svg>
         ${fin ? `
           <div style="font-size:0.78rem;font-weight:700;color:#ff3d3d;">+${_fmt(overdue)} überfällig</div>
-          <button onclick="_dismissTimer(${t.id})"
+          <button data-timer-act="dismiss" data-timer-id="${tid}"
             style="padding:9px 28px;border-radius:10px;background:rgba(255,61,61,0.15);
                    border:1px solid #ff3d3d;color:#ff3d3d;font-weight:800;cursor:pointer;font-size:0.88rem;">
             OK
           </button>` : `
-          <button onclick="_cancelTimer(${t.id})"
+          <button data-timer-act="cancel" data-timer-id="${tid}"
             style="padding:7px 20px;border-radius:10px;background:rgba(0,200,255,0.06);
                    border:1px solid rgba(0,200,255,0.25);color:rgba(0,200,255,0.7);
                    font-weight:700;cursor:pointer;font-size:0.78rem;">
@@ -1778,6 +1803,15 @@
       el = document.createElement('div');
       el.id = 'timer-overlay';
       el.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:55;background:rgba(5,6,17,0.75);pointer-events:all;';
+      // Delegation am bleibenden Container: innerHTML wird jede Sekunde neu gebaut,
+      // ein click auf den alten Button ginge sonst verloren
+      el.addEventListener('pointerup', e => {
+        const b = e.target.closest?.('[data-timer-act]');
+        if (!b) return;
+        const raw = b.dataset.timerId;
+        const id = /^\d+$/.test(raw) ? Number(raw) : raw;
+        if (b.dataset.timerAct === 'dismiss') _dismissTimer(id); else _cancelTimer(id);
+      });
       const cp = document.getElementById('center-panel');
       if (cp) cp.appendChild(el);
       const faceWrap = document.querySelector('.face-wrap');
@@ -1798,6 +1832,9 @@
     _timerBeepDoneIds.clear();
     _timerFinishedAtMap.clear();
   }
+
+  // Timer von anderen Geräten: leichtes Polling alle 5 s, nur wenn kein 1-s-Polling läuft
+  setInterval(() => { if (!_timerInterval && !document.hidden) _pollTimer(); }, 5000);
 
   // Timer-Polling beim Laden prüfen (falls Timer schon läuft)
   setTimeout(async () => {
@@ -1922,8 +1959,8 @@
       const moreCount = (events[dateKey] || []).length - 4;
       const eventPills = dayEvents.map(ev => {
         const color = ev.color || '#4285f4';
-        const label = ev.is_allday ? ev.title : `${ev.time} ${ev.title}`;
-        return `<div style="background:${color};color:#fff;font-size:0.6rem;padding:1px 5px;border-radius:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:1px;" title="${ev.title}">${label}</div>`;
+        const label = escapeHTML(ev.is_allday ? ev.title : `${ev.time} ${ev.title}`);
+        return `<div style="background:${escapeAttr(color)};color:#fff;font-size:0.6rem;padding:1px 5px;border-radius:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:1px;" title="${escapeAttr(ev.title)}">${label}</div>`;
       }).join('');
       const more = moreCount > 0 ? `<div style="font-size:0.58rem;color:var(--muted);padding-left:3px;">+${moreCount} weitere</div>` : '';
       const cellBg = isToday ? 'rgba(0,200,255,0.10)' : isSat||isSun ? 'var(--surface2)' : 'var(--surface)';
@@ -1965,7 +2002,7 @@
         ${legend.map(l => `
           <div style="display:flex;align-items:center;gap:5px;">
             <span style="width:10px;height:10px;border-radius:50%;background:${l.color};flex-shrink:0;"></span>
-            <span style="font-size:0.65rem;color:var(--muted);white-space:nowrap;">${l.name}</span>
+            <span style="font-size:0.65rem;color:var(--muted);white-space:nowrap;">${escapeHTML(l.name)}</span>
           </div>`).join('')}
       </div>` : ''}`;
   }
@@ -2249,6 +2286,26 @@
   let _newsClickItems = [];
   function _openNewsItem(idx) { const it = _newsClickItems[idx]; if (it) openNewsUrl(it.link, it); }
   function _escNews(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  // Feed-/Artikel-HTML entschärfen: aktive Elemente, on*-Attribute und javascript:-URLs entfernen
+  function _sanitizeNewsHtml(html) {
+    if (!html) return '';
+    try {
+      const doc = new DOMParser().parseFromString(String(html), 'text/html');
+      doc.querySelectorAll('script,iframe,object,embed,style,link,meta,base,form').forEach(el => el.remove());
+      doc.body.querySelectorAll('*').forEach(el => {
+        for (const a of Array.from(el.attributes)) {
+          const n = a.name.toLowerCase();
+          const v = a.value.replace(/[\s\u0000-\u001f]/g, '').toLowerCase();
+          if (n.startsWith('on') || n === 'srcdoc' ||
+              ((n === 'href' || n === 'src' || n === 'xlink:href' || n === 'action' || n === 'formaction' || n === 'data') &&
+               (v.startsWith('javascript:') || v.startsWith('vbscript:') || v.startsWith('data:text/html')))) {
+            el.removeAttribute(a.name);
+          }
+        }
+      });
+      return doc.body.innerHTML;
+    } catch { return _escNews(html); }
+  }
   let _newsCollapsed = false;
   let _newsCollapseInitialized = false;
 
@@ -2322,7 +2379,7 @@
       const isHighlighted = highlightKw.length && highlightKw.some(kw => titleLc.includes(kw));
       const logo = item.icon_url;
       const logoHtml = logo
-        ? `<img src="${logo}" class="news-source-logo" alt="${item.source}" onerror="this.style.opacity='0'">`
+        ? `<img src="${escapeAttr(logo)}" class="news-source-logo" alt="${escapeAttr(item.source)}" onerror="this.style.opacity='0'">`
         : '';
       const hasLink = item.link && item.link.startsWith('http');
       const idx = _newsClickItems.push(item) - 1;
@@ -2330,7 +2387,7 @@
       const extraClass = (hasLink ? ' news-item-clickable' : '') + (isHighlighted ? ' news-item-highlight' : '');
       return `<div class="news-item${extraClass}"${clickAttr}>
         <div class="news-logo-cell">${logoHtml}</div>
-        <div class="news-title">${item.title}</div>
+        <div class="news-title">${_escNews(item.title ?? '')}</div>
         <div class="news-time">${item.pub_date ? _relTime(item.pub_date) : ''}</div>
       </div>`;
     }).join('');
@@ -2436,7 +2493,7 @@
           ? `<div class="nio-article">
               ${title ? `<h1 class="nio-art-title">${_escNews(title)}</h1>` : ''}
               ${meta  ? `<div class="nio-art-meta">${_escNews(meta)}</div>` : ''}
-              <div class="nio-art-content" id="nio-art-content">${feedContent || `<p>${_escNews(feedDesc)}</p>`}</div>
+              <div class="nio-art-content" id="nio-art-content">${feedContent ? _sanitizeNewsHtml(feedContent) : `<p>${_escNews(feedDesc)}</p>`}</div>
               <div id="nio-load-hint" class="nio-load-hint"><div class="nio-spinner-sm"></div> Volltext wird geladen…</div>
             </div>`
           : `<div class="nio-loading"><div class="nio-spinner"></div><span>Artikel wird geladen…</span></div>`}
@@ -2444,20 +2501,22 @@
     document.body.appendChild(ov);
 
     const _iframeBtn = () =>
-      `<button class="nio-iframe-btn" onclick="_openNewsInIframe('${url.replace(/'/g,'%27')}')">🌐 Im Browser öffnen</button>`;
+      `<button class="nio-iframe-btn" onclick="_openNewsInIframe('${escapeAttr(url.replace(/'/g,'%27'))}')">🌐 Im Browser öffnen</button>`;
 
     fetch('/news/article?' + new URLSearchParams({ url }))
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
       .then(d => {
-        const hint   = document.getElementById('nio-load-hint');
-        const body   = document.getElementById('nio-body');
-        const titleEl = document.getElementById('nio-title-text');
+        // Overlay inzwischen geschlossen/ersetzt → verspätete Antwort verwerfen
+        if (!ov.isConnected) return;
+        const hint   = ov.querySelector('#nio-load-hint');
+        const body   = ov.querySelector('#nio-body');
+        const titleEl = ov.querySelector('#nio-title-text');
         if (hint) hint.remove();
-        const content = document.getElementById('nio-art-content');
+        const content = ov.querySelector('#nio-art-content');
         if (content && d.html) {
           // Preserve RSS lead image if trafilatura stripped it
           const existingImg = content.querySelector('img');
-          content.innerHTML = d.html;
+          content.innerHTML = _sanitizeNewsHtml(d.html);
           if (existingImg && !content.querySelector('img')) {
             const fig = document.createElement('figure');
             fig.style.cssText = 'margin:0 0 12px 0;';
@@ -2469,17 +2528,18 @@
           body.innerHTML = `<div class="nio-article">
             ${d.title ? `<h1 class="nio-art-title">${_escNews(d.title)}</h1>` : ''}
             ${artMeta ? `<div class="nio-art-meta">${_escNews(artMeta)}</div>` : ''}
-            <div class="nio-art-content">${d.html}</div>
+            <div class="nio-art-content">${_sanitizeNewsHtml(d.html)}</div>
           </div>`;
         }
         if (titleEl && d.title) titleEl.textContent = d.title;
         // Button immer anzeigen — Originalseite hat ggf. Bilder die im Reader fehlen
-        const article = (body || document.getElementById('nio-body'))?.querySelector('.nio-article');
+        const article = body?.querySelector('.nio-article');
         if (article) { const wrap = document.createElement('div'); wrap.innerHTML = _iframeBtn(); article.appendChild(wrap); }
       })
       .catch(() => {
-        const hint = document.getElementById('nio-load-hint');
-        const body = document.getElementById('nio-body');
+        if (!ov.isConnected) return;
+        const hint = ov.querySelector('#nio-load-hint');
+        const body = ov.querySelector('#nio-body');
         if (hint) {
           hint.innerHTML = _iframeBtn();
         } else if (body && !hasFeedContent) {
@@ -2534,18 +2594,18 @@
         ? 'Ganztägig'
         : `${ev.time}${ev.end_time ? ' – ' + ev.end_time : ''} Uhr`;
       const loc  = ev.location ? `
-        <div class="cal-center-row"><span class="icon">📍</span><span>${ev.location}</span></div>` : '';
+        <div class="cal-center-row"><span class="icon">📍</span><span>${escapeHTML(ev.location)}</span></div>` : '';
       const desc = ev.description ? `
-        <div class="cal-center-desc">${ev.description.replace(/\n/g,'<br>')}</div>` : '';
+        <div class="cal-center-desc">${escapeHTML(ev.description).replace(/\n/g,'<br>')}</div>` : '';
       const col = calSourceColor(ev.calendar);
       const badge = ev.calendar ? `
         <span class="cal-source-badge" style="background:${col.bg};color:${col.fg};">
-          ${ev.calendar}
+          ${escapeHTML(ev.calendar)}
         </span>` : '';
 
       html += `
         <div class="cal-center-event">
-          <div class="cal-center-title">${ev.title}</div>
+          <div class="cal-center-title">${escapeHTML(ev.title)}</div>
           <div class="cal-center-row"><span class="icon">🕐</span><span>${timeStr}</span></div>
           ${loc}${desc}${badge}
         </div>`;
@@ -2742,6 +2802,7 @@
 
     // Context mode — timeout nach 30s zurück zu idle
     contextTimer = setTimeout(() => {
+      if (_navMode !== 'home') return;  // andere Ansicht aktiv → nicht überschreiben
       currentMode = 'idle';
       clearCalendarCenter();
       showWeatherLeft();
@@ -3847,6 +3908,7 @@
       mode = 'home';
     }
     _navMode = mode;
+    clearTimeout(contextTimer);  // Kontext-Rücksprung darf neue Ansicht nicht überschreiben
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
     const btn = document.getElementById('nav-' + mode);
     if (btn) btn.classList.add('active');
@@ -4403,8 +4465,13 @@
   }
 
   async function showVehiclesView() {
+    // Altes Intervall stoppen (mehrfaches navTo stapelt sonst Intervalle)
+    clearInterval(_vehiclesInterval); _vehiclesInterval = null;
     const vehicles = await loadVehiclesData();
+    if (_navMode !== 'vehicles') return; // während des Ladens wegnavigiert
     await _renderVehiclesView(vehicles);
+    if (_navMode !== 'vehicles') return;
+    clearInterval(_vehiclesInterval);  // paralleler Aufruf könnte inzwischen eins gesetzt haben
     _vehiclesInterval = setInterval(async () => {
       if (_navMode !== 'vehicles') return;
       const data = await loadVehiclesData();
@@ -5854,6 +5921,7 @@
 
   function clearCamerasView() {
     _stopCamerasPolling();
+    _stopSnapRefresh();  // Snapshot-Intervall lief sonst nach Verlassen weiter
     _destroyAllHls();
     _cameraExpanded = false;
     if (_currentLiveEntity) {
@@ -5962,7 +6030,7 @@
       const color = _robotStateColor(r.state);
       return `<div class="robot-list-item${sel}" onclick="selectRobot('${r.entity_id}')">
         <div class="r-dot" style="background:${color};"></div>
-        <div style="flex:1;font-size:0.82rem;font-weight:600;">${r.name}</div>
+        <div style="flex:1;font-size:0.82rem;font-weight:600;">${escapeHTML(r.name)}</div>
         <div style="font-size:0.68rem;color:${color};">${_robotStateLabel(r.state)}</div>
       </div>`;
     }).join('');
@@ -5973,7 +6041,7 @@
     if (robot.domain === 'vacuum') return renderRobotDetailVacuum(robot);
     if (robot.domain !== 'lawn_mower') {
       return `<div class="robot-detail-wrap">
-        <div class="robot-detail-name">${robot.name}</div>
+        <div class="robot-detail-name">${escapeHTML(robot.name)}</div>
         <div class="robot-placeholder" style="margin-top:20px;">Detailansicht folgt</div>
       </div>`;
     }
@@ -6019,7 +6087,7 @@
       : '<div style="color:var(--muted);font-size:0.74rem;" id="robot-err-loading">Lade…</div>';
 
     return `<div class="robot-detail-wrap">
-      <div class="robot-detail-name">${robot.name}</div>
+      <div class="robot-detail-name">${escapeHTML(robot.name)}</div>
       <span class="robot-status-badge" style="color:${stateColor};border-color:${stateColor};">${stateLabel}</span>
       ${battHtml}
       <div class="robot-actions">${primaryBtn}${dockBtn}</div>
@@ -6291,14 +6359,14 @@
     if (vcfg.hasRooms) {
       roomsHtml = vcfg.rooms.map(r => {
         const sel = _selectedRooms.has(String(r.id)) ? ' selected' : '';
-        return `<button class="room-btn${sel}" data-room="${r.id}" onclick="toggleVacuumRoom('${r.id}')">${r.name}</button>`;
+        return `<button class="room-btn${sel}" data-room="${r.id}" onclick="toggleVacuumRoom('${r.id}')">${escapeHTML(r.name)}</button>`;
       }).join('') + `<button class="room-btn" onclick="toggleAllRooms()" style="border-style:dashed;">Alle</button>`;
     } else {
       roomsHtml = `<div id="vac-rooms-${slug}" style="display:flex;flex-wrap:wrap;gap:8px;"><div style="color:var(--muted);font-size:0.74rem;">Lade Räume…</div></div>`;
     }
 
     return `<div class="robot-detail-wrap">
-      <div class="robot-detail-name">${robot.name}</div>
+      <div class="robot-detail-name">${escapeHTML(robot.name)}</div>
       <div id="vac-status-${slug}"><div style="color:var(--muted);font-size:0.74rem;">Lade…</div></div>
       <div>
         <div class="panel-label" style="margin-bottom:8px;">Modus</div>
@@ -6383,7 +6451,7 @@
     const statsHtml = _vacuumStats[slug] || '<div id="vac-map-stats"></div>';
     return `<div class="vac-map-overlay">
       <div class="vac-map-overlay-header">
-        <div class="vac-map-overlay-title">${robot?.name || 'Karte'} · Karte</div>
+        <div class="vac-map-overlay-title">${escapeHTML(robot?.name || 'Karte')} · Karte</div>
         <button class="vac-map-overlay-close" onclick="closeVacuumMapOverlay()">Zurück</button>
       </div>
       <div class="vac-map-overlay-body">
@@ -6606,7 +6674,7 @@
       rmEl.innerHTML = rooms.map(r => {
         const label = _ROOM_DE[r.name] || r.name;
         const sel = _selectedRooms.has(r.num) ? ' selected' : '';
-        return `<button class="room-btn${sel}" data-room="${r.num}" onclick="toggleVacuumRoom('${r.num}')">${label}</button>`;
+        return `<button class="room-btn${sel}" data-room="${r.num}" onclick="toggleVacuumRoom('${r.num}')">${escapeHTML(label)}</button>`;
       }).join('') + `<button class="room-btn" onclick="toggleAllRooms()" style="border-style:dashed;">Alle</button>`;
     }
   }
@@ -6714,9 +6782,12 @@
   }
 
   async function showRobotsView() {
+    // Altes Intervall stoppen (mehrfaches navTo stapelt sonst Intervalle)
+    clearInterval(_robotsInterval); _robotsInterval = null;
     const robots = await loadRobots();
     if (_navMode !== 'robots') return; // während des Ladens wegnavigiert
     _renderRobotsView(robots);
+    clearInterval(_robotsInterval);  // paralleler Aufruf könnte inzwischen eins gesetzt haben
     _robotsInterval = setInterval(async () => {
       if (_navMode !== 'robots') return;
       const r = await loadRobots();
@@ -6775,7 +6846,7 @@
       overlay.classList.remove('vac-map-expanded');
       if (robot.domain === 'lawn_mower') {
         _loadAndRenderErrors(robot.entity_id);
-        setPanel('right', robot.name, renderRobotExtras(robot));
+        setPanel('right', escapeHTML(robot.name), renderRobotExtras(robot));
       } else if (robot.domain === 'vacuum') {
         const slug = _robotNameSlug(robot.entity_id);
         setPanel('right', 'Karte', _renderVacuumMap(slug, robot)); // erst rendern → vac-map-stats existiert
@@ -6783,7 +6854,7 @@
         _updateVacuumDetail(robot.entity_id, slug);          // dann Status/Räume
         _loadVacuumStats(slug, robot.sensor_slug);          // dann Stats
       } else {
-        setPanel('right', robot.name || 'Sensoren', renderRobotExtras(robot));
+        setPanel('right', escapeHTML(robot.name || 'Sensoren'), renderRobotExtras(robot));
       }
     } else {
       // Partial update — nur dynamische Teile, KEIN Overlay-Neurender
@@ -6802,7 +6873,7 @@
           if (fill) fill.style.width = batt + '%';
           if (txt)  txt.textContent = `🔋 ${batt}%${robot.battery == null ? ' *' : ''}`;
         }
-        setPanel('right', robot.name, renderRobotExtras(robot));
+        setPanel('right', escapeHTML(robot.name), renderRobotExtras(robot));
       } else if (robot.domain === 'vacuum') {
         const slug = _robotNameSlug(robot.entity_id);
         _updateVacuumDetail(robot.entity_id, slug);
@@ -6847,7 +6918,7 @@
         return;
       }
     }
-    setPanel('right', robot?.name || 'Sensoren', renderRobotExtras(robot));
+    setPanel('right', escapeHTML(robot?.name || 'Sensoren'), renderRobotExtras(robot));
     document.querySelectorAll('.robot-list-item').forEach(el => el.classList.remove('selected'));
     document.querySelector(`.robot-list-item[onclick*="${entityId}"]`)?.classList.add('selected');
   }
@@ -6953,6 +7024,9 @@
       video.autoplay = true;
       video.muted = true;
       video.playsInline = true;
+      // Altes HLS-Objekt (zweites Klingeln) freigeben, sonst läuft es im Hintergrund weiter
+      const oldVideo = document.getElementById('doorbell-cam-video');
+      if (oldVideo?._hls) { oldVideo._hls.destroy(); oldVideo._hls = null; }
       media.innerHTML = '';
       media.appendChild(video);
       _attachHlsDirect(video, m3u8_url);
@@ -7087,7 +7161,7 @@
           ${isOn ? bulbOn(g) : bulbOff()}
           <div style="flex:1;min-width:0;">
             <div style="font-weight:700;font-size:0.88rem;white-space:nowrap;
-                        overflow:hidden;text-overflow:ellipsis;">${g.name}</div>
+                        overflow:hidden;text-overflow:ellipsis;">${escapeHTML(g.name)}</div>
             ${isOn && g.brightness_pct ? `<div style="font-size:0.72rem;color:var(--muted);">${g.brightness_pct}%</div>` : ''}
           </div>
           <span style="color:${isOn?'var(--warning)':'var(--border)'};font-size:0.8rem;">${isOn?'●':'○'}</span>
@@ -7142,7 +7216,7 @@
              onclick="selectLightGroup('${g.entity_id}')">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
             <div style="font-weight:800;font-size:0.92rem;white-space:nowrap;
-                        overflow:hidden;text-overflow:ellipsis;">${g.name}</div>
+                        overflow:hidden;text-overflow:ellipsis;">${escapeHTML(g.name)}</div>
             ${isOn ? bulbOnSm(g) : bulbOffSm()}
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;">
@@ -7315,7 +7389,7 @@
     return `
       <div style="text-align:center;padding:20px 0 10px;">
         <div style="font-size:0.65rem;color:var(--accent);letter-spacing:0.13em;margin-bottom:14px;">
-          ${light.name.toUpperCase()}
+          ${escapeHTML(light.name.toUpperCase())}
         </div>
         <div class="light-onoff-btn ${isOn?'on':''}"
              style="${lcStyle}"
@@ -7361,7 +7435,7 @@
       return `
         <div class="light-lamp-row">
           ${isOn ? bulbOnSm(m) : bulbOffSm()}
-          <div style="flex:1;font-size:0.82rem;font-weight:600;">${m.name}</div>
+          <div style="flex:1;font-size:0.82rem;font-weight:600;">${escapeHTML(m.name)}</div>
           ${isOn && m.brightness_pct ? `<span style="font-size:0.74rem;color:var(--muted);">${m.brightness_pct}%</span>` : ''}
           <div onclick="callLightService('${m.entity_id}','toggle')"
                style="width:36px;height:22px;border-radius:11px;cursor:pointer;
@@ -7460,7 +7534,7 @@
 
     // Rechts: Einzellampen der gewählten Gruppe (oder leer)
     if (!_lightsShowScenes && selected?.is_group) {
-      setPanel('right', selected.name, renderLightLamps(selected, lights));
+      setPanel('right', escapeHTML(selected.name), renderLightLamps(selected, lights));
     } else if (!_lightsShowScenes) {
       setPanel('right', 'Lampen', '<div class="cal-placeholder">Gruppe auswählen</div>');
     }
@@ -7740,12 +7814,30 @@
   async function _pollReminders(pre) {
     try {
       const { reminders } = pre || await fetch('/reminders/pending', { cache: 'no-store' }).then(r => r.json());
+      // Overlays entfernen, die nicht mehr pending sind (z.B. auf anderem Gerät quittiert)
+      if (Array.isArray(reminders)) {
+        const pending = new Set(reminders.map(r => String(r.id)));
+        document.querySelectorAll('.reminder-overlay').forEach(el => {
+          if (!pending.has(el.dataset.remId)) el.remove();
+        });
+        for (const id of [..._shownReminderIds]) if (!pending.has(String(id))) _shownReminderIds.delete(id);
+      }
       for (const rem of reminders || []) {
         if (_shownReminderIds.has(rem.id)) continue;
         _shownReminderIds.add(rem.id);
         _showReminderOverlay(rem);
       }
+      _layoutReminderOverlays();
     } catch {}
+  }
+
+  // Mehrere Erinnerungen übereinander versetzt anordnen
+  function _layoutReminderOverlays() {
+    let bottom = 80;
+    document.querySelectorAll('.reminder-overlay').forEach(el => {
+      el.style.bottom = bottom + 'px';
+      bottom += (el.offsetHeight || 120) + 12;
+    });
   }
 
   function _showReminderOverlay(rem) {
@@ -7758,6 +7850,8 @@
     // Overlay
     const el = document.createElement('div');
     el.id = `reminder-overlay-${rem.id}`;
+    el.className = 'reminder-overlay';
+    el.dataset.remId = String(rem.id);
     el.style.cssText = [
       'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);',
       'background:var(--surface);border:1px solid var(--border);',
@@ -7770,18 +7864,20 @@
       <div style="font-size:1rem;font-weight:700;color:var(--text);text-align:center;">
         ${escapeHTML(rem.text)}
       </div>
-      <button onclick="_dismissReminder(${rem.id})"
+      <button onclick="_dismissReminder(${escapeAttr(JSON.stringify(rem.id))})"
         style="padding:8px 28px;border-radius:10px;background:rgba(0,200,255,0.1);
                border:1px solid rgba(0,200,255,0.35);color:var(--accent);
                font-weight:800;font-size:0.85rem;cursor:pointer;">
         OK
       </button>`;
     document.body.appendChild(el);
+    _layoutReminderOverlays();
   }
 
   async function _dismissReminder(id) {
     await fetch(`/reminders/${id}/dismiss`, { method: 'POST' }).catch(() => {});
     document.getElementById(`reminder-overlay-${id}`)?.remove();
+    _layoutReminderOverlays();
   }
 
   // Takt: gebündelt über _bundleTick (alle 4 s)
@@ -7798,7 +7894,10 @@
   const _FACEAPI_CDN   = 'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
   const _FACEAPI_MODELS = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
   let _faceApiReady = false;
+  let _faceStarting = false;
+  let _faceApiScriptPromise = null;
 
+  // Beim Start und bei Config-Versionswechsel: Wake-Word/Kamera passend starten bzw. stoppen
   async function _loadAttentionConfig() {
     try {
       const r = await fetch('/local-admin/integrations/config').then(r => r.json());
@@ -7806,7 +7905,12 @@
       _attentionConfig = { ..._attentionConfig, ...att };
     } catch {}
     if (_attentionConfig.wake_word_enabled) _startWakeWord();
-    if (_attentionConfig.face_recognition_enabled) _startFaceRecognition();
+    else if (_wakeActive || _wakeWordPending) _stopWakeWord();
+    if (_attentionConfig.face_recognition_enabled) {
+      if (!_faceStarting && !_faceLoopTimer) _startFaceRecognition();
+    } else {
+      _stopFaceRecognition();
+    }
   }
 
   // ── Wake Word ──────────────────────────────────────────────
@@ -7917,12 +8021,17 @@
   async function _loadFaceApiLib() {
     if (_faceApiReady) return true;
     if (!window.faceapi) {
-      await new Promise((res, rej) => {
-        const s = document.createElement('script');
-        s.src = _FACEAPI_CDN;
-        s.onload = res; s.onerror = rej;
-        document.head.appendChild(s);
-      });
+      // Script nur einmal einhängen; bei Fehler entfernen, damit der Retry sauber neu lädt
+      if (!_faceApiScriptPromise) {
+        _faceApiScriptPromise = new Promise((res, rej) => {
+          const s = document.createElement('script');
+          s.src = _FACEAPI_CDN;
+          s.onload = res;
+          s.onerror = (e) => { s.remove(); _faceApiScriptPromise = null; rej(new Error('face-api.js nicht ladbar')); };
+          document.head.appendChild(s);
+        });
+      }
+      await _faceApiScriptPromise;
     }
     await Promise.all([
       faceapi.nets.ssdMobilenetv1.loadFromUri(_FACEAPI_MODELS),
@@ -7942,7 +8051,22 @@
     _faceMatcher = new faceapi.FaceMatcher(labeled, 0.55);
   }
 
+  // Kamera/Video freigeben und Erkennungsschleife stoppen
+  function _stopFaceRecognition() {
+    clearInterval(_faceLoopTimer);
+    _faceLoopTimer = null;
+    if (_faceVideo) {
+      try { _faceVideo.srcObject?.getTracks?.().forEach(t => t.stop()); } catch {}
+      _faceVideo.srcObject = null;
+      _faceVideo.remove();
+      _faceVideo = null;
+    }
+    _lastFacePerson = null;
+  }
+
   async function _startFaceRecognition() {
+    if (_faceStarting || _faceLoopTimer) return;
+    _faceStarting = true;
     try {
       await _loadFaceApiLib();
       await _loadFaceMatcher();
@@ -7959,20 +8083,26 @@
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'user' }, width: { ideal: 320 }, height: { ideal: 240 } },
       });
+      if (!_faceVideo) { stream.getTracks().forEach(t => t.stop()); return; }  // zwischenzeitlich gestoppt
       _faceVideo.srcObject = stream;
       await new Promise((res, rej) => {
         _faceVideo.onloadedmetadata = res;
         _faceVideo.onerror = rej;
         setTimeout(res, 3000); // Timeout-Fallback
       });
-      await _faceVideo.play().catch(() => {});
+      await _faceVideo?.play().catch(() => {});
 
       fetch('/face-recognition/status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ok: true}) }).catch(() => {});
+      // Während des Starts deaktiviert → gleich wieder freigeben
+      if (!_attentionConfig.face_recognition_enabled) { _stopFaceRecognition(); return; }
       _faceLoopTimer = setInterval(_faceDetectionTick, 1500);
     } catch (e) {
+      _stopFaceRecognition();  // verwaistes video-Element/Stream nicht liegen lassen
       fetch('/face-recognition/status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ok: false, error: e?.message || String(e)}) }).catch(() => {});
       // Retry nach 60s
       setTimeout(() => { if (_attentionConfig.face_recognition_enabled) _startFaceRecognition(); }, 60_000);
+    } finally {
+      _faceStarting = false;
     }
   }
 
@@ -8218,8 +8348,21 @@
     try {
       let data = null;
       try {
-        const r = await fetch('/display/bundle?parts=' + due.join(','), { cache: 'no-store' });
-        if (r.ok) data = await r.json();
+        // Timeout, damit ein hängender Request _bundleBusy nicht dauerhaft blockiert
+        let signal, toId;
+        if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
+          signal = AbortSignal.timeout(8000);
+        } else if (typeof AbortController !== 'undefined') {
+          const ac = new AbortController();
+          toId = setTimeout(() => ac.abort(), 8000);
+          signal = ac.signal;
+        }
+        try {
+          const r = await fetch('/display/bundle?parts=' + due.join(','), { cache: 'no-store', signal });
+          if (r.ok) data = await r.json();
+        } finally {
+          clearTimeout(toId);
+        }
       } catch {}
       await Promise.all(due.map(k => {
         const v = data?.[k];

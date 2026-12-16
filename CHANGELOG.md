@@ -8,6 +8,18 @@ Format: neueste Einträge oben.
 ## [Unreleased]
 
 ### Behoben
+- **Display im Dauerbetrieb:**
+  - Kalendertermine, News-Titel und HA-Namen werden escaped. Ein Termin mit HTML im Titel (z. B. aus einer fremden Einladung) konnte sonst Code im Display ausführen. Feed- und Artikel-HTML wird vor dem Anzeigen entschärft.
+  - Wird ein Timer per Sprache oder an einem anderen Gerät quittiert, hört das Piepen jetzt auf. Timer von anderen Geräten erkennt das Display jetzt auch, und OK bzw. Abbrechen am Timer geht nicht mehr verloren.
+  - Piepen und Ansagen nutzen einen gemeinsamen AudioContext, damit das Tablet nach Tagen nicht verstummt.
+  - Der 30-s-Rücksprung nach „Wie ist das Wetter?“ überschreibt keine andere Ansicht mehr.
+  - Intervalle für Fahrzeuge, Roboter und Kamera-Snapshots stapeln sich nicht mehr.
+  - Die Liga-Tabelle lädt alle 15 Min neu, bei Live-Spielen alle 2 Min. Vorher blieb sie auf dem Stand des Seitenaufrufs.
+  - Wake-Word und Gesichtserkennung folgen Änderungen im Admin ohne Neuladen. Ohne Kamera sammeln sich keine Video-Elemente mehr an.
+  - Erinnerungen, die anderswo quittiert wurden, verschwinden; mehrere stehen jetzt übereinander statt deckungsgleich.
+  - Ein hängender Status-Abruf blockiert die Aktualisierung höchstens 8 s.
+  - Beim zweiten Klingeln wird der alte Kamerastream beendet. Ein verspätet geladener Artikel landet nicht mehr im falschen Fenster.
+- **Admin-PIN-Eingabe** zeigt nach zu vielen Fehlversuchen, wie lange man warten muss.
 - **Backup und Wiederherstellung:** Backups kopierten die laufende Datenbank als Datei. Was noch im WAL stand, fehlte dann. Beim Restore wurde die Datei unter offenen Verbindungen überschrieben, und eine alte `-wal` daneben konnte die DB beschädigen. Beides läuft jetzt über die SQLite-Backup-API, und ein Restore prüft die Datei vorher (`integrity_check`). Der angekündigte Neustart nach einem Restore kam nie, weil der Cron-Wächter nur auf `requested_at` reagiert. Ein Cloud-Backup, das sich nicht entschlüsseln lässt, meldet das jetzt verständlich statt mit einem leeren Fehler 500.
 - **`restore.env` als Verzeichnis:** Fehlte die Datei, legte Docker ein Verzeichnis an, das root gehört. Ein Restore scheiterte dann an den Einstellungen; auf erika war das so. `update.sh` entfernt ein solches Verzeichnis jetzt auch ohne sudo und legt die Datei an. Nach einem Restore leert es die Datei, statt sie zu löschen. `install.sh` und `install-complete.sh` legen `restore.env` mit an, `install.sh` auch `tts-model.flag`.
 - **Automatische Sicherungen vor Updates:** Sie wuchsen unbegrenzt (erika: 497 MB). Es bleiben jetzt die 10 neuesten `pre_update_*.zip`; manuelle Backups bleiben unberührt.
