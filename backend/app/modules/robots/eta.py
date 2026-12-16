@@ -33,6 +33,7 @@ WORKING = {
 }
 STATION_STOP_S = 150           # Absaugen + Mopps waschen + Wasser auffüllen (Krümel, 14.12.: ~2,5 Min)
 RESUME_GAP_S = 6 * 60          # Zwischenstopp, wenn er innerhalb dieser Zeit weiterputzt
+MIN_JOB_S = 3 * 60             # kürzere Läufe = sofort abgebrochen, nicht lernen
 MIN_ROOM_S = 60                # kürzer = Durchfahrt, zählt nicht als Raum
 MIN_ROOM_SHARE = 0.07          # Anteil an der Reinigung, ab dem ein Raum "gereinigt" statt durchfahren wurde
 LEARN_DAYS = 30
@@ -148,8 +149,15 @@ def split_jobs(status: Timeline, rooms: Timeline, end: datetime, modes: Timeline
             "last_work_end": last_end,
         })
 
+    def _room_kind(t: datetime) -> bool:
+        return _at(status, t).lower() in ("room_cleaning", "segment_cleaning")
+
     for iv in intervals:
-        if current and (iv[0] - current[-1][1]).total_seconds() > RESUME_GAP_S:
+        # Neuer Auftrag: lange Pause — oder Wechsel zwischen ganzer Reinigung
+        # und Raumreinigung (16.12., 19:42: Gesamtreinigung nach 7 s abgebrochen,
+        # 19:44 Flur gestartet → wurde als ein "ganzer Durchgang" mit 177 Min gezählt).
+        if current and ((iv[0] - current[-1][1]).total_seconds() > RESUME_GAP_S
+                        or _room_kind(iv[0]) != _room_kind(current[0][0])):
             _close(current)
             current = []
         current.append(iv)
@@ -207,6 +215,8 @@ def learn_profile(jobs: list[dict[str, Any]]) -> dict[str, Any]:
         if job["running"]:
             continue
         total = (job["end"] - job["start"]).total_seconds()
+        if total < MIN_JOB_S:
+            continue   # gleich wieder abgebrochen (z.B. "nach Hause" gleich nach dem Start)
         cycles = _cycles(job)
         rooms_of_job = list(job.get("planned") or []) or list(cleaned_rooms(job))
         if rooms_of_job:

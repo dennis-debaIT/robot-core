@@ -487,3 +487,20 @@ def test_completed_between_sweeping_and_mopping_is_not_the_end(temp_db):
     svc._planned_rooms = lambda entity_id: ["Hauswirtschaftsraum"]
     assert svc._eta("vacuum.krumel_knecht", at(11.3)).get("reason") != "not_running"   # 18 s nach Ankunft
     assert svc._eta("vacuum.krumel_knecht", at(12.5)).get("reason") == "not_running"   # 90 s nach Ankunft
+
+
+def test_aborted_full_clean_then_room_clean_are_separate_jobs():
+    """16.12.: 19:42:33 ganze Reinigung, nach 7 s nach Hause geschickt,
+    19:44:54 Flur → Erika zeigte 173 Min (Dauer eines ganzen Durchgangs)."""
+    status = [(at(0), "cleaning"), (at(0.12), "charging"), (at(0.13), "returning"),
+              (at(0.9), "charging"), (at(2.35), "room_cleaning")]
+    rooms = [(at(0), "Flur")]
+    jobs = E.split_jobs(status, rooms, at(4), [])
+    assert len(jobs) == 2
+    assert jobs[-1]["kind"] == "room" and jobs[-1]["start"] == at(2.35) and jobs[-1]["running"]
+
+
+def test_aborted_short_run_is_not_learned():
+    job = {"start": at(0), "end": at(1), "running": False, "kind": "full", "mode": "", "rooms": {}}
+    prof = E.learn_profile([job])
+    assert prof["full_s"] == {} and prof["overhead_s"] == 0.0

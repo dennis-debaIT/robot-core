@@ -8,6 +8,8 @@ Format: neueste Einträge oben.
 ## [Unreleased]
 
 ### Behoben
+- **Roboter-Start am Display:** Hängt die Dreame-Cloud, hat Home Assistant den Start abgelehnt (16.12., 19:39), und das Display meldete trotzdem „Reinigung gestartet“. Erika prüft jetzt, ob der Roboter trotzdem losgefahren ist, und versucht es sonst einmal neu. Klappt es dann immer noch nicht, sagt das Display das ehrlich. Ebenso der Sprachbefehl und die Companion-App.
+- **Restzeit nach abgebrochenem Start:** Eine ganze Reinigung, die nach wenigen Sekunden abgebrochen wurde, und die Raumreinigung direkt danach zählte Erika als einen Auftrag. Für den Flur zeigte sie deshalb 173 statt ~32 Min. Ein Wechsel der Art beginnt jetzt einen neuen Auftrag, und Läufe unter 3 Min lernt Erika nicht mit.
 - **Roboter-Restzeit bei Raumreinigung:** Die Fahrt von der Station durch den Flur zählte als „Flur offen“. Bei Krümels HWR-Reinigung am 16.12. zeigte Erika deshalb „fertig gegen 19:59“, fertig war er um 19:32. Neu berechnet: 19:30–19:33. Ungeplante Räume zählen jetzt nur noch, wenn dort wirklich geputzt wurde. Der geplante Auftrag wird über die ganze Reinigung gemerkt, auch über einen Neustart hinweg, und mit ins Protokoll geschrieben. Das kurze „completed“ zwischen Saugen und Wischen beendet den Auftrag nicht mehr.
 - **Preise wie gesprochen:** „2,089 €“ sagt Erika jetzt als „2 Euro 8“, die Zehntel-Cent beim Sprit fallen weg. Ebenso „12 Euro 50“ und „99 Cent“. Auf dem Display bleibt der genaue Preis stehen.
 
