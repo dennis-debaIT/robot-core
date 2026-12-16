@@ -367,6 +367,9 @@ _TTS_MODELS: dict[str, dict[str, Any]] = {
     "thorsten-high": {"label": "Thorsten", "gender": "männlich", "quality": "hoch", "size_mb": 109},
     "eva_k-x_low": {"label": "Eva K", "gender": "weiblich", "quality": "niedrig", "size_mb": 28},
     "ramona-low": {"label": "Ramona", "gender": "weiblich", "quality": "niedrig", "size_mb": None},
+    # OpenVoiceOS-Stimmen (sherpa-onnx tts-models), 22 kHz, auf erika ~0,03 s für einen kurzen Satz
+    "dii-high": {"label": "Dii", "gender": "weiblich", "quality": "hoch", "size_mb": 64},
+    "miro-high": {"label": "Miro", "gender": "männlich", "quality": "hoch", "size_mb": 64},
 }
 
 

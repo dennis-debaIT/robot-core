@@ -7072,6 +7072,12 @@
         const alreadyLoaded = sel && sel.options.length > 0 && !sel.options[0].label.includes('geladen');
         if (!alreadyLoaded) loadTtsVoices(sel?.value);
       }
+      // Sherpa-Stimmenliste auch beim Umschalten laden (vorher nur, wenn Sherpa
+      // schon aktiv war — sonst blieb die Auswahl bei "wird geladen…" stehen)
+      if (provider === 'sherpa_onnx') {
+        const sel = document.getElementById('tts-sherpa-model');
+        if (sel && (!sel.value || sel.options[0]?.label.includes('geladen'))) loadTtsModelOptions('');
+      }
     }
 
     const _TTS_VOICE_FALLBACK = [
