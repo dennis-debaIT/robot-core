@@ -246,10 +246,19 @@ def estimate(profile: dict[str, Any], job: dict[str, Any], planned: list[str], c
 
     kind, mode = job.get("kind", ""), job.get("mode", "")
     full_s = profile.get("full_s") or {}
-    if not planned and kind == "full" and (full_s.get(mode) or full_s.get("*")):
+    # Ganzer Hausdurchgang (Start mit "cleaning" statt Raumreinigung, z.B.
+    # CleanGenius/Autoclean): die gelernte Gesamtdauer trifft besser als die
+    # Summe der Räume, auch wenn die Integration alle Räume als geplant meldet
+    # (Bad hat bei Krümel keine eigenen Raumzeiten, 16.12.).
+    if kind == "full" and cycles == 1 and (full_s.get(mode) or full_s.get("*")):
         total = float(full_s.get(mode) or full_s["*"])
-        remaining = max(total - elapsed, 60.0)
-        return _result(remaining, now, [], [], basis="full")
+        result = _result(max(total - elapsed, 60.0), now, [], [], basis="full")
+        result["overdue"] = elapsed > total
+        result["usual_min"] = round(total / 60)
+        if elapsed > total:
+            result["almost_done"] = True
+            result["rough"] = True
+        return result
 
     # Die Dreame-Integration meldet in active_segments nur die noch offenen
     # Räume (Carsten: [1, 5, 2], nachdem Raum 3 fertig war) → mit den schon

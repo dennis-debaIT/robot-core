@@ -386,3 +386,14 @@ def test_old_run_rows_get_phases_backfilled(temp_db):
     assert run["phases"] == 2 and run["last_phase_s"] == 900.0
     E.store_runs(eid, [dict(job, phases=5, last_phase_s=1.0)])      # nichts überschreiben
     assert E.load_runs(eid)[0]["phases"] == 2
+
+
+def test_full_run_uses_whole_house_duration_even_with_planned_rooms():
+    prof = {"rooms": {"Flur|full|mopping_after_sweeping": {"median_s": 600, "samples": 3}},
+            "full_s": {"mopping_after_sweeping": 182 * 60, "*": 181 * 60}, "jobs_by_rooms": {}}
+    job = {"start": at(0), "kind": "full", "mode": "mopping_after_sweeping", "rooms": {"Flur": 300.0}}
+    r = E.estimate(prof, job, ["Flur", "Bad", "Küche"], "Flur", at(12))
+    assert r["basis"] == "full" and r["remaining_min"] == 170 and r["usual_min"] == 182
+    assert not r["overdue"]
+    late = E.estimate(prof, job, ["Flur"], "Flur", at(200))
+    assert late["overdue"] and late["almost_done"]
