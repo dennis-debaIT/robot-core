@@ -23,8 +23,17 @@ from typing import Any
 
 RELAY_AREAS = ("notifications", "vehicles", "robots", "chat")
 SNAPSHOT_AREAS = ("notifications", "vehicles", "robots")
+WEATHER_REFRESH_S = 900.0
+_weather_at = 0.0
 
 _notifications_dirty = threading.Event()
+# Roboter: nach einem Befehl bald neu hochladen; während einer Reinigung öfter
+_robots_due_at = 0.0
+_robots_active = False
+_map_digest: dict[str, tuple[str, float]] = {}
+ROBOT_ACTIVE_PUSH_S = 20.0
+MAP_IDLE_REFRESH_S = 1800.0
+_ROBOT_IDLE_STATES = {"docked", "charging", "charging_completed", "idle", "error", "unavailable", "unknown", "off"}
 _last_enabled: dict[str, bool] = {}
 _chat_queue: "queue.Queue[dict[str, Any]]" = queue.Queue()
 _chat_worker: threading.Thread | None = None
@@ -90,11 +99,144 @@ def _vehicles_snapshot(cfg: dict[str, Any]) -> dict[str, Any]:
     return {"enabled": bool(result.get("enabled", True)), "vehicles": vehicles}
 
 
-def _robots_snapshot(cfg: dict[str, Any]) -> dict[str, Any]:
+def robots_snapshot(cfg: dict[str, Any]) -> dict[str, Any]:
+    """Roboter wie am Display: Zustand, Fehler, Räume, Reinigungsarten,
+    Restzeit — gleiche Daten für Cloud-Snapshot und Heimnetz (/app/robots)."""
     from app.services.robot_service import RobotService
     keep = ("entity_id", "domain", "name", "state", "battery", "last_changed")
-    robots = RobotService().list_robots_with_config(cfg)
-    return {"robots": [{k: r.get(k) for k in keep} for r in robots]}
+    vacuum_cfgs = ((cfg.get("robots") or {}).get("vacuum_configs") or {})
+    out = []
+    robot_service = RobotService()
+    for r in robot_service.list_robots_with_config(cfg):
+        item = {k: r.get(k) for k in keep}
+        extras = r.get("extras") or {}
+        err = next((v.get("state") for k, v in extras.items()
+                    if k in ("error", "fehler") and isinstance(v, dict)), None)
+        if err and str(err).lower() not in ("no_error", "kein fehler", "none", "ok", "unknown", "unavailable"):
+            item["error"] = err
+        vc = vacuum_cfgs.get(r.get("entity_id")) or {}
+        if vc:
+            item["rooms"] = [{"id": int(x["id"]), "name": str(x.get("name") or x["id"])}
+                             for x in vc.get("rooms") or [] if str(x.get("id", "")).isdigit()]
+            item["modes"] = [{"key": m.get("key"), "label": m.get("label") or m.get("key")}
+                             for m in vc.get("modes") or [] if m.get("key")]
+            item["default_mode"] = vc.get("default_mode")
+            item["map_camera"] = vc.get("map_camera") or None
+        if str(r.get("entity_id", "")).startswith("vacuum."):
+            try:
+                from app.modules.robots.eta import EtaService
+                eta = EtaService().eta(r["entity_id"])
+                if eta.get("available"):
+                    item["eta"] = {k: eta.get(k) for k in ("remaining_min", "finish_at", "finish_hm", "partial")}
+                    item["eta"]["rooms"] = [
+                        {"room": x.get("room"), "status": x.get("status")}
+                        for x in eta.get("rooms") or [] if isinstance(x, dict)
+                    ]
+            except Exception:  # noqa: BLE001 — Restzeit ist nur Zusatz
+                pass
+        try:
+            # Letzte Störungen aus der lokalen Fehlerhistorie (ohne HA-Abfrage)
+            item["errors"] = [
+                {"when": e.get("when"), "state": e.get("state"), "severity": e.get("severity")}
+                for e in robot_service._read_local_error_history(r["entity_id"], limit=5, config=cfg)
+            ]
+        except Exception:  # noqa: BLE001
+            item["errors"] = []
+        out.append(item)
+    return {"robots": out}
+
+
+def _robots_any_active(snapshot: dict[str, Any]) -> bool:
+    return any(str(r.get("state") or "").lower() not in _ROBOT_IDLE_STATES for r in snapshot.get("robots") or [])
+
+
+def _fetch_camera(entity_id: str) -> tuple[bytes, str] | None:
+    import urllib.request as _req
+    from app.services.homeassistant_runtime_config_service import HomeAssistantRuntimeConfigService as _HA
+    config = _HA.get_config()
+    url = f"{_HA.build_base_url(config)}/api/camera_proxy/{entity_id}"
+    req = _req.Request(url, headers={"Authorization": f"Bearer {config.get('token', '')}"})
+    with _req.urlopen(req, timeout=10) as resp:
+        return resp.read(), resp.headers.get("Content-Type", "image/png")
+
+
+def push_robot_maps(snapshot: dict[str, Any], force: bool = False) -> int:
+    """Karten der Saugroboter als Bild hochladen (nur bei Änderung, sonst
+    höchstens alle 30 Min. zur Auffrischung)."""
+    import hashlib
+    from app.services import sync_service as _sync
+    pushed = 0
+    for r in snapshot.get("robots") or []:
+        cam = r.get("map_camera")
+        if not cam:
+            continue
+        try:
+            got = _fetch_camera(cam)
+        except Exception:
+            continue
+        if not got or not got[0]:
+            continue
+        data, ctype = got
+        digest = hashlib.sha256(data).hexdigest()
+        prev = _map_digest.get(r["entity_id"])
+        if not force and prev and prev[0] == digest and time.monotonic() - prev[1] < MAP_IDLE_REFRESH_S:
+            continue
+        if _sync._sync_request_bytes("PUT", f"/erika/robot-map/{r['entity_id']}", data, ctype) is not None:
+            _map_digest[r["entity_id"]] = (digest, time.monotonic())
+            pushed += 1
+    return pushed
+
+
+def push_robots(cfg: dict[str, Any] | None = None) -> None:
+    global _robots_active
+    from app.services import sync_service as _sync
+    from app.services.integration_config_service import IntegrationConfigService
+    cfg = cfg or IntegrationConfigService().get_config()
+    try:
+        snap = robots_snapshot(cfg)
+    except Exception as exc:
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="erika_relay", message=f"Snapshot robots fehlgeschlagen: {type(exc).__name__}: {exc}")
+        return
+    _sync._push_if_changed("erika_robots", "POST", "/erika/snapshot/robots", {"data": snap}, refresh=900.0)
+    _robots_active = _robots_any_active(snap)
+    push_robot_maps(snap)
+
+
+def weather_snapshot() -> dict[str, Any] | None:
+    """Kurzes Wetter für die Startmeldung der App (jetzt, heute, morgen)."""
+    from app.search.providers.weather import get_weather_display_data
+    from app.services.integration_config_service import IntegrationConfigService
+    wcfg = IntegrationConfigService().get_weather_config()
+    if not wcfg.get("enabled", True):
+        return None
+    data = get_weather_display_data(wcfg, None)
+    if not data or data.get("error"):
+        return None
+    day_keys = ("label", "temp_min", "temp_max", "description", "weathercode", "precipitation")
+    cur = data.get("current") or {}
+    return {
+        "location": data.get("location"),
+        "current": {k: cur.get(k) for k in ("temperature", "feels_like", "description", "weathercode")},
+        "today": {k: (data.get("today") or {}).get(k) for k in day_keys},
+        "tomorrow": {k: (data.get("tomorrow") or {}).get(k) for k in day_keys},
+    }
+
+
+def _push_weather() -> None:
+    """Gehört zum Bereich Benachrichtigungen; höchstens alle 15 Minuten."""
+    global _weather_at
+    from app.services import sync_service as _sync
+    now = time.monotonic()
+    if _weather_at and now - _weather_at < WEATHER_REFRESH_S:
+        return
+    _weather_at = now
+    try:
+        data = weather_snapshot()
+    except Exception:  # noqa: BLE001 — Wetter ist nur Zusatz
+        return
+    if data:
+        _sync._push_if_changed("erika_weather", "POST", "/erika/snapshot/weather", {"data": data}, refresh=3600.0)
 
 
 def push_snapshot(area: str, cfg: dict[str, Any] | None = None) -> bool:
@@ -107,7 +249,8 @@ def push_snapshot(area: str, cfg: dict[str, Any] | None = None) -> bool:
         elif area == "vehicles":
             data = _vehicles_snapshot(cfg)
         elif area == "robots":
-            data = _robots_snapshot(cfg)
+            push_robots(cfg)
+            return True
         else:
             return False
     except Exception as exc:
@@ -129,6 +272,8 @@ def push_snapshots() -> None:
         on = area in active
         if on:
             push_snapshot(area, cfg)
+            if area == "notifications":
+                _push_weather()
         elif _last_enabled.get(area):
             _sync._sync_request("DELETE", f"/erika/snapshot/{area}")
             with _sync._push_cache_lock:
@@ -175,6 +320,14 @@ def execute_command(cmd: dict[str, Any], cfg: dict[str, Any], active: set[str]) 
             return {"ok": False, "error": "Taste nicht freigegeben"}
         from app.modules.lights.service import LightService
         return {"ok": bool(LightService().press_button(entity).get("ok"))}
+    if ctype == "robot_clean_rooms":
+        if "robots" not in active:
+            return {"ok": False, "error": "Bereich aus"}
+        return clean_rooms(cfg, payload)
+    if ctype == "robot_eta_preview":
+        if "robots" not in active:
+            return {"ok": False, "error": "Bereich aus"}
+        return {"ok": True, "preview": eta_preview(cfg, payload)}
     if ctype == "robot_command":
         if "robots" not in active:
             return {"ok": False, "error": "Bereich aus"}
@@ -185,8 +338,80 @@ def execute_command(cmd: dict[str, Any], cfg: dict[str, Any], active: set[str]) 
         if entity not in known:
             return {"ok": False, "error": "Roboter unbekannt"}
         res = svc.command(entity, str(payload.get("command") or ""))
+        schedule_robots_push()
         return {"ok": bool(res.get("ok"))}
     return {"ok": False, "error": "Unbekannter Befehl"}
+
+
+def schedule_robots_push(delay_s: float = 5.0) -> None:
+    """Nach einem Befehl den neuen Zustand bald an die App schicken."""
+    global _robots_due_at
+    _robots_due_at = time.monotonic() + delay_s
+
+
+def eta_preview(cfg: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    """Wie lange dauert diese Reinigung ungefähr? (vor dem Start, wie am Display)"""
+    from app.modules.robots.eta import EtaService
+    entity = str(payload.get("entity_id") or "")
+    vc = ((cfg.get("robots") or {}).get("vacuum_configs") or {}).get(entity) or {}
+    if not vc:
+        return {"available": False, "reason": "no_rooms"}
+    known = {int(x["id"]) for x in vc.get("rooms") or [] if str(x.get("id", "")).isdigit()}
+    try:
+        segments = [int(s) for s in payload.get("segments") or [] if int(s) in known]
+    except (TypeError, ValueError):
+        segments = []
+    if not segments:
+        return {"available": False, "reason": "no_rooms"}
+    mode_key = str(payload.get("mode") or vc.get("default_mode") or "")
+    mode = next((m for m in vc.get("modes") or [] if m.get("key") == mode_key), None) or {}
+    try:
+        cycles = max(1, min(3, int(payload.get("cycles") or 1)))
+    except (TypeError, ValueError):
+        cycles = 1
+    try:
+        res = EtaService().preview(entity, [str(s) for s in segments],
+                                   mode.get("cleaning_mode_option") or mode_key, cycles)
+    except Exception as exc:  # noqa: BLE001
+        return {"available": False, "reason": "error", "detail": type(exc).__name__}
+    keep = ("available", "reason", "remaining_min", "rough", "scaled_cycles", "basis", "samples")
+    return {k: res.get(k) for k in keep if k in res}
+
+
+def clean_rooms(cfg: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    """Räume reinigen wie am Display: Räume, Reinigungsart (aus der
+    Roboter-Konfiguration) und Durchgänge 1–3."""
+    from app.services.robot_service import RobotService
+    entity = str(payload.get("entity_id") or "")
+    vc = ((cfg.get("robots") or {}).get("vacuum_configs") or {}).get(entity) or {}
+    if not vc:
+        return {"ok": False, "error": "Roboter hat keine Raumkonfiguration"}
+    known = {int(x["id"]) for x in vc.get("rooms") or [] if str(x.get("id", "")).isdigit()}
+    try:
+        segments = [int(s) for s in payload.get("segments") or []]
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "Räume ungültig"}
+    if not segments or any(s not in known for s in segments):
+        return {"ok": False, "error": "Raum unbekannt"}
+    mode_key = str(payload.get("mode") or vc.get("default_mode") or "")
+    mode = next((m for m in vc.get("modes") or [] if m.get("key") == mode_key), None)
+    if mode_key and mode is None:
+        return {"ok": False, "error": "Reinigungsart unbekannt"}
+    try:
+        cycles = max(1, min(3, int(payload.get("cycles") or 1)))
+    except (TypeError, ValueError):
+        cycles = 1
+    body: dict[str, Any] = {"entity_id": entity, "segments": segments, "cleaning_times": cycles}
+    if mode:
+        body["cleaning_mode_option"] = mode.get("cleaning_mode_option") or mode_key
+        body["suction_level"] = mode.get("suction_level")
+        body["water_volume"] = mode.get("water_volume")
+    try:
+        res = RobotService().clean_segments(body)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    schedule_robots_push()
+    return {"ok": bool(res.get("ok"))}
 
 
 # ── Gespräch ─────────────────────────────────────────────────────────────────
@@ -301,4 +526,23 @@ def poll(cfg: dict[str, Any] | None = None) -> int:
     if "notifications" in active and _notifications_dirty.is_set():
         _notifications_dirty.clear()
         push_snapshot("notifications", cfg)
+    _maybe_push_robots(cfg, active)
     return len(light_ids)
+
+
+_last_robots_push = 0.0
+
+
+def _maybe_push_robots(cfg: dict[str, Any], active: set[str]) -> None:
+    """Nach Befehlen und während einer Reinigung den Roboterstand öfter als
+    im 60-s-Takt schicken (Restzeit, Karte)."""
+    global _robots_due_at, _last_robots_push
+    if "robots" not in active:
+        return
+    now = time.monotonic()
+    due = (_robots_due_at and now >= _robots_due_at) or (_robots_active and now - _last_robots_push >= ROBOT_ACTIVE_PUSH_S)
+    if not due:
+        return
+    _robots_due_at = 0.0
+    _last_robots_push = now
+    push_robots(cfg)

@@ -707,6 +707,12 @@ def push_reminders() -> int:
     count = 0
     for r in rows:
         sync_id = str(r["id"])
+        # Vom Sync-Server gezogene Erinnerungen (z. B. in der App angelegt) tragen
+        # dessen ID — nicht unter der lokalen ID erneut anlegen, sonst entsteht auf
+        # dem Server eine Kopie, die beim nächsten Pull als zweite Erinnerung
+        # zurückkommt. Erledigt-Status läuft über dismissed_rows unten.
+        if r["sync_server_id"] and r["sync_server_id"] != sync_id:
+            continue
         result = _sync_request("POST", "/reminders", {
             "id":          sync_id,
             "text":        r["text"],

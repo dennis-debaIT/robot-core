@@ -186,3 +186,134 @@ def test_new_notification_marks_dirty(relay):
     with get_connection() as conn:
         NotificationService()._create_notification(conn, None, "Hallo", None)
     assert erika_relay._notifications_dirty.is_set()
+
+
+# ── Roboter wie am Display (Räume, Reinigungsart, Durchgänge, Restzeit, Karte) ──
+
+_VC = {
+    "map_camera": "camera.krumel_map",
+    "rooms": [{"id": 4, "name": "Flur"}, {"id": 7, "name": "Küche"}],
+    "modes": [{"key": "sweeping", "label": "Nur saugen", "cleaning_mode_option": "sweeping", "suction_level": 1, "water_volume": 0},
+              {"key": "mopping", "label": "Nur wischen", "cleaning_mode_option": "mopping", "suction_level": 3, "water_volume": 3}],
+    "default_mode": "sweeping",
+}
+
+
+def _robot_cfg(**mods):
+    cfg = _cfg(**mods)
+    cfg["robots"] = {"vacuum_configs": {"vacuum.krumel": _VC}}
+    return cfg
+
+
+def test_clean_rooms_maps_mode_and_validates(relay, monkeypatch):
+    erika_relay, _, _ = relay
+    from app.services import robot_service
+    started: list[dict] = []
+    monkeypatch.setattr(robot_service.RobotService, "clean_segments", lambda self, body: started.append(body) or {"ok": True})
+    cfg = _robot_cfg(robots=True)
+
+    assert erika_relay.clean_rooms(cfg, {"entity_id": "vacuum.krumel", "segments": [7, 4], "mode": "mopping", "cycles": 9}) == {"ok": True}
+    assert started[-1] == {"entity_id": "vacuum.krumel", "segments": [7, 4], "cleaning_times": 3,
+                           "cleaning_mode_option": "mopping", "suction_level": 3, "water_volume": 3}
+    # ohne Modus → Standardmodus aus der Konfiguration
+    erika_relay.clean_rooms(cfg, {"entity_id": "vacuum.krumel", "segments": [4]})
+    assert started[-1]["cleaning_mode_option"] == "sweeping" and started[-1]["cleaning_times"] == 1
+    n = len(started)
+    assert erika_relay.clean_rooms(cfg, {"entity_id": "vacuum.krumel", "segments": [99]})["ok"] is False
+    assert erika_relay.clean_rooms(cfg, {"entity_id": "vacuum.krumel", "segments": []})["ok"] is False
+    assert erika_relay.clean_rooms(cfg, {"entity_id": "vacuum.krumel", "segments": [4], "mode": "rasen"})["ok"] is False
+    assert erika_relay.clean_rooms(cfg, {"entity_id": "vacuum.anderer", "segments": [4]})["ok"] is False
+    assert len(started) == n
+
+
+def test_clean_rooms_command_needs_robots_area(relay, monkeypatch):
+    erika_relay, _, _ = relay
+    from app.services import robot_service
+    monkeypatch.setattr(robot_service.RobotService, "clean_segments", lambda self, body: {"ok": True})
+    cmd = {"type": "robot_clean_rooms", "payload": {"entity_id": "vacuum.krumel", "segments": [4]}}
+    assert erika_relay.execute_command(cmd, _robot_cfg(robots=True), {"robots"}) == {"ok": True}
+    assert erika_relay.execute_command(cmd, _robot_cfg(), set())["ok"] is False
+
+
+def test_robots_snapshot_has_rooms_modes_eta(relay, monkeypatch):
+    erika_relay, _, _ = relay
+    from app.services import robot_service
+    from app.modules.robots import eta as eta_mod
+    monkeypatch.setattr(robot_service.RobotService, "list_robots_with_config", lambda self, cfg=None: [
+        {"entity_id": "vacuum.krumel", "domain": "vacuum", "name": "Krümel", "state": "cleaning", "battery": 80,
+         "extras": {"error": {"state": "no_error"}}},
+        {"entity_id": "lawn_mower.robert", "domain": "lawn_mower", "name": "Robert", "state": "error", "battery": None,
+         "extras": {"fehler": {"state": "battery_temperature_error"}}},
+    ])
+    monkeypatch.setattr(eta_mod.EtaService, "eta", lambda self, e: {
+        "available": True, "remaining_min": 25, "finish_at": "2026-12-16T12:40:00+00:00", "finish_hm": "13:40",
+        "partial": False, "rooms": [{"room": "Flur", "status": "done", "x": 1}, {"room": "Küche", "status": "running"}]})
+    snap = erika_relay.robots_snapshot(_robot_cfg(robots=True))
+    vac, mower = snap["robots"]
+    assert [r["name"] for r in vac["rooms"]] == ["Flur", "Küche"]
+    assert [m["key"] for m in vac["modes"]] == ["sweeping", "mopping"] and vac["default_mode"] == "sweeping"
+    assert vac["eta"]["remaining_min"] == 25 and vac["eta"]["rooms"][1] == {"room": "Küche", "status": "running"}
+    assert vac["map_camera"] == "camera.krumel_map" and "error" not in vac
+    assert mower["error"] == "battery_temperature_error" and "rooms" not in mower and "eta" not in mower
+    assert erika_relay._robots_any_active(snap) is True
+
+
+def test_robot_map_pushed_only_on_change(relay, monkeypatch):
+    erika_relay, _, _ = relay
+    from app.services import sync_service
+    erika_relay._map_digest.clear()
+    sent: list[tuple] = []
+    monkeypatch.setattr(sync_service, "_sync_request_bytes", lambda m, p, b=None, c=None: sent.append((m, p, len(b), c)) or (b"", "application/json"))
+    img = {"data": b"PNG1"}
+    monkeypatch.setattr(erika_relay, "_fetch_camera", lambda cam: (img["data"], "image/png"))
+    snap = {"robots": [{"entity_id": "vacuum.krumel", "map_camera": "camera.krumel_map"}, {"entity_id": "lawn_mower.robert"}]}
+    assert erika_relay.push_robot_maps(snap) == 1
+    assert sent[-1] == ("PUT", "/erika/robot-map/vacuum.krumel", 4, "image/png")
+    assert erika_relay.push_robot_maps(snap) == 0          # unverändert
+    img["data"] = b"PNG22"
+    assert erika_relay.push_robot_maps(snap) == 1          # neue Karte
+
+
+def test_eta_preview_maps_mode_and_command(relay, monkeypatch):
+    erika_relay, _, _ = relay
+    from app.modules.robots import eta as eta_mod
+    seen: list[tuple] = []
+    monkeypatch.setattr(eta_mod.EtaService, "preview", lambda self, e, segs, mode, cycles: seen.append((e, segs, mode, cycles)) or {
+        "available": True, "remaining_min": 35, "rough": True, "rooms": [{"x": 1}]})
+    cfg = _robot_cfg(robots=True)
+    res = erika_relay.eta_preview(cfg, {"entity_id": "vacuum.krumel", "segments": [4, 99, 7], "mode": "mopping", "cycles": 2})
+    assert res == {"available": True, "remaining_min": 35, "rough": True}
+    assert seen[-1] == ("vacuum.krumel", ["4", "7"], "mopping", 2)
+    assert erika_relay.eta_preview(cfg, {"entity_id": "vacuum.krumel", "segments": [99]})["available"] is False
+    cmd = {"type": "robot_eta_preview", "payload": {"entity_id": "vacuum.krumel", "segments": [4]}}
+    out = erika_relay.execute_command(cmd, cfg, {"robots"})
+    assert out["ok"] is True and out["preview"]["remaining_min"] == 35 and seen[-1][2] == "sweeping"
+    assert erika_relay.execute_command(cmd, cfg, set())["ok"] is False
+
+
+def test_robots_snapshot_has_error_history(relay, monkeypatch):
+    erika_relay, _, _ = relay
+    from app.services import robot_service
+    monkeypatch.setattr(robot_service.RobotService, "list_robots_with_config", lambda self, cfg=None: [
+        {"entity_id": "lawn_mower.robert", "domain": "lawn_mower", "name": "Robert", "state": "docked"}])
+    monkeypatch.setattr(robot_service.RobotService, "_read_local_error_history", lambda self, e, limit=20, config=None: [
+        {"when": "2026-12-15T08:00:00+00:00", "state": "Angehoben", "raw_state": "lifted", "severity": "warning"}][:limit])
+    robert = erika_relay.robots_snapshot(_robot_cfg(robots=True))["robots"][0]
+    assert robert["errors"] == [{"when": "2026-12-15T08:00:00+00:00", "state": "Angehoben", "severity": "warning"}]
+
+
+def test_weather_pushed_with_notifications_at_most_every_15_min(relay, monkeypatch):
+    erika_relay, calls, _ = relay
+    from app.services import integration_config_service as ics
+    monkeypatch.setattr(ics.IntegrationConfigService, "get_config", lambda self: _cfg(notifications=True))
+    n = {"c": 0}
+    def fake_weather():
+        n["c"] += 1
+        return {"location": "Husum", "current": {"temperature": n["c"]}}
+    monkeypatch.setattr(erika_relay, "weather_snapshot", fake_weather)
+    monkeypatch.setattr(erika_relay, "_weather_at", 0.0)
+    erika_relay.push_snapshots()
+    erika_relay.push_snapshots()
+    weather = [c for c in calls if c[1] == "/erika/snapshot/weather"]
+    assert len(weather) == 1 and n["c"] == 1 and weather[0][2]["data"]["location"] == "Husum"
+
