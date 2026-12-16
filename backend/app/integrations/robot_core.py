@@ -1047,6 +1047,14 @@ class RobotCore:
         try:
             from app.services.situation_service import build_situation
             situation = build_situation(brief=has_lookup)
+            if situation and has_lookup:
+                from app.services.situation_service import prefetch_for
+                extra = prefetch_for(message)
+                if extra:
+                    situation += "\nNachgeschlagen zu dieser Frage:\n" + "\n".join(extra)
+                    # Dieselbe Frage schon einmal gestellt? Die alte Antwort war dann
+                    # offenbar nicht gut — sonst wiederholt das Modell sie wörtlich.
+                    recent_messages = self._drop_repeated_question(recent_messages, message)
         except Exception as exc:  # noqa: BLE001 — ohne Lagebild weiter wie bisher
             self.audit.log_warn(source="situation", message=f"Lagebild fehlgeschlagen: {type(exc).__name__}: {exc}")
             situation = None
@@ -1791,6 +1799,26 @@ class RobotCore:
         return llm_generate()
 
     # ------------------------------------------------------ Werkzeuge
+
+    @staticmethod
+    def _drop_repeated_question(messages: list[dict[str, Any]], question: str) -> list[dict[str, Any]]:
+        """Entfernt frühere Paare (gleiche Frage → Antwort) aus dem Verlauf."""
+        norm = lambda t: " ".join(str(t or "").lower().split()).strip(" ?!.")  # noqa: E731
+        q = norm(question)
+        out: list[dict[str, Any]] = []
+        skip_answer = False
+        for i, m in enumerate(messages):
+            if skip_answer and m.get("role") == "assistant":
+                skip_answer = False
+                continue
+            skip_answer = False
+            nxt = messages[i + 1] if i + 1 < len(messages) else None
+            if (m.get("role") == "user" and norm(m.get("content")) == q
+                    and nxt is not None and nxt.get("role") == "assistant"):
+                skip_answer = True
+                continue
+            out.append(m)
+        return out
 
     def _run_tool_rounds(self, payload: dict[str, Any], llm_result: dict[str, Any],
                          person_name: str | None, settings: Any) -> dict[str, Any]:

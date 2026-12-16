@@ -179,6 +179,8 @@ class PromptBuilder:
                     "auffällt. Details (Wetter und Vorhersage, alle Termine, Müll, Hausaufgaben, Fahrzeuge mit "
                     "Standort, PV, Saugroboter, Timer, Erinnerungen) holst du mit dem Werkzeug 'nachschlagen' — "
                     "nutze es bei jeder Frage dazu, statt zu sagen, dass du es nicht weißt oder nicht nachfragen. "
+                    "Frühere Antworten im Gesprächsverlauf zu solchen Daten sind veraltet — nie einfach "
+                    "wiederholen, immer die aktuellen Daten nehmen. "
                     "Rechne relative Angaben (morgen, Samstag, in zwei Stunden) anhand von Datum und Uhrzeit aus. "
                 )
             else:
