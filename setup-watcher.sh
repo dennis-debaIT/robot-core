@@ -183,6 +183,7 @@ while true; do
             ramona-low)                _tts_label="Ramona" ;;
             dii-high)                  _tts_label="Dii" ;;
             miro-high)                 _tts_label="Miro" ;;
+            erika)                     _tts_label="Erika" ;;   # Supertonic 3, Sprecher 1
             *)                         _tts_label="" ;;
         esac
         if [ -z "$_tts_label" ]; then
@@ -201,7 +202,31 @@ while true; do
             _tmp_tar="/tmp/tts-${_model_id}.tar.bz2"
             _extract_dir="/tmp/tts-extract-${_model_id}"
             mkdir -p "$_tts_dir"
-            if curl -sfSL -o "$_tmp_tar" \
+            if [ "$_model_id" = "erika" ]; then
+                # Supertonic 3 (eigene Dateien, eigener Ordner; Piper-Modell bleibt liegen)
+                _st_name="sherpa-onnx-supertonic-3-tts-int8-2026-05-11"
+                if curl -sfSL -o "$_tmp_tar" \
+                    "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/${_st_name}.tar.bz2" \
+                    && rm -rf "$_extract_dir" && mkdir -p "$_extract_dir" \
+                    && tar xjf "$_tmp_tar" --strip-components=1 -C "$_extract_dir" 2>/dev/null \
+                    && [ -f "$_extract_dir/tts.json" ]; then
+                    rm -rf "$_tts_dir/supertonic.new" && cp -r "$_extract_dir" "$_tts_dir/supertonic.new" \
+                        && rm -rf "$_tts_dir/supertonic" && mv "$_tts_dir/supertonic.new" "$_tts_dir/supertonic"
+                    _set_env_tts "ROBOT_TTS_PROVIDER"       "sherpa_onnx"
+                    _set_env_tts "ROBOT_TTS_VOICE_LABEL"    "Erika"
+                    _set_env_tts "ROBOT_TTS_SUPERTONIC_DIR" "/models/tts/supertonic"
+                    _set_env_tts "ROBOT_TTS_SPEAKER_ID"     "1"
+                    _set_env_tts "ROBOT_TTS_SPEED"          "1.1"
+                    _set_env_tts "ROBOT_TTS_NUM_STEPS"      "8"
+                    _set_env_tts "ROBOT_TTS_NUM_THREADS"    "4"   # auf erika schneller als 6 (0,8 s statt 1,15 s)
+                    cd "$INSTALL_DIR"
+                    docker compose up -d robot-core >> "$INSTALL_DIR/setup-watcher.log" 2>&1 \
+                        && log "TTS-Modell aktiviert: $_model_id" || log "TTS-Neustart fehlgeschlagen"
+                else
+                    log "TTS-Modell-Download/Entpacken fehlgeschlagen: $_model_id"
+                fi
+                rm -rf "$_extract_dir" "$_tmp_tar"
+            elif curl -sfSL -o "$_tmp_tar" \
                 "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-de_DE-${_model_id}.tar.bz2"; then
                 rm -rf "$_extract_dir"; mkdir -p "$_extract_dir"
                 if tar xjf "$_tmp_tar" --strip-components=1 -C "$_extract_dir" 2>/dev/null; then
@@ -221,6 +246,8 @@ while true; do
                     _set_env_tts "ROBOT_TTS_PROVIDER"    "sherpa_onnx"
                     _set_env_tts "ROBOT_TTS_VOICE_LABEL" "$_tts_label"
                     _set_env_tts "ROBOT_TTS_VITS_MODEL"  "/models/tts/model.onnx"
+                    _set_env_tts "ROBOT_TTS_SUPERTONIC_DIR" ""   # zurück von "Erika" (Supertonic) auf Piper
+                    _set_env_tts "ROBOT_TTS_SPEAKER_ID"  "0"
                     _set_env_tts "ROBOT_TTS_TOKENS"      "/models/tts/tokens.txt"
                     _set_env_tts "ROBOT_TTS_DATA_DIR"    "/models/tts/espeak-ng-data"
                     cd "$INSTALL_DIR"

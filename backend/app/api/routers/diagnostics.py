@@ -104,6 +104,10 @@ def _chk_tts() -> dict:
         voice = os.getenv("ROBOT_TTS_VOICE_LABEL", "nicht gesetzt")
         return _ok("TTS", f"edge_tts · {voice}")
     if provider == "sherpa_onnx":
+        st_dir = os.getenv("ROBOT_TTS_SUPERTONIC_DIR", "")
+        if st_dir:
+            ok = os.path.exists(os.path.join(st_dir, "tts.json"))
+            return (_ok if ok else _err)("TTS", f"sherpa_onnx · Supertonic {'gefunden' if ok else 'nicht gefunden'}")
         model = os.getenv("ROBOT_TTS_VITS_MODEL", "")
         ok = bool(model and os.path.exists(model))
         return (_ok if ok else _err)("TTS", f"sherpa_onnx · Modell {'gefunden' if ok else 'nicht gefunden'}")
