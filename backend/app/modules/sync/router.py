@@ -261,3 +261,37 @@ def get_sync_account() -> dict[str, Any]:
         from app.audit.service import AuditService
         AuditService().log_warn(source="sync", message=f"Sync-Server /auth/me nicht erreichbar: {type(exc).__name__}: {exc}")
         return {"connected": False, "error": str(exc)}
+
+
+# ── Companion-App im Heimnetz: Roboter wie am Display ─────────────────────────
+# Gleiche Daten wie der Cloud-Snapshot des Erika-Relays, damit die App beide Wege
+# gleich behandeln kann (siehe modules/sync/erika_relay.py).
+
+@router.get("/app/robots")
+def app_robots() -> dict[str, Any]:
+    from app.modules.sync import erika_relay
+    from app.services.integration_config_service import IntegrationConfigService
+    return erika_relay.robots_snapshot(IntegrationConfigService().get_config())
+
+
+@router.post("/app/robots/preview")
+def app_robots_preview(body: dict[str, Any]) -> dict[str, Any]:
+    from app.modules.sync import erika_relay
+    from app.services.integration_config_service import IntegrationConfigService
+    return erika_relay.eta_preview(IntegrationConfigService().get_config(), body)
+
+
+@router.get("/app/weather")
+def app_weather() -> dict[str, Any]:
+    from app.modules.sync import erika_relay
+    return erika_relay.weather_snapshot() or {}
+
+
+@router.post("/app/robots/clean")
+def app_robots_clean(body: dict[str, Any]) -> dict[str, Any]:
+    from app.modules.sync import erika_relay
+    from app.services.integration_config_service import IntegrationConfigService
+    res = erika_relay.clean_rooms(IntegrationConfigService().get_config(), body)
+    if not res.get("ok") and res.get("error"):
+        raise HTTPException(status_code=400, detail=res["error"])
+    return res
