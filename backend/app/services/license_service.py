@@ -42,6 +42,10 @@ _SIGNED_FIELDS = frozenset({
 })
 
 
+# Nur lokal gesetzte Felder (Kopplung mit dem Sync-Server), nicht signiert
+_LOCAL_FIELDS = ("sync_device_token", "sync_email", "sync_password")
+
+
 def _canonical(payload: dict) -> bytes:
     """Kanonische Bytes über die vom Lizenzserver signierten Felder."""
     data = {k: v for k, v in payload.items() if k in _SIGNED_FIELDS}
@@ -129,6 +133,15 @@ class LicenseService:
             lic_device = (lic.get("device_id") or "").strip()
             if lic_device and lic_device != self.device_id():
                 return {"valid": False, "plan": "community", "reason": "wrong_device"}
+            # Lokal ergänzte Kopplungsdaten behalten: die Server-Lizenz kennt
+            # sie nicht, und die tägliche Abo-Verlängerung hätte sonst die
+            # Gerätekopplung (sync_device_token) jedes Mal gelöscht.
+            old = self.load() if _LICENSE_FILE.exists() else None
+            if isinstance(old, dict):
+                lic = dict(lic)
+                for k in _LOCAL_FIELDS:
+                    if k not in lic and old.get(k):
+                        lic[k] = old[k]
             _LICENSE_FILE.write_text(json.dumps(lic, indent=2), encoding="utf-8")
         return result
 

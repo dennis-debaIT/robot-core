@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
+import threading
+import time
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -41,13 +44,42 @@ def _audit(action: str, summary: str, level: str = "info") -> None:
         pass
 
 
+# Bremse gegen Durchprobieren: 10.000 vierstellige PINs waren ohne Limit in
+# Sekunden durch. Nach 5 Fehlversuchen steigt die Sperre (30 s, 60 s, … max 15 min).
+_FAIL_FREE = 5
+_LOCK_BASE_S = 30
+_LOCK_MAX_S = 900
+_fail_count = 0
+_locked_until = 0.0
+_fail_lock = threading.Lock()
+
+
+def _lock_remaining(now: float) -> int:
+    return max(0, int(_locked_until - now + 0.999))
+
+
 @router.post("/verify")
 def verify_pin(body: PinBody) -> dict[str, Any]:
+    global _fail_count, _locked_until
     with get_connection() as conn:
         stored = _get_stored_hash(conn)
     if not stored:
         return {"ok": True}  # kein PIN gesetzt → immer OK
-    ok = _hash(body.pin) == stored
+    now = time.time()
+    with _fail_lock:
+        wait = _lock_remaining(now)
+    if wait:
+        return {"ok": False, "locked": True, "retry_after": wait}
+    ok = hmac.compare_digest(_hash(body.pin), stored)
+    with _fail_lock:
+        if ok:
+            _fail_count = 0
+            _locked_until = 0.0
+        else:
+            _fail_count += 1
+            over = _fail_count - _FAIL_FREE
+            if over >= 0:
+                _locked_until = now + min(_LOCK_MAX_S, _LOCK_BASE_S * (2 ** over))
     if not ok:
         _audit("admin.pin.verify.fail", "Falsche PIN-Eingabe im Admin-Bereich", level="warning")
     return {"ok": ok}

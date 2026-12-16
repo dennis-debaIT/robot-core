@@ -1,25 +1,68 @@
 #!/bin/bash
 # Überwacht Setup-Flags und führt Host-Aktionen aus.
 # Wird beim Boot automatisch gestartet (@reboot cron).
-set -e
+# Kein "set -e": Der Wächter ist eine Endlosschleife. Ein einzelner
+# fehlschlagender Befehl (z. B. cp ohne Treffer) beendete ihn sonst, und WLAN,
+# Hostname, TTS und Drucker wurden bis zum nächsten Neustart nicht mehr verarbeitet.
 INSTALL_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 log() { echo "[setup-watcher] $1" >> "$INSTALL_DIR/setup-watcher.log" 2>&1; }
 
+# KEY=Wert in .env setzen, ohne sed: Werte mit | & / oder Zeilenumbruch
+# (z. B. Passwörter) machten sed kaputt bzw. verfälschten die Datei.
+_env_set() {
+    python3 - "$INSTALL_DIR/.env" "$1" "$2" <<'PY' || log "Konnte $2 nicht in .env setzen"
+import os, sys
+path, key, val = sys.argv[1], sys.argv[2], sys.argv[3]
+val = val.replace("\r", " ").replace("\n", " ")
+try:
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+except FileNotFoundError:
+    lines = []
+out, done = [], False
+for line in lines:
+    if line.startswith(key + "="):
+        if not done:
+            out.append(f"{key}={val}")
+            done = True
+        continue
+    out.append(line)
+if not done:
+    out.append(f"{key}={val}")
+tmp = path + ".tmp"
+with open(tmp, "w", encoding="utf-8") as f:
+    f.write("\n".join(out) + "\n")
+if os.path.exists(path):
+    os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+os.replace(tmp, path)
+PY
+}
+
 # WiFi-Scan alle 15 Sekunden erneuern
 _wifi_scan() {
-    local result
-    result=$(nmcli -t -f SSID,SIGNAL,SECURITY dev wifi list 2>/dev/null | sort -t: -k2 -rn | head -30)
-    local json='{"networks":['
-    local first=1
-    while IFS=: read -r ssid signal security; do
-        [ -z "$ssid" ] && continue
-        [ "$first" -eq 0 ] && json+=","
-        json+="{\"ssid\":\"$(echo "$ssid" | sed 's/"/\\"/g')\",\"signal\":$signal,\"security\":\"$security\"}"
-        first=0
-    done <<< "$result"
-    json+=']}'
-    echo "$json" > "$INSTALL_DIR/wifi-scan.json" 2>/dev/null || true
+    # JSON per Python: nmcli -t maskiert ":" im Namen als "\:", und Namen mit
+    # " oder \ ergaben vorher kaputtes JSON ("Scan nicht verfügbar").
+    nmcli -t -f SSID,SIGNAL,SECURITY dev wifi list 2>/dev/null | python3 -c '
+import json, re, sys
+nets = []
+for line in sys.stdin:
+    parts = re.split(r"(?<!\\):", line.rstrip("\n"))
+    if len(parts) < 3:
+        continue
+    ssid = parts[0].replace("\\:", ":").replace("\\\\", "\\")
+    if not ssid:
+        continue
+    try:
+        sig = int(parts[1])
+    except ValueError:
+        sig = 0
+    nets.append({"ssid": ssid, "signal": sig, "security": ":".join(parts[2:])})
+nets.sort(key=lambda n: -n["signal"])
+print(json.dumps({"networks": nets[:30]}))
+' > "$INSTALL_DIR/wifi-scan.json.tmp" 2>/dev/null \
+        && mv "$INSTALL_DIR/wifi-scan.json.tmp" "$INSTALL_DIR/wifi-scan.json" \
+        || rm -f "$INSTALL_DIR/wifi-scan.json.tmp"
 }
 
 _last_wifi_scan=0
@@ -44,7 +87,7 @@ while true; do
         if [ -n "$tz" ]; then
             timedatectl set-timezone "$tz" 2>/dev/null && log "Zeitzone gesetzt: $tz" || log "Zeitzone fehlgeschlagen: $tz"
             # Auch in .env aktualisieren für Docker-Container
-            sed -i "s|^TZ=.*|TZ=$tz|" "$INSTALL_DIR/.env" 2>/dev/null || echo "TZ=$tz" >> "$INSTALL_DIR/.env"
+            _env_set "TZ" "$tz"
         fi
     fi
 
@@ -147,14 +190,7 @@ while true; do
         if [ -n "$_printer_ip" ] && [ -n "$_mqtt_host" ]; then
             log "Starte Anycubic-Bridge (Drucker: $_printer_ip, MQTT: $_mqtt_host:$_mqtt_port)..."
             # Env-Vars in .env setzen (grep prüft ob Zeile existiert, dann sed oder append)
-            _set_env() {
-                local key="$1" val="$2"
-                if grep -q "^${key}=" "$INSTALL_DIR/.env" 2>/dev/null; then
-                    sed -i "s|^${key}=.*|${key}=${val}|" "$INSTALL_DIR/.env"
-                else
-                    echo "${key}=${val}" >> "$INSTALL_DIR/.env"
-                fi
-            }
+            _set_env() { _env_set "$1" "$2"; }
             _mqtt_user=$(python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('mqtt_user',''))" < "$INSTALL_DIR/printer-start.flag" 2>/dev/null || true)
             _mqtt_pass=$(python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('mqtt_pass',''))" < "$INSTALL_DIR/printer-start.flag" 2>/dev/null || true)
             _set_env "ANYCUBIC_S1_IP"       "$_printer_ip"
@@ -190,14 +226,7 @@ while true; do
             [ -n "$_model_id" ] && log "TTS-Modell unbekannt: $_model_id"
         else
             log "Lade TTS-Modell: $_model_id..."
-            _set_env_tts() {
-                local key="$1" val="$2"
-                if grep -q "^${key}=" "$INSTALL_DIR/.env" 2>/dev/null; then
-                    sed -i "s|^${key}=.*|${key}=${val}|" "$INSTALL_DIR/.env"
-                else
-                    echo "${key}=${val}" >> "$INSTALL_DIR/.env"
-                fi
-            }
+            _set_env_tts() { _env_set "$1" "$2"; }
             _tts_dir="$INSTALL_DIR/models/tts"
             _tmp_tar="/tmp/tts-${_model_id}.tar.bz2"
             _extract_dir="/tmp/tts-extract-${_model_id}"

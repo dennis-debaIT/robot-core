@@ -45,3 +45,9 @@ ha_config/
 
 # Edition-Markierung (community/plus/family) — gerätespezifisch, vom Lizenz-Check gesetzt
 edition
+
+# Mosquitto-Laufzeitdaten (install.sh legt sie im Checkout an; sonst
+# stasht update.sh die Konfiguration jede Nacht weg)
+mosquitto_config/
+mosquitto_data/
+mosquitto_log/

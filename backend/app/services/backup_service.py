@@ -59,6 +59,78 @@ def _license_path() -> Path:
     return Path("/data/license.json")
 
 
+def snapshot_db(db_path: Path | str) -> bytes | None:
+    """Konsistente Kopie der laufenden DB (inkl. WAL-Inhalt) als Bytes.
+
+    Ein rohes Kopieren der Datei verpasst im WAL-Modus alles, was noch nicht
+    in die Hauptdatei übernommen wurde, und kann eine halbe Seite erwischen.
+    """
+    import sqlite3
+    import tempfile
+    db_path = Path(db_path)
+    if not db_path.exists():
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        dst_path = Path(tmp) / "snap.db"
+        src = sqlite3.connect(str(db_path), timeout=30)
+        dst = sqlite3.connect(str(dst_path))
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        return dst_path.read_bytes()
+
+
+def restore_db(db_bytes: bytes, db_path: Path | str) -> None:
+    """Spielt eine DB-Kopie in die laufende DB ein (über die SQLite-Backup-API).
+
+    Früher wurde die Datei per write_bytes überschrieben, während andere
+    Verbindungen offen waren und eine alte -wal-Datei daneben lag – die wurde
+    danach auf die neue DB angewendet und konnte sie beschädigen.
+    """
+    import sqlite3
+    import tempfile
+    db_path = Path(db_path)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        src_path = Path(tmp) / "restore.db"
+        src_path.write_bytes(db_bytes)
+        src = sqlite3.connect(str(src_path))
+        try:
+            ok = src.execute("PRAGMA integrity_check").fetchone()
+            if not ok or ok[0] != "ok":
+                raise ValueError("Backup-Datenbank ist beschädigt")
+            dst = sqlite3.connect(str(db_path), timeout=30)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+        finally:
+            src.close()
+
+
+def request_restart() -> None:
+    """Neustart über den Cron-Wächter anfordern (reagiert nur auf requested_at)."""
+    import json
+    from datetime import datetime, timezone
+    flag = Path("/update.flag")
+    try:
+        flag.write_text(json.dumps({"requested_at": datetime.now(timezone.utc).isoformat(), "reason": "restore"}))
+    except OSError:
+        pass
+
+
+def write_restore_env(data: bytes) -> bool:
+    """Schreibt restore.env für update.sh. False, wenn der Mount kaputt ist
+    (Docker hat statt der Datei ein Verzeichnis angelegt)."""
+    p = _restore_env_path()
+    if p.is_dir():
+        return False
+    p.write_bytes(data)
+    return True
+
+
 def _audit(action: str, summary: str, details: dict | None = None) -> None:
     try:
         from app.audit.service import AuditService
@@ -75,9 +147,9 @@ def create_backup() -> int:
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        db = _db_path()
-        if db.exists():
-            zf.write(db, "robot_core.db")
+        snap = snapshot_db(_db_path())
+        if snap is not None:
+            zf.writestr("robot_core.db", snap)
         env = _env_path()
         if env.exists():
             zf.write(env, ".env")
@@ -111,16 +183,21 @@ def restore_backup() -> None:
     except Exception as exc:
         _audit("admin.backup.error", f"Backup-Download fehlgeschlagen: {exc}")
         raise
-    raw = _decrypt(payload, token)
+    try:
+        raw = _decrypt(payload, token)
+    except Exception as exc:
+        _audit("admin.backup.error", "Backup lässt sich mit dem aktuellen Schlüssel nicht entschlüsseln")
+        raise RuntimeError(
+            "Das Cloud-Backup lässt sich nicht entschlüsseln: es wurde mit einer anderen Anmeldung erstellt."
+        ) from exc
 
     with zipfile.ZipFile(io.BytesIO(raw)) as zf:
         names = zf.namelist()
         if "robot_core.db" in names:
-            db_path = _db_path()
-            db_path.parent.mkdir(parents=True, exist_ok=True)
-            db_path.write_bytes(zf.read("robot_core.db"))
+            restore_db(zf.read("robot_core.db"), _db_path())
+        env_ok = True
         if ".env" in names:
-            _restore_env_path().write_bytes(zf.read(".env"))
+            env_ok = write_restore_env(zf.read(".env"))
         # license.json direkt zurückschreiben (kein Rebuild-Umweg nötig wie
         # bei .env). Funktioniert nahtlos nur auf derselben Hardware — die
         # device_id-Bindung (license_service.py::install()) lehnt eine
@@ -131,10 +208,10 @@ def restore_backup() -> None:
             lic_path.parent.mkdir(parents=True, exist_ok=True)
             lic_path.write_bytes(zf.read("license.json"))
 
-    # update.flag setzen → update.sh startet Rebuild mit neuer .env
-    flag = Path("/update.flag")
-    if flag.exists():
-        flag.write_text("restore")
+    # Neustart anfordern → update.sh baut neu und übernimmt restore.env
+    request_restart()
+    if not env_ok:
+        _audit("admin.backup.error", "Backup wiederhergestellt, Einstellungen (.env) konnten nicht abgelegt werden: restore.env ist ein Verzeichnis")
     _audit("admin.backup.restore", "Backup wiederhergestellt — Neustart eingeleitet")
 
 
