@@ -2,9 +2,9 @@ from app.skills import registry as mod
 from app.skills.base import Skill, SkillContext
 
 EXPECTED_ORDER = [
-    "runtime_question", "person_knowledge", "light_schedule", "light_command",
+    "runtime_question", "places", "person_knowledge", "light_schedule", "light_command",
     "scene", "calendar", "vehicle", "pv", "conversation_summary", "summary",
-    "reminder", "note", "timer", "robot", "shopping",
+    "reminder", "note", "timer", "robot", "shopping", "waste_done",
 ]
 
 try:  # Plus-Skill — fehlt im Community-Build (backend/Dockerfile)

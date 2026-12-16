@@ -208,6 +208,7 @@ async def _appointment_announce_loop() -> None:
             from app.services.integration_config_service import IntegrationConfigService
             from app.search.providers.homeassistant import HomeAssistantProvider
             from app.services.notification_service import NotificationService
+            from app.modules.calendar import departure
 
             cfg = IntegrationConfigService().get_config()
             attention = cfg.get("attention", {})
@@ -234,19 +235,31 @@ async def _appointment_announce_loop() -> None:
                     if start_dt.tzinfo is None:
                         start_dt = start_dt.replace(tzinfo=timezone.utc)
                     minutes_until = (start_dt - now).total_seconds() / 60
-                    if not (0 <= minutes_until <= minutes_before):
+                    if minutes_until < 0:
                         continue
-
                     summary = ev.get("summary") or "Termin"
                     key = f"{ev.get('_calendar', '')}|{start_raw}|{summary}"
                     if key in sent_keys:
                         continue
+                    # Termin mit Ort: rechtzeitig zum Losfahren erinnern (Fahrzeit + Puffer)
+                    location = str(ev.get("location") or "").strip()
+                    trip = None
+                    if location and minutes_until <= departure.MAX_TRAVEL_MIN + 30:
+                        trip = departure.plan(location)
+                    lead = (departure.lead_minutes(trip["travel_min"], trip["frost"], minutes_before)
+                            if trip else minutes_before)
+                    if minutes_until > lead:
+                        continue
 
                     local_time = start_dt.astimezone().strftime("%H:%M")
-                    text = _llm_appointment_message(summary, local_time, minutes_until,
-                                                    str(ev.get("location") or "").strip()) \
-                        or f"Gleich steht ein Termin an: {summary} um {local_time} Uhr."
-                    NotificationService().create_manual_notification(text, entity_id="calendar", title="📅 Termin-Erinnerung")
+                    if trip:
+                        text = departure.message(summary, start_dt.astimezone(), location, trip)
+                        title = "🚗 Abfahrt"
+                    else:
+                        text = _llm_appointment_message(summary, local_time, minutes_until, location) \
+                            or f"Gleich steht ein Termin an: {summary} um {local_time} Uhr."
+                        title = "📅 Termin-Erinnerung"
+                    NotificationService().create_manual_notification(text, entity_id="calendar", title=title)
                     _audit.log_info(source="appointment_reminder", message=f"Termin-Erinnerung ausgelöst: {summary} um {local_time}")
                     sent.append(key)
                     sent_keys.add(key)
