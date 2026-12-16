@@ -17,6 +17,7 @@
   let _selectedCode    = null;
   let _ligaData        = null;
   let _standingsCache  = {};
+  let _standingsAt     = {};      // Ladezeitpunkt je Liga (für periodisches Neuladen)
   let _tmProfile       = null;   // gecachtes TM-Vereinsprofil (Lieblingsverein links)
   let _tmLoadedFor     = null;   // team_name für den _tmProfile geladen wurde
   let _tmLoadFailed    = false;  // letzter Ladeversuch fehlgeschlagen (z.B. externer Dienst down)
@@ -1380,14 +1381,37 @@
 
   // ── Standings nachladen ────────────────────────────────────────
 
+  const _STANDINGS_MAX_AGE      = 15 * 60 * 1000;
+  const _STANDINGS_MAX_AGE_LIVE  = 2 * 60 * 1000;
+  const _standingsLoading = new Set();
+
   async function _fetchStandings(code) {
     // Fehler-Sentinel zählt bewusst nicht als "schon geladen" — beim nächsten
     // Poll-Zyklus wird ein zuvor fehlgeschlagener Abruf automatisch neu versucht.
-    if (_standingsCache[code] && !_standingsCache[code]._error) return;
+    // Gültige Tabelle wird nach 15 Min (bei Live-Spielen der Liga nach 2 Min) neu geladen.
+    const cached = _standingsCache[code];
+    if (cached && !cached._error) {
+      const lg   = (_ligaData?.leagues || []).find(l => l.code === code);
+      const live = (lg?.live || []).length > 0;
+      const age  = Date.now() - (_standingsAt[code] || 0);
+      if (age < (live ? _STANDINGS_MAX_AGE_LIVE : _STANDINGS_MAX_AGE)) return;
+    }
+    if (_standingsLoading.has(code)) return;
+    _standingsLoading.add(code);
     try {
       const r = await fetch(`/liga/standings?code=${encodeURIComponent(code)}`, { cache: 'no-store' });
-      _standingsCache[code] = r.ok ? await r.json() : _widgetLoadError();
-    } catch { _standingsCache[code] = _widgetLoadError(); }
+      if (r.ok) {
+        _standingsCache[code] = await r.json();
+        _standingsAt[code] = Date.now();
+      } else if (!cached || cached._error) {
+        _standingsCache[code] = _widgetLoadError();
+      }
+    } catch {
+      // Beim Auffrischen alte Tabelle behalten, nur ohne Daten Fehler zeigen
+      if (!cached || cached._error) _standingsCache[code] = _widgetLoadError();
+    } finally {
+      _standingsLoading.delete(code);
+    }
   }
 
   // ── Polling ────────────────────────────────────────────────────
