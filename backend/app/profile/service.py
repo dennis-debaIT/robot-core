@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sqlite3
+
 from datetime import datetime, timezone
 from typing import Any
 
@@ -376,6 +378,13 @@ class PersonProfileService:
                 "DELETE FROM person_profile_facts WHERE person_id = ?",
                 (person_id,),
             ).rowcount
+            # Personenbezogene Daten mitlöschen (u. a. Gesichtsmerkmale).
+            # Tabellen fehlen in alten DBs evtl. noch → einzeln absichern.
+            for table in ("person_face_descriptors", "person_relationship_state", "person_notes"):
+                try:
+                    conn.execute(f"DELETE FROM {table} WHERE person_id = ?", (person_id,))
+                except sqlite3.OperationalError:
+                    pass
             conn.execute("DELETE FROM persons WHERE id = ?", (person_id,))
 
         return {

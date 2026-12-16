@@ -182,6 +182,7 @@ def trigger_install() -> dict[str, Any]:
             backup_dir.mkdir(parents=True, exist_ok=True)
             ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
             (backup_dir / f"pre_update_{ts}.zip").write_bytes(backup_data)
+            _prune_pre_update_backups(backup_dir)
         except Exception:
             pass  # Backup-Fehler blockiert das Update nicht
         with open(_UPDATE_FLAG, "w") as f:
@@ -236,13 +237,26 @@ def _db_path() -> str:
     return get_db_path()
 
 
+_PRE_UPDATE_KEEP = 10  # so viele automatische Sicherungen vor Updates behalten
+
+
+def _prune_pre_update_backups(backup_dir: Path, keep: int = _PRE_UPDATE_KEEP) -> None:
+    """Alte automatische Sicherungen entfernen. Manuelle (erika_backup_*) bleiben."""
+    old = sorted(backup_dir.glob("pre_update_*.zip"))[:-keep] if keep > 0 else []
+    for p in old:
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+
 def _create_backup_zip() -> bytes:
-    from app.services.backup_service import _env_path
+    from app.services.backup_service import _env_path, snapshot_db
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        db = _db_path()
-        if os.path.exists(db):
-            zf.write(db, "robot_core.db")
+        snap = snapshot_db(_db_path())
+        if snap is not None:
+            zf.writestr("robot_core.db", snap)
         env = _env_path()
         if env.exists():
             zf.write(env, ".env")
@@ -302,23 +316,29 @@ async def restore_backup(file: UploadFile = File(...)) -> dict[str, Any]:
             names = zf.namelist()
             if "robot_core.db" not in names:
                 raise HTTPException(status_code=400, detail="Kein gültiges Backup (robot_core.db fehlt)")
+            from app.services.backup_service import (
+                request_restart, restore_db, snapshot_db, write_restore_env,
+            )
             db_path = _db_path()
-            # Sicherheitskopie vor Restore
-            if os.path.exists(db_path):
-                shutil.copy2(db_path, db_path + ".pre_restore")
-            # Nur die DB-Datei gezielt extrahieren (kein extractall) — verhindert
-            # Zip-Slip über Pfadtraversal in anderen Zip-Einträgen.
-            with zf.open("robot_core.db") as src, open(db_path, "wb") as dst:
-                shutil.copyfileobj(src, dst)
+            # Sicherheitskopie vor Restore (konsistent inkl. WAL)
+            snap = snapshot_db(db_path)
+            if snap is not None:
+                Path(db_path + ".pre_restore").write_bytes(snap)
+            # Nur die DB gezielt lesen (kein extractall) — verhindert Zip-Slip.
+            # Eingespielt über die SQLite-Backup-API, nicht per Datei-Überschreiben.
+            restore_db(zf.read("robot_core.db"), db_path)
             # .env nicht direkt überschreiben — nach /restore.env schreiben,
-            # update.sh übernimmt sie kontrolliert beim nächsten Rebuild
-            # (gleiches Muster wie beim Cloud-Restore in backup_service.py).
+            # update.sh übernimmt sie kontrolliert beim nächsten Rebuild.
+            env_ok = True
             if ".env" in names:
-                with zf.open(".env") as src:
-                    Path("/restore.env").write_bytes(src.read())
-                flag = Path("/update.flag")
-                if flag.exists():
-                    flag.write_text("restore")
+                env_ok = write_restore_env(zf.read(".env"))
+            # Neustart anfordern (Cron reagiert nur auf requested_at)
+            request_restart()
+            if not env_ok:
+                raise HTTPException(
+                    status_code=500,
+                    detail="Datenbank wiederhergestellt, Einstellungen (.env) aber nicht: restore.env ist auf dem Gerät ein Verzeichnis.",
+                )
         get_core().audit.log(
             action="system.backup_restored",
             target_type="backup",

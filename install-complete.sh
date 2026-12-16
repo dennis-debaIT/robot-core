@@ -152,7 +152,7 @@ cd "$INSTALL_DIR"
 chmod +x update.sh reboot-watcher.sh setup-watcher.sh 2>/dev/null || true
 
 # Falsch angelegte Verzeichnisse (Docker-Artefakte) entfernen
-for _f in update.flag reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag printer-start.flag tts-model.flag host-ip.txt wifi-scan.json update.log; do
+for _f in update.flag reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag printer-start.flag tts-model.flag restore.env host-ip.txt wifi-scan.json update.log; do
     [ -d "$INSTALL_DIR/$_f" ] && rm -rf "$INSTALL_DIR/$_f" || true
 done
 # Flag-Dateien und Logs als REAL_USER anlegen (nicht als root)
@@ -161,7 +161,8 @@ sudo -u "$REAL_USER" touch \
     "$INSTALL_DIR/reboot.flag" "$INSTALL_DIR/timezone.flag" \
     "$INSTALL_DIR/hostname.flag" "$INSTALL_DIR/wlan.flag" \
     "$INSTALL_DIR/ha-install.flag" "$INSTALL_DIR/components.flag" \
-    "$INSTALL_DIR/printer-start.flag" "$INSTALL_DIR/tts-model.flag"
+    "$INSTALL_DIR/printer-start.flag" "$INSTALL_DIR/tts-model.flag" \
+    "$INSTALL_DIR/restore.env"
 [ -s "$INSTALL_DIR/wifi-scan.json" ] || \
     sudo -u "$REAL_USER" bash -c 'echo '"'"'{"networks":[]}'"'"' > '"\"$INSTALL_DIR/wifi-scan.json\""
 sudo -u "$REAL_USER" bash -c "hostname -I | awk '{print \$1}' > \"$INSTALL_DIR/host-ip.txt\""

@@ -66,10 +66,20 @@ chmod +x "$INSTALL_DIR/update.sh" \
          "$INSTALL_DIR/setup-watcher.sh" 2>/dev/null || true
 
 # Flag-Dateien sicherstellen — Verzeichnisse (fälschlich von Docker angelegt) entfernen
-for _f in update.flag update.log reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag host-ip.txt wifi-scan.json printer-start.flag tts-model.flag; do
-    [ -d "$_f" ] && { rm -rf "$_f" 2>/dev/null || sudo rm -rf "$_f" 2>/dev/null || true; }
+for _f in update.flag update.log reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag host-ip.txt wifi-scan.json printer-start.flag tts-model.flag restore.env; do
+    if [ -d "$_f" ]; then
+        rm -rf "$_f" 2>/dev/null || sudo -n rm -rf "$_f" 2>/dev/null || true
+        # Von Docker als root angelegtes, leeres Verzeichnis: ohne sudo-Recht
+        # über das vorhandene Image entfernen (kein Download, kein Netz).
+        if [ -d "$_f" ]; then
+            _img=$(docker image ls -q robot-core-robot-core:latest 2>/dev/null | head -1)
+            [ -n "$_img" ] && docker run --rm --network none --entrypoint rmdir \
+                -v "$INSTALL_DIR":/w "$_img" "/w/$_f" 2>/dev/null || true
+        fi
+        [ -d "$_f" ] && echo "[update] WARNUNG: $_f ist ein Verzeichnis und ließ sich nicht entfernen"
+    fi
 done
-touch update.flag update.log reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag printer-start.flag tts-model.flag
+touch update.flag update.log reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag printer-start.flag tts-model.flag restore.env 2>/dev/null || true
 [ -s wifi-scan.json ]  || echo '{"networks":[]}' > wifi-scan.json
 # edition als Datei sicherstellen (Default community) — Docker mountet sie sonst als Verzeichnis.
 # Bestehenden Wert (z.B. von der Admin-Auswahl/Lizenz) NICHT überschreiben.
@@ -80,7 +90,9 @@ mkdir -p ha_config
 # Backup-Restore: restore.env → .env übernehmen falls vorhanden
 if [ -f "${INSTALL_DIR}/restore.env" ] && [ -s "${INSTALL_DIR}/restore.env" ]; then
     cp "${INSTALL_DIR}/restore.env" "${INSTALL_DIR}/.env"
-    rm -f "${INSTALL_DIR}/restore.env"
+    # leeren statt löschen: fehlt die Datei, legt Docker beim Start ein
+    # Verzeichnis an, und der nächste Restore scheitert
+    : > "${INSTALL_DIR}/restore.env"
     echo "[update] .env aus Backup-Restore übernommen"
 fi
 
