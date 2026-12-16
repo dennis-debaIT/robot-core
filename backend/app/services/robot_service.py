@@ -456,7 +456,7 @@ class RobotService:
         if cleaning_times > 1:
             service_data["repeats"] = cleaning_times
 
-        ok = self.ha.call_service("dreame_vacuum", "vacuum_clean_segment", service_data)
+        ok = self._start_segments(entity_id, service_data)
         if ok:
             # Für die Restlaufzeit mitschreiben, was genau gestartet wurde
             # (Räume, Modus, Zyklen) — HA kennt bei Starts nicht alles davon.
@@ -469,7 +469,44 @@ class RobotService:
                 record_start(entity_id, rooms, mode_option or "", cleaning_times, suction)
             except Exception:  # noqa: BLE001 — Mitschreiben darf den Start nie stören
                 pass
-        return {"ok": ok, "segments": segments, "mode": mode_option}
+        out: dict[str, Any] = {"ok": ok, "segments": segments, "mode": mode_option}
+        if not ok:
+            out["error"] = ("Der Roboter hat den Startbefehl nicht angenommen. Die Dreame-Cloud "
+                            "antwortet gerade nicht, bitte gleich nochmal versuchen.")
+        return out
+
+    _START_CHECK_S = 5.0
+    _WORKING_STATES = {"cleaning", "room_cleaning", "segment_cleaning", "zone_cleaning", "sweeping",
+                       "mopping", "sweeping_and_mopping", "customized_cleaning"}
+
+    def _robot_started(self, entity_id: str) -> bool:
+        st = self.ha.get_state(entity_id) or {}
+        attrs = st.get("attributes") or {}
+        return (str(st.get("state") or "").lower() == "cleaning"
+                or str(attrs.get("status") or "").lower() in self._WORKING_STATES)
+
+    def _start_segments(self, entity_id: str, service_data: dict[str, Any], sleep: Any = None) -> bool:
+        """Dreame-Roboter werden über die Cloud gesteuert. Hängt die (16.12.,
+        19:39: "Read timed out", HA antwortet 500), ist der Befehl manchmal
+        trotzdem angekommen — erst nachsehen, dann einmal neu versuchen."""
+        sleep = sleep or time.sleep
+        if self.ha.call_service("dreame_vacuum", "vacuum_clean_segment", service_data):
+            return True
+        for attempt in range(2):
+            sleep(self._START_CHECK_S)
+            try:
+                if self._robot_started(entity_id):
+                    return True
+            except Exception:  # noqa: BLE001
+                pass
+            if attempt == 0 and self.ha.call_service("dreame_vacuum", "vacuum_clean_segment", service_data):
+                return True
+        try:
+            from app.audit.service import AuditService
+            AuditService().log_warn(source="robots", message=f"Start von {entity_id} fehlgeschlagen (2 Versuche, Dreame-Cloud?)")
+        except Exception:  # noqa: BLE001
+            pass
+        return False
 
     def detect_vacuum_config(self, entity_id: str) -> dict[str, Any]:
         """Liest Räume, Kamera und Modi automatisch aus HA-Entities."""

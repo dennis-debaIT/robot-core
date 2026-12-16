@@ -6629,13 +6629,13 @@
     _updateVacuumPreview();
   }
 
-  function _vacuumFeedback(slug, msg, type) {
+  function _vacuumFeedback(slug, msg, type, ms = 5000) {
     const el = document.getElementById(`vac-feedback-${slug}`);
     if (!el) return;
     const c = { success: 'var(--success)', error: 'var(--danger)', warning: 'var(--warning)' };
     el.style.color = c[type] || 'var(--text)';
     el.textContent = msg;
-    setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 5000);
+    setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, ms);
   }
 
   async function startVacuumCleaning(entityId, slug) {
@@ -6664,8 +6664,9 @@
             cleaning_times: _vacuumCycles,
           }),
         });
-        if (r.ok) _vacuumFeedback(slug, `Reinigung gestartet: ${roomNames}`, 'success');
-        else       _vacuumFeedback(slug, 'Fehler beim Starten der Reinigung.', 'error');
+        const res = r.ok ? await r.json().catch(() => ({})) : {};
+        if (r.ok && res.ok) _vacuumFeedback(slug, `Reinigung gestartet: ${roomNames}`, 'success');
+        else _vacuumFeedback(slug, res.error || 'Fehler beim Starten der Reinigung.', 'error', 15000);
       } catch {
         _vacuumFeedback(slug, 'Home Assistant nicht erreichbar.', 'error');
       }
