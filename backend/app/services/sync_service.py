@@ -1225,50 +1225,55 @@ def poll_light_commands() -> int:
         commands = result.get("commands") or []
         if not commands:
             return 0
-        import json as _json
-        from app.services.integration_config_service import IntegrationConfigService
-        from app.modules.lights.service import LightService
-        from app.database.db import get_connection as _rc_conn
-        config = IntegrationConfigService().get_config()
-        svc = LightService()
-        done_ids: list[str] = []
-        for cmd in commands:
-            try:
-                if cmd["type"] == "control":
-                    svc.control_light(cmd["payload"])
-                elif cmd["type"] == "scene_apply":
-                    scene_id = cmd["payload"].get("scene_id")
-                    if scene_id is not None:
-                        with _rc_conn() as conn:
-                            row = conn.execute(
-                                "SELECT light_states FROM light_scenes WHERE id = ?", (scene_id,)
-                            ).fetchone()
-                        if row:
-                            states: list[dict] = _json.loads(row["light_states"])
-                            for light in states:
-                                entity_id = light.get("entity_id", "")
-                                if not entity_id:
-                                    continue
-                                if light.get("state") == "off":
-                                    svc.control_light({"entity_id": entity_id, "service": "turn_off"})
-                                else:
-                                    payload: dict = {"entity_id": entity_id, "service": "turn_on"}
-                                    if light.get("brightness_pct") is not None:
-                                        payload["brightness_pct"] = light["brightness_pct"]
-                                    if light.get("hs_color"):
-                                        payload["hs_color"] = light["hs_color"]
-                                    elif light.get("color_temp_kelvin"):
-                                        payload["color_temp_kelvin"] = light["color_temp_kelvin"]
-                                    svc.control_light(payload)
-            except Exception as exc:
-                from app.audit.service import AuditService
-                AuditService().log_warn(source="sync", message=f"Lichtbefehl {cmd.get('id')} ({cmd.get('type')}) fehlgeschlagen: {type(exc).__name__}: {exc}")
-            done_ids.append(cmd["id"])
+        done_ids = execute_light_commands(commands)
         if done_ids:
             _sync_request("POST", "/lights/commands/done", {"ids": done_ids})
         return len(done_ids)
     except Exception:
         return 0
+
+
+def execute_light_commands(commands: list[dict]) -> list[str]:
+    """Führt Lichtbefehle aus der App aus und gibt die erledigten IDs zurück
+    (auch fehlgeschlagene — sie würden sonst endlos wiederholt)."""
+    import json as _json
+    from app.modules.lights.service import LightService
+    from app.database.db import get_connection as _rc_conn
+    svc = LightService()
+    done_ids: list[str] = []
+    for cmd in commands:
+        try:
+            if cmd["type"] == "control":
+                svc.control_light(cmd["payload"])
+            elif cmd["type"] == "scene_apply":
+                scene_id = cmd["payload"].get("scene_id")
+                if scene_id is not None:
+                    with _rc_conn() as conn:
+                        row = conn.execute(
+                            "SELECT light_states FROM light_scenes WHERE id = ?", (scene_id,)
+                        ).fetchone()
+                    if row:
+                        states: list[dict] = _json.loads(row["light_states"])
+                        for light in states:
+                            entity_id = light.get("entity_id", "")
+                            if not entity_id:
+                                continue
+                            if light.get("state") == "off":
+                                svc.control_light({"entity_id": entity_id, "service": "turn_off"})
+                            else:
+                                payload: dict = {"entity_id": entity_id, "service": "turn_on"}
+                                if light.get("brightness_pct") is not None:
+                                    payload["brightness_pct"] = light["brightness_pct"]
+                                if light.get("hs_color"):
+                                    payload["hs_color"] = light["hs_color"]
+                                elif light.get("color_temp_kelvin"):
+                                    payload["color_temp_kelvin"] = light["color_temp_kelvin"]
+                                svc.control_light(payload)
+        except Exception as exc:
+            from app.audit.service import AuditService
+            AuditService().log_warn(source="sync", message=f"Lichtbefehl {cmd.get('id')} ({cmd.get('type')}) fehlgeschlagen: {type(exc).__name__}: {exc}")
+        done_ids.append(cmd["id"])
+    return done_ids
 
 
 # ── Kalender ────────────────────────────────────────────────────────────────

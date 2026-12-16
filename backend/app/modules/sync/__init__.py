@@ -16,13 +16,15 @@ from typing import Any
 
 from app.modules import ModuleSpec
 
-from .loop import shopping_fast_sync_loop, sync_loop
+from .loop import erika_relay_loop, shopping_fast_sync_loop, sync_loop
 from .router import router
 
 # Bereich → Standardwert
 SYNC_AREAS = {
     "shopping": True, "notes": False, "reminders": False, "chores": True, "waste": False,
     "news": False, "pv": False, "calendar": False, "lights": False,
+    # Erika-Relay für die App unterwegs (modules/sync/erika_relay.py) — opt-in
+    "notifications": False, "vehicles": False, "robots": False, "chat": False,
 }
 
 
@@ -44,7 +46,7 @@ MODULE = ModuleSpec(
     id="sync",
     name="Companion-App-Sync",
     routers=(router,),
-    loops=(sync_loop, shopping_fast_sync_loop),
+    loops=(sync_loop, shopping_fast_sync_loop, erika_relay_loop),
     normalize_config=normalize_config,
     display_enabled=lambda cfg: bool((cfg.get("sync") or {}).get("enabled", False)) and has_sync_feature(),
 )

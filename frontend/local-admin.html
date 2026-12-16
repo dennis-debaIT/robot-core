@@ -1196,6 +1196,38 @@
                   <span class="switch-text">Lichtstatus &amp; Szenen in der App synchronisieren</span>
                 </span>
               </label>
+              <label class="switch-card" style="padding:10px 14px;">
+                <input id="sync-module-notifications" type="checkbox">
+                <span class="switch-slider" aria-hidden="true"></span>
+                <span class="switch-copy">
+                  <span class="switch-title">🔔 Benachrichtigungen</span>
+                  <span class="switch-text">Meldungen auch unterwegs in der App lesen und abhaken</span>
+                </span>
+              </label>
+              <label class="switch-card" style="padding:10px 14px;">
+                <input id="sync-module-vehicles" type="checkbox">
+                <span class="switch-slider" aria-hidden="true"></span>
+                <span class="switch-copy">
+                  <span class="switch-title">🚗 Fahrzeuge</span>
+                  <span class="switch-text">Akku, Reichweite, Standort &amp; letzte Orte in der App — Standortdaten liegen dann auf dem Sync-Server</span>
+                </span>
+              </label>
+              <label class="switch-card" style="padding:10px 14px;">
+                <input id="sync-module-robots" type="checkbox">
+                <span class="switch-slider" aria-hidden="true"></span>
+                <span class="switch-copy">
+                  <span class="switch-title">🤖 Roboter</span>
+                  <span class="switch-text">Saug- &amp; Mähroboter von unterwegs sehen und steuern</span>
+                </span>
+              </label>
+              <label class="switch-card" style="padding:10px 14px;">
+                <input id="sync-module-chat" type="checkbox">
+                <span class="switch-slider" aria-hidden="true"></span>
+                <span class="switch-copy">
+                  <span class="switch-title">🗣️ Gespräch von unterwegs</span>
+                  <span class="switch-text">Mit Erika in der App sprechen, auch außerhalb des Heimnetzes (nur Hauptnutzer)</span>
+                </span>
+              </label>
             </div>
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
               <button type="button" class="btn btn-secondary" onclick="_triggerSync()">Jetzt synchronisieren</button>
@@ -4819,6 +4851,10 @@
         if (mp)  mp.checked   = mods.pv === true;
         if (mcal) mcal.checked = mods.calendar === true;
         if (mli) mli.checked  = mods.lights === true;
+        for (const k of ['notifications', 'vehicles', 'robots', 'chat']) {
+          const box = document.getElementById('sync-module-' + k);
+          if (box) box.checked = mods[k] === true;
+        }
       } catch {}
     }
 
@@ -4851,6 +4887,10 @@
                 pv:        mp?.checked || false,
                 calendar:  mcal?.checked || false,
                 lights:    mli?.checked || false,
+                notifications: document.getElementById('sync-module-notifications')?.checked || false,
+                vehicles:      document.getElementById('sync-module-vehicles')?.checked || false,
+                robots:        document.getElementById('sync-module-robots')?.checked || false,
+                chat:          document.getElementById('sync-module-chat')?.checked || false,
               },
             },
           }),
