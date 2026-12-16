@@ -304,7 +304,8 @@ Alle Felder außer `id` und `name` sind optional.
 | `normalize_config` | bereinigt `config["<id>"]` beim **Lesen und beim Speichern**; der Rückgabewert ersetzt den Abschnitt |
 | `display_enabled` | `config -> bool`; erscheint in `/display/state` als `modules.<id>` und im Display als `_enabledModules.<id>` |
 | `widgets` | `(("widget_id", "Bezeichnung"), …)`: Display-Widgets, die im Layout-Editor wählbar sind |
-| `context` | `config -> Text oder None`: **eine** kurze Zeile für das Lagebild, das das Sprachmodell in jedem Gespräch bekommt (siehe Abschnitt 9) |
+| `context` | `config -> Text oder None`: **eine** Zeile mit den Details für das Lagebild; das Sprachmodell holt sie bei Bedarf über „nachschlagen“ (siehe Abschnitt 9) |
+| `highlight` | `config -> Text oder None`: Kurzlage für **jedes** Gespräch, nur Auffälliges oder Dringendes, sonst `None` (siehe Abschnitt 9) |
 | `tools` | `config -> [Tool]`: Werkzeuge, mit denen Erika im Gespräch selbst handelt, z. B. Termin eintragen oder Licht schalten (siehe Abschnitt 9) |
 
 ## 4. Konfiguration
@@ -443,16 +444,29 @@ in `local-admin.html`. Neue Module nutzen `web/admin.js`.
 
 ## 9. Ansagen, Meldungen, Sprache
 
-**Lagebild fürs Gespräch:** Das Sprachmodell bekommt in jedem Gespräch ein
-kurzes Lagebild (`app/services/situation_service.py`): Datum und Uhrzeit,
-Timer, Erinnerungen und je Modul eine Zeile aus `ModuleSpec.context`. Damit
-beantwortet Erika „Brauche ich morgen einen Schirm?“ oder „Wann kommt der
-Müll?“ direkt. Regeln für die Zeile (Beispiele: `weather/context.py`,
-`calendar/context.py`):
+**Lagebild fürs Gespräch** (`app/services/situation_service.py`) hat zwei
+Stufen, damit nicht jede Anfrage alles mitschickt:
+
+- **Kurzlage** in jedem Gespräch: Datum, Uhrzeit, laufende Timer, Erinnerungen
+  der nächsten 12 Stunden und je Modul `ModuleSpec.highlight`, also nur, was
+  gerade auffällt oder drängt: Termin in den nächsten 3 Stunden, Müll heute
+  oder morgen, Aufgabe fällig, Akku unter 20 %, Roboter putzt. Sonst `None`.
+  Aus der Kurzlage gibt Erika von sich aus Hinweise.
+- **Details** über das Werkzeug „nachschlagen“: je Modul die volle Zeile aus
+  `ModuleSpec.context`, z. B. Wettervorhersage, alle Termine der Woche oder
+  das Fahrzeug mit Standort-Adresse. Damit beantwortet Erika „Brauche ich
+  morgen einen Schirm?“ oder „Wo ist der Dacia?“. Während des Nachschlagens
+  gibt `situation_service.is_lookup()` `True` zurück; ein Modul darf dann
+  Aufwändigeres liefern, etwa die Adresse per Geocoding.
+- Ist „nachschlagen“ im Admin abgeschaltet, bekommt jedes Gespräch wie früher
+  die vollen Zeilen.
+
+Regeln für beide Zeilen (Beispiele: `weather/context.py`,
+`calendar/context.py`, `vehicles/context.py`):
 
 - **Schnell:** nur Cache, letzter Stand oder die Funktion hinter einem
-  Display-Endpunkt. Alle Zeilen haben zusammen 1,5 s; was länger braucht,
-  fehlt diesmal und wird beim nächsten Gespräch nachgereicht.
+  Display-Endpunkt. Die Kurzlage hat zusammen 1,5 s, das Nachschlagen 8 s;
+  was länger braucht, fehlt diesmal und wird beim nächsten Mal nachgereicht.
 - **Kurz und sachlich:** eine Zeile, höchstens 600 Zeichen, nur Fakten, mit
   Einheit. Keine Beschreibungen, Links, E-Mail-Adressen oder Geheimnisse,
   denn das Sprachmodell kann in der Cloud laufen.
@@ -578,7 +592,7 @@ SKILL = Skill(name="beispiel", reason="core_direct_answer",
       Schalter über `display_enabled`
 - [ ] Admin: `web/admin.js` mit `escapeHtml`, Probe-Aktion, Bestätigung beim Löschen
 - [ ] Offline: `last_good` für externe Daten
-- [ ] Lagebild: `context`-Zeile, schnell, kurz, ohne Geheimnisse
+- [ ] Lagebild: `context`-Zeile (Details) und `highlight` (nur Auffälliges), schnell, kurz, ohne Geheimnisse
 - [ ] Aktionen: `tools` mit beschriebenen Parametern, Ergebnis `OK:`/`FEHLER:`
 - [ ] Plus? → `Dockerfile`-Liste und `ImportError`-Absicherung
 - [ ] Tests grün (ganze Suite), auf einem Gerät nur in der Kopie

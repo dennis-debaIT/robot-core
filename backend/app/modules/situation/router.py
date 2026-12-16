@@ -16,12 +16,19 @@ def get_situation_sources() -> dict[str, Any]:
 
 @router.get("/situation/preview")
 def get_situation_preview() -> dict[str, Any]:
-    """Das Lagebild genau so, wie es das Sprachmodell gerade bekäme."""
+    """Das Lagebild genau so, wie es das Sprachmodell gerade bekäme — dazu die
+    Details, die es über „nachschlagen“ holen kann."""
+    from app.brain.tools import LOOKUP, active_tools
     from app.services.situation_service import build_situation, is_enabled
     if not is_enabled():
         return {"enabled": False, "text": ""}
-    text = build_situation(use_cache=False)
-    return {"enabled": True, "text": text, "chars": len(text)}
+    brief = any(t.name == LOOKUP for t in active_tools())
+    text = build_situation(use_cache=False, brief=brief)
+    out = {"enabled": True, "brief": brief, "text": text, "chars": len(text)}
+    if brief:
+        details = build_situation(use_cache=False)
+        out.update(details=details, details_chars=len(details))
+    return out
 
 
 @router.get("/situation/actions")

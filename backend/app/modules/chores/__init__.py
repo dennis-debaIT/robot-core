@@ -18,7 +18,7 @@ from typing import Any
 from app.modules import ModuleSpec
 
 from .loop import chore_reminders_loop
-from .context import situation_line
+from .context import highlight, situation_line
 from .router import router
 from .tools import tools as _tools
 
@@ -58,5 +58,6 @@ MODULE = ModuleSpec(
     normalize_config=normalize_config,
     display_enabled=lambda cfg: bool((cfg.get("chores") or {}).get("enabled", False)),
     context=situation_line,
+    highlight=highlight,
     tools=_tools,
 )

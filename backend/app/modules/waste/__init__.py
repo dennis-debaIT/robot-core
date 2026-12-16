@@ -12,7 +12,7 @@ from __future__ import annotations
 from app.modules import ModuleSpec
 
 from .push import waste_push_loop
-from .context import situation_line
+from .context import highlight, situation_line
 from .router import router
 from .service import DEFAULT_CALENDAR, normalize_config
 
@@ -38,4 +38,5 @@ MODULE = ModuleSpec(
     normalize_config=normalize_config,
     display_enabled=lambda cfg: bool((cfg.get("waste") or {}).get("enabled", False)),
     context=situation_line,
+    highlight=highlight,
 )

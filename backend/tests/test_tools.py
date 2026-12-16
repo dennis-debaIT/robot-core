@@ -275,3 +275,53 @@ def test_actions_endpoint(temp_db):
     d = TestClient(app).get("/situation/actions").json()
     assert d["enabled"] is True
     assert {"erinnerung_setzen", "timer_setzen"} <= {a["id"] for a in d["actions"]}
+
+
+# ------------------------------------------------------- nachschlagen
+
+def test_lookup_tool_and_brief_prompt(temp_db, monkeypatch):
+    from app.brain import tools as T
+    from app.services import situation_service
+    monkeypatch.setattr(situation_service, "lookup",
+                        lambda areas=None, budget_s=8: [f"Daten zu {','.join(areas or [])}."])
+    tool = T.lookup_tool()
+    assert tool is not None and "vehicles" in tool.schema()["function"]["parameters"]["properties"]["bereiche"]["items"]["enum"]
+    res = T.execute(_call("nachschlagen", bereiche=["vehicles"]), T.ToolContext(), [tool])
+    assert res == "DATEN:\nDaten zu vehicles."
+    assert not T.all_ok([({}, res)])                       # Daten → Modell formuliert selbst
+
+    brief_calls = []
+    monkeypatch.setattr(situation_service, "collect_lines",
+                        lambda *a, brief=False, **k: brief_calls.append(brief) or ["Kurz."])
+    situation_service.clear_cache()
+    from app.integrations.robot_core import RobotCore
+    payload = RobotCore().preview_chat_prompt("Wo ist der Dacia?", person_name=None)
+    assert brief_calls == [True]
+    assert "Werkzeug 'nachschlagen'" in payload["system_prompt"]
+    assert any(t["function"]["name"] == "nachschlagen" for t in payload["tools"])
+
+    # Aktion abgeschaltet → volles Lagebild wie früher
+    from app.services.integration_config_service import IntegrationConfigService
+    IntegrationConfigService().update_config({"situation": {"actions": {"nachschlagen": False}}})
+    situation_service.clear_cache()
+    payload = RobotCore().preview_chat_prompt("Wo ist der Dacia?", person_name=None)
+    assert brief_calls == [True, False]
+    assert "Werkzeug 'nachschlagen'" not in payload["system_prompt"]
+
+
+def test_chat_answers_from_lookup(temp_db, monkeypatch):
+    from app.services import situation_service
+    monkeypatch.setattr(situation_service, "lookup",
+                        lambda areas=None, budget_s=8: ["Fahrzeuge – Dacia: ist unterwegs, Standort: Markt 1, Husum."])
+    from app.integrations.robot_core import RobotCore
+    core = RobotCore()
+    gen, seen = _fake_generate([
+        {"reply": "", "provider": "external", "used_fallback": False,
+         "tool_calls": [_call("nachschlagen", bereiche=["vehicles"])]},
+        {"reply": "Der Dacia steht gerade am Markt 1 in Husum.", "provider": "external", "used_fallback": False},
+    ])
+    monkeypatch.setattr(core.llm, "generate", gen)
+    reply = core.chat("Wo ist der Dacia gerade?", person_name=None)["reply"]
+    assert reply == "Der Dacia steht gerade am Markt 1 in Husum."
+    assert len(seen) == 2 and seen[1]["messages"][-1]["content"].startswith("DATEN:")
+    assert "tools" not in seen[1]                          # nur nachgeschlagen → ohne Werkzeuge antworten

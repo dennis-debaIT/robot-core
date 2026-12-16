@@ -744,7 +744,7 @@ class RobotCore:
             situation = None
             try:
                 from app.services.situation_service import build_situation
-                situation = build_situation()
+                situation = build_situation(brief=True)
             except Exception as exc:  # noqa: BLE001
                 self.audit.log_warn(source="situation", message=f"Lagebild für Begrüßung fehlgeschlagen: {type(exc).__name__}: {exc}")
             if situation:
@@ -1037,17 +1037,19 @@ class RobotCore:
         from app.services.memory_service import MemoryService
         session_memory = MemoryService().build_session_context(person_name)
         try:
-            from app.services.situation_service import build_situation
-            situation = build_situation()
-        except Exception as exc:  # noqa: BLE001 — ohne Lagebild weiter wie bisher
-            self.audit.log_warn(source="situation", message=f"Lagebild fehlgeschlagen: {type(exc).__name__}: {exc}")
-            situation = None
-        try:
-            from app.brain.tools import active_tools, schemas
+            from app.brain.tools import LOOKUP, active_tools, schemas
             tool_schemas = schemas(active_tools())
         except Exception as exc:  # noqa: BLE001 — ohne Werkzeuge weiter wie bisher
             self.audit.log_warn(source="assistant.action", message=f"Werkzeuge nicht ladbar: {type(exc).__name__}: {exc}")
-            tool_schemas = []
+            tool_schemas, LOOKUP = [], ""
+        # Kann das Modell nachschlagen, reicht die Kurzlage (spart Tokens)
+        has_lookup = any((t.get("function") or {}).get("name") == LOOKUP for t in tool_schemas)
+        try:
+            from app.services.situation_service import build_situation
+            situation = build_situation(brief=has_lookup)
+        except Exception as exc:  # noqa: BLE001 — ohne Lagebild weiter wie bisher
+            self.audit.log_warn(source="situation", message=f"Lagebild fehlgeschlagen: {type(exc).__name__}: {exc}")
+            situation = None
         payload = self.prompt_builder.build_chat_payload(
             message=message,
             person_name=person_name,
@@ -1068,6 +1070,7 @@ class RobotCore:
             session_memory=session_memory,
             situation=situation,
             has_tools=bool(tool_schemas),
+            has_lookup=has_lookup,
         )
         if tool_schemas:
             payload["tools"] = tool_schemas
@@ -1812,7 +1815,8 @@ class RobotCore:
                 break
             messages = T.followup_messages(messages, llm_result.get("reply"), results)
             follow = {**payload, "messages": messages}
-            if round_no >= T.MAX_ROUNDS:
+            if round_no >= T.MAX_ROUNDS or T.only_lookups(results):
+                # Nur nachgeschlagen → antworten, ohne Werkzeuge (spart ~800 Tokens)
                 follow.pop("tools", None)
             try:
                 llm_result = self.llm.generate(follow, timeout_seconds=settings.llm_timeout_seconds)
@@ -1846,7 +1850,7 @@ class RobotCore:
                 return text
             messages = T.followup_messages(messages, content, results)
             follow = {**payload, "messages": messages}
-            if round_no >= T.MAX_ROUNDS:
+            if round_no >= T.MAX_ROUNDS or T.only_lookups(results):
                 follow.pop("tools", None)
             calls, content = None, ""
             try:

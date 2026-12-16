@@ -11,6 +11,9 @@ formuliert ist. Die Skills bleiben der schnelle Weg davor.
 * Jedes Werkzeug liefert einen kurzen Ergebnistext für das Sprachmodell; ein
   Fehler wird als „FEHLER: …“ zurückgegeben (nie als Ausnahme), damit Erika
   ehrlich sagen kann, dass etwas nicht geklappt hat.
+* Lese-Werkzeug „nachschlagen“: holt Details aus dem Lagebild (Wetter-
+  vorhersage, Termine, Fahrzeug mit Standort …). Sein Ergebnis beginnt mit
+  „DATEN:“ — danach formuliert das Sprachmodell die Antwort selbst.
 * Jede Ausführung landet im Protokoll.
 * Im Admin (Erweiterungen → Lagebild & Aktionen) lassen sich alle oder
   einzelne Werkzeuge abschalten: ``config["situation"]["actions_enabled"]``,
@@ -208,6 +211,38 @@ CORE_TOOLS: tuple[Tool, ...] = (
 )
 
 
+LOOKUP = "nachschlagen"
+
+
+def _lookup(args: dict[str, Any], ctx: ToolContext) -> str:
+    from app.services.situation_service import lookup
+    areas = args.get("bereiche")
+    if isinstance(areas, str):
+        areas = [areas]
+    lines = lookup(areas if isinstance(areas, list) else None)
+    if not lines:
+        return "DATEN: Dazu liegen gerade keine Daten vor."
+    return "DATEN:\n" + "\n".join(lines)
+
+
+def lookup_tool() -> Tool | None:
+    """„nachschlagen“ mit den gerade eingeschalteten Bereichen (sonst None)."""
+    from app.services.situation_service import lookup_areas
+    areas = lookup_areas()
+    if not areas:
+        return None
+    return Tool(
+        name=LOOKUP, label="Hausdaten nachschlagen",
+        description=("Holt Hausdaten, die nicht unter 'Aktuelle Lage' stehen (Wettervorhersage, Termine, "
+                     "Fahrzeug-Standort mit Adresse …). Bei jeder Frage dazu nutzen statt 'weiß ich nicht'."),
+        parameters={"properties": {
+            "bereiche": {"type": "array", "items": {"type": "string", "enum": [sid for sid, _ in areas]},
+                         "description": "Welche Bereiche"},
+        }},
+        required=("bereiche",), run=_lookup,
+    )
+
+
 # ---------------------------------------------------------- Registry
 
 def _settings(config: dict[str, Any]) -> dict[str, Any]:
@@ -221,7 +256,14 @@ def all_tools(config: dict[str, Any] | None = None) -> list[Tool]:
     if config is None:
         from app.services.integration_config_service import IntegrationConfigService
         config = IntegrationConfigService().get_config()
-    tools: list[Tool] = list(CORE_TOOLS)
+    tools: list[Tool] = []
+    try:
+        lt = lookup_tool()
+        if lt is not None:
+            tools.append(lt)
+    except Exception as exc:  # noqa: BLE001
+        _audit("warn", f"Werkzeug nachschlagen nicht ladbar: {type(exc).__name__}: {exc}")
+    tools += list(CORE_TOOLS)
     for m in all_modules():
         provider = getattr(m, "tools", None)
         if provider is None:
@@ -278,7 +320,7 @@ def execute(call: dict[str, Any], ctx: ToolContext, tools: list[Tool] | None = N
     except Exception as exc:  # noqa: BLE001 — ein Werkzeug darf das Gespräch nicht kippen
         result = f"FEHLER: {type(exc).__name__}: {exc}"
     who = f" ({ctx.person_name})" if ctx.person_name else ""
-    _audit("info" if result.startswith("OK") else "warn",
+    _audit("warn" if result.startswith("FEHLER") else "info",
            f"Aktion {name}{who}: {json.dumps(args, ensure_ascii=False)[:300]} → {result[:300]}")
     return result
 
@@ -308,6 +350,10 @@ def followup_messages(messages: list[dict[str, Any]], content: str | None,
     return out
 
 
+def only_lookups(results: list[tuple[dict[str, Any], str]]) -> bool:
+    return bool(results) and all(((c.get("function") or {}).get("name") == LOOKUP) for c, _ in results)
+
+
 def all_ok(results: list[tuple[dict[str, Any], str]]) -> bool:
     return bool(results) and all(r.startswith("OK") for _, r in results)
 
@@ -329,6 +375,9 @@ def summary_reply(results: list[tuple[dict[str, Any], str]]) -> str:
     """Notfall-Antwort, falls das Sprachmodell nach den Werkzeugen schweigt."""
     texts = []
     for _, r in results:
+        if r.startswith("DATEN:"):
+            texts.append(" ".join(r[6:].split())[:400])
+            continue
         ok = r[3:].strip() if r.startswith("OK:") else ""
         texts.append(ok[:1].upper() + ok[1:] if ok else
                      "Das hat leider nicht geklappt: " + r.removeprefix("FEHLER:").strip())

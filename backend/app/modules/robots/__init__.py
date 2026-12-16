@@ -12,7 +12,7 @@ from typing import Any
 
 from app.modules import ModuleSpec
 
-from .context import situation_line
+from .context import highlight, situation_line
 from .loop import robot_error_history_loop, robot_eta_learn_loop
 from .router import router
 
@@ -40,4 +40,5 @@ MODULE = ModuleSpec(
     normalize_config=normalize_config,
     display_enabled=_display_enabled,
     context=situation_line,
+    highlight=highlight,
 )
