@@ -21,6 +21,7 @@ def _with_modules(monkeypatch, sit, mods):
     import app.modules as modules
     monkeypatch.setattr(modules, "all_modules", lambda: mods)
     monkeypatch.setattr(sit, "_CORE", ())
+    monkeypatch.setattr(sit, "_CORE_BRIEF", ())
 
 
 def test_date_line_is_german(sit):
@@ -250,3 +251,75 @@ def test_situation_module_endpoints(temp_db, monkeypatch):
         {"enabled": True, "sources": {"a": True}, "actions_enabled": True, "actions": {}}
     assert normalize_config({"sources": "kaputt", "actions_enabled": 0, "actions": {"x": 0}}) == \
         {"enabled": True, "sources": {}, "actions_enabled": False, "actions": {"x": False}}
+
+
+# ------------------------------------------------ Kurzlage und Nachschlagen
+
+def test_brief_uses_highlight_and_lookup_uses_context(sit, monkeypatch):
+    seen = []
+
+    def detail(cfg):
+        seen.append(sit.is_lookup())
+        return "Zeile A, ausführlich."
+
+    _with_modules(monkeypatch, sit, [
+        ModuleSpec(id="a", name="A", context=detail, highlight=lambda cfg: "A kurz."),
+        ModuleSpec(id="b", name="B", context=lambda cfg: "Zeile B.", highlight=lambda cfg: None),
+        ModuleSpec(id="c", name="C", context=lambda cfg: "Zeile C."),
+    ])
+    assert sit.build_situation(brief=True).split("\n")[1:] == ["A kurz."]
+    assert sit.build_situation().split("\n")[1:] == ["Zeile A, ausführlich.", "Zeile B.", "Zeile C."]
+    assert sit.lookup(["b", "C"]) == ["Zeile B.", "Zeile C."]
+    assert sit.lookup(None) == ["Zeile A, ausführlich.", "Zeile B.", "Zeile C."]
+    assert seen == [False, True]           # nur beim Nachschlagen „ausführlich“
+    assert [a for a, _ in sit.lookup_areas()] == ["a", "b", "c"]
+
+
+def test_vehicle_highlight_and_address_on_lookup(sit, monkeypatch):
+    import importlib
+    vctx = importlib.import_module("app.modules.vehicles.context")
+    vrouter = importlib.import_module("app.modules.vehicles.router")
+    vservice = importlib.import_module("app.modules.vehicles.service")
+    monkeypatch.setattr(vrouter, "get_vehicles", lambda: {"vehicles": [{
+        "label": "Dacia", "battery": {"state": "18"}, "location": {
+            "state": "not_home", "latitude": 54.47, "longitude": 9.24,
+            "recorded_at": "2026-12-16T06:30:00+00:00"},
+    }]})
+    geo = []
+    monkeypatch.setattr(vservice.VehicleService, "_reverse_geocode",
+                        staticmethod(lambda lat, lon: geo.append((lat, lon)) or "Hauptstraße 5, Husum"))
+    cfg = {"vehicles": {"enabled": True}}
+    assert vctx.highlight(cfg) == "Fahrzeuge – Dacia: Akku nur noch 18 %."
+    assert vctx.situation_line(cfg) == "Fahrzeuge – Dacia: Akku 18 %, ist unterwegs."   # ohne Adresse
+    assert geo == []
+    _with_modules(monkeypatch, sit, [ModuleSpec(id="vehicles", name="Fahrzeuge", context=vctx.situation_line)])
+    line = sit.lookup(["vehicles"])[0]
+    assert "ist unterwegs, Standort: Hauptstraße 5, Husum (geortet 07:30 Uhr)" in line
+    assert geo == [(54.47, 9.24)]
+
+
+def test_calendar_waste_chores_highlights(sit, monkeypatch):
+    import importlib
+    cctx = importlib.import_module("app.modules.calendar.context")
+    crouter = importlib.import_module("app.modules.calendar.router")
+    monkeypatch.setattr(sit, "now_local", lambda: datetime(2026, 12, 16, 17, 30, tzinfo=sit.local_tz()))
+    monkeypatch.setattr(crouter, "get_calendar", lambda: {"days": [{"label": "Heute", "events": [
+        {"title": "Zahnarzt", "time": "08:00", "end_time": "09:00"},
+        {"title": "Elternabend", "time": "17:00", "end_time": "18:00"},
+        {"title": "Sport", "time": "19:00", "end_time": "20:00"},
+        {"title": "Spät", "time": "22:00"},
+        {"title": "Geburtstag", "is_allday": True},
+    ]}]})
+    assert cctx.highlight({}) == "Termine gleich: Elternabend läuft gerade (bis 18:00), 19:00 Sport."
+
+    wctx = importlib.import_module("app.modules.waste.context")
+    wservice = importlib.import_module("app.modules.waste.service")
+    monkeypatch.setattr(wservice.WasteService, "get_display_data", lambda self, cfg: {"bins": [
+        {"label": "Biotonne", "date": "2026-12-17"}, {"label": "Restmüll", "date": "2026-12-19"}]})
+    assert wctx.highlight({"waste": {"enabled": True}}) == "Müllabfuhr: Biotonne morgen."
+
+    hctx = importlib.import_module("app.modules.chores.context")
+    hrouter = importlib.import_module("app.modules.chores.router")
+    monkeypatch.setattr(hrouter, "list_chore_tasks", lambda: {"tasks": [
+        {"name": "Treppe", "due_state": "today"}, {"name": "Bad", "due_state": "ok"}]})
+    assert hctx.highlight({"chores": {"enabled": True}}) == "Hausaufgaben – heute fällig: Treppe."

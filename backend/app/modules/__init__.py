@@ -17,11 +17,14 @@ Was ein Modul mitbringen kann (alles optional außer ``id``/``name``):
                          ``modules.<id>`` und im Display in ``_enabledModules.<id>``
 * ``widgets``          – ``((widget_id, Bezeichnung), …)``: Display-Widgets,
                          die im Layout-Editor wählbar sind
-* ``context``          – ``config -> str | None``: eine kurze Zeile für das
-                         Lagebild, das das Sprachmodell in jedem Gespräch
-                         bekommt (``app/services/situation_service.py``);
-                         muss schnell sein (Cache/letzter Stand), ``None`` =
-                         nichts zu sagen
+* ``context``          – ``config -> str | None``: eine Zeile mit den Details
+                         für das Lagebild (``app/services/situation_service.py``);
+                         das Sprachmodell holt sie über das Werkzeug
+                         „nachschlagen“; ``None`` = nichts zu sagen
+* ``highlight``        – ``config -> str | None``: Kurzlage, kommt in JEDES
+                         Gespräch — nur Auffälliges/Dringendes (Termin gleich,
+                         Müll morgen, Akku knapp), sonst ``None``; muss schnell
+                         sein (Cache/letzter Stand)
 * ``tools``            – ``config -> [Tool]``: Werkzeuge, mit denen das
                          Sprachmodell im Gespräch handelt (``app/brain/tools.py``)
 * Ordner ``web/``      – ``display.js`` und ``admin.js`` werden von Display
@@ -57,6 +60,7 @@ class ModuleSpec:
     display_enabled: Callable[[Config], bool] | None = None
     widgets: tuple[tuple[str, str], ...] = ()
     context: Callable[[Config], str | None] | None = None
+    highlight: Callable[[Config], str | None] | None = None
     tools: Callable[[Config], list[Any]] | None = None
 
 

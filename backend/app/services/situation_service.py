@@ -1,12 +1,17 @@
 """Lagebild für das Sprachmodell.
 
 Das Sprachmodell bekam bisher im Gespräch nur Akkustand und Display-Status —
-weder Datum noch Uhrzeit, Wetter oder Termine. Dieser Dienst baut ein kurzes
-Lagebild, das in jeden Gesprächs-Prompt kommt:
+weder Datum noch Uhrzeit, Wetter oder Termine. Dieser Dienst liefert:
 
-* Kern: Wochentag/Datum/Uhrzeit, laufende Timer, offene Erinnerungen
-* Module: jedes Modul mit ``ModuleSpec.context`` liefert eine Zeile
-  (Wetter, Termine, Müll, Hausaufgaben, Fahrzeuge, PV …)
+* **Kurzlage** (``build_situation(brief=True)``) für jeden Gesprächs-Prompt:
+  Datum/Uhrzeit und nur, was gerade auffällt oder drängt (Termin in den
+  nächsten Stunden, Müll morgen, Aufgabe fällig, Auto-Akku knapp …) —
+  ``ModuleSpec.highlight``. Klein, damit jede Anfrage wenig Tokens kostet.
+* **Details** (``lookup(bereiche)``) holt das Sprachmodell bei Bedarf über das
+  Werkzeug „nachschlagen“ — ``ModuleSpec.context`` (Wettervorhersage, alle
+  Termine der Woche, Fahrzeug mit Standort-Adresse …).
+* Ist „nachschlagen“ abgeschaltet, bekommt der Prompt wie früher die vollen
+  Zeilen (``build_situation()``).
 
 Regeln:
 
@@ -24,12 +29,14 @@ from __future__ import annotations
 
 import os
 import threading
+from contextvars import ContextVar
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 MODULE_BUDGET_S = 1.5
+LOOKUP_BUDGET_S = 8.0     # beim Nachschlagen darf es länger dauern (z. B. Adresse)
 CACHE_TTL_S = 60.0
 MAX_LINE = 600
 LATE_MAX_AGE_S = 15 * 60
@@ -42,9 +49,16 @@ MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August"
 # Aufrufer (kein ``with``, das auf alle Threads wartet) noch spätere Aufrufe.
 _pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="situation")
 _lock = threading.Lock()
-_cache: dict[str, Any] = {"at": 0.0, "lines": []}
+_cache: dict[str, dict[str, Any]] = {}
 # Letzte Zeile je Quelle (monotonic-Zeit, Zeile) — auch von verspäteten Abrufen
 _last: dict[str, tuple[float, str | None]] = {}
+_lookup: ContextVar[bool] = ContextVar("situation_lookup", default=False)
+
+
+def is_lookup() -> bool:
+    """True, während gezielt nachgeschlagen wird — ein Modul darf dann
+    Aufwändigeres liefern (z. B. Fahrzeug-Adresse per Geocoding)."""
+    return _lookup.get()
 
 
 def local_tz() -> Any:
@@ -129,11 +143,11 @@ def _timer_line() -> str | None:
     return "Timer: " + "; ".join(parts) + "." if parts else None
 
 
-def _reminder_line() -> str | None:
+def _reminder_line(hours: int = 36) -> str | None:
     from app.database.db import get_connection
     tz = local_tz()
     now = datetime.now(timezone.utc)
-    until = (now + timedelta(hours=36)).isoformat()
+    until = (now + timedelta(hours=hours)).isoformat()
     with get_connection() as conn:
         rows = conn.execute(
             "SELECT text, fire_at, person_name, notified FROM reminders "
@@ -162,6 +176,11 @@ _CORE: tuple[tuple[str, Callable[[], str | None]], ...] = (
     ("timer", _timer_line),
     ("reminders", _reminder_line),
 )
+# Kurzlage: Erinnerungen nur der nächsten 12 Stunden
+_CORE_BRIEF: tuple[tuple[str, Callable[[], str | None]], ...] = (
+    ("timer", _timer_line),
+    ("reminders", lambda: _reminder_line(12)),
+)
 _CORE_NAMES = {"timer": "Laufende Timer", "reminders": "Erinnerungen"}
 
 
@@ -188,8 +207,9 @@ def list_sources() -> list[dict[str, Any]]:
 
 # -------------------------------------------------------------- Sammeln
 
-def _sources() -> list[tuple[str, Callable[[], str | None]]]:
-    """Alle Quellen: Kern-Zeilen und Module mit ``context``."""
+def _sources(brief: bool = False) -> list[tuple[str, Callable[[], str | None]]]:
+    """Alle eingeschalteten Quellen: Kern-Zeilen und Module.
+    ``brief``: ``ModuleSpec.highlight`` (nur Auffälliges), sonst ``context``."""
     from app.modules import all_modules
     from app.services.integration_config_service import IntegrationConfigService
 
@@ -197,10 +217,10 @@ def _sources() -> list[tuple[str, Callable[[], str | None]]]:
     if not is_enabled(config):
         return []
     chosen = _settings(config).get("sources") or {}
-    sources: list[tuple[str, Callable[[], str | None]]] = list(_CORE)
+    sources: list[tuple[str, Callable[[], str | None]]] = list(_CORE_BRIEF if brief else _CORE)
     for m in all_modules():
-        if m.context is not None:
-            fn = m.context
+        fn = m.highlight if brief else m.context
+        if fn is not None:
             sources.append((m.id, (lambda fn=fn: fn(config))))
     return [(sid, fn) for sid, fn in sources if chosen.get(sid, True)]
 
@@ -213,18 +233,24 @@ def _run(name: str, fn: Callable[[], str | None]) -> str | None:
         return None
 
 
-def collect_lines(budget_s: float = MODULE_BUDGET_S) -> list[str]:
+def collect_lines(budget_s: float = MODULE_BUDGET_S, brief: bool = False) -> list[str]:
     """Zeilen aller Quellen, parallel, mit gemeinsamem Zeitbudget."""
     try:
-        sources = _sources()
+        sources = _sources(brief)
     except Exception as exc:  # noqa: BLE001
         _audit_warn("situation", f"Lagebild-Quellen nicht ladbar: {type(exc).__name__}: {exc}")
-        sources = list(_CORE)
+        sources = list(_CORE_BRIEF if brief else _CORE)
+    return _gather(sources, budget_s, ("brief:" if brief else "full:"))
+
+
+def _gather(sources: list[tuple[str, Callable[[], str | None]]], budget_s: float, prefix: str,
+            lookup: bool = False) -> list[str]:
     futures = []
     for name, fn in sources:
-        fut = _pool.submit(_run, name, fn)
+        fut = _pool.submit(_run_flagged, name, fn, lookup)
         # Auch ein verspätetes Ergebnis merken — es dient beim nächsten Mal
-        fut.add_done_callback(lambda f, name=name: _last.__setitem__(name, (time.monotonic(), f.result())))
+        key = prefix + name
+        fut.add_done_callback(lambda f, key=key: _last.__setitem__(key, (time.monotonic(), f.result())))
         futures.append((name, fut))
     wait([f for _, f in futures], timeout=budget_s)
     lines: list[str] = []
@@ -233,7 +259,7 @@ def collect_lines(budget_s: float = MODULE_BUDGET_S) -> list[str]:
         if fut.done():
             line = fut.result()
         else:
-            at, line = _last.get(name, (0.0, None))
+            at, line = _last.get(prefix + name, (0.0, None))
             if time.monotonic() - at > LATE_MAX_AGE_S:
                 line = None
             late.append(name if line is None else f"{name} (vorheriger Stand genutzt)")
@@ -244,9 +270,17 @@ def collect_lines(budget_s: float = MODULE_BUDGET_S) -> list[str]:
     return lines
 
 
-def build_situation(*, use_cache: bool = True) -> str | None:
+def _run_flagged(name: str, fn: Callable[[], str | None], lookup: bool) -> str | None:
+    token = _lookup.set(lookup)
+    try:
+        return _run(name, fn)
+    finally:
+        _lookup.reset(token)
+
+
+def build_situation(*, use_cache: bool = True, brief: bool = False) -> str | None:
     """Das Lagebild als ein Textblock (Datum immer frisch, Rest bis 60 s alt).
-    ``None``, wenn es im Admin ausgeschaltet ist."""
+    ``brief``: nur Auffälliges (Kurzlage). ``None``, wenn im Admin ausgeschaltet."""
     key = ""
     try:
         settings = _settings()
@@ -256,21 +290,40 @@ def build_situation(*, use_cache: bool = True) -> str | None:
         key = repr(sorted((settings.get("sources") or {}).items()))
     except Exception:  # noqa: BLE001 — Konfiguration nicht lesbar: Lagebild trotzdem
         pass
+    mode = "brief" if brief else "full"
     now = time.monotonic()
     with _lock:
-        cached = use_cache and now - _cache["at"] < CACHE_TTL_S and _cache.get("key") == key
-        lines = list(_cache["lines"]) if cached else None
+        entry = _cache.get(mode) or {}
+        cached = use_cache and now - entry.get("at", 0.0) < CACHE_TTL_S and entry.get("key") == key
+        lines = list(entry.get("lines") or []) if cached else None
     if lines is None:
-        lines = collect_lines()
+        lines = collect_lines(brief=brief)
         with _lock:
-            _cache["at"] = time.monotonic()
-            _cache["lines"] = list(lines)
-            _cache["key"] = key
+            _cache[mode] = {"at": time.monotonic(), "lines": list(lines), "key": key}
     return "\n".join([date_line(), *lines])
+
+
+def lookup_areas() -> list[tuple[str, str]]:
+    """Bereiche, die „nachschlagen“ liefern kann: (id, Name), nur eingeschaltete."""
+    if not is_enabled():
+        return []
+    return [(s["id"], s["name"]) for s in list_sources() if s["enabled"]]
+
+
+def lookup(areas: list[str] | None = None, budget_s: float = LOOKUP_BUDGET_S) -> list[str]:
+    """Volle Zeilen der gewünschten Bereiche (leer/None = alle eingeschalteten)."""
+    try:
+        sources = _sources()
+    except Exception as exc:  # noqa: BLE001
+        _audit_warn("situation", f"Lagebild-Quellen nicht ladbar: {type(exc).__name__}: {exc}")
+        return []
+    wanted = {str(a).strip().lower() for a in (areas or []) if str(a).strip()}
+    if wanted:
+        sources = [(sid, fn) for sid, fn in sources if sid.lower() in wanted]
+    return _gather(sources, budget_s, "lookup:", lookup=True)
 
 
 def clear_cache() -> None:
     with _lock:
-        _cache["at"] = 0.0
-        _cache["lines"] = []
+        _cache.clear()
         _last.clear()

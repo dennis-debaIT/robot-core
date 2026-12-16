@@ -65,3 +65,34 @@ def situation_line(config: dict[str, Any]) -> str | None:
     where = f" in {data['location']}" if data.get("location") else ""
     stale = " (letzter bekannter Stand, Wetterdienst gerade nicht erreichbar)" if data.get("stale") else ""
     return f"Wetter{where}{stale}: " + "; ".join(parts) + "."
+
+
+def highlight(config: dict[str, Any]) -> str | None:
+    """Kurzlage: Wetter jetzt, Regen heute, Sturm heute/morgen."""
+    if not (config.get("weather") or {}).get("enabled", True):
+        return None
+    from .router import get_weather_display
+
+    data = get_weather_display()
+    if not isinstance(data, dict) or data.get("error") or data.get("enabled") is False:
+        return None
+    parts: list[str] = []
+    cur = data.get("current") or {}
+    if cur.get("temperature") is not None:
+        now = f"jetzt {_num(cur['temperature'])} °C"
+        if cur.get("description"):
+            now += f", {cur['description']}"
+        parts.append(now)
+    for d, name in ((data.get("today"), "heute"), (data.get("tomorrow"), "morgen")):
+        if not isinstance(d, dict):
+            continue
+        try:
+            rain = float(d.get("precipitation") or 0)
+            wind = float(d.get("windspeed_max") or 0)
+        except (TypeError, ValueError):
+            rain, wind = 0.0, 0.0
+        if name == "heute" and rain >= 0.1:
+            parts.append(f"heute {d.get('description') or 'Regen'}")
+        if wind >= 60:
+            parts.append(f"{name} Sturm bis {_num(wind)} km/h")
+    return "Wetter: " + "; ".join(parts) + "." if parts else None

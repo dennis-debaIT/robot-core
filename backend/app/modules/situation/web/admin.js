@@ -18,10 +18,11 @@ ErikaAdmin.registerPage({
     el.innerHTML = `
       <section class="module-card">
         <p style="margin:0 0 12px;color:var(--muted);font-size:0.9rem;">
-          Erika bekommt in jedem Gespräch ein kurzes Lagebild: Datum und Uhrzeit sowie die
-          hier gewählten Daten. So kann sie Fragen wie „Brauche ich morgen einen Schirm?“
-          direkt beantworten. Läuft das Sprachmodell in der Cloud, gehen diese Daten bei
-          jedem Gespräch dorthin.
+          Erika bekommt in jedem Gespräch eine Kurzlage: Datum, Uhrzeit und nur, was gerade
+          auffällt (Termin gleich, Müll morgen, Akku knapp). Details wie Wettervorhersage oder
+          Fahrzeugstandort schlägt sie bei Bedarf nach (Aktion „Hausdaten nachschlagen“). Ist
+          diese Aktion aus, gehen alle gewählten Daten in jedes Gespräch. Läuft das Sprachmodell
+          in der Cloud, gehen diese Daten dorthin.
         </p>
         <label style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
           <input id="sit-enabled" type="checkbox" style="width:auto;" ${cfg.enabled !== false ? 'checked' : ''}>
@@ -73,8 +74,11 @@ ErikaAdmin.registerPage({
       try {
         const p = await (await fetch('/situation/preview', { cache: 'no-store' })).json();
         el.querySelector('#sit-preview-box').hidden = false;
-        el.querySelector('#sit-preview-text').textContent =
-          p.enabled ? `${p.text}\n\n(${p.chars} Zeichen)` : 'Lagebild ist ausgeschaltet.';
+        el.querySelector('#sit-preview-text').textContent = !p.enabled ? 'Lagebild ist ausgeschaltet.'
+          : p.brief
+            ? `In jedem Gespräch (Kurzlage):\n${p.text}\n(${p.chars} Zeichen)\n\n`
+              + `Nur bei Bedarf über „nachschlagen“:\n${p.details}\n(${p.details_chars} Zeichen)`
+            : `${p.text}\n\n(${p.chars} Zeichen)`;
         status.textContent = 'Vorschau zeigt den gespeicherten Stand.';
       } catch (e) {
         status.textContent = 'Fehler: ' + e.message;

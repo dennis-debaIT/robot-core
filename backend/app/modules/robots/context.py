@@ -41,3 +41,8 @@ def situation_line(config: dict[str, Any]) -> str | None:
     if not parts:
         return None
     return "Saugroboter: " + "; ".join(parts) + "."
+
+
+def highlight(config: dict[str, Any]) -> str | None:
+    """Kurzlage: putzt gerade ein Saugroboter? (ist schon kurz)"""
+    return situation_line(config)

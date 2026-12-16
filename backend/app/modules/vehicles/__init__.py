@@ -17,7 +17,7 @@ from typing import Any
 from app.modules import ModuleSpec
 
 from .loop import vehicle_location_history_loop
-from .context import situation_line
+from .context import highlight, situation_line
 from .router import router
 
 
@@ -83,4 +83,5 @@ MODULE = ModuleSpec(
     normalize_config=normalize_config,
     display_enabled=_has_vehicles,
     context=situation_line,
+    highlight=highlight,
 )

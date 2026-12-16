@@ -38,3 +38,20 @@ def situation_line(config: dict[str, Any]) -> str | None:
     if not parts:
         return "Hausaufgaben: heute nichts fällig." if tasks else None
     return "Hausaufgaben – " + "; ".join(parts) + "."
+
+
+def highlight(config: dict[str, Any]) -> str | None:
+    """Kurzlage: überfällige und heute fällige Hausaufgaben."""
+    if not (config.get("chores") or {}).get("enabled", False):
+        return None
+    from .router import list_chore_tasks
+
+    tasks = [t for t in (list_chore_tasks().get("tasks") or []) if t.get("active", True)]
+    overdue = [str(t.get("name")).strip() for t in tasks if t.get("due_state") == "overdue" and t.get("name")]
+    today = [str(t.get("name")).strip() for t in tasks if t.get("due_state") == "today" and t.get("name")]
+    parts = []
+    if overdue:
+        parts.append("überfällig: " + ", ".join(overdue[:4]))
+    if today:
+        parts.append("heute fällig: " + ", ".join(today[:4]))
+    return "Hausaufgaben – " + "; ".join(parts) + "." if parts else None

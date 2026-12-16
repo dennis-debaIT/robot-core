@@ -52,3 +52,41 @@ def situation_line(config: dict[str, Any]) -> str | None:
         return f"Termine: keine in den nächsten {span} Tagen." if span else None
     tail = " (weitere Termine nicht aufgeführt)" if more else ""
     return f"Termine der nächsten {span} Tage{tail}: " + "; ".join(out) + "."
+
+
+SOON_HOURS = 3
+
+
+def highlight(config: dict[str, Any]) -> str | None:
+    """Kurzlage: Termine, die gerade laufen oder in den nächsten Stunden beginnen."""
+    if not (config.get("calendar") or {}).get("enabled", True):
+        return None
+    from app.services.situation_service import now_local, short
+    from .router import get_calendar
+
+    data = get_calendar()
+    days = data.get("days") if isinstance(data, dict) else None
+    if not isinstance(days, list) or not days:
+        return None
+    today = days[0]
+    if str(today.get("label") or "").strip().lower() != "heute":
+        return None
+    now = now_local()
+    now_min = now.hour * 60 + now.minute
+    items = []
+    for e in today.get("events") or []:
+        if not isinstance(e, dict) or not e.get("title") or e.get("is_allday") or not e.get("time"):
+            continue
+        try:
+            h, m = (int(x) for x in str(e["time"]).split(":")[:2])
+            start = h * 60 + m
+            eh, em = (int(x) for x in str(e.get("end_time") or e["time"]).split(":")[:2])
+            end = eh * 60 + em
+        except (TypeError, ValueError):
+            continue
+        title = short(e["title"], 60)
+        if start <= now_min < end:
+            items.append(f"{title} läuft gerade (bis {e.get('end_time')})")
+        elif 0 <= start - now_min <= SOON_HOURS * 60:
+            items.append(f"{e['time']} {title}")
+    return "Termine gleich: " + ", ".join(items[:3]) + "." if items else None
