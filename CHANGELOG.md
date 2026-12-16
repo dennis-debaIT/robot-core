@@ -7,6 +7,10 @@ Format: neueste Einträge oben.
 
 ## [Unreleased]
 
+### Behoben
+- **Roboter-Restzeit bei Raumreinigung:** Die Fahrt von der Station durch den Flur zählte als „Flur offen“. Bei Krümels HWR-Reinigung am 16.12. zeigte Erika deshalb „fertig gegen 19:59“, fertig war er um 19:32. Neu berechnet: 19:30–19:33. Ungeplante Räume zählen jetzt nur noch, wenn dort wirklich geputzt wurde. Der geplante Auftrag wird über die ganze Reinigung gemerkt, auch über einen Neustart hinweg, und mit ins Protokoll geschrieben. Das kurze „completed“ zwischen Saugen und Wischen beendet den Auftrag nicht mehr.
+- **Preise wie gesprochen:** „2,089 €“ sagt Erika jetzt als „2 Euro 8“, die Zehntel-Cent beim Sprit fallen weg. Ebenso „12 Euro 50“ und „99 Cent“. Auf dem Display bleibt der genaue Preis stehen.
+
 ### Neu
 - **Eigene Stimme „Erika“** (Supertonic 3, Sprecher 1): Lokal auf dem Gerät erzeugt, natürlicher als die Piper-Stimmen und schneller als Edge TTS (auf erika ~0,8 s für einen kurzen Satz statt ~1,5 s online). Installierbar unter Admin → Stimme → Sherpa ONNX → „Erika“. Nach der Installation spricht Erika sofort damit, auch wenn vorher Edge TTS gespeichert war. `sherpa-onnx` jetzt 1.13.x: erst ab 1.13.2 kann Supertonic Deutsch, und 2.x spricht Piper-Stimmen nicht mehr ohne externen Phonemizer. Neue Einstellungen `ROBOT_TTS_SUPERTONIC_DIR`, `ROBOT_TTS_NUM_STEPS`, `ROBOT_TTS_LANG`.
 - **Abfahrts-Erinnerung**: Steht in einem Termin ein Ort, meldet sich die Termin-Erinnerung rechtzeitig zum Losfahren statt fest 30 Minuten vorher: „Zahnarzt um 14:30 Uhr (Praxis Dr. Müller): ca. 25 Min Fahrt, also spätestens um 13:55 Uhr los.“ Bei Frost kommen 5 Minuten zum Scheibenkratzen dazu. Die Fahrzeit ist grob geschätzt (Luftlinie von `zone.home` × 1,3 mit 30/50/75 km/h je Entfernung, plus 10 Min Puffer); den Ort sucht OpenStreetMap, jeder Ortstext wird nur einmal nachgeschlagen. Termine ohne Ort oder zu Fuß erreichbar bleiben wie bisher.

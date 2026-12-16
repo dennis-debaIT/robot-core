@@ -424,3 +424,66 @@ def test_robot_end_signal_ends_job_without_waiting(temp_db, task, state, running
     svc._planned_rooms = lambda entity_id: ["Küche"]
     res = svc._eta("vacuum.krumel_knecht", at(44))           # 3 Min nach der Ankunft
     assert (res.get("reason") != "not_running") is running
+
+
+def _hwr_profile():
+    return {"slug": "krumel_knecht", "jobs": 30, "overhead_s": 270, "full_s": {},
+            "jobs_by_rooms": {},
+            "rooms": {"Hauswirtschaftsraum|room|mopping_after_sweeping": {"median_s": 19 * 60, "samples": 4},
+                      "Flur|room|mopping_after_sweeping": {"median_s": 30 * 60, "samples": 6}}}
+
+
+def test_transit_through_hallway_is_not_counted_as_open_room():
+    """Krümel 16.12., 19:29: nur HWR geplant, 3,5 Min Durchfahrt durch den Flur
+    (Station) → Anzeige "noch 30 Min" mit "Flur offen, 26 Min"."""
+    job = {"start": at(0), "kind": "room", "mode": "mopping_after_sweeping", "cycles": None,
+           "rooms": {"Flur": 207.0, "Hauswirtschaftsraum": 1085.0}}
+    res = E.estimate(_hwr_profile(), job, ["Hauswirtschaftsraum"], "Hauswirtschaftsraum", at(23))
+    assert [r["room"] for r in res["rooms"]] == ["Hauswirtschaftsraum"]
+    assert res["remaining_min"] <= 5
+
+
+def test_transit_at_start_does_not_add_hallway():
+    """Direkt nach dem Start fährt er von der Station durch den Flur."""
+    job = {"start": at(0), "kind": "room", "mode": "mopping_after_sweeping", "rooms": {"Flur": 40.0}}
+    res = E.estimate(_hwr_profile(), job, ["Hauswirtschaftsraum"], "Flur", at(1))
+    assert [r["room"] for r in res["rooms"]] == ["Hauswirtschaftsraum"]
+    assert 15 <= res["remaining_min"] <= 25
+
+
+def test_finished_unplanned_room_still_counts():
+    """active_segments meldet nur offene Räume: ein schon fertig geputzter
+    Raum bleibt Teil des Auftrags."""
+    job = {"start": at(0), "kind": "room", "mode": "mopping_after_sweeping",
+           "rooms": {"Flur": 29 * 60.0, "Hauswirtschaftsraum": 60.0}}
+    res = E.estimate(_hwr_profile(), job, ["Hauswirtschaftsraum"], "Hauswirtschaftsraum", at(32))
+    assert "Flur" in [r["room"] for r in res["rooms"]]
+
+
+def test_plan_is_remembered_across_shrinking_segments(temp_db):
+    eid = "vacuum.krumel_knecht"
+    assert E.remember_plan(eid, at(0).isoformat(), ["Küche", "Flur"]) == ["Küche", "Flur"]
+    assert E.remember_plan(eid, at(0).isoformat(), ["Flur"]) == ["Küche", "Flur"]
+    assert E.remember_plan(eid, at(0).isoformat(), []) == ["Küche", "Flur"]
+    assert E.plan_for(eid, at(0)) == ["Küche", "Flur"]
+    assert E.plan_for(eid, at(5)) == []
+
+
+def test_completed_between_sweeping_and_mopping_is_not_the_end(temp_db):
+    """Krümel 16.12.: 19:17:04 "completed" an der Station, 19:17:23 wischt er weiter."""
+    status = [(at(0), "room_cleaning"), (at(10), "returning"), (at(11), "charging")]   # 1 Min Rückfahrt
+
+    class HA:
+        def get_state(self, entity_id):
+            if entity_id.endswith("_task_status"):
+                return {"state": "completed"}
+            if entity_id.endswith("_state"):
+                return {"state": "charging"}
+            return {"attributes": {}}
+
+    svc = E.EtaService(provider=object(), ha=HA())
+    svc.profile = lambda entity_id: _hwr_profile()
+    svc._history = lambda slug, start, end, chunk_hours: (status, [(at(0), "Hauswirtschaftsraum")], [])
+    svc._planned_rooms = lambda entity_id: ["Hauswirtschaftsraum"]
+    assert svc._eta("vacuum.krumel_knecht", at(11.3)).get("reason") != "not_running"   # 18 s nach Ankunft
+    assert svc._eta("vacuum.krumel_knecht", at(12.5)).get("reason") == "not_running"   # 90 s nach Ankunft

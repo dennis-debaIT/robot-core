@@ -39,6 +39,9 @@ LEARN_DAYS = 30
 PROFILE_MAX_AGE_S = 12 * 3600
 LIVE_CACHE_S = 30
 STATE_KEY = "robot_eta_profile:"
+FINISH_CONFIRM_S = 60          # "completed" erst glauben, wenn er so lange nicht weiterputzt
+TRANSIT_SHARE = 0.5            # ungeplanter Raum zählt nur, wenn er mind. halb so lange wie sonst geputzt wurde
+TRANSIT_MIN_S = 5 * 60         # … bzw. (ohne Erfahrungswert) mind. 5 Min
 BLIP_S = 120                   # kurzes "unavailable" (Integration neu geladen) unterbricht die Arbeit nicht
 
 Timeline = list[tuple[datetime, str]]   # (Zeitpunkt, Zustand), aufsteigend
@@ -142,6 +145,7 @@ def split_jobs(status: Timeline, rooms: Timeline, end: datetime, modes: Timeline
             "phase_starts": [a for a, _ in group],
             "phases": len(group),
             "last_phase_s": (finish - group[-1][0]).total_seconds(),
+            "last_work_end": last_end,
         })
 
     for iv in intervals:
@@ -213,7 +217,10 @@ def learn_profile(jobs: list[dict[str, Any]]) -> dict[str, Any]:
         if cycles > 1:
             continue   # Raumzeiten und Nebenzeit nur aus 1×-Läufen
         counted = 0.0
+        planned_set = set(job.get("planned") or [])
         for room, secs in cleaned_rooms(job).items():
+            if planned_set and room not in planned_set:
+                continue   # Durchfahrt (Station im Flur), kein geplanter Raum
             for key in _keys(room, job.get("kind", ""), job.get("mode", "")):
                 per_key.setdefault(key, []).append(secs)
             counted += secs
@@ -241,6 +248,15 @@ def _lookup(learned: dict[str, Any], room: str, kind: str, mode: str) -> dict[st
         if info and info.get("samples", 0) >= 1:
             return info
     return None
+
+
+def _really_cleaned(learned: dict[str, Any], room: str, kind: str, mode: str, secs: float) -> bool:
+    """Ein nicht (mehr) geplanter Raum, in dem er war: schon fertig geputzt
+    (active_segments meldet nur offene Räume) oder nur durchgefahren?"""
+    info = _lookup(learned, room, kind, mode)
+    if info:
+        return secs >= float(info["median_s"]) * TRANSIT_SHARE
+    return secs >= TRANSIT_MIN_S
 
 
 def estimate(profile: dict[str, Any], job: dict[str, Any], planned: list[str], current_room: str,
@@ -274,8 +290,17 @@ def estimate(profile: dict[str, Any], job: dict[str, Any], planned: list[str], c
     # Die Dreame-Integration meldet in active_segments nur die noch offenen
     # Räume (Carsten: [1, 5, 2], nachdem Raum 3 fertig war) → mit den schon
     # geputzten zusammenführen, damit der ganze Auftrag wiedererkannt wird.
-    order = list(dict.fromkeys(list(cleaned_rooms(job)) + list(planned or [])
-                               + ([current_room] if current_room else [])))
+    # Ist der Plan bekannt, zählen ungeplante Räume nur, wenn dort wirklich
+    # geputzt wurde (Krümel 16.12.: nur HWR geplant, 3,5 Min Durchfahrt durch
+    # den Flur zur Station wurden als "Flur offen, 26 Min" gerechnet).
+    if planned:
+        extra = [r for r, secs in cleaned_rooms(job).items()
+                 if r not in planned and _really_cleaned(learned, r, kind, mode, secs)]
+        if current_room and current_room not in planned:
+            current_room = ""   # unterwegs zum/vom geplanten Raum
+        order = list(dict.fromkeys(extra + list(planned) + ([current_room] if current_room else [])))
+    else:
+        order = list(dict.fromkeys(list(cleaned_rooms(job)) + ([current_room] if current_room else [])))
     for room in order:
         info = _lookup(learned, room, kind, mode)
         spent = float(done.get(room, 0.0))
@@ -304,6 +329,12 @@ def estimate(profile: dict[str, Any], job: dict[str, Any], planned: list[str], c
     if planned:
         candidates.append(list(dict.fromkeys(list(planned) + ([current_room] if current_room else []))))
     candidates.append(order)
+    if planned:
+        # Frühere Läufe ohne bekannten Plan sind mit allen besuchten Räumen
+        # gespeichert (inkl. Durchfahrt) — auch so wiedererkennen.
+        everything = list(dict.fromkeys(list(cleaned_rooms(job)) + list(planned)))
+        if everything not in candidates:
+            candidates.append(everything)
     same, factor = None, 1
     by_rooms = profile.get("jobs_by_rooms") or {}
     for rooms_set in candidates:
@@ -486,6 +517,36 @@ def apply_start(job: dict[str, Any], start: dict[str, Any] | None) -> dict[str, 
     return job
 
 
+PLANS_KEY = "robot_eta_plans:"
+
+
+def remember_plan(entity_id: str, start_key: str, rooms: list[str]) -> list[str]:
+    """Alle während einer Reinigung gemeldeten Räume sammeln. active_segments
+    schrumpft (fertige Räume fallen raus) und ist an der Station oft leer;
+    in der DB übersteht der Plan auch einen Neustart von Erika."""
+    from app.database.db import read_state, write_state
+    with _conn() as conn:
+        plans = read_state(conn, PLANS_KEY + entity_id, [])
+        plans = plans if isinstance(plans, list) else []
+        entry = next((p for p in plans if isinstance(p, dict) and p.get("start") == start_key), None)
+        known = list((entry or {}).get("rooms") or [])
+        merged = list(dict.fromkeys(known + list(rooms or [])))
+        if merged != known:
+            plans = [p for p in plans if p is not entry][-49:] + [{"start": start_key, "rooms": merged}]
+            write_state(conn, PLANS_KEY + entity_id, plans)
+    return merged
+
+
+def plan_for(entity_id: str, start: datetime) -> list[str]:
+    from app.database.db import read_state
+    with _conn() as conn:
+        plans = read_state(conn, PLANS_KEY + entity_id, [])
+    for p in plans if isinstance(plans, list) else []:
+        if isinstance(p, dict) and _parse_ts(p.get("start")) == start:
+            return list(p.get("rooms") or [])
+    return []
+
+
 def store_runs(entity_id: str, jobs: list[dict[str, Any]]) -> int:
     """Schreibt abgeschlossene Läufe ins Protokoll (doppelte werden ignoriert)."""
     import json
@@ -535,7 +596,6 @@ def load_runs(entity_id: str, days: int = RUN_LOG_DAYS) -> list[dict[str, Any]]:
 
 
 _live_cache: dict[str, tuple[float, dict[str, Any]]] = {}
-_plan_memory: dict[str, tuple[str, list[str]]] = {}
 
 
 class EtaService:
@@ -574,6 +634,9 @@ class EtaService:
         jobs = [apply_start(j, match_start(j["start"], starts)) for j in split_jobs(status, rooms, now, modes)
                 # am Fensteranfang abgeschnittene Läufe (Start = Fensterbeginn) nicht speichern
                 if (j["start"] - window_start).total_seconds() > 1]
+        for j in jobs:
+            if not j.get("planned"):
+                j["planned"] = plan_for(entity_id, j["start"])   # während des Laufs gemerkt
         store_runs(entity_id, jobs)
         # Aus dem ganzen Protokoll lernen (reicht weiter zurück als HA)
         profile = learn_profile(load_runs(entity_id))
@@ -651,7 +714,13 @@ class EtaService:
         if job and job["running"] and _at(status, now).lower() not in WORKING:
             task = (self.ha.get_state(f"sensor.{slug}_task_status") or {}).get("state", "")
             state = (self.ha.get_state(f"sensor.{slug}_state") or {}).get("state", "")
-            if finished_signal(str(task), str(state)):
+            # Zwischen Saugen und Wischen meldet Krümel kurz "completed" und
+            # putzt ~20 s später weiter (16.12., 19:17) → erst nach einer Minute glauben.
+            last_work = job.get("last_work_end", now)
+            arrived = next((ts for ts, v in status if ts >= last_work and not v.lower().startswith("return")), now)
+            idle_s = (now - arrived).total_seconds()   # seit Ankunft an der Station
+            if finished_signal(str(task), str(state)) and (
+                    str(state).lower() == "drying" or idle_s >= FINISH_CONFIRM_S):
                 job["running"] = False
         if not job or not job["running"]:
             return {"available": False, "reason": "not_running"}
@@ -664,13 +733,12 @@ class EtaService:
             current_room = ""   # an der Station: kein aktueller Raum
         # Geplante Räume: die Integration meldet sie nicht durchgehend (an der
         # Station oft leer) — den letzten bekannten Plan dieser Reinigung merken.
-        planned = list(job.get("planned") or []) or self._planned_rooms(entity_id)
-        start_key = job["start"].isoformat()
-        remembered = _plan_memory.get(entity_id)
-        if planned:
-            _plan_memory[entity_id] = (start_key, planned)
-        elif remembered and remembered[0] == start_key:
-            planned = remembered[1]
+        planned = list(job.get("planned") or [])
+        if not planned:
+            try:
+                planned = remember_plan(entity_id, job["start"].isoformat(), self._planned_rooms(entity_id))
+            except Exception:
+                planned = self._planned_rooms(entity_id)
         result = estimate(prof, job, planned, current_room, now)
         result["started_at"] = job["start"].astimezone().isoformat()
         result.setdefault("samples", prof.get("jobs", 0))
