@@ -69,15 +69,20 @@ class MemoryService:
         return "\n\n".join(parts) if parts else None
 
     def ensure_todays_daily_summary(self, person_name: str) -> None:
-        today = datetime.now().strftime("%Y-%m-%d")
-        today_start = f"{today}T00:00:00"
-        today_end = f"{today}T23:59:59"
+        # created_at ist UTC-ISO; "heute" meint aber den lokalen Tag.
+        # Vorher fehlte alles zwischen lokal 0:00 und 1:00 (Sommer 2:00).
+        local_now = datetime.now().astimezone()
+        today = local_now.strftime("%Y-%m-%d")
+        day_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+        day_end = (day_start + timedelta(days=1, hours=1)).replace(hour=0)  # DST-sicher
+        today_start = day_start.astimezone(timezone.utc).isoformat()
+        today_end = day_end.astimezone(timezone.utc).isoformat()
         now_iso = datetime.now(timezone.utc).isoformat()
 
         with get_connection() as conn:
             rows = conn.execute(
                 "SELECT topic, topic_stem, score, created_at FROM topic_mentions "
-                "WHERE created_at >= ? AND created_at <= ? AND person_name = ? "
+                "WHERE created_at >= ? AND created_at < ? AND person_name = ? "
                 "ORDER BY created_at ASC",
                 (today_start, today_end, person_name),
             ).fetchall()
@@ -90,7 +95,7 @@ class MemoryService:
 
             msgs = conn.execute(
                 "SELECT message FROM conversation_messages "
-                "WHERE role = 'user' AND created_at >= ? AND created_at <= ? AND person_name = ? "
+                "WHERE role = 'user' AND created_at >= ? AND created_at < ? AND person_name = ? "
                 "ORDER BY id DESC LIMIT 5",
                 (today_start, today_end, person_name),
             ).fetchall()
@@ -170,7 +175,21 @@ class MemoryService:
                         weeks[week_start][t] = weeks[week_start].get(t, 0) + 1
 
             for week_start, topic_counts in weeks.items():
-                top = sorted(topic_counts.items(), key=lambda x: -x[1])[:10]
+                # Mit vorhandener Wochen-Zusammenfassung zusammenführen — die
+                # Tage einer Woche werden an verschiedenen Tagen verdichtet,
+                # sonst bliebe nur der zuletzt verdichtete Tag übrig.
+                prev = conn.execute(
+                    "SELECT summary FROM weekly_summaries WHERE person_name = ? AND week_start = ?",
+                    (person_name, week_start),
+                ).fetchone()
+                merged: dict[str, int] = {}
+                for t in (prev["summary"] if prev and prev["summary"] else "").split(", "):
+                    t = t.strip()
+                    if t:
+                        merged[t] = merged.get(t, 0) + 1
+                for t, n in topic_counts.items():
+                    merged[t] = merged.get(t, 0) + n
+                top = sorted(merged.items(), key=lambda x: -x[1])[:10]
                 summary = ", ".join(t for t, _ in top)
                 conn.execute(
                     """

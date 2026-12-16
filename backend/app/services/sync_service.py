@@ -110,11 +110,18 @@ _token_cache: dict[str, Any] = {
 }
 _token_lock = threading.Lock()
 
+# Sperrzeit nach fehlgeschlagenem Login: 30 s, verdoppelt bis max. 10 Min.
+# (sonst versucht der 3-s-Einkaufslisten-Loop pausenlos neu)
+_LOGIN_BACKOFF_MIN_S = 30.0
+_LOGIN_BACKOFF_MAX_S = 600.0
+_login_backoff: dict[str, float] = {"until": 0.0, "delay": 0.0}
+
 
 def reset_token_cache() -> None:
     """Token-Cache leeren — sofort neuen Login erzwingen (z.B. nach Credential-Änderung)."""
     with _token_lock:
         _token_cache.update({"access_token": "", "refresh_token": "", "expires_at": None, "base_url": ""})
+        _login_backoff.update({"until": 0.0, "delay": 0.0})
     reset_push_cache()
     close_pool()
 
@@ -205,15 +212,21 @@ def _get_token_via_email(url: str, email: str, password: str) -> str:
                 c["base_url"]      = url
                 return access
 
-        # Frischer Login
+        # Frischer Login — nach Fehlschlag erst nach Ablauf der Sperrzeit
+        mono = time.monotonic()
+        if mono < _login_backoff["until"]:
+            return ""
         result = _do_login(url, email, password)
         if result:
+            _login_backoff.update({"until": 0.0, "delay": 0.0})
             access, refresh = result
             c["access_token"]  = access
             c["refresh_token"] = refresh
             c["expires_at"]    = now + timedelta(hours=1)
             c["base_url"]      = url
             return access
+        delay = min(_LOGIN_BACKOFF_MAX_S, max(_LOGIN_BACKOFF_MIN_S, _login_backoff["delay"] * 2))
+        _login_backoff.update({"until": mono + delay, "delay": delay})
 
     return ""
 
@@ -354,6 +367,41 @@ def _sync_request(method: str, path: str, body: dict | None = None) -> dict | No
         return None
 
 
+def _sync_call(method: str, path: str, body: dict | None = None) -> tuple[int | None, Any]:
+    """Wie _sync_request, liefert aber zusätzlich den HTTP-Status:
+    (Status, JSON) bei Erfolg, (Fehlercode, None) bei HTTP-Fehler,
+    (None, None) ohne Zugang oder bei Netzfehler."""
+    url_base, token = get_credentials()
+    if not url_base or not token:
+        return None, None
+    data = json.dumps(body).encode() if body else None
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    try:
+        status, _, raw = _http_request(method, f"{url_base}{path}", data, headers, timeout=8)
+        return status, (json.loads(raw) if raw else {})
+    except SyncHTTPError as exc:
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="sync", message=f"Sync-Request {method} {path} fehlgeschlagen: HTTPError: {exc}")
+        return exc.code, None
+    except Exception as exc:
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="sync", message=f"Sync-Request {method} {path} fehlgeschlagen: {type(exc).__name__}: {exc}")
+        return None, None
+
+
+def _ok(result: Any) -> bool:
+    return result is not None and not (isinstance(result, dict) and result.get("error"))
+
+
+def _safe_cursor(done_ts: list[str], failed_ts: list[str]) -> str | None:
+    """Wasserzeichen nur bis vor den ersten Fehlschlag vorrücken — sonst
+    würden fehlgeschlagene Einträge nie wieder versucht."""
+    if failed_ts:
+        first_fail = min(failed_ts)
+        done_ts = [t for t in done_ts if t < first_fail]
+    return max(done_ts) if done_ts else None
+
+
 def _sync_request_bytes(
     method: str, path: str, body: bytes | None = None, content_type: str | None = None
 ) -> tuple[bytes, str] | None:
@@ -374,22 +422,27 @@ def _sync_request_bytes(
         return None
 
 
-def push_item(item: dict[str, Any]) -> None:
+def push_item(item: dict[str, Any]) -> bool:
     if item.get("deleted"):
-        _sync_request("DELETE", f"/items/{item['id']}")
+        status, _ = _sync_call("DELETE", f"/items/{item['id']}")
     else:
         # checked in derselben Anfrage mitschicken statt in einem separaten
         # PATCH hinterher — vermeidet ein Zeitfenster mit falschem Status auf
         # dem Server und eine dauerhafte Divergenz falls der zweite Aufruf
         # fehlschlägt, während der erste bereits durchging.
-        _sync_request("POST", "/items", {
+        status, _ = _sync_call("POST", "/items", {
             "id":         item["id"],
             "text":       item["text"],
             "sort_order": item["sort_order"],
             "created_at": item["created_at"],
             "checked":    bool(item.get("checked")),
         })
-    _mark_synced(item["id"])
+    # Nur bei Erfolg als synchron markieren, sonst holt push_unsynced es nach.
+    # 404 (beim Löschen: schon weg) und 400 (ungültig) würden ewig scheitern.
+    ok = status is not None and (200 <= status < 300 or status in (400, 404))
+    if ok:
+        _mark_synced(item["id"], item.get("updated_at"))
+    return ok
 
 
 def _q(value: str) -> str:
@@ -427,7 +480,9 @@ def pull_and_merge(since: str | None = None) -> int:
                     item.get("created_at", now),
                     remote_ts,
                     int(bool(item.get("deleted"))),
-                    now,
+                    # = updated_at: sonst gilt der Eintrag bei abweichender
+                    # Uhr als lokal geändert und wird erneut hochgeladen
+                    remote_ts,
                 ),
             )
             merged += 1
@@ -454,10 +509,12 @@ def _save_last_sync_time(server_time: str) -> None:
     _ITEMS_WATERMARK_FILE.write_text(server_time, encoding="utf-8")
 
 
-def _mark_synced(item_id: str) -> None:
-    now = _now()
+def _mark_synced(item_id: str, updated_at: str | None = None) -> None:
+    # Stand des gesendeten Eintrags merken (nicht "jetzt"): eine Änderung
+    # während des Pushes bleibt so als ungesendet erkennbar
+    ts = updated_at or _now()
     with get_connection() as conn:
-        conn.execute("UPDATE sync_items SET synced_at=? WHERE id=?", (now, item_id))
+        conn.execute("UPDATE sync_items SET synced_at=? WHERE id=?", (ts, item_id))
 
 
 def push_unsynced() -> int:
@@ -542,10 +599,16 @@ def push_notes() -> int:
             rows = conn.execute(
                 "SELECT * FROM person_notes ORDER BY updated_at ASC"
             ).fetchall()
-    now = _now()
     count = 0
+    done_ts: list[str] = []
+    failed_ts: list[str] = []
     for r in rows:
         sync_id = str(r["id"])
+        # Vom Server gezogene Notizen nicht unter lokaler ID erneut anlegen
+        # (sonst Kopien-Kaskade, wie bei Erinnerungen)
+        if (r["sync_server_id"] and r["sync_server_id"] != sync_id) or not str(r["title"] or "").strip():
+            done_ts.append(r["updated_at"])
+            continue
         result = _sync_request("POST", "/notes", {
             "id":         sync_id,
             "title":      r["title"],
@@ -553,7 +616,7 @@ def push_notes() -> int:
             "person_id":  str(r["person_id"]) if r["person_id"] else None,
             "created_at": r["created_at"],
         })
-        if result and not result.get("error"):
+        if _ok(result):
             # sync_server_id lokal setzen damit pull_notes das Original erkennt
             if not r["sync_server_id"]:
                 with get_connection() as conn2:
@@ -562,14 +625,43 @@ def push_notes() -> int:
                         (sync_id, r["id"]),
                     )
             count += 1
-    if count > 0:
-        _set_notes_last_sync(now)
+            done_ts.append(r["updated_at"])
+        else:
+            failed_ts.append(r["updated_at"])
+    cursor = _safe_cursor(done_ts, failed_ts)
+    if cursor and (not since or cursor > since):
+        _set_notes_last_sync(cursor)
+    push_note_deletions()
     return count
+
+
+NOTES_DELETE_QUEUE_KEY = "__notes_pending_deletes__"
+
+
+def push_note_deletions() -> int:
+    """Lokal gelöschte Notizen dem Server melden (Warteschlange aus
+    NoteService.delete); bleibt bei Fehlschlag für den nächsten Lauf liegen."""
+    from app.database.db import read_state
+    with get_connection() as conn:
+        pending = read_state(conn, NOTES_DELETE_QUEUE_KEY, []) or []
+    if not pending:
+        return 0
+    sent: list[str] = []
+    for sid in pending:
+        status, _ = _sync_call("DELETE", f"/notes/{sid}")
+        if status is not None and (200 <= status < 300 or status == 404):
+            sent.append(sid)
+    if sent:
+        from app.database.db import write_state
+        with get_connection() as conn:
+            # erneut lesen: während des Sendens könnten neue dazugekommen sein
+            current = read_state(conn, NOTES_DELETE_QUEUE_KEY, []) or []
+            write_state(conn, NOTES_DELETE_QUEUE_KEY, [s for s in current if s not in sent])
+    return len(sent)
 
 
 def pull_notes() -> int:
     since = _get_notes_pull_sync()
-    now   = _now()
     path  = "/notes" + (f"?since={_q(since)}" if since else "")
     result = _sync_request("GET", path)
     if not result:
@@ -608,7 +700,9 @@ def pull_notes() -> int:
                     ),
                 )
             merged += 1
-    _set_notes_pull_sync(now)
+    # Cursor mit Server-Uhr (wie Einkaufsliste) — lokale Uhr kann abweichen
+    if result.get("server_time"):
+        _set_notes_pull_sync(result["server_time"])
     return merged
 
 
@@ -661,14 +755,15 @@ def _set_state_ts(key: str, ts: str) -> None:
         )
 
 
-def _push_dismissal(sync_id: str, local_id: int) -> None:
+def _push_dismissal(sync_id: str, local_id: int) -> bool:
     """Wie _sync_request PATCH, unterscheidet aber 404 (Erinnerung existiert
     serverseitig nicht mehr) von anderen Fehlern: bei 404 wird die lokale
     Verknüpfung gelöst, damit push_reminders() sie nicht jede Minute erneut
-    (erfolglos) an denselben inzwischen gelöschten Server-Datensatz schickt."""
+    (erfolglos) an denselben inzwischen gelöschten Server-Datensatz schickt.
+    True = erledigt (gesendet oder serverseitig weg)."""
     url_base, token = get_credentials()
     if not url_base or not token:
-        return
+        return False
     try:
         _http_request(
             "PATCH",
@@ -677,16 +772,36 @@ def _push_dismissal(sync_id: str, local_id: int) -> None:
             {"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
             timeout=8,
         )
+        return True
     except SyncHTTPError as exc:
         if exc.code == 404:
             with get_connection() as conn:
                 conn.execute("UPDATE reminders SET sync_server_id=NULL WHERE id=?", (local_id,))
-        else:
-            from app.audit.service import AuditService
-            AuditService().log_warn(source="sync", message=f"Sync-Request PATCH /reminders/{sync_id} fehlgeschlagen: HTTPError: {exc}")
+            return True
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="sync", message=f"Sync-Request PATCH /reminders/{sync_id} fehlgeschlagen: HTTPError: {exc}")
     except Exception as exc:
         from app.audit.service import AuditService
         AuditService().log_warn(source="sync", message=f"Sync-Request PATCH /reminders/{sync_id} fehlgeschlagen: {type(exc).__name__}: {exc}")
+    return False
+
+
+# Server-IDs, deren Erledigt-Status schon gemeldet ist (sonst jede Minute PATCH)
+_DISMISS_SENT_KEY = "__reminders_dismiss_sent__"
+
+
+def _get_dismiss_sent() -> set[str]:
+    from app.database.db import read_state
+    with get_connection() as conn:
+        val = read_state(conn, _DISMISS_SENT_KEY, []) or []
+    return {str(v) for v in val}
+
+
+def _add_dismiss_sent(conn: Any, sync_ids: list[str]) -> None:
+    from app.database.db import read_state, write_state
+    cur = read_state(conn, _DISMISS_SENT_KEY, []) or []
+    merged = list(dict.fromkeys([*cur, *sync_ids]))
+    write_state(conn, _DISMISS_SENT_KEY, merged)
 
 
 def push_reminders() -> int:
@@ -703,8 +818,9 @@ def push_reminders() -> int:
         dismissed_rows = conn.execute(
             "SELECT * FROM reminders WHERE dismissed=1 AND sync_server_id IS NOT NULL"
         ).fetchall()
-    now = _now()
     count = 0
+    done_ts: list[str] = []
+    failed_ts: list[str] = []
     for r in rows:
         sync_id = str(r["id"])
         # Vom Sync-Server gezogene Erinnerungen (z. B. in der App angelegt) tragen
@@ -712,6 +828,7 @@ def push_reminders() -> int:
         # dem Server eine Kopie, die beim nächsten Pull als zweite Erinnerung
         # zurückkommt. Erledigt-Status läuft über dismissed_rows unten.
         if r["sync_server_id"] and r["sync_server_id"] != sync_id:
+            done_ts.append(r["created_at"])
             continue
         result = _sync_request("POST", "/reminders", {
             "id":          sync_id,
@@ -720,9 +837,11 @@ def push_reminders() -> int:
             "person_name": r["person_name"],
             "created_at":  r["created_at"],
         })
-        if result and not result.get("error"):
+        if _ok(result):
             if r["dismissed"]:
-                _sync_request("PATCH", f"/reminders/{sync_id}", {"dismissed": True})
+                if _ok(_sync_request("PATCH", f"/reminders/{sync_id}", {"dismissed": True})):
+                    with get_connection() as conn2:
+                        _add_dismiss_sent(conn2, [sync_id])
             if r["notified"]:
                 _sync_request("PATCH", f"/reminders/{sync_id}", {"notified": True})
             if not r["sync_server_id"]:
@@ -732,17 +851,48 @@ def push_reminders() -> int:
                         (sync_id, r["id"]),
                     )
             count += 1
-    # Push dismissals for reminders that were already synced before last push
+            done_ts.append(r["created_at"])
+        else:
+            failed_ts.append(r["created_at"])
+    # Erledigt-Status bereits synchronisierter Erinnerungen — je Erinnerung nur einmal
+    sent = _get_dismiss_sent()
+    newly_sent: list[str] = []
     for r in dismissed_rows:
-        _push_dismissal(r["sync_server_id"], r["id"])
-    if count > 0:
-        _set_reminders_last_sync(now)
+        sid = str(r["sync_server_id"])
+        if sid in sent:
+            continue
+        if _push_dismissal(sid, r["id"]):
+            newly_sent.append(sid)
+    with get_connection() as conn:
+        if newly_sent:
+            _add_dismiss_sent(conn, newly_sent)
+        # Merker auf noch vorhandene Erinnerungen begrenzen
+        from app.database.db import read_state, write_state
+        cur = read_state(conn, _DISMISS_SENT_KEY, []) or []
+        if cur:
+            live = {str(x["sync_server_id"]) for x in conn.execute(
+                "SELECT sync_server_id FROM reminders WHERE sync_server_id IS NOT NULL").fetchall()}
+            kept = [s for s in cur if s in live]
+            if kept != cur:
+                write_state(conn, _DISMISS_SENT_KEY, kept)
+    cursor = _safe_cursor(done_ts, failed_ts)
+    if cursor and (not since or cursor > since):
+        _set_reminders_last_sync(cursor)
     return count
+
+
+def _fire_at_passed(fire_at: Any) -> bool:
+    try:
+        dt = datetime.fromisoformat(str(fire_at).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.astimezone()  # naive = lokale Zeit
+        return dt <= datetime.now(timezone.utc)
+    except Exception:
+        return False
 
 
 def pull_reminders() -> int:
     since = _get_reminders_pull_sync()
-    now   = _now()
     path  = "/reminders" + (f"?since={_q(since)}" if since else "")
     result = _sync_request("GET", path)
     if not result:
@@ -761,20 +911,31 @@ def pull_reminders() -> int:
             if existing:
                 if rem.get("dismissed") and not existing["dismissed"]:
                     conn.execute("UPDATE reminders SET dismissed=1 WHERE id=?", (existing["id"],))
+                    # Status kam vom Server — nicht zurückmelden
+                    _add_dismiss_sent(conn, [sync_id])
                 merged += 1
             else:
+                # Status übernehmen; vergangene Erinnerungen nicht erneut auslösen
+                notified = 1 if (rem.get("notified") or _fire_at_passed(rem.get("fire_at"))) else 0
+                dismissed = 1 if rem.get("dismissed") else 0
                 conn.execute(
-                    "INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at, sync_server_id) VALUES (?,?,?,0,0,?,?)",
+                    "INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at, sync_server_id) VALUES (?,?,?,?,?,?,?)",
                     (
                         rem["text"],
                         rem["fire_at"],
                         rem.get("person_name"),
+                        notified,
+                        dismissed,
                         rem.get("created_at", _now()),
                         sync_id,
                     ),
                 )
+                if dismissed:
+                    _add_dismiss_sent(conn, [sync_id])
                 merged += 1
-    _set_reminders_pull_sync(now)
+    # Cursor mit Server-Uhr (wie Einkaufsliste)
+    if result.get("server_time"):
+        _set_reminders_pull_sync(result["server_time"])
     return merged
 
 
@@ -841,22 +1002,29 @@ def push_chore_completions() -> int:
                 "SELECT * FROM chore_completions ORDER BY completed_at ASC"
             ).fetchall()
     count = 0
-    last_pushed_at: str | None = None
+    done_ts: list[str] = []
+    failed_ts: list[str] = []
     for r in rows:
+        # Vom Server gezogene Erledigungen (UUID in sync_id) nicht unter
+        # lokaler ID erneut hochladen — sonst doppelt auf dem Server
+        if r["sync_id"]:
+            done_ts.append(r["completed_at"])
+            continue
         result = _sync_request("POST", "/chores/completions", {
             "id":           str(r["id"]),
             "task_id":      str(r["task_id"]),
             "person_id":    str(r["person_id"]),
             "completed_at": r["completed_at"],
         })
-        if result and not result.get("error"):
+        if _ok(result):
             count += 1
-            last_pushed_at = r["completed_at"]
-    # Advance cursor only to the last successfully pushed completion's timestamp.
-    # Using _now() would skip all existing completions when a newer pull-derived
-    # entry happens to succeed first.
-    if last_pushed_at:
-        _set_chores_last_sync(last_pushed_at)
+            done_ts.append(r["completed_at"])
+        else:
+            failed_ts.append(r["completed_at"])
+    # Cursor nur bis vor den ersten Fehlschlag vorrücken (nicht _now())
+    cursor = _safe_cursor(done_ts, failed_ts)
+    if cursor and (not since or cursor > since):
+        _set_chores_last_sync(cursor)
     return count
 
 
@@ -941,7 +1109,9 @@ def pull_chore_completions() -> int:
                 merged += 1
             except Exception:
                 pass
-    _set_chores_last_pull(_now())
+    # Cursor mit Server-Uhr (wie Einkaufsliste)
+    if result.get("server_time"):
+        _set_chores_last_pull(result["server_time"])
     return merged
 
 

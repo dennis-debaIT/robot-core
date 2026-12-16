@@ -128,18 +128,25 @@ class NotificationService:
     ) -> int:
         now = datetime.now(timezone.utc).isoformat()
         silent = 1 if quiet or not self._is_within_announce_window() else 0
+        # Nur speichern — den Push verschickt der Aufrufer per _send_push()
+        # NACH dem Commit (Netzwerk + DB-Schreiben im Push-Dienst würden sonst
+        # in der offenen Schreibtransaktion hängen).
         cur = conn.execute(
             "INSERT INTO notifications(rule_id, message, entity_id, read, created_at, silent) VALUES (?,?,?,0,?,?)",
             (rule_id, message, entity_id, now, silent),
         )
+        self._relay_changed()
+        return cur.lastrowid
+
+    def _send_push(self, title: str, message: str) -> None:
         try:
             from app.services.push_service import send_notification
             send_notification(title=title, body=message, channel="reminders")
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="push", message=f"Push-Weiterleitung fehlgeschlagen: {type(exc).__name__}: {exc}")
+        # nach dem Commit erneut, falls der Relay schon vorher gelesen hat
         self._relay_changed()
-        return cur.lastrowid
 
     @staticmethod
     def _relay_changed() -> None:
@@ -186,24 +193,37 @@ class NotificationService:
 
     def check_rules(self) -> list[dict[str, Any]]:
         """Prüft alle aktiven Regeln gegen HA-Zustände. Gibt neue Benachrichtigungen zurück."""
-        triggered: list[dict[str, Any]] = []
+        # Ablauf: 1. HA lesen (ohne DB-Transaktion), 2. Zustände in einer
+        # kurzen Schreibtransaktion fortschreiben, 3. erst danach Texte (LLM)
+        # bilden, speichern und Push senden — nichts davon in offener Transaktion.
         with get_connection() as conn:
-            rules = conn.execute(
+            rules = [dict(r) for r in conn.execute(
                 "SELECT * FROM notification_rules WHERE enabled=1"
-            ).fetchall()
+            ).fetchall()]
 
+        current: dict[int, str] = {}
+        entity_cache: dict[str, Any] = {}
+        for rule in rules:
+            entity_id = rule["entity_id"]
+            if entity_id not in entity_cache:
+                entity_cache[entity_id] = self.ha.get_state(entity_id)
+            state_row = entity_cache[entity_id]
+            if not state_row:
+                continue
+            value = str(state_row.get("state") or "").strip()
+            if value in ("unavailable", "unknown", ""):
+                continue
+            current[rule["id"]] = value
+
+        to_fire: list[tuple[dict[str, Any], str]] = []
+        with get_connection() as conn:
             for rule in rules:
                 rule_id = rule["id"]
-                entity_id = rule["entity_id"]
                 condition_type = rule["condition_type"]
                 condition_value = rule["condition_value"] or ""
-
-                state_row = self.ha.get_state(entity_id)
-                if not state_row:
+                if rule_id not in current:
                     continue
-                current_value = str(state_row.get("state") or "").strip()
-                if current_value in ("unavailable", "unknown", ""):
-                    continue
+                current_value = current[rule_id]
 
                 pending = read_state(conn, PENDING_PREFIX + str(rule_id))
                 if isinstance(pending, dict):
@@ -212,7 +232,7 @@ class NotificationService:
                         write_state(conn, PENDING_PREFIX + str(rule_id), None)
                     elif _seconds_since(pending.get("since")) >= RETURN_SETTLE_SECONDS:
                         write_state(conn, PENDING_PREFIX + str(rule_id), None)
-                        triggered.append(self._fire(conn, rule, str(pending.get("value") or current_value)))
+                        to_fire.append((rule, str(pending.get("value") or current_value)))
                         conn.execute(
                             "UPDATE notification_rule_state SET last_fired_at=? WHERE rule_id=?",
                             (datetime.now(timezone.utc).isoformat(), rule_id),
@@ -270,7 +290,7 @@ class NotificationService:
                         (rule_id, current_value, last_fired),
                     )
                 elif fire:
-                    triggered.append(self._fire(conn, rule, current_value))
+                    to_fire.append((rule, current_value))
                     conn.execute(
                         "INSERT OR REPLACE INTO notification_rule_state(rule_id, last_value, last_fired_at, condition_active) VALUES (?,?,?,1)",
                         (rule_id, current_value, now_iso),
@@ -285,10 +305,18 @@ class NotificationService:
                         (current_value, rule_id),
                     )
 
+        triggered: list[dict[str, Any]] = []
+        for rule, value in to_fire:
+            try:
+                triggered.append(self._fire(rule, value))
+            except Exception as exc:
+                from app.audit.service import AuditService
+                AuditService().log_warn(source="notification", message=f"Meldung zu Regel {rule.get('label')} fehlgeschlagen: {type(exc).__name__}: {exc}")
         return triggered
 
-    def _fire(self, conn: Any, rule: Any, current_value: str) -> dict[str, Any]:
-        """Formuliert und verschickt die Meldung einer ausgelösten Regel."""
+    def _fire(self, rule: Any, current_value: str) -> dict[str, Any]:
+        """Formuliert, speichert und verschickt die Meldung einer ausgelösten
+        Regel — außerhalb jeder offenen Transaktion (LLM/Push dauern)."""
         rule_id = rule["id"]
         entity_id = rule["entity_id"]
         condition_type = rule["condition_type"]
@@ -298,17 +326,21 @@ class NotificationService:
         if rule["use_llm"]:
             from app.services import narration
             device_name, device_kind = self._device_info(entity_id)
-            style_examples = self._sibling_style_examples(conn, label, rule_id)
+            with get_connection() as conn:
+                style_examples = self._sibling_style_examples(conn, label, rule_id)
             history_key = f"rule:{rule_id}"
             llm_msg = self._llm_message(label, condition_type, condition_value, current_value,
-                                        style_examples, narration.recent(history_key, conn=conn),
+                                        style_examples, narration.recent(history_key),
                                         meaning=custom_msg, device_name=device_name, device_kind=device_kind)
             if llm_msg:
-                narration.record(history_key, llm_msg, conn=conn)
+                narration.record(history_key, llm_msg)
             msg = llm_msg or custom_msg or self._auto_message(label, condition_type, condition_value, current_value)
         else:
             msg = custom_msg or self._auto_message(label, condition_type, condition_value, current_value)
-        notif_id = self._create_notification(conn, rule_id, msg, entity_id, title=label or "Erika")
+        title = label or "Erika"
+        with get_connection() as conn:
+            notif_id = self._create_notification(conn, rule_id, msg, entity_id, title=title)
+        self._send_push(title, msg)
         return {"id": notif_id, "message": msg, "entity_id": entity_id}
 
     def _device_info(self, entity_id: str | None) -> tuple[str, str]:
@@ -371,7 +403,9 @@ class NotificationService:
         Kalender-Erinnerungen, Insights) — nutzt dieselbe Zustellung
         (Glocke + TTS + Push) wie regelbasierte Benachrichtigungen."""
         with get_connection() as conn:
-            return self._create_notification(conn, None, message, entity_id, title=title, quiet=quiet)
+            notif_id = self._create_notification(conn, None, message, entity_id, title=title, quiet=quiet)
+        self._send_push(title, message)
+        return notif_id
 
     def _entities_with_enabled_rules(self) -> set[str]:
         """Entity-IDs, für die bereits eine aktive Benachrichtigungsregel

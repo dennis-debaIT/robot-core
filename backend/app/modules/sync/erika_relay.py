@@ -35,6 +35,12 @@ ROBOT_ACTIVE_PUSH_S = 20.0
 MAP_IDLE_REFRESH_S = 1800.0
 _ROBOT_IDLE_STATES = {"docked", "charging", "charging_completed", "idle", "error", "unavailable", "unknown", "off"}
 _last_enabled: dict[str, bool] = {}
+_LAST_ENABLED_KEY = "erika_relay_last_enabled"
+# Bereits ausgeführte Befehle (ID → (Zeit, Ergebnis)): scheitert /erika/done,
+# liefert der Server sie erneut — dann nur melden, nicht nochmal ausführen
+EXECUTED_TTL_S = 600.0
+_executed: dict[str, tuple[float, dict[str, Any]]] = {}
+_executed_lights: dict[str, float] = {}
 _chat_queue: "queue.Queue[dict[str, Any]]" = queue.Queue()
 _chat_worker: threading.Thread | None = None
 _chat_lock = threading.Lock()
@@ -268,6 +274,8 @@ def push_snapshots() -> None:
     from app.services.integration_config_service import IntegrationConfigService
     cfg = IntegrationConfigService().get_config()
     active = active_areas(cfg)
+    _load_last_enabled()
+    before = dict(_last_enabled)
     for area in SNAPSHOT_AREAS:
         on = area in active
         if on:
@@ -279,6 +287,32 @@ def push_snapshots() -> None:
             with _sync._push_cache_lock:
                 _sync._push_cache.pop(f"erika_{area}", None)
         _last_enabled[area] = on
+    if _last_enabled != before:
+        _save_last_enabled()
+
+
+def _load_last_enabled() -> None:
+    """Merker aus system_state laden — sonst bleiben nach einem Neustart
+    abgeschaltete Snapshots (z. B. Standorte) auf dem Server liegen."""
+    if _last_enabled:
+        return
+    try:
+        from app.database.db import get_connection, read_state
+        with get_connection() as conn:
+            saved = read_state(conn, _LAST_ENABLED_KEY, {}) or {}
+        if isinstance(saved, dict):
+            _last_enabled.update({str(k): bool(v) for k, v in saved.items()})
+    except Exception:
+        pass
+
+
+def _save_last_enabled() -> None:
+    try:
+        from app.database.db import get_connection, write_state
+        with get_connection() as conn:
+            write_state(conn, _LAST_ENABLED_KEY, dict(_last_enabled))
+    except Exception:
+        pass
 
 
 # ── Befehle aus der App ──────────────────────────────────────────────────────
@@ -506,15 +540,34 @@ def poll(cfg: dict[str, Any] | None = None) -> int:
     result = _sync._sync_request("GET", "/erika/pending" + ("?include_lights=true" if lights else ""))
     if not result:
         return 0
+    now = time.monotonic()
+    for store in (_executed, _executed_lights):
+        for key in [k for k, v in store.items() if now - (v[0] if isinstance(v, tuple) else v) > EXECUTED_TTL_S]:
+            store.pop(key, None)
     done_ids: list[str] = []
     results: dict[str, Any] = {}
     for cmd in result.get("commands") or []:
-        try:
-            results[cmd["id"]] = execute_command(cmd, cfg, active)
-        except Exception as exc:
-            results[cmd["id"]] = {"ok": False, "error": type(exc).__name__}
-        done_ids.append(cmd["id"])
-    light_ids = _sync.execute_light_commands(result.get("light_commands") or []) if lights else []
+        cid = cmd["id"]
+        if cid in _executed:
+            # schon ausgeführt, nur /erika/done ging verloren → nur melden
+            results[cid] = _executed[cid][1]
+        else:
+            try:
+                results[cid] = execute_command(cmd, cfg, active)
+            except Exception as exc:
+                results[cid] = {"ok": False, "error": type(exc).__name__}
+            _executed[cid] = (now, results[cid])
+        done_ids.append(cid)
+    light_ids: list[str] = []
+    executed: list[str] = []
+    if lights:
+        light_cmds = result.get("light_commands") or []
+        light_ids = [c["id"] for c in light_cmds if c.get("id") in _executed_lights]
+        fresh = [c for c in light_cmds if c.get("id") not in _executed_lights]
+        executed = _sync.execute_light_commands(fresh) if fresh else []
+        for lid in executed:
+            _executed_lights[lid] = now
+        light_ids += executed
     if done_ids or light_ids:
         _sync._sync_request("POST", "/erika/done", {"ids": done_ids, "results": results, "light_ids": light_ids})
     for chat in result.get("chats") or []:
@@ -527,7 +580,7 @@ def poll(cfg: dict[str, Any] | None = None) -> int:
         _notifications_dirty.clear()
         push_snapshot("notifications", cfg)
     _maybe_push_robots(cfg, active)
-    return len(light_ids)
+    return len(executed) if lights else 0
 
 
 _last_robots_push = 0.0

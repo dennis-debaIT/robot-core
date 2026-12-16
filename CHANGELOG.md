@@ -8,6 +8,40 @@ Format: neueste Einträge oben.
 ## [Unreleased]
 
 ### Behoben
+- **Sprachbefehle verstehen besser:**
+  - „Schreib Milch auf die Einkaufsliste“ speicherte „Schreib Milch“.
+  - „Was hast du notiert?“ speicherte die Notiz „t“, und „Merk dir, ich mag Lasagne“ speicherte „, ich mag Lasagne“.
+  - „Wie lange dauert ein Flug nach Mallorca?“ ergab „Es läuft kein Timer“.
+  - „Lösche die Erinnerung an den Zahnarzt“ löschte alle Erinnerungen, „Lösche alle Erinnerungen“ las sie nur vor.
+  - „Erinnere mich in 20 Minuten daran, den Ofen auszuschalten“ verlor den Text.
+  - „morgen um 20 Uhr“ feuerte heute; „15.30 Uhr“ und „15 Uhr 30“ wurden falsch gelesen.
+  - „achtzehn Minuten“ wurden 10. „eine halbe Stunde“ und „anderthalb Stunden“ werden jetzt verstanden.
+  - Ein Timer für zehn Minuten hieß „Zehn“.
+  - „Timer stoppen“ löschte alle Timer; „Stopp den Nudel-Timer“ stoppt jetzt nur diesen.
+  - „Ich trage heute ein rotes Kleid“ legte einen Termin an.
+  - Das Löschen von „Milch“ von der Einkaufsliste nahm auch „Hafermilch“ mit.
+  - Die Notizsuche findet Umlaute.
+  - Unklare Zeitangaben gibt Erika ans Sprachmodell, statt zu raten.
+- **Gesprochene Texte:**
+  - „Termin.“ wurde zu „Terminimal“ und „Mallorca.“ zu „Mallorcirca“.
+  - „Platz 1. Dortmund folgt“ wurde zu „Platz erste Dortmund“.
+  - „1 Minuten“ und „0 Stunden“ sind korrigiert.
+  - Antworten ohne Streaming klebten an Stückgrenzen zusammen („kann esleicht“).
+  - Brach der Stream mittendrin ab, sprach Erika den Anfang doppelt.
+- **Sync mit der App:**
+  - In der App angelegte Notizen vervielfachten sich, lokal gelöschte Notizen blieben in der App.
+  - Erledigte Hausaufgaben aus der App wurden doppelt hochgeladen, die Punkte verdoppelt.
+  - Einträge der Einkaufsliste, die offline geändert wurden, galten als synchronisiert, obwohl sie den Server nie erreichten.
+  - Erledigte Erinnerungen wurden jede Minute neu gemeldet. Beim ersten Sync kamen für alte Erinnerungen Push-Nachrichten.
+  - Scheiterte ein einzelner Eintrag, wurde er nie wieder gesendet.
+  - Die Einkaufsliste lud bei abweichender Uhr endlos hoch. Ein falsches Passwort löste alle 3 s einen Login aus.
+  - Scheiterte die Rückmeldung an den Server, führte Erika einen Befehl aus der App (z. B. Reinigung starten) ein zweites Mal aus.
+- **Dienste:**
+  - Benachrichtigungen hielten die Datenbank während Home-Assistant-, Sprachmodell- und Push-Aufrufen gesperrt („database is locked“).
+  - Die Wochen-Zusammenfassung des Gedächtnisses behielt nur den letzten Tag, und der Tagesrückblick verpasste die erste Stunde nach Mitternacht.
+  - `pending_notifications` wuchs endlos.
+  - Beim Start wartete die API auf das komplette Home-Assistant-Logbuch.
+  - Die Feature-Vorschau im Admin schaltet Bezahlfunktionen nicht mehr frei; sie gilt nur noch für die Anzeige.
 - **PV-Statistik: Einspeisung und Netzbezug waren vertauscht.** Der Netzsensor auf erika (`sensor.stromzahler_wirkleistung`) meldet positiv = Einspeisung, nachts also negativ. Die Statistik rechnete umgekehrt, und Ersparnis und Autarkie stimmten nicht. Auch der Admin-Hilfetext war falsch. Der laufende Monat in der Jahresansicht wird nicht mehr auf den ganzen Monat hochgerechnet (am 17.12. etwa 1,8-fach zu viel). Sensoren in kW werden umgerechnet.
 - **Unwetterwarnung:** Endete eine Warnung, merkte sich Erika ihre Überschrift trotzdem. Beim nächsten Sturm mit derselben DWD-Überschrift kam dann keine Warnung.
 - **Wochensieger der Hausaufgaben:** Gruppiert wird jetzt nach ISO-Kalenderwoche in Ortszeit. Vorher war die KW um eins verschoben, und der Jahreswechsel 2026/27 hätte eine Woche in zwei geteilt, mit zwei Siegern.

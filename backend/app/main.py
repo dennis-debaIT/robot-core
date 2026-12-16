@@ -64,6 +64,7 @@ async def _auto_update_loop() -> None:
     from app.api.routers.system import check_for_update, trigger_install
     await asyncio.sleep(60)  # Startup-Verzögerung
     while True:
+        sleep_seconds = 3600  # Default, falls unten vorher eine Ausnahme fliegt
         try:
             with get_connection() as conn:
                 settings = read_state(conn, "update_settings", {}) or {}
@@ -296,17 +297,13 @@ async def _proactive_insights_loop() -> None:
 
 async def _notification_check_loop(interval_seconds: int = 30) -> None:
     from app.services.notification_service import NotificationService
-    from app.database.db import get_connection, read_state, write_state
     from app.audit.service import AuditService
     svc = NotificationService()
     _audit = AuditService()
     while True:
         try:
-            triggered = await asyncio.to_thread(svc.check_rules)
-            if triggered:
-                with get_connection() as conn:
-                    existing = read_state(conn, "pending_notifications") or []
-                    write_state(conn, "pending_notifications", existing + triggered)
+            # Meldungen landen in der Tabelle notifications (Glocke/Push/Relay)
+            await asyncio.to_thread(svc.check_rules)
         except Exception as exc:
             _audit.log_error(source="notification_check_loop", message=str(exc))
         await asyncio.sleep(interval_seconds)
@@ -401,6 +398,16 @@ def _migrate_deprecated_llm_models() -> None:
         pass
 
 
+async def _bootstrap_error_history(robot_service: Any) -> None:
+    """Roboter-Fehlerhistorie aus HA nachladen — im Thread, damit ein
+    langsames oder nicht erreichbares HA den Start nicht aufhält."""
+    try:
+        await asyncio.to_thread(robot_service.bootstrap_error_history)
+    except Exception as exc:
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="robot_error_history", message=f"Fehlerhistorie beim Start nicht geladen: {type(exc).__name__}: {exc}")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> Any:
     # Die Hintergrund-Loops lagern Netzwerkzugriffe per asyncio.to_thread aus.
@@ -419,7 +426,8 @@ async def lifespan(_: FastAPI) -> Any:
     core.cloud.ensure_state()
     core.device.ensure_state()
     robot_service = RobotService()
-    robot_service.bootstrap_error_history()
+    # HA-Abfragen (History/Logbook) nicht im Start blockieren
+    error_history_task = asyncio.create_task(_bootstrap_error_history(robot_service))
     auto_update_task = asyncio.create_task(_auto_update_loop())
     timer_task = asyncio.create_task(_timer_watcher_loop())
     notification_task = asyncio.create_task(_notification_check_loop())
@@ -438,6 +446,9 @@ async def lifespan(_: FastAPI) -> Any:
     try:
         yield
     finally:
+        error_history_task.cancel()
+        with suppress(asyncio.CancelledError, Exception):
+            await error_history_task
         auto_update_task.cancel()
         timer_task.cancel()
         notification_task.cancel()
