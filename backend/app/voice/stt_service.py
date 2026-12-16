@@ -11,13 +11,16 @@ _model: Any = None
 _state: str = "idle"   # idle | downloading | ready | error
 _error_msg: str = ""
 _lock = threading.Lock()
+_model_lock = threading.Lock()   # verhindert doppeltes Laden (Download + erste Anfrage gleichzeitig)
 
 
 def _get_model() -> Any:
     global _model
     if _model is None:
-        from faster_whisper import WhisperModel
-        _model = WhisperModel(_MODEL_SIZE, device="cpu", compute_type="int8")
+        with _model_lock:
+            if _model is None:
+                from faster_whisper import WhisperModel
+                _model = WhisperModel(_MODEL_SIZE, device="cpu", compute_type="int8")
     return _model
 
 

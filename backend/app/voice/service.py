@@ -162,6 +162,25 @@ class TtsService:
         n = int(m.group(1))
         return cls._ORDINALS_DE.get(n, f"{n}ste") + ' '
 
+    # Wörter vor einer Ordinalzahl, die keinen Satzanfang/Nomen markieren ("Der 1. FC", "Am 3. Spieltag")
+    _ORDINAL_LEAD_WORDS = frozenset({
+        "der", "die", "das", "den", "dem", "des", "ein", "eine", "einer", "einem", "einen",
+        "am", "im", "zum", "zur", "beim", "vom", "ins", "ab", "bis", "seit", "jeden", "jede", "jeder",
+    })
+
+    @classmethod
+    def _ordinal_or_sentence_end(cls, m: re.Match) -> str:
+        """ "Platz 1. Dortmund folgt" ist Satzende, keine Ordinalzahl: Zahl nach
+        Nomen (großgeschrieben, kein Artikel) und danach Großbuchstabe → Pause."""
+        before = m.string[:m.start()]
+        prev = re.search(r"([A-Za-zÄÖÜäöüß]+)\s+$", before)
+        nxt = m.string[m.end():m.end() + 1]
+        if (prev and prev.group(1)[0].isupper()
+                and prev.group(1).lower() not in cls._ORDINAL_LEAD_WORDS
+                and nxt.isupper()):
+            return f"{m.group(1)}, "
+        return cls._ordinal_to_de(m)
+
     @staticmethod
     def _year_to_de(m: re.Match) -> str:
         """1100–1999 → deutsche Sprechform (neunzehnhundertneunundachtzig)."""
@@ -225,7 +244,7 @@ class TtsService:
 
         # Ordinalzahlen: "2. Platz" → "zweite Platz", "1. Bundesliga" → "erste Bundesliga"
         # Nur 1-2-stellige Zahlen gefolgt von Punkt+Leerzeichen (keine Dezimalzahlen betreffend)
-        text = re.sub(r'\b(\d{1,2})\.\s', cls._ordinal_to_de, text)
+        text = re.sub(r'\b(\d{1,2})\.\s', cls._ordinal_or_sentence_end, text)
 
         # Temperatur
         text = re.sub(rf"{n}\s*°\s*C\b", r"\1 Grad Celsius", text)
@@ -279,7 +298,8 @@ class TtsService:
             ("Dr.", "Doktor"), ("Prof.", "Professor"), ("Hrn.", "Herrn"),
         ]
         for abbr, full in replacements:
-            text = text.replace(abbr, full)
+            # Nur am Wortanfang: "Termin." darf nicht zu "Terminimal" werden
+            text = re.sub(r"(?<![A-Za-zÄÖÜäöüß])" + re.escape(abbr), full, text)
 
         # Sonderzeichen und Symbole
         text = text.replace("&", " und ")
