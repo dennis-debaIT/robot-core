@@ -204,8 +204,9 @@ async def _pipe_stream(sid: str, target: str, device_id: str) -> None:
             writer.close()
         except Exception:  # noqa: BLE001
             pass
-        mins = max(1, round((time.time() - started) / 60))
-        _audit(f"Fernwartung: Sitzung „{label}“ beendet ({mins} min, {(up + down) // 1024} KB).",
+        secs = round(time.time() - started)
+        dauer = f"{secs} s" if secs < 60 else f"{round(secs / 60)} min"
+        _audit(f"Fernwartung: Sitzung „{label}“ beendet ({dauer}, {(up + down) // 1024} KB).",
                target=target, seconds=round(time.time() - started), bytes=up + down)
 
 
