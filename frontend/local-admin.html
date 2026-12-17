@@ -281,12 +281,46 @@
   </script>
 
   <main class="shell">
+    <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+      <symbol id="i-overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></symbol>
+      <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5Z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></symbol>
+      <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6M10 22h4"/></symbol>
+      <symbol id="i-bot" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></symbol>
+      <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></symbol>
+      <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></symbol>
+      <symbol id="i-car" viewBox="0 0 24 24"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></symbol>
+      <symbol id="i-printer" viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+      <symbol id="i-checks" viewBox="0 0 24 24"><path d="m3 17 2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+      <symbol id="i-news" viewBox="0 0 24 24"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8M15 18h-5M10 6h8v4h-8V6Z"/></symbol>
+      <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></symbol>
+      <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+      <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2Z"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></symbol>
+      <symbol id="i-message" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
+      <symbol id="i-card" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M15 8h2M15 12h2M7 16h10"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+      <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M19.44 7.85c-.22.22-.53.33-.85.33-.67 0-1.12-.63-1.48-1.2-.28-.44-.73-.75-1.26-.75-.83 0-1.5.67-1.5 1.5 0 .53.31.98.75 1.26.57.36 1.2.81 1.2 1.48 0 .32-.11.63-.33.85l-1.68 1.68"/><path d="M12 22H5a2 2 0 0 1-2-2v-7h3a2 2 0 1 0 0-4H3V5a2 2 0 0 1 2-2h7v3a2 2 0 1 0 4 0V3h3a2 2 0 0 1 2 2v7h-3a2 2 0 1 0 0 4h3v4a2 2 0 0 1-2 2h-7Z"/></symbol>
+    </svg>
     <section class="hero" style="display:none;"></section>
 
     <div class="admin-layout">
       <nav class="admin-sidebar" aria-label="Konfiguration">
         <div class="sidebar-header">
-          <div class="sidebar-logo">🤖</div>
+          <div class="sidebar-logo">E</div>
           <div>
             <div class="sidebar-title">Erika Admin</div>
             <a href="/display" class="sidebar-display-link">← zum Display</a>
@@ -300,59 +334,59 @@
 
         <div class="sidebar-group">
           <button type="button" class="tab-button sidebar-item active" data-tab-target="tab-overview">
-            <span class="si-icon">📊</span><span>Übersicht</span>
+            <span class="si-icon"><svg><use href="#i-overview"/></svg></span><span>Übersicht</span>
           </button>
         </div>
 
         <div class="sidebar-group" data-group="erika">
           <div class="sidebar-group-label">Erika</div>
           <div class="sg-body">
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-erika" data-keywords="Stimmung Beziehung Charakter"><span class="si-icon">🤖</span><span>Persönlichkeit</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-llm" data-keywords="LLM Groq Gemini API Schlüssel Key Modell Rückfall"><span class="si-icon">🧠</span><span>KI-Modell</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-voice" data-keywords="Stimme TTS Sprachausgabe Wake Word Mikrofon Lautstärke"><span class="si-icon">🎙️</span><span>Sprechen und Hören</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-persons" data-keywords="Gesicht Erkennung"><span class="si-icon">👤</span><span>Personen</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-erika" data-keywords="Stimmung Beziehung Charakter"><span class="si-icon"><svg><use href="#i-smile"/></svg></span><span>Persönlichkeit</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-llm" data-keywords="LLM Groq Gemini API Schlüssel Key Modell Rückfall"><span class="si-icon"><svg><use href="#i-cpu"/></svg></span><span>KI-Modell</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-voice" data-keywords="Stimme TTS Sprachausgabe Wake Word Mikrofon Lautstärke"><span class="si-icon"><svg><use href="#i-mic"/></svg></span><span>Sprechen und Hören</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-persons" data-keywords="Gesicht Erkennung"><span class="si-icon"><svg><use href="#i-user"/></svg></span><span>Personen</span></button>
           </div>
         </div>
 
         <div class="sidebar-group" data-group="homeassistant">
           <div class="sidebar-group-label">Home Assistant</div>
           <div class="sg-body">
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-ha" data-keywords="HA Token Adresse Host"><span class="si-icon">🔌</span><span>Verbindung</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-integrations" data-keywords="HACS Integration Add-on"><span class="si-icon">🧩</span><span>Integrationen</span><span class="si-badge">neu</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-lights"><span class="si-icon">💡</span><span>Lichter</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-robots" data-keywords="Saugroboter Dreame Mähroboter"><span class="si-icon">🧹</span><span>Roboter</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-cameras" data-keywords="Ring Türklingel"><span class="si-icon">📷</span><span>Kameras</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-pv" data-keywords="PV Solar Strom Tarif"><span class="si-icon">☀️</span><span>Energie</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-vehicles" data-keywords="Auto Akku Kraftstoff Tankstelle Spritpreis"><span class="si-icon">🚗</span><span>Fahrzeuge und Tanken</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-printer" data-keywords="Anycubic MQTT"><span class="si-icon">🖨</span><span>3D-Drucker</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-ha" data-keywords="HA Token Adresse Host"><span class="si-icon"><svg><use href="#i-plug"/></svg></span><span>Verbindung</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-integrations" data-keywords="HACS Integration Add-on"><span class="si-icon"><svg><use href="#i-layers"/></svg></span><span>Integrationen</span><span class="si-badge">neu</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-lights"><span class="si-icon"><svg><use href="#i-bulb"/></svg></span><span>Lichter</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-robots" data-keywords="Saugroboter Dreame Mähroboter"><span class="si-icon"><svg><use href="#i-bot"/></svg></span><span>Roboter</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-cameras" data-keywords="Ring Türklingel"><span class="si-icon"><svg><use href="#i-camera"/></svg></span><span>Kameras</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-pv" data-keywords="PV Solar Strom Tarif"><span class="si-icon"><svg><use href="#i-zap"/></svg></span><span>Energie</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-vehicles" data-keywords="Auto Akku Kraftstoff Tankstelle Spritpreis"><span class="si-icon"><svg><use href="#i-car"/></svg></span><span>Fahrzeuge und Tanken</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-printer" data-keywords="Anycubic MQTT"><span class="si-icon"><svg><use href="#i-printer"/></svg></span><span>3D-Drucker</span></button>
           </div>
         </div>
 
         <div class="sidebar-group" data-group="alltag">
           <div class="sidebar-group-label">Alltag</div>
           <div class="sg-body">
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-calendar" data-keywords="Termine"><span class="si-icon">📅</span><span>Kalender</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-waste" data-keywords="Müll Tonne"><span class="si-icon">🗑</span><span>Abfall</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-chores" data-keywords="Aufgaben Erinnerungen"><span class="si-icon">✅</span><span>Hausaufgaben</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-schedules" data-keywords="Erinnerung Timer"><span class="si-icon">⏱</span><span>Zeitpläne</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-notifications" data-keywords="Webhook Regeln Waschmaschine fertig"><span class="si-icon">🔔</span><span>Benachrichtigungen</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-calendar" data-keywords="Termine"><span class="si-icon"><svg><use href="#i-calendar"/></svg></span><span>Kalender</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-waste" data-keywords="Müll Tonne"><span class="si-icon"><svg><use href="#i-trash"/></svg></span><span>Abfall</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-chores" data-keywords="Aufgaben Erinnerungen"><span class="si-icon"><svg><use href="#i-checks"/></svg></span><span>Hausaufgaben</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-schedules" data-keywords="Erinnerung Timer"><span class="si-icon"><svg><use href="#i-clock"/></svg></span><span>Zeitpläne</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-notifications" data-keywords="Webhook Regeln Waschmaschine fertig"><span class="si-icon"><svg><use href="#i-bell"/></svg></span><span>Benachrichtigungen</span></button>
           </div>
         </div>
 
         <div class="sidebar-group" data-group="infos">
           <div class="sidebar-group-label">Infos</div>
           <div class="sg-body">
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-news" data-keywords="RSS Nachrichten Feed"><span class="si-icon">📰</span><span>News</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-weather"><span class="si-icon">🌤</span><span>Wetter</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-liga" data-keywords="Bundesliga Verein WM EM"><span class="si-icon">⚽</span><span>Fußball</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-news" data-keywords="RSS Nachrichten Feed"><span class="si-icon"><svg><use href="#i-news"/></svg></span><span>News</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-weather"><span class="si-icon"><svg><use href="#i-cloud"/></svg></span><span>Wetter</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-liga" data-keywords="Bundesliga Verein WM EM"><span class="si-icon"><svg><use href="#i-trophy"/></svg></span><span>Fußball</span></button>
           </div>
         </div>
 
         <div class="sidebar-group" data-group="display">
           <div class="sidebar-group-label">Display</div>
           <div class="sg-body">
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-tiles" data-keywords="Module anzeigen ausblenden"><span class="si-icon">🔲</span><span>Kacheln</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-design" data-keywords="Farben Theme Nacht Layout"><span class="si-icon">🎨</span><span>Design</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-tiles" data-keywords="Module anzeigen ausblenden"><span class="si-icon"><svg><use href="#i-grid"/></svg></span><span>Kacheln</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-design" data-keywords="Farben Theme Nacht Layout"><span class="si-icon"><svg><use href="#i-palette"/></svg></span><span>Design</span></button>
           </div>
         </div>
 
@@ -364,20 +398,20 @@
         <div class="sidebar-group" data-group="familie">
           <div class="sidebar-group-label">Familie und App</div>
           <div class="sg-body">
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-sync" data-keywords="Einkaufsliste Sync Handy"><span class="si-icon">📱</span><span>Companion-App</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-members" id="btn-tab-members" style="display:none;" data-keywords="Haushalt einladen"><span class="si-icon">👥</span><span>Mitglieder</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-messages" data-keywords="Haushalte Chat"><span class="si-icon">💬</span><span>Nachrichten</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-sync" data-keywords="Einkaufsliste Sync Handy"><span class="si-icon"><svg><use href="#i-phone"/></svg></span><span>Companion-App</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-members" id="btn-tab-members" style="display:none;" data-keywords="Haushalt einladen"><span class="si-icon"><svg><use href="#i-users"/></svg></span><span>Mitglieder</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-messages" data-keywords="Haushalte Chat"><span class="si-icon"><svg><use href="#i-message"/></svg></span><span>Nachrichten</span></button>
           </div>
         </div>
 
         <div class="sidebar-group" data-group="system">
           <div class="sidebar-group-label">System</div>
           <div class="sg-body">
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-system" data-keywords="Name Neustart Reboot Koordinaten"><span class="si-icon">📍</span><span>Gerät und Standort</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-account" data-keywords="Lizenz Plus Community Anmeldung"><span class="si-icon">🪪</span><span>Konto und Edition</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-updates" data-keywords="Sicherung Wiederherstellen"><span class="si-icon">🔄</span><span>Updates und Backup</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-security" data-keywords="PIN Passwort Zugang"><span class="si-icon">🔒</span><span>Sicherheit</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-auditlog" data-keywords="Log Fehler Audit"><span class="si-icon">📋</span><span>Diagnose und Protokoll</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-system" data-keywords="Name Neustart Reboot Koordinaten"><span class="si-icon"><svg><use href="#i-pin"/></svg></span><span>Gerät und Standort</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-account" data-keywords="Lizenz Plus Community Anmeldung"><span class="si-icon"><svg><use href="#i-card"/></svg></span><span>Konto und Edition</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-updates" data-keywords="Sicherung Wiederherstellen"><span class="si-icon"><svg><use href="#i-refresh"/></svg></span><span>Updates und Backup</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-security" data-keywords="PIN Passwort Zugang"><span class="si-icon"><svg><use href="#i-lock"/></svg></span><span>Sicherheit</span></button>
+            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-auditlog" data-keywords="Log Fehler Audit"><span class="si-icon"><svg><use href="#i-activity"/></svg></span><span>Diagnose und Protokoll</span></button>
           </div>
         </div>
 
@@ -432,7 +466,7 @@
             </div>
           </section>
 
-          <section class="module-card">
+          <section class="module-card" hidden>
             <div class="section-copy">
               <div class="section-title">Systemzusammenfassung</div>
               <p>Kurzer Überblick über die wichtigsten Einstellungen des lokalen Geräts.</p>
@@ -481,8 +515,8 @@
               <div class="panel-kicker">Erika</div>
               <h2>Persönlichkeit</h2>
             </div>
-            <button type="button" onclick="resetPersonality()" style="padding:7px 16px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.82rem;background:rgba(255,171,0,0.1);border:1px solid var(--warning);color:var(--warning);">
-              ↺ Zurücksetzen
+            <button type="button" onclick="resetPersonality()" class="primary">
+              Zurücksetzen
             </button>
           </header>
 
@@ -493,8 +527,8 @@
             </div>
             <div id="personality-sliders" style="display:flex;flex-direction:column;gap:16px;margin-top:8px;"></div>
             <div style="margin-top:16px;display:flex;gap:10px;">
-              <button type="button" onclick="savePersonality()" style="padding:8px 20px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.84rem;background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);color:#00c8ff;">
-                💾 Speichern
+              <button type="button" onclick="savePersonality()" class="primary">
+                Speichern
               </button>
               <span id="personality-status" style="font-size:0.8rem;color:var(--muted);align-self:center;"></span>
             </div>
@@ -506,8 +540,8 @@
               <p>Wie Erika generell auf alle Personen reagiert — entwickelt sich aus Gesprächen und kann manuell korrigiert werden.</p>
             </div>
             <div id="global-relationship" style="margin-top:8px;"></div>
-            <button type="button" onclick="resetGlobalRelationship()" style="margin-top:12px;padding:6px 14px;border-radius:8px;font-size:0.78rem;font-weight:700;cursor:pointer;background:none;border:1px solid var(--border);color:var(--muted);">
-              ↺ Globalen Status zurücksetzen
+            <button type="button" onclick="resetGlobalRelationship()" class="primary btn-sm" style="margin-top:12px;">
+              Globalen Status zurücksetzen
             </button>
           </section>
 
@@ -524,8 +558,8 @@
                 <span id="mood-slider-val" style="font-size:0.78rem;font-weight:700;min-width:36px;text-align:right;">0.00</span>
               </div>
               <div style="display:flex;gap:8px;">
-                <button type="button" onclick="saveMood()" style="padding:6px 14px;border-radius:8px;font-size:0.78rem;font-weight:700;cursor:pointer;background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);color:#00c8ff;">💾 Setzen</button>
-                <button type="button" onclick="resetMood()" style="padding:6px 14px;border-radius:8px;font-size:0.78rem;font-weight:700;cursor:pointer;background:none;border:1px solid var(--border);color:var(--muted);">↺ Zurücksetzen</button>
+                <button type="button" onclick="saveMood()" class="primary btn-sm">Setzen</button>
+                <button type="button" onclick="resetMood()" class="primary btn-sm">Zurücksetzen</button>
               </div>
             </div>
           </section>
@@ -560,7 +594,7 @@
               </label>
               <label class="field-block">
                 <span class="field-label">Modell
-                  <button type="button" onclick="fetchLlmModels()" style="margin-left:8px;padding:1px 8px;border-radius:6px;font-size:0.65rem;cursor:pointer;background:var(--panel-soft);border:1px solid var(--border);color:var(--muted);">↻ Laden</button>
+                  <button type="button" onclick="fetchLlmModels()" class="secondary btn-sm" style="margin-left:8px;">Laden</button>
                 </span>
                 <select id="llm-model-select" class="field-select" onchange="document.getElementById('llm-model').value=this.value" style="display:none;"></select>
                 <input id="llm-model" class="field-input" type="text" placeholder="z.B. llama-3.3-70b-versatile">
@@ -628,8 +662,8 @@
             </div>
             <div id="llm2-key-hint" style="font-size:0.78rem;color:var(--muted);margin-top:6px;"></div>
             <div style="display:flex;gap:8px;margin-top:10px;">
-              <button type="button" style="padding:8px 20px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.84rem;background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);color:#00c8ff;" onclick="saveLlm2()">Speichern &amp; testen</button>
-              <button type="button" style="padding:8px 20px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.84rem;background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);color:#00c8ff;" onclick="testLlm2()">Nur testen</button>
+              <button type="button" onclick="saveLlm2()" class="primary">Speichern &amp; testen</button>
+              <button type="button" onclick="testLlm2()" class="secondary">Nur testen</button>
             </div>
             <div id="llm2-status" style="font-size:0.82rem;color:var(--muted);min-height:24px;margin-top:6px;"></div>
           </section>
@@ -674,8 +708,8 @@
               </div>
             </div>
             <div style="display:flex;align-items:center;gap:12px;">
-              <button type="button" onclick="refreshLlmUsage()" style="padding:6px 14px;border-radius:8px;font-size:0.78rem;font-weight:700;cursor:pointer;background:var(--panel-soft);border:1px solid var(--border);color:var(--muted);">
-                ↻ Aktualisieren
+              <button type="button" onclick="refreshLlmUsage()" class="secondary btn-sm">
+                Aktualisieren
               </button>
               <span id="llm-usage-updated" style="font-size:0.72rem;color:var(--muted);"></span>
             </div>
@@ -687,11 +721,11 @@
               <div class="section-title">Test & Speichern</div>
             </div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-              <button type="button" onclick="saveLlmConfig()" style="padding:8px 20px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.84rem;background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);color:#00c8ff;">
-                💾 Speichern
+              <button type="button" onclick="saveLlmConfig()" class="primary">
+                Speichern
               </button>
-              <button type="button" onclick="testLlmConfig()" style="padding:8px 20px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.84rem;background:rgba(0,180,0,0.1);border:1px solid rgba(0,200,100,0.4);color:#4caf50;">
-                🔌 Verbindung testen
+              <button type="button" onclick="testLlmConfig()" class="secondary">
+                Verbindung testen
               </button>
             </div>
             <div id="llm-status" style="font-size:0.82rem;color:var(--muted);min-height:24px;"></div>
@@ -772,7 +806,7 @@
                 <span class="field-label">Termin-Erinnerung</span>
                 <label class="mini-check">
                   <input type="checkbox" id="attention-appointment-reminder-enabled">
-                  <span>🤖 Aktiv (LLM-formuliert)</span>
+                  <span>Aktiv (LLM-formuliert)</span>
                 </label>
               </label>
               <label class="field-block">
@@ -788,7 +822,7 @@
                 <span class="field-label">Kraftstoffpreis-Trend</span>
                 <label class="mini-check">
                   <input type="checkbox" id="insights-fuel-price-enabled">
-                  <span>🤖 Aktiv (LLM-formuliert)</span>
+                  <span>Aktiv (LLM-formuliert)</span>
                 </label>
               </label>
               <div class="field-hint" style="grid-column:1/-1;">Meldet abends, wenn der Preis auffällig gesunken oder gestiegen ist.</div>
@@ -797,7 +831,7 @@
                 <span class="field-label">PV-Überschuss</span>
                 <label class="mini-check">
                   <input type="checkbox" id="insights-pv-surplus-enabled">
-                  <span>🤖 Aktiv (LLM-formuliert)</span>
+                  <span>Aktiv (LLM-formuliert)</span>
                 </label>
               </label>
               <label class="field-block">
@@ -810,7 +844,7 @@
                 <span class="field-label">Wetter morgen</span>
                 <label class="mini-check">
                   <input type="checkbox" id="insights-weather-tomorrow-enabled">
-                  <span>🤖 Aktiv (LLM-formuliert)</span>
+                  <span>Aktiv (LLM-formuliert)</span>
                 </label>
               </label>
               <div class="field-hint" style="grid-column:1/-1;">Meldet abends auffälliges Wetter für morgen, inkl. Kalender-Termin-Ort falls gesetzt (z.B. "Morgen nach Darmstadt, dort soll es regnen").</div>
@@ -819,7 +853,7 @@
                 <span class="field-label">Roboter-Status</span>
                 <label class="mini-check">
                   <input type="checkbox" id="insights-robot-status-enabled">
-                  <span>🤖 Aktiv (LLM-formuliert)</span>
+                  <span>Aktiv (LLM-formuliert)</span>
                 </label>
               </label>
               <div class="field-hint" style="grid-column:1/-1;">Meldet neue Problemzustände bei Robotern ohne eigene Benachrichtigungsregel.</div>
@@ -828,7 +862,7 @@
                 <span class="field-label">Fahrzeuge</span>
                 <label class="mini-check">
                   <input type="checkbox" id="insights-vehicle-status-enabled">
-                  <span>🤖 Aktiv (LLM-formuliert)</span>
+                  <span>Aktiv (LLM-formuliert)</span>
                 </label>
               </label>
               <label class="field-block">
@@ -841,7 +875,7 @@
                 <span class="field-label">Unwetterwarnung</span>
                 <label class="mini-check">
                   <input type="checkbox" id="insights-severe-weather-enabled">
-                  <span>🤖 Aktiv (LLM-formuliert)</span>
+                  <span>Aktiv (LLM-formuliert)</span>
                 </label>
               </label>
               <label class="field-block">
@@ -936,7 +970,7 @@
               <p>Edge TTS nutzt Microsoft Azure (kostenlos, Internet erforderlich) und klingt natürlich. Sherpa ONNX läuft vollständig lokal.</p>
             </div>
             <div id="tts-watchdog-info" style="display:none;margin-bottom:12px;padding:8px 12px;background:rgba(251,191,36,0.08);border:1px solid rgba(251,191,36,0.25);border-radius:8px;font-size:0.78rem;color:#fcd34d;">
-              ⚠️ TTS-Watchdog hat <strong id="tts-watchdog-count">0</strong>× ausgelöst — Audio steckte &gt; 30s fest. Letztes Mal: <span id="tts-watchdog-last">—</span>
+              TTS-Watchdog hat <strong id="tts-watchdog-count">0</strong>× ausgelöst — Audio steckte &gt; 30s fest. Letztes Mal: <span id="tts-watchdog-last">—</span>
             </div>
             <div class="field-grid">
               <label class="field-block">
@@ -1007,7 +1041,7 @@
               <div class="panel-kicker">Erika</div>
               <h2>Personen</h2>
             </div>
-            <button type="button" onclick="showAddPersonForm()" style="padding:7px 16px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.82rem;background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);color:#00c8ff;">
+            <button type="button" onclick="showAddPersonForm()" class="secondary">
               + Neue Person
             </button>
           </header>
@@ -1019,10 +1053,10 @@
                 <span class="field-label">Name</span>
                 <input id="new-person-name" class="field-input" type="text" placeholder="z.B. Dennis">
               </label>
-              <button type="button" onclick="createPerson()" style="padding:8px 18px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.84rem;background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);color:#00c8ff;">
+              <button type="button" onclick="createPerson()" class="secondary">
                 Anlegen
               </button>
-              <button type="button" onclick="document.getElementById('add-person-form').style.display='none'" style="padding:8px 14px;border-radius:10px;font-size:0.84rem;cursor:pointer;background:none;border:1px solid var(--border);color:var(--muted);">
+              <button type="button" onclick="document.getElementById('add-person-form').style.display='none'" class="secondary">
                 Abbrechen
               </button>
             </div>
@@ -1085,20 +1119,16 @@
           </section>
         </article>
 
-        <!-- ── Home Assistant → Integrationen (Platzhalter) ─────────────── -->
+        <!-- ── Home Assistant → Integrationen ──────────────────────────────── -->
         <article id="tab-integrations" class="panel-card tab-panel">
           <header class="panel-header">
             <div>
               <div class="panel-kicker">Home Assistant</div>
               <h2>Integrationen</h2>
-              <p class="panel-desc">Geräte und Dienste direkt über Erika in Home Assistant einrichten, ohne die Oberfläche von Home Assistant.</p>
+              <p class="panel-desc">Integrationen in Home Assistant einrichten, ändern oder neu einrichten, ohne die Oberfläche von Home Assistant zu öffnen. Zugangsdaten gehen direkt an Home Assistant, Erika speichert sie nicht.</p>
             </div>
             <button type="button" class="secondary" onclick="loadHaIntegrations()">Aktualisieren</button>
           </header>
-
-          <section class="module-card">
-            <div class="wip-note">🛠 In Arbeit: Das Einrichten über Erika folgt in einem späteren Update. Bis dahin zeigt Erika hier, was in Home Assistant läuft.</div>
-          </section>
 
           <section class="module-card">
             <div class="section-copy">
@@ -1111,18 +1141,18 @@
 
           <section class="module-card">
             <div class="section-copy">
-              <div class="section-title">Über Erika hinzufügen</div>
-              <p>Kommt bald: Erika fragt nur das Nötigste ab und richtet die Integration in Home Assistant ein.</p>
+              <div class="section-title">Hinzufügen</div>
+              <p>Erika führt durch den Einrichtungsassistenten der Integration. Mit „HACS“ markierte Integrationen müssen in Home Assistant installiert sein.</p>
             </div>
             <div class="integration-grid">
-              <div class="integration-tile" aria-disabled="true"><span class="it-icon">🧹</span><span class="it-name">Dreame-Saugroboter</span><span class="it-soon">bald</span></div>
-              <div class="integration-tile" aria-disabled="true"><span class="it-icon">⛽</span><span class="it-name">Tankerkönig</span><span class="it-soon">bald</span></div>
-              <div class="integration-tile" aria-disabled="true"><span class="it-icon">🗑</span><span class="it-name">Abfallkalender</span><span class="it-soon">bald</span></div>
-              <div class="integration-tile" aria-disabled="true"><span class="it-icon">☀️</span><span class="it-name">PV-Anlage</span><span class="it-soon">bald</span></div>
-              <div class="integration-tile" aria-disabled="true"><span class="it-icon">🚗</span><span class="it-name">Fahrzeug</span><span class="it-soon">bald</span></div>
-              <div class="integration-tile" aria-disabled="true"><span class="it-icon">🌩</span><span class="it-name">Wetterwarnungen (DWD)</span><span class="it-soon">bald</span></div>
-              <div class="integration-tile" aria-disabled="true"><span class="it-icon">📅</span><span class="it-name">Google-Kalender</span><span class="it-soon">bald</span></div>
-              <div class="integration-tile" aria-disabled="true"><span class="it-icon">➕</span><span class="it-name">Weitere</span><span class="it-soon">bald</span></div>
+              <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'dreame_vacuum'})"><span class="it-name">Dreame-Saugroboter</span><span class="it-soon">HACS</span></button>
+              <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'tankerkoenig'})"><span class="it-name">Tankerkönig</span><span class="it-soon">Spritpreise</span></button>
+              <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'waste_collection_schedule'})"><span class="it-name">Abfallkalender</span><span class="it-soon">HACS</span></button>
+              <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'fusion_solar'})"><span class="it-name">Huawei FusionSolar</span><span class="it-soon">HACS</span></button>
+              <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'renault'})"><span class="it-name">Renault / Dacia</span><span class="it-soon">Fahrzeug</span></button>
+              <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'dwd_weather_warnings'})"><span class="it-name">DWD-Wetterwarnungen</span><span class="it-soon">Unwetter</span></button>
+              <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'google'})"><span class="it-name">Google-Kalender</span><span class="it-soon">Konto</span></button>
+              <button type="button" class="integration-tile" onclick="startHaFlowByDomain()"><span class="it-name">Andere …</span><span class="it-soon">Domäne eingeben</span></button>
             </div>
           </section>
         </article>
@@ -1774,7 +1804,7 @@
               <h2>Zeitpläne</h2>
               <p class="panel-desc">Aktive Erinnerungen &amp; zeitgesteuerte Lichtbefehle</p>
             </div>
-            <button type="button" class="btn btn-secondary" onclick="loadSchedules()">↻ Aktualisieren</button>
+            <button type="button" class="btn btn-secondary" onclick="loadSchedules()">Aktualisieren</button>
           </header>
 
           <section class="panel-section">
@@ -1912,7 +1942,7 @@
 
             <div class="field-grid" style="gap:20px;">
               <div>
-                <div class="control-label" style="margin-bottom:6px;">✨ Hervorheben</div>
+                <div class="control-label" style="margin-bottom:6px;">Hervorheben</div>
                 <div class="control-hint" style="margin-bottom:10px;">Artikel mit diesen Begriffen werden farblich markiert — z. B. dein Lieblingsverein oder ein wichtiges Thema.</div>
                 <div id="highlight-chips" class="keyword-chips"></div>
                 <div style="display:flex;gap:8px;margin-top:8px;">
@@ -1921,7 +1951,7 @@
                 </div>
               </div>
               <div>
-                <div class="control-label" style="margin-bottom:6px;">🚫 Ausblenden</div>
+                <div class="control-label" style="margin-bottom:6px;">Ausblenden</div>
                 <div class="control-hint" style="margin-bottom:10px;">Artikel mit diesen Begriffen werden gar nicht angezeigt — z. B. Themen die dich nicht interessieren.</div>
                 <div id="hide-chips" class="keyword-chips"></div>
                 <div style="display:flex;gap:8px;margin-top:8px;">
@@ -2119,7 +2149,7 @@
           <div style="border-top:1px solid var(--border);margin:0 18px;padding:14px 0 18px;">
             <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.08em;color:var(--muted);text-transform:uppercase;margin-bottom:8px;">Cache</div>
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-              <button type="button" class="secondary" onclick="clearLigaCache()">🗑 Fußballdaten-Cache löschen</button>
+              <button type="button" class="secondary" onclick="clearLigaCache()">Fußballdaten-Cache löschen</button>
               <span id="liga-cache-status" style="font-size:0.8rem;color:var(--muted);"></span>
             </div>
             <p style="font-size:0.75rem;color:var(--muted);margin:6px 0 0;">Löscht gecachte Kader, Spieler-Profile und Suchergebnisse von Transfermarkt. Bilder bleiben erhalten. Die Daten werden beim nächsten Kader-Aufruf neu geladen.</p>
@@ -2152,8 +2182,8 @@
               <div class="panel-kicker">Display</div>
               <h2>Design</h2>
             </div>
-            <button type="button" onclick="resetTheme()" style="padding:7px 16px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.82rem;background:rgba(255,171,0,0.1);border:1px solid var(--warning);color:var(--warning);">
-              ↺ Zurücksetzen
+            <button type="button" onclick="resetTheme()" class="primary">
+              Zurücksetzen
             </button>
           </header>
 
@@ -2165,8 +2195,8 @@
             <div id="theme-preset-btns" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px;"></div>
             <div class="theme-color-grid" id="theme-color-grid"></div>
             <div style="margin-top:20px;display:flex;gap:10px;align-items:center;">
-              <button type="button" onclick="saveTheme()" style="padding:8px 20px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.84rem;background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);color:#00c8ff;">
-                💾 Speichern
+              <button type="button" onclick="saveTheme()" class="primary">
+                Speichern
               </button>
               <span id="theme-status" style="font-size:0.8rem;color:var(--muted);"></span>
             </div>
@@ -2201,8 +2231,8 @@
             <div id="theme-night-preset-btns" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px;"></div>
             <div class="theme-color-grid" id="theme-night-color-grid"></div>
             <div style="margin-top:20px;display:flex;gap:10px;align-items:center;">
-              <button type="button" onclick="saveThemeSchedule()" style="padding:8px 20px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.84rem;background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);color:#00c8ff;">
-                💾 Speichern
+              <button type="button" onclick="saveThemeSchedule()" class="primary">
+                Speichern
               </button>
               <span id="theme-schedule-status" style="font-size:0.8rem;color:var(--muted);"></span>
             </div>
@@ -2236,11 +2266,11 @@
             </div>
 
             <div style="margin-top:20px;display:flex;gap:10px;align-items:center;">
-              <button type="button" onclick="saveLayout()" style="padding:8px 20px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.84rem;background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);color:#00c8ff;">
-                💾 Speichern
+              <button type="button" onclick="saveLayout()" class="primary">
+                Speichern
               </button>
-              <button type="button" onclick="resetLayout()" style="padding:8px 14px;border-radius:10px;font-size:0.82rem;font-weight:700;cursor:pointer;background:none;border:1px solid var(--warning);color:var(--warning);">
-                ↺ Standard
+              <button type="button" onclick="resetLayout()" class="secondary">
+                Standard
               </button>
               <span id="layout-status" style="font-size:0.8rem;color:var(--muted);"></span>
             </div>
@@ -2274,7 +2304,7 @@
                 <input id="sync-module-shopping" type="checkbox">
                 <span class="switch-slider" aria-hidden="true"></span>
                 <span class="switch-copy">
-                  <span class="switch-title">🛒 Einkaufsliste</span>
+                  <span class="switch-title">Einkaufsliste</span>
                   <span class="switch-text">Einkaufsliste in der App synchronisieren</span>
                 </span>
               </label>
@@ -2282,7 +2312,7 @@
                 <input id="sync-module-notes" type="checkbox">
                 <span class="switch-slider" aria-hidden="true"></span>
                 <span class="switch-copy">
-                  <span class="switch-title">📝 Notizen</span>
+                  <span class="switch-title">Notizen</span>
                   <span class="switch-text">Notizen in der App synchronisieren</span>
                 </span>
               </label>
@@ -2290,7 +2320,7 @@
                 <input id="sync-module-reminders" type="checkbox">
                 <span class="switch-slider" aria-hidden="true"></span>
                 <span class="switch-copy">
-                  <span class="switch-title">🔔 Erinnerungen</span>
+                  <span class="switch-title">Erinnerungen</span>
                   <span class="switch-text">Erinnerungen in der App synchronisieren</span>
                 </span>
               </label>
@@ -2298,7 +2328,7 @@
                 <input id="sync-module-chores" type="checkbox">
                 <span class="switch-slider" aria-hidden="true"></span>
                 <span class="switch-copy">
-                  <span class="switch-title">🧹 Hausaufgaben</span>
+                  <span class="switch-title">Hausaufgaben</span>
                   <span class="switch-text">Hausaufgaben &amp; Personen in der App synchronisieren</span>
                 </span>
               </label>
@@ -2306,7 +2336,7 @@
                 <input id="sync-module-waste" type="checkbox">
                 <span class="switch-slider" aria-hidden="true"></span>
                 <span class="switch-copy">
-                  <span class="switch-title">🗑 Abfallkalender</span>
+                  <span class="switch-title">Abfallkalender</span>
                   <span class="switch-text">Mülltonnen-Termine in der App synchronisieren</span>
                 </span>
               </label>
@@ -2314,7 +2344,7 @@
                 <input id="sync-module-news" type="checkbox">
                 <span class="switch-slider" aria-hidden="true"></span>
                 <span class="switch-copy">
-                  <span class="switch-title">📰 News</span>
+                  <span class="switch-title">News</span>
                   <span class="switch-text">Aktuelle Nachrichten in der App synchronisieren</span>
                 </span>
               </label>
@@ -2322,7 +2352,7 @@
                 <input id="sync-module-pv" type="checkbox">
                 <span class="switch-slider" aria-hidden="true"></span>
                 <span class="switch-copy">
-                  <span class="switch-title">☀️ Photovoltaik</span>
+                  <span class="switch-title">Photovoltaik</span>
                   <span class="switch-text">PV-Leistung &amp; Ertrag in der App synchronisieren</span>
                 </span>
               </label>
@@ -2330,7 +2360,7 @@
                 <input id="sync-module-calendar" type="checkbox">
                 <span class="switch-slider" aria-hidden="true"></span>
                 <span class="switch-copy">
-                  <span class="switch-title">📅 Kalender</span>
+                  <span class="switch-title">Kalender</span>
                   <span class="switch-text">HA-Kalendertermine in der App synchronisieren</span>
                 </span>
               </label>
@@ -2338,7 +2368,7 @@
                 <input id="sync-module-lights" type="checkbox">
                 <span class="switch-slider" aria-hidden="true"></span>
                 <span class="switch-copy">
-                  <span class="switch-title">💡 Lichter</span>
+                  <span class="switch-title">Lichter</span>
                   <span class="switch-text">Lichtstatus &amp; Szenen in der App synchronisieren</span>
                 </span>
               </label>
@@ -2346,7 +2376,7 @@
                 <input id="sync-module-notifications" type="checkbox">
                 <span class="switch-slider" aria-hidden="true"></span>
                 <span class="switch-copy">
-                  <span class="switch-title">🔔 Benachrichtigungen</span>
+                  <span class="switch-title">Benachrichtigungen</span>
                   <span class="switch-text">Meldungen auch unterwegs in der App lesen und abhaken</span>
                 </span>
               </label>
@@ -2354,7 +2384,7 @@
                 <input id="sync-module-vehicles" type="checkbox">
                 <span class="switch-slider" aria-hidden="true"></span>
                 <span class="switch-copy">
-                  <span class="switch-title">🚗 Fahrzeuge</span>
+                  <span class="switch-title">Fahrzeuge</span>
                   <span class="switch-text">Akku, Reichweite, Standort &amp; letzte Orte in der App — Standortdaten liegen dann auf dem Sync-Server</span>
                 </span>
               </label>
@@ -2362,7 +2392,7 @@
                 <input id="sync-module-robots" type="checkbox">
                 <span class="switch-slider" aria-hidden="true"></span>
                 <span class="switch-copy">
-                  <span class="switch-title">🤖 Roboter</span>
+                  <span class="switch-title">Roboter</span>
                   <span class="switch-text">Saug- &amp; Mähroboter von unterwegs sehen und steuern</span>
                 </span>
               </label>
@@ -2370,7 +2400,7 @@
                 <input id="sync-module-chat" type="checkbox">
                 <span class="switch-slider" aria-hidden="true"></span>
                 <span class="switch-copy">
-                  <span class="switch-title">🗣️ Gespräch von unterwegs</span>
+                  <span class="switch-title">Gespräch von unterwegs</span>
                   <span class="switch-text">Mit Erika in der App sprechen, auch außerhalb des Heimnetzes (nur Hauptnutzer)</span>
                 </span>
               </label>
@@ -2389,7 +2419,7 @@
               <div class="panel-kicker">Familie und App</div>
               <h2>Mitglieder</h2>
             </div>
-            <button type="button" onclick="showInviteMemberForm()" style="padding:7px 16px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.82rem;background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);color:#00c8ff;">
+            <button type="button" onclick="showInviteMemberForm()" class="secondary">
               + Mitglied einladen
             </button>
           </header>
@@ -2401,7 +2431,7 @@
             </div>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
               <code id="household-id-display" style="font-size:1.1rem;letter-spacing:0.12em;padding:8px 16px;background:var(--panel-soft);border:1px solid var(--border);border-radius:10px;font-weight:700;">–</code>
-              <button type="button" onclick="copyHouseholdId()" style="padding:7px 14px;border-radius:10px;font-size:0.8rem;cursor:pointer;background:none;border:1px solid var(--border);color:var(--muted);">Kopieren</button>
+              <button type="button" onclick="copyHouseholdId()" class="secondary">Kopieren</button>
             </div>
           </section>
 
@@ -2422,8 +2452,8 @@
               </label>
             </div>
             <div style="display:flex;gap:10px;margin-top:10px;">
-              <button type="button" onclick="inviteMember()" style="padding:8px 18px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.84rem;background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);color:#00c8ff;">Einladen</button>
-              <button type="button" onclick="document.getElementById('invite-member-form').style.display='none'" style="padding:8px 14px;border-radius:10px;font-size:0.84rem;cursor:pointer;background:none;border:1px solid var(--border);color:var(--muted);">Abbrechen</button>
+              <button type="button" onclick="inviteMember()" class="secondary">Einladen</button>
+              <button type="button" onclick="document.getElementById('invite-member-form').style.display='none'" class="secondary">Abbrechen</button>
             </div>
             <div id="invite-member-status" style="font-size:0.8rem;margin-top:8px;color:var(--muted);"></div>
           </section>
@@ -2516,7 +2546,7 @@
                 <span class="field-label">Passwort</span>
                 <div style="position:relative;">
                   <input id="sync-cred-pw" class="field-input" type="password" placeholder="Passwort" style="padding-right:38px;width:100%;box-sizing:border-box;">
-                  <button type="button" title="Passwort anzeigen" onclick="_toggleSyncPwVisibility()" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:1rem;opacity:.5;line-height:1;">👁</button>
+                  <button type="button" title="Passwort anzeigen" onclick="_toggleSyncPwVisibility()" class="secondary" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);opacity:.5;">👁</button>
                 </div>
               </label>
             </div>
@@ -2535,9 +2565,9 @@
               <p>Setzt die Edition permanent in der Datenbank und in der Build-Datei. Löst einen Rebuild aus, damit Paid-Module ein-/ausgeblendet werden. Damit die Companion-App-Sync-Zugangsdaten die Edition danach nicht überschreiben, hier nach dem Setzen einmal „<em>Zugangsdaten speichern</em>" klicken.</p>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
-              <button onclick="setEditionPermanent('community')" style="padding:6px 14px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--muted);font-size:0.85rem;cursor:pointer;">Community</button>
-              <button onclick="setEditionPermanent('plus')" class="secondary" style="padding:6px 14px;border-radius:8px;font-size:0.85rem;cursor:pointer;">Erika Plus aktivieren</button>
-              <button onclick="setEditionPermanent('family')" class="primary" style="padding:6px 14px;border-radius:8px;font-size:0.85rem;cursor:pointer;">Erika Family aktivieren</button>
+              <button onclick="setEditionPermanent('community')" class="secondary">Community</button>
+              <button onclick="setEditionPermanent('plus')" class="secondary secondary">Erika Plus aktivieren</button>
+              <button onclick="setEditionPermanent('family')" class="primary secondary">Erika Family aktivieren</button>
               <span id="edition-permanent-status" style="font-size:0.8rem;color:var(--muted);"></span>
             </div>
           </section>
@@ -2553,7 +2583,7 @@
                 <option value="plus">Plus</option>
                 <option value="family">Family</option>
               </select>
-              <button onclick="clearEditionPreview()" style="padding:6px 14px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--muted);font-size:0.8rem;cursor:pointer;">Preview zurücksetzen</button>
+              <button onclick="clearEditionPreview()" class="primary">Preview zurücksetzen</button>
               <span id="edition-status" style="font-size:0.8rem;color:var(--muted);"></span>
             </div>
             <div id="edition-preview-hint" style="display:none;margin-top:6px;font-size:0.76rem;color:var(--warning,#f59e0b);"></div>
@@ -2597,8 +2627,8 @@
               <span style="color:var(--muted);">Noch nicht geprüft.</span>
             </div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;">
-              <button type="button" class="secondary" id="update-check-btn" onclick="checkForUpdate()">🔍 Jetzt prüfen</button>
-              <button type="button" id="update-install-btn" onclick="installUpdate()" style="display:none;">⬇️ Update installieren</button>
+              <button type="button" class="secondary" id="update-check-btn" onclick="checkForUpdate()">Jetzt prüfen</button>
+              <button type="button" id="update-install-btn" onclick="installUpdate()" style="display:none;">Update installieren</button>
             </div>
           </section>
 
@@ -2612,12 +2642,12 @@
             </div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
               <button type="button" onclick="createCloudBackup()" id="backup-create-btn"
-                style="padding:8px 18px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.84rem;background:var(--accent-10);border:1px solid var(--accent-30);color:var(--accent);">
-                ☁️ Backup erstellen
+                class="secondary">
+                Backup erstellen
               </button>
               <button type="button" onclick="restoreCloudBackup()" id="backup-restore-btn"
-                style="padding:8px 18px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.84rem;background:rgba(255,171,0,0.1);border:1px solid var(--warning);color:var(--warning);display:none;">
-                ↩️ Wiederherstellen
+                class="secondary" style="display:none;">
+                Wiederherstellen
               </button>
             </div>
             <div id="backup-status" style="margin-top:10px;font-size:0.82rem;color:var(--muted);"></div>
@@ -2743,8 +2773,8 @@
               <p>Das gesamte Gerät neu starten. Erika und der Kiosk-Browser starten danach automatisch wieder.</p>
             </div>
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-              <button type="button" id="reboot-btn" onclick="rebootSystem()" style="background:rgba(255,79,95,0.12);border:1px solid var(--danger);color:var(--danger);padding:8px 20px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.84rem;">
-                🔄 System neu starten
+              <button type="button" id="reboot-btn" onclick="rebootSystem()" class="danger">
+                System neu starten
               </button>
               <span id="reboot-status" style="font-size:0.8rem;color:var(--muted);"></span>
             </div>
@@ -2759,7 +2789,7 @@
               <h2>Diagnose und Protokoll</h2>
               <p class="panel-desc">Diagnosedaten für die Fehlersuche und alles, was Erika zuletzt getan hat.</p>
             </div>
-            <button type="button" class="secondary" onclick="loadAuditLog()" style="font-size:0.8rem;padding:6px 14px;">Aktualisieren</button>
+            <button type="button" class="secondary secondary" onclick="loadAuditLog()">Aktualisieren</button>
           </header>
 
           <section class="module-card" id="diag-section">
@@ -2796,9 +2826,9 @@
                 <option value="500000">500.000</option>
               </select>
               <span style="font-size:0.78rem;">Einträge</span>
-              <button type="button" class="secondary" onclick="saveAuditRetention()" style="font-size:0.78rem;padding:5px 12px;">Speichern</button>
-              <button type="button" class="secondary" onclick="runAuditCleanup(false)" style="font-size:0.78rem;padding:5px 12px;">Jetzt bereinigen</button>
-              <button type="button" class="secondary" onclick="runAuditCleanup(true)" style="font-size:0.78rem;padding:5px 12px;color:var(--danger);">Alles löschen</button>
+              <button type="button" class="secondary secondary btn-sm" onclick="saveAuditRetention()">Speichern</button>
+              <button type="button" class="secondary secondary btn-sm" onclick="runAuditCleanup(false)">Jetzt bereinigen</button>
+              <button type="button" class="secondary danger btn-sm" onclick="runAuditCleanup(true)">Alles löschen</button>
             </div>
             <div style="font-size:0.72rem;color:var(--muted);margin-top:8px;line-height:1.5;">
               Ältere Einträge werden jede Nacht um 03:30 automatisch gelöscht; die Datenbank wird dabei bei Bedarf verkleinert.
@@ -2825,8 +2855,8 @@
               <select id="audit-filter-level" onchange="loadAuditLog()"
                 style="padding:5px 10px;border-radius:8px;font-size:0.78rem;background:var(--panel-soft);border:1px solid var(--line);color:var(--ink);">
                 <option value="">Alle Level</option>
-                <option value="info">ℹ Info</option>
-                <option value="warning">⚠ Warning</option>
+                <option value="info">Info</option>
+                <option value="warning">Warning</option>
                 <option value="error">✗ Error</option>
               </select>
               <input id="audit-filter-action" oninput="loadAuditLog()" placeholder="Aktion filtern…"
@@ -2867,6 +2897,20 @@
 
       </section><!-- admin-content -->
     </div><!-- admin-layout -->
+    <div id="flow-dialog" class="flow-dialog" hidden>
+      <div class="flow-card" role="dialog" aria-modal="true" aria-labelledby="flow-title">
+        <div class="flow-head">
+          <div>
+            <div id="flow-kicker" class="panel-kicker"></div>
+            <h3 id="flow-title"></h3>
+          </div>
+          <button type="button" class="flow-close" aria-label="Schließen" onclick="closeHaFlow()">✕</button>
+        </div>
+        <div id="flow-body" class="flow-body"></div>
+        <div id="flow-error" class="flow-error" hidden></div>
+        <div id="flow-actions" class="flow-actions"></div>
+      </div>
+    </div>
   </main>
 
   <script>
@@ -3078,6 +3122,7 @@
             r.setProperty('--accent-20',   `rgba(${rv},${gv},${bv},0.22)`);
             r.setProperty('--accent-30',   `rgba(${rv},${gv},${bv},0.30)`);
             r.setProperty('--accent-40',   `rgba(${rv},${gv},${bv},0.40)`);
+            r.setProperty('--on-accent', (0.299 * rv + 0.587 * gv + 0.114 * bv) > 160 ? '#06121a' : '#ffffff');
           }
         }
         if (t.muted) {
@@ -3901,27 +3946,17 @@
       gridEl.innerHTML = vacuums.map((robot) => {
         const eid = robot.entity_id;
         const cfg = vacuumConfigs[eid] || { map_camera: '', rooms: [], modes: [], default_mode: '' };
-        const roomsHtml = cfg.rooms.map((room, i) => `
-          <div class="vehicle-card" data-vac-entity="${escapeHtml(eid)}" data-room-index="${i}">
-            <div class="vehicle-card-head">
-              <div class="section-title">Raum ${i + 1}</div>
-              <button type="button" class="secondary vac-room-remove" data-entity="${escapeHtml(eid)}" data-index="${i}">Entfernen</button>
-            </div>
-            <div class="field-grid">
-              <label class="field-block">
-                <span class="field-label">Dreame Segment-ID</span>
-                <input class="field-input vac-room-field" type="number" min="1"
-                  data-entity="${escapeHtml(eid)}" data-room-index="${i}" data-field="id"
-                  value="${escapeHtml(String(room.id || ''))}">
-              </label>
-              <label class="field-block">
-                <span class="field-label">Anzeigename</span>
-                <input class="field-input vac-room-field" type="text"
-                  data-entity="${escapeHtml(eid)}" data-room-index="${i}" data-field="name"
-                  value="${escapeHtml(room.name || '')}">
-              </label>
-            </div>
-          </div>`).join('');
+        const roomsHtml = cfg.rooms.length ? `<div class="vac-room-list">
+          <div class="vac-room-head"><span>Segment</span><span>Name im Display</span><span></span></div>` + cfg.rooms.map((room, i) => `
+          <div class="vac-room-row" data-vac-entity="${escapeHtml(eid)}" data-room-index="${i}">
+            <input class="field-input vac-room-field" type="number" min="1" aria-label="Dreame Segment-ID"
+              data-entity="${escapeHtml(eid)}" data-room-index="${i}" data-field="id"
+              value="${escapeHtml(String(room.id || ''))}">
+            <input class="field-input vac-room-field" type="text" aria-label="Anzeigename"
+              data-entity="${escapeHtml(eid)}" data-room-index="${i}" data-field="name"
+              value="${escapeHtml(room.name || '')}">
+            <button type="button" class="secondary btn-sm vac-room-remove" data-entity="${escapeHtml(eid)}" data-index="${i}" aria-label="Raum entfernen" title="Entfernen">✕</button>
+          </div>`).join('') + '</div>' : '<div class="empty-state">Noch keine Räume. Über „Von HA importieren“ holt Erika sie aus Home Assistant.</div>';
         const _sLabels = ['Leise','Normal','Stark','Turbo'];
         const _wLabels = ['Kein Wasser','Leicht trocken','Feucht','Nass'];
         const modesHtml = cfg.modes.map((mode, i) => {
@@ -8548,20 +8583,12 @@
     }
 
     el.innerHTML = items.map(item => {
-      const icon  = item.ok === true ? '✅' : item.ok === false ? '❌' : '⚠️';
-      const color = item.ok === true ? 'var(--success)' : item.ok === false ? 'var(--danger)' : 'var(--warning)';
-      return `<div onclick="document.querySelector('[data-tab-target=\\"${item.tab}\\"]')?.click()"
-        style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:10px;
-               border:1px solid var(--line);background:var(--panel-soft);cursor:pointer;transition:border-color 0.15s;"
-        onmouseover="this.style.borderColor='${item.ok ? 'var(--success)' : 'var(--danger)'}'"
-        onmouseout="this.style.borderColor='var(--line)'">
-        <span style="font-size:1.1rem;">${icon}</span>
-        <div style="flex:1;">
-          <div style="font-size:0.84rem;font-weight:700;color:var(--ink);">${item.label}</div>
-          <div style="font-size:0.74rem;color:var(--muted);margin-top:1px;">${item.detail}</div>
-        </div>
-        <span style="font-size:0.7rem;color:var(--muted);">→</span>
-      </div>`;
+      const state = item.ok === true ? 'ok' : item.ok === false ? 'error' : 'warning';
+      return `<button type="button" class="setup-row is-${state}" onclick="activateTab('${item.tab}')">
+        <span class="sr-dot" aria-hidden="true"></span>
+        <span class="sr-main"><span class="sr-label">${escapeHtml(item.label)}</span><span class="sr-detail">${escapeHtml(String(item.detail || '').replace(/^·\s*/, ''))}</span></span>
+        <span class="sr-go" aria-hidden="true">›</span>
+      </button>`;
     }).join('');
   }
 
@@ -8976,7 +9003,7 @@
       btn.type = 'button';
       btn.className = 'tab-button sidebar-item';
       btn.dataset.tabTarget = tabId;
-      btn.innerHTML = `<span class="si-icon">${esc(icon || '🧩')}</span><span>${esc(title || id)}</span>`;
+      btn.innerHTML = `<span class="si-icon"><svg><use href="#i-puzzle"/></svg></span><span>${esc(title || id)}</span>`;
       document.getElementById('sidebar-addons-body')?.appendChild(btn);
       document.getElementById('sidebar-addons')?.removeAttribute('hidden');
       const article = document.createElement('article');
@@ -9115,11 +9142,17 @@
           return;
         }
         const items = d.items || [];
+        _haItems = items;
         list.innerHTML = items.length ? items.map((it) => `
           <div class="integration-row level-${escapeHtml(it.level)}">
             <span class="ir-dot" aria-hidden="true"></span>
             <span class="ir-main"><span class="ir-title">${escapeHtml(it.name || it.domain)}</span><span class="ir-domain">${escapeHtml([it.title && it.title !== it.name ? it.title : '', it.reason].filter(Boolean).join(' · ') || it.domain)}</span></span>
             <span class="ir-state">${escapeHtml(it.label)}</span>
+            <span class="ir-actions">
+              ${it.supports_options ? `<button type="button" class="secondary btn-sm" onclick="startHaFlow('options', {entry_id: '${escapeHtml(it.entry_id)}', label: '${escapeHtml((it.title || it.name).replace(/['\\]/g, ''))}'})">Optionen</button>` : ''}
+              <button type="button" class="secondary btn-sm" onclick="reloadHaIntegration('${escapeHtml(it.entry_id)}', this)">Neu laden</button>
+              <button type="button" class="secondary btn-sm" onclick="reinstallHaIntegration('${escapeHtml(it.entry_id)}')">Neu einrichten</button>
+            </span>
           </div>`).join('') : '<div class="integration-empty">Keine Integrationen gefunden.</div>';
         if (hiddenEl) hiddenEl.textContent = d.hidden ? `${d.hidden} Einträge von Home Assistant selbst ausgeblendet.` : '';
       } catch (e) {
@@ -9127,6 +9160,260 @@
       }
     }
     onTabOpen('tab-integrations', loadHaIntegrations);
+
+    // ── Einrichtungsassistent (HA-Config-/Options-Flows) ─────────
+    let _haItems = [];
+    const _flow = { kind: '', flowId: '', domain: '', busy: false, onDone: null };
+
+    function _flowEl(id) { return document.getElementById(id); }
+    function _flowShowError(msg) {
+      const el = _flowEl('flow-error');
+      el.textContent = msg || '';
+      el.hidden = !msg;
+    }
+    function _flowErrText(e) { return String(e?.message || e || 'Fehler').replace(/^HTTP \d+:\s*/, ''); }
+    function _flowRichText(text) {
+      // Beschreibungen aus HA: Zeilenumbrüche, **fett** und [Link](url)
+      return escapeHtml(text || '')
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/\n/g, '<br>');
+    }
+
+    function _flowOpen(kicker, title) {
+      _flowEl('flow-kicker').textContent = kicker || '';
+      _flowEl('flow-title').textContent = title || '';
+      _flowEl('flow-body').innerHTML = '<div class="flow-loading">Einen Moment …</div>';
+      _flowEl('flow-actions').innerHTML = '';
+      _flowShowError('');
+      _flowEl('flow-dialog').hidden = false;
+    }
+
+    async function closeHaFlow() {
+      const { kind, flowId } = _flow;
+      _flowEl('flow-dialog').hidden = true;
+      _flow.kind = ''; _flow.flowId = '';
+      if (kind && flowId) {
+        try { await fetchJson('/ha/flow/cancel', { method: 'POST', body: JSON.stringify({ kind, flow_id: flowId }) }); } catch {}
+      }
+    }
+
+    function _flowActions(buttons) {
+      const box = _flowEl('flow-actions');
+      box.innerHTML = '';
+      buttons.forEach(([label, cls, fn]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = cls;
+        b.textContent = label;
+        b.addEventListener('click', fn);
+        box.appendChild(b);
+      });
+    }
+
+    function _flowField(f) {
+      const id = 'flow-f-' + f.name.replace(/[^a-z0-9_-]/gi, '_');
+      const req = f.required ? '' : ' <span class="flow-opt">optional</span>';
+      const desc = f.description ? `<span class="field-hint">${_flowRichText(f.description)}</span>` : '';
+      const def = f.default;
+      if (f.kind === 'boolean') {
+        return `<label class="mini-check flow-field" data-name="${escapeHtml(f.name)}" data-kind="boolean">
+          <input id="${id}" type="checkbox" ${def ? 'checked' : ''}><span>${escapeHtml(f.label)}</span></label>${desc}`;
+      }
+      if (f.kind === 'constant') {
+        return `<div class="flow-const"><span class="field-label">${escapeHtml(f.label)}</span><span>${escapeHtml(String(def ?? ''))}</span></div>`;
+      }
+      let input;
+      if (f.kind === 'select' && f.multiple) {
+        const sel = new Set(Array.isArray(def) ? def.map(String) : []);
+        input = `<div class="flow-multi" id="${id}">${f.options.map(o =>
+          `<label class="flow-chip"><input type="checkbox" value="${escapeHtml(o.value)}" ${sel.has(String(o.value)) ? 'checked' : ''}><span>${escapeHtml(o.label)}</span></label>`).join('')}</div>`;
+      } else if (f.kind === 'select') {
+        input = `<select id="${id}" class="field-select">${f.required ? '' : '<option value="">–</option>'}${f.options.map(o =>
+          `<option value="${escapeHtml(o.value)}" ${String(def ?? '') === String(o.value) ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}</select>`;
+      } else if (f.kind === 'textarea') {
+        input = `<textarea id="${id}" class="field-input" rows="3">${escapeHtml(def ?? '')}</textarea>`;
+      } else {
+        const type = f.kind === 'password' ? 'password' : f.kind === 'number' ? 'number' : (f.input_type || 'text');
+        const extra = f.kind === 'number'
+          ? `${f.min != null ? ` min="${escapeHtml(f.min)}"` : ''}${f.max != null ? ` max="${escapeHtml(f.max)}"` : ''} step="${escapeHtml(f.step ?? 'any')}"` : '';
+        const auto = f.kind === 'password' ? ' autocomplete="new-password"' : ' autocomplete="off"';
+        input = `<input id="${id}" class="field-input" type="${type}"${extra}${auto} value="${f.kind === 'password' ? '' : escapeHtml(def ?? '')}">`;
+      }
+      return `<label class="field-block flow-field" data-name="${escapeHtml(f.name)}" data-kind="${escapeHtml(f.kind)}" data-multiple="${f.multiple ? 1 : 0}" data-required="${f.required ? 1 : 0}">
+        <span class="field-label">${escapeHtml(f.label)}${req}</span>${input}${desc}
+        ${f.unsupported ? `<span class="field-hint">Auswahl „${escapeHtml(f.unsupported)}“ wird hier als Text eingegeben.</span>` : ''}
+      </label>`;
+    }
+
+    function _flowCollect() {
+      const data = {};
+      let missing = '';
+      _flowEl('flow-body').querySelectorAll('.flow-field').forEach((el) => {
+        const name = el.dataset.name, kind = el.dataset.kind;
+        if (kind === 'boolean') { data[name] = el.querySelector('input').checked; return; }
+        if (el.dataset.multiple === '1') {
+          data[name] = [...el.querySelectorAll('input:checked')].map(i => i.value);
+          return;
+        }
+        const inp = el.querySelector('input, select, textarea');
+        let v = inp ? inp.value : '';
+        if (kind !== 'password' && typeof v === 'string') v = v.trim();
+        if (v === '') {
+          if (el.dataset.required === '1' && !missing) missing = el.querySelector('.field-label')?.textContent.replace('optional', '').trim();
+          return;
+        }
+        data[name] = kind === 'number' ? Number(v) : v;
+      });
+      return { data, missing };
+    }
+
+    function _flowRender(step) {
+      _flow.flowId = step.flow_id || _flow.flowId;
+      _flow.domain = step.domain || _flow.domain;
+      _flowEl('flow-kicker').textContent = step.integration || '';
+      const body = _flowEl('flow-body');
+      _flowShowError('');
+      const doneButtons = () => _flowActions([['Fertig', 'primary', () => { _flow.kind = ''; closeHaFlow(); loadHaIntegrations(); _flow.onDone?.(step); }]]);
+
+      if (step.type === 'form') {
+        _flowEl('flow-title').textContent = step.title || (_flow.kind === 'options' ? 'Optionen' : 'Einrichtung');
+        const fields = step.fields || [];
+        body.innerHTML = (step.description ? `<p class="flow-desc">${_flowRichText(step.description)}</p>` : '')
+          + (fields.length ? `<div class="flow-form">${fields.map(_flowField).join('')}</div>` : '');
+        const errs = step.errors || {};
+        Object.entries(errs).forEach(([k, msg]) => {
+          const el = body.querySelector(`.flow-field[data-name="${CSS.escape(k)}"]`);
+          if (el) el.insertAdjacentHTML('beforeend', `<span class="flow-field-error">${escapeHtml(msg)}</span>`);
+        });
+        if (errs.base) _flowShowError(errs.base);
+        _flowActions([
+          ['Abbrechen', 'secondary', closeHaFlow],
+          [step.last_step === false || step.last_step == null ? 'Weiter' : 'Fertigstellen', 'primary', () => _flowSubmit()],
+        ]);
+        body.querySelector('input:not([type=checkbox]), select, textarea')?.focus();
+      } else if (step.type === 'menu') {
+        _flowEl('flow-title').textContent = step.title || 'Auswahl';
+        body.innerHTML = (step.description ? `<p class="flow-desc">${_flowRichText(step.description)}</p>` : '')
+          + `<div class="flow-menu">${(step.menu || []).map(o => `<button type="button" class="secondary" data-next="${escapeHtml(o.value)}">${escapeHtml(o.label)}</button>`).join('')}</div>`;
+        body.querySelectorAll('[data-next]').forEach(b => b.addEventListener('click', () => _flowSubmit({ next_step_id: b.dataset.next })));
+        _flowActions([['Abbrechen', 'secondary', closeHaFlow]]);
+      } else if (step.type === 'external') {
+        _flowEl('flow-title').textContent = step.title || 'Anmeldung';
+        body.innerHTML = `<p class="flow-desc">${escapeHtml(step.message)}</p><p><a href="${escapeHtml(step.url)}" target="_blank" rel="noopener">Anmeldeseite öffnen</a></p>`;
+        _flowActions([['Abbrechen', 'secondary', closeHaFlow], ['Weiter', 'primary', () => _flowSubmit({})]]);
+      } else if (step.type === 'progress') {
+        _flowEl('flow-title').textContent = step.title || 'Bitte warten';
+        body.innerHTML = `<div class="flow-loading">${escapeHtml(step.message)}</div>`;
+        _flowActions([['Abbrechen', 'secondary', closeHaFlow]]);
+        setTimeout(() => { if (_flow.flowId === step.flow_id && !_flowEl('flow-dialog').hidden) _flowSubmit({}); }, 2500);
+      } else if (step.type === 'create_entry') {
+        _flow.flowId = '';
+        _flowEl('flow-title').textContent = _flow.kind === 'options' ? 'Gespeichert' : 'Eingerichtet';
+        const hint = step.domain === 'dreame_vacuum' && _flow.kind !== 'options'
+          ? '<p class="flow-desc">Tipp: Unter Home Assistant → Roboter den Roboter auswählen und bei „Saugroboter-Konfiguration“ die Räume neu aus HA importieren.</p>' : '';
+        body.innerHTML = `<div class="flow-result is-ok">${escapeHtml(step.message)}</div>${hint}`;
+        doneButtons();
+      } else if (step.type === 'abort') {
+        _flow.flowId = '';
+        _flowEl('flow-title').textContent = 'Abgebrochen';
+        body.innerHTML = `<div class="flow-result is-warn">${escapeHtml(step.message || step.reason || 'Abgebrochen')}</div>`;
+        doneButtons();
+      } else {
+        body.innerHTML = `<div class="flow-result is-warn">Unbekannter Schritt „${escapeHtml(step.type)}“. Bitte in Home Assistant fortsetzen.</div>`;
+        _flowActions([['Schließen', 'secondary', closeHaFlow]]);
+      }
+    }
+
+    async function _flowSubmit(explicit) {
+      if (_flow.busy) return;
+      let data = explicit;
+      if (!data) {
+        const c = _flowCollect();
+        if (c.missing) { _flowShowError(`Bitte „${c.missing}“ ausfüllen.`); return; }
+        data = c.data;
+      }
+      _flow.busy = true;
+      _flowEl('flow-actions').querySelectorAll('button').forEach(b => { b.disabled = true; });
+      try {
+        const step = await fetchJson('/ha/flow/step', { method: 'POST', timeout: 90000,
+          body: JSON.stringify({ kind: _flow.kind, flow_id: _flow.flowId, domain: _flow.domain, data }) });
+        _flowRender(step);
+      } catch (e) {
+        _flowShowError(_flowErrText(e));
+        _flowEl('flow-actions').querySelectorAll('button').forEach(b => { b.disabled = false; });
+      } finally {
+        _flow.busy = false;
+      }
+    }
+
+    async function startHaFlow(kind, { domain = '', entry_id = '', label = '', onDone = null } = {}) {
+      _flow.kind = kind; _flow.flowId = ''; _flow.domain = domain; _flow.onDone = onDone;
+      _flowOpen(label || domain, kind === 'options' ? 'Optionen' : 'Einrichtung');
+      try {
+        const step = await fetchJson('/ha/flow/start', { method: 'POST', timeout: 60000,
+          body: JSON.stringify({ kind, domain, entry_id }) });
+        _flowRender(step);
+      } catch (e) {
+        _flowEl('flow-body').innerHTML = '';
+        _flowShowError(_flowErrText(e));
+        _flowActions([['Schließen', 'secondary', () => { _flow.kind = ''; closeHaFlow(); }]]);
+      }
+    }
+
+    function startHaFlowByDomain() {
+      const d = (prompt('Domäne der Integration (wie in Home Assistant, z. B. "shelly" oder "hue"):') || '').trim().toLowerCase();
+      if (d) startHaFlow('config', { domain: d });
+    }
+
+    // Neu einrichten: Umkonfigurieren, wenn die Integration es kann; sonst
+    // nach Bestätigung entfernen und den Einrichtungsassistenten starten.
+    function reinstallHaIntegration(entryId) {
+      const it = _haItems.find(x => x.entry_id === entryId);
+      if (!it) return;
+      const label = it.title && it.title !== it.name ? `${it.name} „${it.title}“` : it.name;
+      if (it.supports_reconfigure) { startHaFlow('reconfigure', { entry_id: entryId, label }); return; }
+      _flow.kind = ''; _flow.flowId = '';
+      _flowOpen(label, 'Neu einrichten');
+      _flowEl('flow-body').innerHTML = `
+        <p class="flow-desc">Diese Integration kann nicht nachträglich umkonfiguriert werden. Erika entfernt <strong>${escapeHtml(it.title || it.name)}</strong> deshalb aus Home Assistant und startet direkt danach den Einrichtungsassistenten.</p>
+        <ul class="flow-list">
+          <li>Halte die Zugangsdaten bereit (z. B. das Konto der Hersteller-App).</li>
+          <li>Bis die Einrichtung abgeschlossen ist, ist das Gerät in Home Assistant nicht verfügbar. Brichst du ab, musst du es später neu hinzufügen.</li>
+          <li>Automationen, die das Gerät nutzen, funktionieren danach nur weiter, wenn es wieder denselben Namen bekommt.</li>
+        </ul>
+        <label class="mini-check"><input type="checkbox" id="flow-confirm-remove"><span>Ich habe verstanden, „${escapeHtml(it.title || it.name)}“ entfernen und neu einrichten</span></label>`;
+      _flowActions([
+        ['Abbrechen', 'secondary', closeHaFlow],
+        ['Entfernen und neu einrichten', 'danger', async () => {
+          if (!_flowEl('flow-confirm-remove')?.checked) { _flowShowError('Bitte zuerst bestätigen.'); return; }
+          _flowEl('flow-actions').querySelectorAll('button').forEach(b => { b.disabled = true; });
+          try {
+            await fetchJson(`/ha/integrations/${encodeURIComponent(entryId)}/remove`, { method: 'POST', timeout: 60000, body: JSON.stringify({ confirm: true }) });
+            loadHaIntegrations();
+            await startHaFlow('config', { domain: it.domain, label });
+          } catch (e) {
+            _flowShowError(_flowErrText(e));
+            _flowEl('flow-actions').querySelectorAll('button').forEach(b => { b.disabled = false; });
+          }
+        }],
+      ]);
+    }
+
+    async function reloadHaIntegration(entryId, btn) {
+      if (btn) { btn.disabled = true; btn.textContent = 'Lädt …'; }
+      try {
+        await fetchJson(`/ha/integrations/${encodeURIComponent(entryId)}/reload`, { method: 'POST', timeout: 60000, body: '{}' });
+        setStatus('Integration neu geladen.');
+      } catch (e) {
+        setStatus(_flowErrText(e), true);
+      }
+      loadHaIntegrations();
+    }
+
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && !_flowEl('flow-dialog').hidden) closeHaFlow();
+    });
   </script>
 </body>
 </html>
