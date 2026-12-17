@@ -114,7 +114,7 @@ async def stream_messages_display(request: Request) -> StreamingResponse:
     """SSE-Proxy für das Display: pollt Sync-Server sekündlich und streamt neue Nachrichten."""
 
     async def generate():
-        self_label = _display_name()
+        self_label = await asyncio.to_thread(_display_name)  # liest die Konfig aus SQLite
         # Initial snapshot (messages returned DESC — msgs[0] is newest)
         result = await asyncio.to_thread(_sync._sync_request, "GET", "/messages/inbox?limit=50")
         msgs = (result or {}).get("messages", [])

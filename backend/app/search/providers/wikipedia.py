@@ -6,11 +6,15 @@ Nutzt die öffentliche REST-API ohne API-Key.
 """
 from __future__ import annotations
 
+import json
+import logging
 import re
+import urllib.error
 import urllib.parse
 import urllib.request
-import json
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 class WikipediaProvider:
@@ -103,6 +107,15 @@ class WikipediaProvider:
                 "url": wiki_url,
                 "is_stable": True,
             }
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                # Keine Seite mit genau diesem Titel — normal, wenn ganze
+                # Fragesätze ankommen; danach folgt ohnehin die OpenSearch.
+                logger.debug("Wikipedia: keine Seite für %r (404)", title)
+                return None
+            from app.audit.service import AuditService
+            AuditService().log_warn(source="wikipedia", message=f"Wikipedia-Zusammenfassung fehlgeschlagen ({title}): {type(exc).__name__}: {exc}")
+            return None
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="wikipedia", message=f"Wikipedia-Zusammenfassung fehlgeschlagen ({title}): {type(exc).__name__}: {exc}")

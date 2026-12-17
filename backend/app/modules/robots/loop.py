@@ -2,18 +2,39 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
+
+
+def robots_active(cfg: dict[str, Any]) -> bool:
+    """Roboter-Modul an und mindestens ein Roboter ausgewählt? Sonst muss die
+    Fehlerhistorie nicht alle 15 s sämtliche HA-Zustände laden."""
+    robots = cfg.get("robots") or {}
+    if robots.get("enabled", True) is False:
+        return False
+    return bool(robots.get("selected_entities"))
+
+
+def error_history_tick(service: Any, config_service: Any) -> bool:
+    """Ein Durchlauf (synchron, im Thread). True, wenn HA abgefragt wurde."""
+    if not robots_active(config_service.get_config()):
+        return False
+    service.list_robots()
+    return True
 
 
 async def robot_error_history_loop(interval_seconds: int = 15) -> None:
     from app.audit.service import AuditService
+    from app.services.integration_config_service import IntegrationConfigService
     from app.services.robot_service import RobotService
     _audit = AuditService()
     service = RobotService()
+    config_service = IntegrationConfigService()
     while True:
         try:
             # Netzwerkzugriff auf die Roboter — im Thread, damit ein hängender
-            # Roboter (Timeout) nicht die ganze Event-Loop blockiert
-            await asyncio.to_thread(service.list_robots)
+            # Roboter (Timeout) nicht die ganze Event-Loop blockiert.
+            # Abgeschaltet/keine Roboter gewählt: nichts tun.
+            await asyncio.to_thread(error_history_tick, service, config_service)
         except Exception as exc:
             _audit.log_warn(source="robot_error_history_loop", message=f"Roboter-Fehlerhistorie konnte nicht aktualisiert werden: {type(exc).__name__}: {exc}")
         await asyncio.sleep(interval_seconds)

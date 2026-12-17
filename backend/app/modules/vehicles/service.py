@@ -116,8 +116,38 @@ class VehicleService:
         except Exception:
             return None
 
-    @staticmethod
-    def _upsert_daily(conn, vehicle_id: str, day: str, vals: list[float], now: datetime) -> None:
+    # Schwankungen unter 1 %-Punkt gelten als Messrauschen, nicht als Laden
+    CHARGE_NOISE_PCT = 1.0
+
+    @classmethod
+    def charged_from_series(cls, vals: list[float], noise: float | None = None) -> float:
+        """Geladene Prozentpunkte eines Tages: Summe der Anstiege der
+        SoC-Reihe (zeitlich sortiert). Früher max−min — das zählte Fahrten
+        (Entladen) mit und übersah zweimaliges Laden am selben Tag. Kleine
+        Zacken (< ``noise``) unterbrechen einen Anstieg nicht und zählen
+        nicht als eigener Anstieg."""
+        noise = cls.CHARGE_NOISE_PCT if noise is None else noise
+        if not vals:
+            return 0.0
+        total = 0.0
+        low = high = float(vals[0])
+        for raw in vals[1:]:
+            v = float(raw)
+            if v >= high:
+                high = v
+            elif high == low:
+                low = high = v          # fällt weiter (Fahrt) — Startpunkt mitziehen
+            elif high - v >= noise:
+                if high - low >= noise:  # echter Abfall nach einem Anstieg: Segment abschließen
+                    total += high - low
+                low = high = v
+            # sonst: Rauschen unterhalb des Hochpunkts — ignorieren
+        if high - low >= noise:
+            total += high - low
+        return round(total, 1)
+
+    @classmethod
+    def _upsert_daily(cls, conn, vehicle_id: str, day: str, vals: list[float], now: datetime) -> None:
         if not vals:
             return
         lo, hi = min(vals), max(vals)
@@ -127,7 +157,7 @@ class VehicleService:
                 vehicle_id, day, min_pct, max_pct, charged_pct, updated_at
             ) VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (vehicle_id, day, round(lo, 1), round(hi, 1), round(max(0.0, hi - lo), 1), now.isoformat()),
+            (vehicle_id, day, round(lo, 1), round(hi, 1), cls.charged_from_series(vals), now.isoformat()),
         )
 
     def _update_charging_daily(self, conn, vehicle_id: str, now: datetime) -> None:
@@ -162,6 +192,7 @@ class VehicleService:
                 """
                 SELECT battery_pct FROM vehicle_charging_history
                 WHERE vehicle_id = ? AND recorded_at >= ?
+                ORDER BY recorded_at ASC
                 """,
                 (vehicle_id, start_of_today_utc.isoformat()),
             ).fetchall()
@@ -203,7 +234,7 @@ class VehicleService:
         # ── Fallback: HA-History für Tage ohne Aggregat ─────────
         # (z.B. neu hinzugefügtes Fahrzeug oder direkt nach Deploy,
         # bevor der erste Poll das Aggregat befüllt hat)
-        by_day: dict[str, list[float]] = {}
+        by_day: dict[str, list[tuple[str, float]]] = {}
         missing_days = [dk for dk in day_keys if dk not in daily_agg]
         if battery_entity and missing_days:
             try:
@@ -218,7 +249,7 @@ class VehicleService:
                     raw_ts = s.get("last_changed") or s.get("last_updated") or ""
                     day = self._day_key(raw_ts, tz)
                     if day in missing_days:
-                        by_day.setdefault(day, []).append(v)
+                        by_day.setdefault(day, []).append((raw_ts, v))
             except Exception:
                 pass
 
@@ -230,12 +261,12 @@ class VehicleService:
                 max_pct.append(row["max_pct"])
                 charged_pct.append(row["charged_pct"])
                 continue
-            vals = by_day.get(dk, [])
+            vals = [v for _ts, v in sorted(by_day.get(dk, []), key=lambda item: item[0])]
             if vals:
                 lo, hi = min(vals), max(vals)
                 min_pct.append(round(lo, 1))
                 max_pct.append(round(hi, 1))
-                charged_pct.append(round(max(0.0, hi - lo), 1))
+                charged_pct.append(self.charged_from_series(vals))
             else:
                 min_pct.append(None)
                 max_pct.append(None)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 import time
@@ -53,6 +54,19 @@ def _throttle(level: str, source: str, message: str) -> tuple[bool, int, float]:
 def reset_throttle() -> None:
     with _repeat_lock:
         _repeats.clear()
+
+
+_console = logging.getLogger("erika.audit")
+
+
+def _to_console(level: int, source: str, message: str) -> None:
+    """Warnungen/Fehler zusätzlich an das Python-Logging (→ stdout, siehe
+    main._configure_logging), damit sie in ``docker logs`` stehen. Nach der
+    Drosselung aufgerufen — Wiederholungen fluten die Konsole also nicht."""
+    try:
+        _console.log(level, "%s: %s", source, message)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _with_repeat_note(message: str, suppressed: int) -> str:
@@ -110,6 +124,7 @@ class AuditService:
         if not write:
             return
         message = _with_repeat_note(message, suppressed)
+        _to_console(logging.WARNING, source, message)
         try:
             self.log(
                 action=source,
@@ -129,6 +144,7 @@ class AuditService:
         if not write:
             return
         message = _with_repeat_note(message, suppressed)
+        _to_console(logging.ERROR, source, message)
         try:
             self.log(
                 action="system.error",
