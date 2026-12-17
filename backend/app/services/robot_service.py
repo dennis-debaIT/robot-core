@@ -459,7 +459,7 @@ class RobotService:
         if cleaning_times > 1:
             service_data["repeats"] = cleaning_times
 
-        ok = self._start_segments(entity_id, service_data)
+        ok, why = self._start_segments_detail(entity_id, service_data)
         if ok:
             # Für die Restlaufzeit mitschreiben, was genau gestartet wurde
             # (Räume, Modus, Zyklen) — HA kennt bei Starts nicht alles davon.
@@ -474,8 +474,9 @@ class RobotService:
                 pass
         out: dict[str, Any] = {"ok": ok, "segments": segments, "mode": mode_option}
         if not ok:
-            out["error"] = ("Der Roboter hat den Startbefehl nicht angenommen. Die Dreame-Cloud "
-                            "antwortet gerade nicht, bitte gleich nochmal versuchen.")
+            out["error"] = why.get("text", "")
+            out["error_kind"] = why.get("kind", "")
+            out["error_detail"] = why.get("detail", "")
         return out
 
     _START_CHECK_S = 5.0
@@ -489,27 +490,79 @@ class RobotService:
                 or str(attrs.get("status") or "").lower() in self._WORKING_STATES)
 
     def _start_segments(self, entity_id: str, service_data: dict[str, Any], sleep: Any = None) -> bool:
+        return self._start_segments_detail(entity_id, service_data, sleep)[0]
+
+    def _call_segment_service(self, service_data: dict[str, Any]) -> tuple[bool, str, str]:
+        detail_fn = getattr(self.ha, "call_service_detail", None)
+        if callable(detail_fn):
+            return detail_fn("dreame_vacuum", "vacuum_clean_segment", service_data)
+        ok = self.ha.call_service("dreame_vacuum", "vacuum_clean_segment", service_data)
+        return bool(ok), ("" if ok else "unknown"), ""
+
+    def _start_segments_detail(self, entity_id: str, service_data: dict[str, Any],
+                               sleep: Any = None) -> tuple[bool, dict[str, str]]:
         """Dreame-Roboter werden über die Cloud gesteuert. Hängt die (16.12.,
         19:39: "Read timed out", HA antwortet 500), ist der Befehl manchmal
-        trotzdem angekommen — erst nachsehen, dann einmal neu versuchen."""
+        trotzdem angekommen — erst nachsehen, dann einmal neu versuchen.
+
+        Klappt es nicht, sagt das zweite Element, woran es lag. Nicht jeder
+        Fehler ist die Cloud: am 17.12. war es ein Fehler in der Dreame-
+        Integration v2.0.4 (TypeError), der nur im HA-Log stand."""
         sleep = sleep or time.sleep
-        if self.ha.call_service("dreame_vacuum", "vacuum_clean_segment", service_data):
-            return True
+        ok, kind, detail = self._call_segment_service(service_data)
+        if ok:
+            return True, {}
         for attempt in range(2):
             sleep(self._START_CHECK_S)
             try:
                 if self._robot_started(entity_id):
-                    return True
+                    return True, {}
             except Exception:  # noqa: BLE001
                 pass
-            if attempt == 0 and self.ha.call_service("dreame_vacuum", "vacuum_clean_segment", service_data):
-                return True
+            if attempt == 0:
+                ok, kind, detail = self._call_segment_service(service_data)
+                if ok:
+                    return True, {}
+        why = self._explain_start_failure(kind, detail)
         try:
             from app.audit.service import AuditService
-            AuditService().log_warn(source="robots", message=f"Start von {entity_id} fehlgeschlagen (2 Versuche, Dreame-Cloud?)")
+            AuditService().log_warn(
+                source="robots",
+                message=f"Start von {entity_id} fehlgeschlagen (2 Versuche): {why['kind']}"
+                        + (f" — {why['detail']}" if why.get("detail") else ""),
+            )
         except Exception:  # noqa: BLE001
             pass
-        return False
+        return False, why
+
+    def _explain_start_failure(self, kind: str, detail: str) -> dict[str, str]:
+        if kind == "no_token":
+            return {"kind": "no_ha", "detail": "",
+                    "text": "Home Assistant ist nicht verbunden, der Roboter kann nicht gestartet werden."}
+        if kind in ("timeout", "connection"):
+            return {"kind": "timeout", "detail": detail,
+                    "text": "Der Roboter hat den Startbefehl nicht angenommen: Home Assistant hat nicht "
+                            "rechtzeitig geantwortet, meist hängt dann die Dreame-Cloud. "
+                            "Bitte gleich nochmal versuchen."}
+        # HA hat geantwortet, aber abgelehnt — der echte Grund steht oft nur im HA-Log
+        log_err = ""
+        log_fn = getattr(self.ha, "recent_log_error", None)
+        if callable(log_fn):
+            try:
+                log_err = log_fn("dreame") or ""
+            except Exception:  # noqa: BLE001
+                log_err = ""
+        if log_err:
+            return {"kind": "integration", "detail": log_err,
+                    "text": "Der Roboter hat den Startbefehl nicht angenommen: Die Dreame-Integration in "
+                            f"Home Assistant meldet einen Fehler ({log_err}). Oft hilft ein Update der "
+                            "Integration in HACS."}
+        if detail:
+            return {"kind": "ha_error", "detail": detail,
+                    "text": f"Der Roboter hat den Startbefehl nicht angenommen. Home Assistant meldet: {detail}."}
+        return {"kind": "unknown", "detail": "",
+                "text": "Der Roboter hat den Startbefehl nicht angenommen. Bitte gleich nochmal versuchen; "
+                        "Details stehen im Home-Assistant-Protokoll."}
 
     def detect_vacuum_config(self, entity_id: str) -> dict[str, Any]:
         """Liest Räume, Kamera und Modi automatisch aus HA-Entities."""

@@ -313,8 +313,13 @@ class HomeAssistantProvider:
 
     def call_service(self, domain: str, service: str, data: dict) -> bool:
         """Ruft einen HA-Service auf (z.B. light.turn_on)."""
+        return self.call_service_detail(domain, service, data)[0]
+
+    def call_service_detail(self, domain: str, service: str, data: dict) -> tuple[bool, str, str]:
+        """Wie call_service, sagt aber auch, WARUM es nicht geklappt hat:
+        (ok, art, detail) mit art "" | "no_token" | "timeout" | "http" | "connection"."""
         if not self._token:
-            return False
+            return False, "no_token", ""
         url = f"{self._base_url}/api/services/{domain}/{service}"
         try:
             body = json.dumps(data).encode()
@@ -323,11 +328,68 @@ class HomeAssistantProvider:
                 {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"},
                 timeout=8,
             )
-            return status in (200, 201)
+            if status in (200, 201):
+                return True, "", ""
+            return False, "http", f"HTTP {status}"
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="homeassistant", message=f"HA-Service-Aufruf fehlgeschlagen ({domain}.{service}): {type(exc).__name__}: {exc}")
-            return False
+            if isinstance(exc, http_pool.HTTPError):
+                text = (exc.body or b"").decode("utf-8", "replace").strip()
+                try:
+                    msg = json.loads(text).get("message") or text
+                except Exception:  # noqa: BLE001
+                    msg = text
+                return False, "http", f"HTTP {exc.code}" + (f": {str(msg)[:200]}" if msg else "")
+            if isinstance(exc, TimeoutError) or "timed out" in str(exc).lower():
+                return False, "timeout", str(exc)[:200]
+            return False, "connection", f"{type(exc).__name__}: {str(exc)[:200]}"
+
+    _LOG_EXC_RE = re.compile(r"^\s*([A-Za-z_][\w.]*(?:Error|Exception))\b:?\s*(.*)$")
+
+    def recent_log_error(self, keyword: str, max_age_s: int = 300) -> str:
+        """Letzte Fehlermeldung zu `keyword` (z.B. "dreame") aus dem HA-Log der
+        letzten Minuten — z.B. "TypeError: ... unexpected keyword argument ...".
+        HA gibt bei Integrationsfehlern per REST nur "500" zurück; der echte
+        Grund steht nur im Log. Leer, wenn nichts Passendes gefunden wurde."""
+        if not self._token:
+            return ""
+        try:
+            _, _, raw = http_pool.request(
+                "GET", f"{self._base_url}/api/error_log", None,
+                {"Authorization": f"Bearer {self._token}"}, timeout=8,
+            )
+        except Exception:  # noqa: BLE001
+            return ""
+        lines = raw.decode("utf-8", "replace").splitlines()[-600:]
+        kw = keyword.lower()
+        now = datetime.now()
+        for i in range(len(lines) - 1, -1, -1):
+            line = lines[i]
+            if " ERROR " not in line or kw not in line.lower():
+                continue
+            try:
+                ts = datetime.strptime(line[:19], "%Y-%m-%d %H:%M:%S")
+            except ValueError:
+                continue
+            if abs((now - ts).total_seconds()) > max_age_s:
+                return ""
+            # Traceback folgt: die letzte Ausnahme-Zeile davor nehmen, die nicht
+            # selbst wieder ein neuer Log-Eintrag ist.
+            exc_line = ""
+            for nxt in lines[i + 1:i + 80]:
+                if re.match(r"^\d{4}-\d{2}-\d{2} ", nxt):
+                    break
+                m = self._LOG_EXC_RE.match(nxt)
+                if m:
+                    exc_line = f"{m.group(1).rsplit('.', 1)[-1]}: {m.group(2)}".strip().rstrip(":")
+            if exc_line:
+                return exc_line[:240]
+            msg = line.split(" ERROR ", 1)[1]
+            msg = re.sub(r"^\([^)]*\)\s*", "", msg)            # "(MainThread) "
+            msg = re.sub(r"^\[[^\]]*\]\s*", "", msg)          # "[custom_components.x] "
+            return msg.strip()[:240]
+        return ""
 
     # ── Search-Provider Interface ────────────────────────────
 
