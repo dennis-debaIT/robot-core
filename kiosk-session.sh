@@ -43,6 +43,8 @@ done
 # libinput-gestures für Wisch-Gesten (3-Finger-Wisch rechts → Erika)
 command -v libinput-gestures &>/dev/null && libinput-gestures &
 
+# Fernwartung: DevTools nur auf 127.0.0.1 (nicht im LAN). Von außen nur über
+# den Fernwartungs-Tunnel erreichbar (backend/app/modules/remote) → Display live.
 # Chromium im Loop: wenn geschlossen (z.B. nach HA-Navigation), startet Erika neu
 # Alt+Home navigiert innerhalb Chromium zurück zur Erika-Homepage
 # Super+H (Windows-Taste+H) beendet Chromium → Loop startet Erika neu
@@ -57,6 +59,8 @@ while true; do
         --password-store=basic \
         --touch-events=enabled \
         --enable-smooth-scrolling \
+        --remote-debugging-port=9222 \
+        --remote-debugging-address=127.0.0.1 \
         --homepage=https://localhost:8000/display \
         https://localhost:8000/display
     sleep 2

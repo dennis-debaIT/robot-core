@@ -2660,7 +2660,7 @@
             <div>
               <div class="panel-kicker">System</div>
               <h2>Sicherheit</h2>
-              <p class="panel-desc">Schützt diese Admin-Seite mit einer PIN.</p>
+              <p class="panel-desc">Admin-PIN und Fernwartung.</p>
             </div>
           </header>
 
@@ -2690,6 +2690,15 @@
                 <span id="pin-save-status" style="font-size:0.82rem;color:var(--muted);"></span>
               </div>
             </div>
+          </section>
+
+          <section class="module-card">
+            <div class="section-copy">
+              <div class="section-title">Fernwartung</div>
+              <p>Erlaubt dem Erika-Support, sich über den Erika-Server auf dieses Gerät zu schalten (Einstellungen, Display, Gerät), um bei Problemen zu helfen. Die Verbindung geht von Erika aus, es muss nichts am Router freigegeben werden. Jede Sitzung steht im Protokoll.</p>
+            </div>
+            <label class="mini-check"><input type="checkbox" id="remote-enabled" onchange="setRemoteMaintenance(this.checked)"><span>Fernwartung erlauben</span></label>
+            <div id="remote-status" class="remote-status">Lädt…</div>
           </section>
         </article>
 
@@ -9160,6 +9169,45 @@
       }
     }
     onTabOpen('tab-integrations', loadHaIntegrations);
+
+    // ── Fernwartung (System → Sicherheit) ─────────────────────────
+    function _renderRemoteStatus(s) {
+      const cb = document.getElementById('remote-enabled');
+      const el = document.getElementById('remote-status');
+      if (!cb || !el) return;
+      cb.checked = !!s.enabled;
+      let level = 'off', text = 'Ausgeschaltet. Der Support kann sich nicht aufschalten.';
+      if (s.enabled && s.connected) {
+        level = 'ok';
+        text = s.active_sessions
+          ? `Verbunden. Gerade aktiv: ${s.active_sessions} Sitzung${s.active_sessions === 1 ? '' : 'en'} des Supports.`
+          : 'Verbunden und bereit. Gerade ist niemand aufgeschaltet.';
+      } else if (s.enabled) {
+        level = 'warn';
+        text = 'Eingeschaltet, aber noch nicht mit dem Erika-Server verbunden' + (s.last_error ? ` (${s.last_error})` : '') + '.';
+      }
+      el.className = 'remote-status is-' + level;
+      el.innerHTML = `<span class="rs-dot"></span><span>${escapeHtml(text)}</span>`
+        + `<span class="rs-id">Geräte-ID: ${escapeHtml(s.device_id || '')}</span>`;
+    }
+    async function loadRemoteMaintenance() {
+      try { _renderRemoteStatus(await fetchJson('/remote-maintenance/status')); }
+      catch (e) { const el = document.getElementById('remote-status'); if (el) el.textContent = 'Status nicht abrufbar.'; }
+    }
+    async function setRemoteMaintenance(on) {
+      if (!on && !confirm('Fernwartung ausschalten? Der Support kann dann nicht mehr aus der Ferne helfen.')) {
+        document.getElementById('remote-enabled').checked = true;
+        return;
+      }
+      try {
+        _renderRemoteStatus(await fetchJson('/remote-maintenance', { method: 'POST', body: JSON.stringify({ enabled: on }) }));
+        setStatus(on ? 'Fernwartung eingeschaltet.' : 'Fernwartung ausgeschaltet.');
+      } catch (e) {
+        setStatus('Fernwartung: ' + e.message, true);
+        loadRemoteMaintenance();
+      }
+    }
+    onTabOpen('tab-security', loadRemoteMaintenance);
 
     // ── Einrichtungsassistent (HA-Config-/Options-Flows) ─────────
     let _haItems = [];
