@@ -198,6 +198,9 @@ class ExternalLLMClient:
                 "max_completion_tokens": max_tokens,
                 "max_tokens": max_tokens,
             }
+            if "generativelanguage.googleapis.com" in api_url:
+                # Gemini lehnt beide Felder zusammen ab (400).
+                body.pop("max_completion_tokens", None)
             if is_local:
                 # Qwen3 Thinking-Modus deaktivieren — lokale Server (LM Studio/vLLM)
                 # verstehen dieses Feld.
@@ -300,6 +303,10 @@ class ExternalLLMClient:
                 from app.brain import llm_usage
                 llm_usage.record(self._usage_kind(body), rate_limited=True)
                 raise RateLimitError(f"Rate limit erreicht (429): {error_body[:200]}") from exc
+            if exc.code == 400 and "max_completion_tokens" in error_body and "max_tokens" in body \
+                    and "max_completion_tokens" in body:
+                retry = {k: v for k, v in body.items() if k != "max_completion_tokens"}
+                return self._open_request(retry, timeout_seconds=timeout_seconds)
             if exc.code == 400 and "reasoning" in error_body.lower() and "reasoning_effort" in body \
                     and not body.get("_reasoning_retry"):
                 # Anbieter (z. B. Gemini) kennt den Wert nicht — erst "low", dann ganz ohne.
