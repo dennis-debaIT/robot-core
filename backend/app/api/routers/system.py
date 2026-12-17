@@ -941,6 +941,21 @@ def get_ha_zone_home() -> dict:
 # für den Nutzer uninteressant und würden die Liste nur verstopfen.
 _HA_HIDDEN_SOURCES = {"system", "onboarding", "import"}
 _HA_HIDDEN_DOMAINS = {"group", "mobile_app", "analytics", "marketplace"}
+# Lesbare Namen gängiger Integrationen; sonst wird der Domänenname aufbereitet.
+_HA_DOMAIN_NAMES = {
+    "dreame_vacuum": "Dreame-Saugroboter", "tankerkoenig": "Tankerkönig", "tradfri": "IKEA Trådfri",
+    "ring": "Ring", "mqtt": "MQTT", "feedreader": "Newsfeed", "landroid_cloud": "Worx Landroid",
+    "renault": "Renault / Dacia", "huawei_solar": "Huawei Solar", "fusion_solar": "Huawei FusionSolar",
+    "dwd_weather_warnings": "DWD-Wetterwarnungen", "unifi": "UniFi Netzwerk", "google": "Google-Kalender",
+    "waste_collection_schedule": "Abfallkalender", "cast": "Google Cast", "matter": "Matter",
+    "thread": "Thread", "blueprint_studio": "Blueprint Studio", "met": "Wetter (Met.no)",
+}
+
+
+def _ha_domain_name(domain: str) -> str:
+    return _HA_DOMAIN_NAMES.get(domain) or domain.replace("_", " ").strip().title() or "Unbekannt"
+
+
 _HA_STATE_LABELS = {
     "loaded": ("ok", "läuft"),
     "setup_error": ("error", "Fehler bei der Einrichtung"),
@@ -973,14 +988,15 @@ def get_ha_integrations() -> dict[str, Any]:
             level, label = "off", "deaktiviert"
         items.append({
             "domain": domain,
-            "title": str(e.get("title") or domain),
+            "name": _ha_domain_name(domain),
+            "title": str(e.get("title") or ""),
             "state": state,
             "level": level,
             "label": label,
             "reason": str(e.get("reason") or ""),
         })
     order = {"error": 0, "warning": 1, "ok": 2, "off": 3}
-    items.sort(key=lambda i: (order.get(i["level"], 9), i["domain"], i["title"].lower()))
+    items.sort(key=lambda i: (order.get(i["level"], 9), i["name"].lower(), i["title"].lower()))
     return {"ok": True, "items": items, "hidden": hidden}
 
 
