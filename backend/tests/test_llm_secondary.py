@@ -138,3 +138,31 @@ def test_key_with_spaces_or_dashes_is_rejected():
         _save(api_provider="gemini", api_key="Mein Schlüssel — AIzaXYZ")
     with pytest.raises(HTTPException):
         system.save_llm_secondary({"api_provider": "gemini", "model": "g", "api_key": "AIza abc"})
+
+
+def test_reasoning_value_is_learned_per_model(monkeypatch):
+    import io
+    from urllib import error as uerr
+    llm_client._REASONING_LEARNED.clear()
+    c = llm_client.ExternalLLMClient(config={
+        "api_url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        "api_key": "k", "model": "gemini-3.5-flash-lite", "max_tokens": 300})
+    sent = []
+
+    class _Resp:
+        headers = {}
+
+    def fake_urlopen(req, timeout=0):
+        import json
+        body = json.loads(req.data)
+        sent.append(body.get("reasoning_effort"))
+        if body.get("reasoning_effort") != "minimal":
+            raise uerr.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(b'{"error":"Request contains an invalid argument."}'))
+        return _Resp()
+
+    monkeypatch.setattr(llm_client.request, "urlopen", fake_urlopen)
+    body = c._build_request_body({"messages": [{"role": "user", "content": "hi"}]})
+    assert isinstance(c._open_request(body, 5), _Resp)
+    assert sent == ["none", "minimal"]
+    body2 = c._build_request_body({"messages": [{"role": "user", "content": "hi"}]})
+    assert body2["reasoning_effort"] == "minimal"
