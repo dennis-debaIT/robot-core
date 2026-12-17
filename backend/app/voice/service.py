@@ -214,6 +214,18 @@ class TtsService:
         r"(?:/|je\b|pro\b)\s*(?:Liter\b|Ltr\b\.?|l\b|L\b|ℓ)",
     )
 
+    _TEMP_RANGE = re.compile(
+        r"(?<![\w.,])([-−]?\d{1,2}(?:[.,]\d)?)\s*(?:°\s*C?\s*)?(?:-|–|—|bis)\s*([-−]?\d{1,2}(?:[.,]\d)?)"
+        r"\s*(°\s*C\b|°|Grad\b)",
+    )
+
+    @staticmethod
+    def _temp_range_spoken(m: re.Match) -> str:
+        def num(v: str) -> str:
+            return ("minus " + v[1:]) if v[:1] in "-−" else v
+        unit = "Grad Celsius" if m.group(3).replace(" ", "") == "°C" else "Grad"
+        return f"{num(m.group(1))} bis {num(m.group(2))} {unit}"
+
     @classmethod
     def _money_spoken(cls, text: str) -> str:
         def litre(m: re.Match) -> str:
@@ -260,6 +272,11 @@ class TtsService:
         # Ordinalzahlen: "2. Platz" → "zweite Platz", "1. Bundesliga" → "erste Bundesliga"
         # Nur 1-2-stellige Zahlen gefolgt von Punkt+Leerzeichen (keine Dezimalzahlen betreffend)
         text = re.sub(r'\b(\d{1,2})\.\s', cls._ordinal_or_sentence_end, text)
+
+        # Temperaturbereich (Wetter): "2-4 Grad", "-3–1 °C" → "2 bis 4 Grad",
+        # "minus 3 bis 1 Grad". Nur mit Grad-Einheit, damit Bindestriche
+        # sonst (Telefonnummern, Ergebnisse "2-1", Zeiten) unberührt bleiben.
+        text = cls._TEMP_RANGE.sub(cls._temp_range_spoken, text)
 
         # Temperatur
         text = re.sub(rf"{n}\s*°\s*C\b", r"\1 Grad Celsius", text)

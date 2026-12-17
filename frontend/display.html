@@ -355,6 +355,34 @@
 .vkb-key.shift-wide { max-width:84px;flex:2; }
 .vkb-key.backspace-wide { flex:0 0 104px;max-width:104px; }
 .vkb-close { position:absolute;top:10px;right:12px;width:32px;height:32px;border-radius:8px;background:rgba(255,61,61,0.15);border:1px solid var(--danger);color:var(--danger);font-size:1rem;cursor:pointer;display:flex;align-items:center;justify-content:center; }
+  /* Termin-Details */
+  .cal-clickable { cursor: pointer; }
+  .cal-item.cal-clickable:active, .cal-clickable:active { filter: brightness(0.92); }
+  .cal-detail-backdrop {
+    position: fixed; inset: 0; z-index: 9000; display: none;
+    align-items: center; justify-content: center; padding: 24px;
+    background: rgba(0,0,0,0.45); backdrop-filter: blur(3px);
+  }
+  .cal-detail-card {
+    position: relative; width: min(520px, 100%); max-height: 80vh; overflow-y: auto;
+    background: var(--surface); color: var(--text); border: 1px solid var(--border);
+    border-radius: 16px; padding: 22px 24px 20px 28px; box-shadow: 0 20px 60px rgba(0,0,0,0.35);
+  }
+  .cal-detail-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; border-radius: 16px 0 0 16px; }
+  .cal-detail-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+  .cal-detail-title { flex: 1; font-size: 1.15rem; font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; }
+  .cal-detail-close {
+    background: none; border: 1px solid var(--border); border-radius: 8px; color: var(--muted);
+    font-size: 0.9rem; width: 34px; height: 34px; cursor: pointer; flex-shrink: 0;
+  }
+  .cal-detail-row { display: grid; grid-template-columns: 84px 1fr; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 0.86rem; }
+  .cal-detail-label { color: var(--muted); font-weight: 700; font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; padding-top: 2px; }
+  .cal-detail-value { overflow-wrap: anywhere; line-height: 1.4; }
+  .cal-detail-desc {
+    margin-top: 10px; padding: 12px 14px; border-radius: 10px; background: var(--surface2);
+    font-size: 0.82rem; line-height: 1.5; color: var(--text); overflow-wrap: anywhere;
+  }
+  .cal-detail-url { color: var(--accent); }
 </style>
 
 <!-- ── NAV BAR (unten) ───────────────────────────────── -->
@@ -1434,6 +1462,7 @@
     }
 
     let html = '';
+    _calEvents.length = 0;
 
     // Nächster Termin (wenn in der Zukunft)
     if (cal.next_event) {
@@ -1441,11 +1470,12 @@
       const when = ne.weekday === 'Heute' ? ne.time
                  : `${ne.weekday}, ${ne.date} · ${ne.time}`;
       html += `
-        <div style="background:rgba(0,200,255,0.08);border:1px solid rgba(0,200,255,0.25);
+        <div class="cal-clickable" onclick="event.stopPropagation();showCalEventDetail(${_calRegister(ne)})"
+             style="background:rgba(0,200,255,0.08);border:1px solid rgba(0,200,255,0.25);
                     border-radius:10px;padding:10px 12px;margin-bottom:12px;">
           <div style="font-size:0.62rem;color:var(--accent);letter-spacing:0.11em;margin-bottom:4px;">NÄCHSTER TERMIN</div>
-          <div style="font-weight:700;font-size:0.9rem;line-height:1.3;">${ne.title}</div>
-          <div style="color:var(--muted);font-size:0.76rem;margin-top:3px;">${ne.weekday} · ${ne.date} · ${ne.time}${ne.location ? ' · ' + ne.location : ''}</div>
+          <div style="font-weight:700;font-size:0.9rem;line-height:1.3;">${escapeHTML(ne.title)}</div>
+          <div style="color:var(--muted);font-size:0.76rem;margin-top:3px;">${ne.weekday} · ${ne.date} · ${ne.time}${ne.location ? ' · ' + escapeHTML(ne.location) : ''}</div>
         </div>`;
     }
 
@@ -1462,7 +1492,7 @@
         const loc = ev.location
           ? `<div class="cal-sub">${escapeHTML(ev.location)}</div>` : '';
         html += `
-          <div class="cal-item" style="margin-bottom:4px;">
+          <div class="cal-item cal-clickable" style="margin-bottom:4px;" onclick="event.stopPropagation();showCalEventDetail(${_calRegister(ev)})">
             <div class="cal-time">${ev.time}</div>
             <div class="cal-body">
               <div class="cal-title">${escapeHTML(ev.title)}</div>
@@ -1952,6 +1982,93 @@
     }
   }
 
+  // ── Termin-Details (Klick auf einen Termin in Seitenleiste oder Monatskalender) ──
+  const _calEvents = [];        // Seitenleiste
+  const _calMonthEvents = [];   // Monatskalender
+  function _calRegister(ev) {
+    // Monatskalender-Einträge haben eigene Liste, damit ein Seitenleisten-
+    // Neuaufbau (alle paar Minuten) offene Monatskalender-Indizes nicht verschiebt.
+    const inMonth = 'entity_id' in ev;
+    const list = inMonth ? _calMonthEvents : _calEvents;
+    list.push(ev);
+    return `'${inMonth ? 'm' : 's'}${list.length - 1}'`;
+  }
+  function _calParse(v) {
+    if (!v) return null;
+    const allday = /^\d{4}-\d{2}-\d{2}$/.test(v);
+    const d = allday ? new Date(v + 'T00:00:00') : new Date(v);
+    return isNaN(d) ? null : { d, allday };
+  }
+  function _calFmtDate(d) {
+    return d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  }
+  function _calFmtTime(d) {
+    return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr';
+  }
+  function _calWhen(ev) {
+    const s = _calParse(ev.start), e = _calParse(ev.end);
+    if (!s) {
+      // Ältere Daten ohne Rohwerte
+      if (ev.is_allday) return { von: 'Ganztägig', bis: '' };
+      return { von: (ev.time || '') + (ev.time ? ' Uhr' : ''), bis: ev.end_time ? ev.end_time + ' Uhr' : '' };
+    }
+    if (s.allday) {
+      // Ganztägig: HA liefert das Ende exklusiv (Folgetag)
+      let last = e && e.allday ? new Date(e.d.getTime() - 86400000) : s.d;
+      if (last < s.d) last = s.d;
+      const same = last.toDateString() === s.d.toDateString();
+      return { von: _calFmtDate(s.d) + ' (ganztägig)', bis: same ? '' : _calFmtDate(last) };
+    }
+    if (!e) return { von: _calFmtDate(s.d) + ', ' + _calFmtTime(s.d), bis: '' };
+    const sameDay = e.d.toDateString() === s.d.toDateString();
+    return {
+      von: _calFmtDate(s.d) + ', ' + _calFmtTime(s.d),
+      bis: sameDay ? _calFmtTime(e.d) : _calFmtDate(e.d) + ', ' + _calFmtTime(e.d),
+    };
+  }
+  function _calLinkify(text) {
+    return escapeHTML(text)
+      .replace(/(https?:\/\/[^\s<]+)/g, '<span class="cal-detail-url">$1</span>')
+      .replace(/\n/g, '<br>');
+  }
+  function showCalEventDetail(key) {
+    const list = String(key)[0] === 'm' ? _calMonthEvents : _calEvents;
+    const ev = list[Number(String(key).slice(1))];
+    if (!ev) return;
+    let box = document.getElementById('cal-detail');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'cal-detail';
+      box.className = 'cal-detail-backdrop';
+      box.addEventListener('click', (e) => { if (e.target === box) closeCalEventDetail(); });
+      document.body.appendChild(box);
+    }
+    const when = _calWhen(ev);
+    const color = ev.color || (ev.calendar ? calSourceColor(ev.calendar).fg : 'var(--accent)');
+    const desc = String(ev.description || '').trim();
+    const row = (label, value, html = false) => value ? `
+      <div class="cal-detail-row"><div class="cal-detail-label">${label}</div>
+        <div class="cal-detail-value">${html ? value : escapeHTML(value)}</div></div>` : '';
+    box.innerHTML = `
+      <div class="cal-detail-card" role="dialog" aria-modal="true">
+        <div class="cal-detail-bar" style="background:${escapeAttr(color)}"></div>
+        <div class="cal-detail-head">
+          <div class="cal-detail-title">${escapeHTML(ev.title || 'Termin')}</div>
+          <button class="cal-detail-close" onclick="closeCalEventDetail()" aria-label="Schließen">✕</button>
+        </div>
+        ${row(when.bis ? 'Von' : 'Wann', when.von)}
+        ${row('Bis', when.bis)}
+        ${row('Ort', ev.location)}
+        ${row('Kalender', ev.calendar)}
+        ${desc ? `<div class="cal-detail-desc">${_calLinkify(desc)}</div>` : ''}
+      </div>`;
+    box.style.display = 'flex';
+  }
+  function closeCalEventDetail() {
+    const box = document.getElementById('cal-detail');
+    if (box) box.style.display = 'none';
+  }
+
   async function openMonthCalendar() {
     let overlay = document.getElementById('month-cal-overlay');
     if (!overlay) {
@@ -1968,6 +2085,7 @@
   function closeMonthCalendar() {
     const overlay = document.getElementById('month-cal-overlay');
     if (overlay) overlay.style.display = 'none';
+    closeCalEventDetail();
   }
 
   async function _fetchMonthData(year, month) {
@@ -1992,6 +2110,7 @@
     const totalCells = Math.ceil((startDow + lastDay.getDate()) / 7) * 7;
 
     let cells = '';
+    _calMonthEvents.length = 0;
     for (let i = 0; i < totalCells; i++) {
       const dayNum = i - startDow + 1;
       const isValid = dayNum >= 1 && dayNum <= lastDay.getDate();
@@ -2004,14 +2123,14 @@
       const eventPills = dayEvents.map(ev => {
         const color = ev.color || '#4285f4';
         const label = escapeHTML(ev.is_allday ? ev.title : `${ev.time} ${ev.title}`);
-        return `<div style="background:${escapeAttr(color)};color:#fff;font-size:0.6rem;padding:1px 5px;border-radius:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:1px;" title="${escapeAttr(ev.title)}">${label}</div>`;
+        return `<div class="cal-clickable" onclick="showCalEventDetail(${_calRegister({ ...ev, color })})" style="background:${escapeAttr(color)};color:#fff;font-size:0.6rem;padding:1px 5px;border-radius:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%;margin-bottom:1px;" title="${escapeAttr(ev.title)}">${label}</div>`;
       }).join('');
       const more = moreCount > 0 ? `<div style="font-size:0.58rem;color:var(--muted);padding-left:3px;">+${moreCount} weitere</div>` : '';
       const cellBg = isToday ? 'rgba(0,200,255,0.10)' : isSat||isSun ? 'var(--surface2)' : 'var(--surface)';
       const dayColor = isToday ? 'var(--accent)' : isSat||isSun ? 'var(--muted)' : 'var(--text)';
 
       cells += `<div style="
-        min-height:90px;border:1px solid var(--border);padding:4px;
+        min-height:90px;min-width:0;overflow:hidden;border:1px solid var(--border);padding:4px;
         background:${cellBg};
         ${!isValid ? 'opacity:0.25;' : ''}
       ">
@@ -2033,11 +2152,11 @@
         </div>
         <button onclick="_calNav(0)" style="background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);border-radius:8px;color:var(--accent);font-size:0.78rem;font-weight:700;cursor:pointer;padding:6px 14px;">HEUTE</button>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:0;padding:0 16px 4px;flex-shrink:0;">
+      <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:0;padding:0 16px 4px;flex-shrink:0;">
         ${_DE_DAYS_SHORT.map((d,i) => `<div style="text-align:center;font-size:0.68rem;font-weight:700;color:var(--muted);padding:4px 0;letter-spacing:0.08em;">${d}</div>`).join('')}
       </div>
       <div style="flex:1;overflow-y:auto;padding:0 16px 8px;">
-        <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;">
+        <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;">
           ${cells}
         </div>
       </div>

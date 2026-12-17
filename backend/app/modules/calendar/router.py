@@ -77,6 +77,11 @@ def get_calendar_month(year: int = 0, month: int = 0) -> dict[str, Any]:
             "color":     colors.get(ev.get("_entity_id", ""), ""),
             "is_allday": is_allday,
             "time":      "" if is_allday else start_raw.get("dateTime", "")[11:16],
+            # Für das Detail-Popup
+            "location":    ev.get("location") or "",
+            "description": ev.get("description") or "",
+            "start":       start_raw.get("dateTime") or start_raw.get("date") or "",
+            "end":         (ev.get("end") or {}).get("dateTime") or (ev.get("end") or {}).get("date") or "",
         })
     # Legende: alle ausgewählten Kalender mit Name + Farbe
     ha = HomeAssistantProvider()

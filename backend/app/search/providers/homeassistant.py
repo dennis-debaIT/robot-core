@@ -733,7 +733,10 @@ class HomeAssistantProvider:
                             "time":     start_str,
                             "title":    ev.get("summary", "–"),
                             "location": ev.get("location") or "",
+                            "description": ev.get("description") or "",
                             "calendar": ev.get("_calendar", ""),
+                            "start":    start_raw.get("dateTime") or "",
+                            "end":      (ev.get("end") or {}).get("dateTime") or (ev.get("end") or {}).get("date") or "",
                             "weekday":  _DE_WEEKDAYS[dt.weekday()],
                             "date":     f"{dt.day:02d}. {_DE_MONTHS[dt.month - 1]}",
                         }
@@ -774,6 +777,9 @@ class HomeAssistantProvider:
                 "description": ev.get("description") or "",
                 "calendar":    ev.get("_calendar", ""),
                 "is_allday":   is_allday,
+                # Rohwerte für das Detail-Popup (mehrtägig: echtes Ende)
+                "start":       start_raw.get("dateTime") or start_raw.get("date") or "",
+                "end":         end_raw.get("dateTime") or end_raw.get("date") or "",
             })
 
         days = [days_dict[k] for k in sorted(days_dict.keys())]
