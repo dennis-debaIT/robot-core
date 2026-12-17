@@ -34,6 +34,22 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _robot_start_failure_speech(name: str, kind: str) -> str:
+    """Gesprochene Fehlermeldung beim Roboterstart — ohne technische Details
+    (die stehen in der Anzeige und im Protokoll), aber mit dem richtigen Grund."""
+    if kind == "integration":
+        return (f"{name} hat den Startbefehl nicht angenommen. Die Dreame-Integration in Home Assistant "
+                "meldet einen Fehler, vermutlich hilft ein Update der Integration. Details stehen im Protokoll.")
+    if kind == "no_ha":
+        return f"{name} kann nicht starten, weil Home Assistant nicht verbunden ist."
+    if kind == "ha_error":
+        return (f"{name} hat den Startbefehl nicht angenommen. Home Assistant hat ihn abgelehnt, "
+                "Details stehen im Protokoll.")
+    if kind == "timeout":
+        return (f"{name} hat den Startbefehl nicht angenommen. Die Dreame-Cloud antwortet gerade nicht, "
+                "versuch es bitte gleich nochmal.")
+    return f"{name} hat den Startbefehl nicht angenommen. Versuch es bitte gleich nochmal."
+
 class RobotCore:
     EMOJI_PATTERN = re.compile(
         "["
@@ -2315,8 +2331,7 @@ class RobotCore:
                 "cleaning_times": 1,
             })
             if not (res or {}).get("ok"):
-                return (f"{robot['name']} hat den Startbefehl nicht angenommen. Die Dreame-Cloud "
-                        "antwortet gerade nicht, versuch es bitte gleich nochmal.")
+                return _robot_start_failure_speech(robot["name"], (res or {}).get("error_kind", ""))
 
             room_names = [r["name"] for r in rooms if r["id"] in selected]
             room_str = " und ".join(room_names)

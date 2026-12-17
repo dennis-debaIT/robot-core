@@ -23,6 +23,12 @@ class HomeAssistantService:
     def call_service(self, domain: str, service: str, data: dict[str, Any]) -> bool:
         return self.provider.call_service(domain, service, data)
 
+    def call_service_detail(self, domain: str, service: str, data: dict[str, Any]) -> tuple[bool, str, str]:
+        return self.provider.call_service_detail(domain, service, data)
+
+    def recent_log_error(self, keyword: str, max_age_s: int = 300) -> str:
+        return self.provider.recent_log_error(keyword, max_age_s)
+
     def get_lights(self) -> list[dict[str, Any]]:
         return self.provider.get_lights()
 
