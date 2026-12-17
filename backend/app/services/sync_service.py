@@ -393,13 +393,159 @@ def _ok(result: Any) -> bool:
     return result is not None and not (isinstance(result, dict) and result.get("error"))
 
 
-def _safe_cursor(done_ts: list[str], failed_ts: list[str]) -> str | None:
-    """Wasserzeichen nur bis vor den ersten Fehlschlag vorrücken — sonst
-    würden fehlgeschlagene Einträge nie wieder versucht."""
-    if failed_ts:
-        first_fail = min(failed_ts)
-        done_ts = [t for t in done_ts if t < first_fail]
-    return max(done_ts) if done_ts else None
+# ── Dirty-Flag je Zeile (Notizen, Erinnerungen, Hausaufgaben-Erledigungen) ──
+#
+# Früher rückte je Tabelle ein Zeitstempel-Wasserzeichen vor (updated_at /
+# created_at / completed_at > Wasserzeichen). Das verpasste rückdatierte
+# Zeilen, Bearbeitungen (Erinnerungen nur nach created_at) und hing an der
+# lokalen Uhr. Jetzt trägt jede Zeile ``sync_dirty``:
+#
+# * 0 = vom Server bestätigt (oder vom Server gezogen), > 0 = noch zu senden
+# * neue Zeilen: Spalten-DEFAULT 1 — damit sind auch INSERTs aus fremdem Code
+#   (NoteService, ChoreService, Erinnerungs-Tools) ohne Änderung dort erfasst
+# * lokale Änderungen: Trigger zählt sync_dirty hoch (Generation)
+# * Push sendet Zeilen mit sync_dirty > 0 und setzt nach der Bestätigung
+#   ``sync_dirty = 0 WHERE sync_dirty = <gesendete Generation>`` — eine
+#   Änderung während des Sendens bleibt so dirty
+# * Pull schreibt mit sync_dirty = 0 (neue Zeilen) bzw. setzt den Wert nach
+#   dem Überschreiben zurück — gezogene Zeilen werden nie dirty
+# * Pull-Cursor bleibt die ``server_time`` der Antwort
+#
+# Einkaufsliste (sync_items) hatte schon einen Zeilen-Merker (synced_at =
+# bestätigter updated_at) und bleibt dabei; Personen, Aufgaben, Kalender usw.
+# sind Voll-Pushes mit Änderungserkennung (_push_if_changed).
+
+_DIRTY_TABLES = ("person_notes", "reminders", "chore_completions")
+
+# Lokale Änderungen, die gesendet werden müssen. Erinnerungen: nur "erledigt"
+# (Text/Zeit werden lokal nicht bearbeitet; "notified" ging schon bisher nur
+# beim ersten Senden mit — bleibt so, kein zusätzlicher Verkehr)
+_DIRTY_TRIGGERS = {
+    "person_notes": (
+        "CREATE TRIGGER IF NOT EXISTS trg_person_notes_sync_dirty "
+        "AFTER UPDATE OF title, content, person_id ON person_notes "
+        "BEGIN UPDATE person_notes SET sync_dirty = sync_dirty + 1 WHERE id = NEW.id; END"
+    ),
+    "reminders": (
+        "CREATE TRIGGER IF NOT EXISTS trg_reminders_sync_dirty "
+        "AFTER UPDATE OF dismissed ON reminders "
+        "WHEN NEW.dismissed IS NOT OLD.dismissed "
+        "BEGIN UPDATE reminders SET sync_dirty = sync_dirty + 1 WHERE id = NEW.id; END"
+    ),
+    "chore_completions": (
+        "CREATE TRIGGER IF NOT EXISTS trg_chore_completions_sync_dirty "
+        "AFTER UPDATE OF task_id, person_id, completed_at ON chore_completions "
+        "BEGIN UPDATE chore_completions SET sync_dirty = sync_dirty + 1 WHERE id = NEW.id; END"
+    ),
+}
+
+_schema_lock = threading.Lock()
+
+
+def _state_json(conn: Any, key: str, default: Any = None) -> Any:
+    row = conn.execute("SELECT value FROM system_state WHERE key = ?", (key,)).fetchone()
+    if not row:
+        return default
+    try:
+        return json.loads(row["value"])
+    except Exception:
+        return default
+
+
+def _initial_dirty(conn: Any, table: str) -> None:
+    """Anfangszustand aus den alten Wasserzeichen ableiten: was laut altem
+    Verfahren schon gesendet war, ist sauber; was es noch gesendet hätte, ist
+    dirty. So wird nichts massenhaft erneut gesendet und nichts geht verloren."""
+    def wm(key: str) -> str | None:
+        val = _state_json(conn, key)
+        return val.get("t") if isinstance(val, dict) else None
+
+    if table == "person_notes":
+        since = wm("__notes_push_sync__")
+        conn.execute(
+            "UPDATE person_notes SET sync_dirty = CASE WHEN "
+            " (sync_server_id IS NULL OR sync_server_id = CAST(id AS TEXT))"
+            " AND TRIM(COALESCE(title, '')) != ''"
+            " AND (? IS NULL OR updated_at > ?) THEN 1 ELSE 0 END",
+            (since, since),
+        )
+    elif table == "reminders":
+        since = wm("__reminders_push_sync__")
+        conn.execute(
+            "UPDATE reminders SET sync_dirty = CASE WHEN "
+            " sync_server_id IS NULL AND (? IS NULL OR created_at > ?) THEN 1 ELSE 0 END",
+            (since, since),
+        )
+        # Erledigt-Status, der laut altem Merker noch nicht gemeldet war
+        sent = {str(v) for v in (_state_json(conn, _DISMISS_SENT_KEY, []) or [])}
+        for r in conn.execute(
+            "SELECT id, sync_server_id FROM reminders WHERE dismissed = 1 AND sync_server_id IS NOT NULL"
+        ).fetchall():
+            if str(r["sync_server_id"]) not in sent:
+                conn.execute("UPDATE reminders SET sync_dirty = 1 WHERE id = ?", (r["id"],))
+    elif table == "chore_completions":
+        since = wm("__chores_last_sync__")
+        conn.execute(
+            "UPDATE chore_completions SET sync_dirty = CASE WHEN "
+            " sync_id IS NULL AND (? IS NULL OR completed_at > ?) THEN 1 ELSE 0 END",
+            (since, since),
+        )
+
+
+def ensure_sync_schema() -> None:
+    """Legt ``sync_dirty`` + Trigger an (idempotent, atomar je Aufruf).
+
+    Läuft vor jedem Push/Pull dieser Tabellen statt einmalig in init_db: so
+    bekommt auch eine per Restore eingespielte ältere DB die Spalten, und vor
+    der Migration gibt es keine gezogenen oder gesendeten Zeilen ohne Merker."""
+    from app.database.db import create_connection
+    with _schema_lock:
+        conn = create_connection()
+        try:
+            conn.isolation_level = None
+            missing = [
+                t for t in _DIRTY_TABLES
+                if "sync_dirty" not in {r["name"] for r in conn.execute(f"PRAGMA table_info({t})").fetchall()}
+            ]
+            have = {r["name"] for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'trigger'").fetchall()}
+            if not missing and all(f"trg_{t}_sync_dirty" in have for t in _DIRTY_TABLES):
+                return
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for t in _DIRTY_TABLES:
+                    cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({t})").fetchall()}
+                    if "sync_dirty" not in cols:
+                        conn.execute(f"ALTER TABLE {t} ADD COLUMN sync_dirty INTEGER NOT NULL DEFAULT 1")
+                        _initial_dirty(conn, t)
+                    conn.execute(_DIRTY_TRIGGERS[t])
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        finally:
+            conn.close()
+
+
+def _mark_clean(table: str, row_id: int, generation: int) -> None:
+    """Zeile als bestätigt markieren — nur wenn sie seit dem Lesen nicht
+    erneut lokal geändert wurde (sonst bleibt die neuere Änderung dirty)."""
+    with get_connection() as conn:
+        conn.execute(
+            f"UPDATE {table} SET sync_dirty = 0 WHERE id = ? AND sync_dirty = ?",
+            (row_id, generation),
+        )
+
+
+def _acked(status: int | None) -> bool | None:
+    """True = Server hat die Zeile (2xx) oder lehnt sie dauerhaft ab (400/404/
+    409/422 — würde ewig scheitern); None = Server nicht erreichbar / 5xx /
+    Auth-Fehler → Lauf abbrechen, Zeilen bleiben dirty."""
+    if status is None:
+        return None
+    if 200 <= status < 300 or status in (400, 404, 409, 422):
+        return True
+    return None
 
 
 def _sync_request_bytes(
@@ -452,9 +598,16 @@ def _q(value: str) -> str:
     return quote(str(value), safe="")
 
 
+# Ergebnis des letzten Einkaufslisten-Abrufs (False = Server nicht erreichbar)
+# — der 3-s-Loop verlängert danach seine Pause (loop.py, Backoff)
+last_items_pull_ok = True
+
+
 def pull_and_merge(since: str | None = None) -> int:
+    global last_items_pull_ok
     path   = "/items" + (f"?since={_q(since)}" if since else "")
     result = _sync_request("GET", path)
+    last_items_pull_ok = result is not None
     if not result:
         return 0
     merged = 0
@@ -563,20 +716,8 @@ def push_persons() -> int:
 
 # ── Notizen ────────────────────────────────────────────────────────────────
 
-def _notes_push_key() -> str:
-    return "__notes_push_sync__"
-
-
 def _notes_pull_key() -> str:
     return "__notes_pull_sync__"
-
-
-def _get_notes_last_sync() -> str | None:
-    return _get_state_ts(_notes_push_key())
-
-
-def _set_notes_last_sync(ts: str) -> None:
-    _set_state_ts(_notes_push_key(), ts)
 
 
 def _get_notes_pull_sync() -> str | None:
@@ -588,49 +729,41 @@ def _set_notes_pull_sync(ts: str) -> None:
 
 
 def push_notes() -> int:
-    since = _get_notes_last_sync()
+    """Sendet lokal neue/geänderte Notizen (sync_dirty > 0).
+
+    Eigene Notizen unter ihrer lokalen ID, vom Server gezogene unter deren
+    Server-ID (Bearbeitung auf Erika → Upsert desselben Datensatzes, keine
+    Kopie). Bricht ab, sobald der Server nicht erreichbar ist."""
+    ensure_sync_schema()
     with get_connection() as conn:
-        if since:
-            rows = conn.execute(
-                "SELECT * FROM person_notes WHERE updated_at > ? ORDER BY updated_at ASC",
-                (since,),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT * FROM person_notes ORDER BY updated_at ASC"
-            ).fetchall()
+        rows = conn.execute(
+            "SELECT * FROM person_notes WHERE sync_dirty > 0 ORDER BY updated_at ASC"
+        ).fetchall()
     count = 0
-    done_ts: list[str] = []
-    failed_ts: list[str] = []
     for r in rows:
-        sync_id = str(r["id"])
-        # Vom Server gezogene Notizen nicht unter lokaler ID erneut anlegen
-        # (sonst Kopien-Kaskade, wie bei Erinnerungen)
-        if (r["sync_server_id"] and r["sync_server_id"] != sync_id) or not str(r["title"] or "").strip():
-            done_ts.append(r["updated_at"])
+        sync_id = str(r["sync_server_id"] or r["id"])
+        if not str(r["title"] or "").strip():
+            # Server lehnt leere Titel ab — nicht jede Minute erneut versuchen
+            _mark_clean("person_notes", r["id"], r["sync_dirty"])
             continue
-        result = _sync_request("POST", "/notes", {
+        status, _ = _sync_call("POST", "/notes", {
             "id":         sync_id,
             "title":      r["title"],
             "content":    r["content"],
             "person_id":  str(r["person_id"]) if r["person_id"] else None,
             "created_at": r["created_at"],
         })
-        if _ok(result):
-            # sync_server_id lokal setzen damit pull_notes das Original erkennt
+        if not _acked(status):
+            break
+        with get_connection() as conn:
             if not r["sync_server_id"]:
-                with get_connection() as conn2:
-                    conn2.execute(
-                        "UPDATE person_notes SET sync_server_id=? WHERE id=?",
-                        (sync_id, r["id"]),
-                    )
-            count += 1
-            done_ts.append(r["updated_at"])
-        else:
-            failed_ts.append(r["updated_at"])
-    cursor = _safe_cursor(done_ts, failed_ts)
-    if cursor and (not since or cursor > since):
-        _set_notes_last_sync(cursor)
+                # sync_server_id lokal setzen damit pull_notes das Original erkennt
+                conn.execute("UPDATE person_notes SET sync_server_id=? WHERE id=?", (sync_id, r["id"]))
+            conn.execute(
+                "UPDATE person_notes SET sync_dirty = 0 WHERE id = ? AND sync_dirty = ?",
+                (r["id"], r["sync_dirty"]),
+            )
+        count += 1
     push_note_deletions()
     return count
 
@@ -661,6 +794,7 @@ def push_note_deletions() -> int:
 
 
 def pull_notes() -> int:
+    ensure_sync_schema()
     since = _get_notes_pull_sync()
     path  = "/notes" + (f"?since={_q(since)}" if since else "")
     result = _sync_request("GET", path)
@@ -688,9 +822,12 @@ def pull_notes() -> int:
                     "UPDATE person_notes SET title=?, content=?, person_id=?, updated_at=? WHERE id=?",
                     (note["title"], note.get("content", ""), person_id, remote_ts, existing["id"]),
                 )
+                # Trigger hat die Zeile als lokal geändert markiert — sie kommt
+                # aber vom Server (neuerer Stand gewinnt) → nicht zurücksenden
+                conn.execute("UPDATE person_notes SET sync_dirty = 0 WHERE id = ?", (existing["id"],))
             else:
                 conn.execute(
-                    "INSERT INTO person_notes(title, content, person_id, created_at, updated_at, sync_server_id) VALUES (?,?,?,?,?,?)",
+                    "INSERT INTO person_notes(title, content, person_id, created_at, updated_at, sync_server_id, sync_dirty) VALUES (?,?,?,?,?,?,0)",
                     (
                         note["title"], note.get("content", ""),
                         person_id,
@@ -708,20 +845,8 @@ def pull_notes() -> int:
 
 # ── Erinnerungen ───────────────────────────────────────────────────────────
 
-def _reminders_push_key() -> str:
-    return "__reminders_push_sync__"
-
-
 def _reminders_pull_key() -> str:
     return "__reminders_pull_sync__"
-
-
-def _get_reminders_last_sync() -> str | None:
-    return _get_state_ts(_reminders_push_key())
-
-
-def _set_reminders_last_sync(ts: str) -> None:
-    _set_state_ts(_reminders_push_key(), ts)
 
 
 def _get_reminders_pull_sync() -> str | None:
@@ -755,129 +880,70 @@ def _set_state_ts(key: str, ts: str) -> None:
         )
 
 
-def _push_dismissal(sync_id: str, local_id: int) -> bool:
-    """Wie _sync_request PATCH, unterscheidet aber 404 (Erinnerung existiert
-    serverseitig nicht mehr) von anderen Fehlern: bei 404 wird die lokale
-    Verknüpfung gelöst, damit push_reminders() sie nicht jede Minute erneut
-    (erfolglos) an denselben inzwischen gelöschten Server-Datensatz schickt.
-    True = erledigt (gesendet oder serverseitig weg)."""
-    url_base, token = get_credentials()
-    if not url_base or not token:
-        return False
-    try:
-        _http_request(
-            "PATCH",
-            f"{url_base}/reminders/{sync_id}",
-            json.dumps({"dismissed": True}).encode(),
-            {"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-            timeout=8,
-        )
+def _patch_reminder(sync_id: str, local_id: int, body: dict) -> bool | None:
+    """PATCH des Status (dismissed/notified). Bei 404 (serverseitig gelöscht)
+    wird die lokale Verknüpfung gelöst, damit nicht jede Minute erneut an den
+    verschwundenen Datensatz gesendet wird. True = erledigt, None = später
+    erneut versuchen (Server nicht erreichbar)."""
+    status, _ = _sync_call("PATCH", f"/reminders/{sync_id}", body)
+    if status == 404:
+        # "" = abgekoppelt: nie wieder senden (auch kein erneutes POST, das
+        # eine in der App gelöschte Erinnerung wiederbeleben würde)
+        with get_connection() as conn:
+            conn.execute("UPDATE reminders SET sync_server_id='' WHERE id=?", (local_id,))
         return True
-    except SyncHTTPError as exc:
-        if exc.code == 404:
-            with get_connection() as conn:
-                conn.execute("UPDATE reminders SET sync_server_id=NULL WHERE id=?", (local_id,))
-            return True
-        from app.audit.service import AuditService
-        AuditService().log_warn(source="sync", message=f"Sync-Request PATCH /reminders/{sync_id} fehlgeschlagen: HTTPError: {exc}")
-    except Exception as exc:
-        from app.audit.service import AuditService
-        AuditService().log_warn(source="sync", message=f"Sync-Request PATCH /reminders/{sync_id} fehlgeschlagen: {type(exc).__name__}: {exc}")
-    return False
+    return _acked(status)
 
 
-# Server-IDs, deren Erledigt-Status schon gemeldet ist (sonst jede Minute PATCH)
+# Alter Merker (bis Dez. 2026) für bereits gemeldete Erledigt-Status — wird nur
+# noch von der Migration (_initial_dirty) gelesen
 _DISMISS_SENT_KEY = "__reminders_dismiss_sent__"
 
 
-def _get_dismiss_sent() -> set[str]:
-    from app.database.db import read_state
-    with get_connection() as conn:
-        val = read_state(conn, _DISMISS_SENT_KEY, []) or []
-    return {str(v) for v in val}
-
-
-def _add_dismiss_sent(conn: Any, sync_ids: list[str]) -> None:
-    from app.database.db import read_state, write_state
-    cur = read_state(conn, _DISMISS_SENT_KEY, []) or []
-    merged = list(dict.fromkeys([*cur, *sync_ids]))
-    write_state(conn, _DISMISS_SENT_KEY, merged)
-
-
 def push_reminders() -> int:
-    since = _get_reminders_last_sync()
+    """Sendet Erinnerungen mit sync_dirty > 0.
+
+    * noch nie bestätigt (sync_server_id leer): POST unter der lokalen ID,
+      danach ggf. Status per PATCH
+    * schon auf dem Server (eigene oder gezogene): nur "erledigt" per PATCH,
+      genau einmal je Änderung — nie erneut POSTen, der Server würde
+      dabei den Status zurücksetzen bzw. eine Kopie anlegen
+    Bricht ab, sobald der Server nicht erreichbar ist."""
+    ensure_sync_schema()
     with get_connection() as conn:
-        if since:
-            rows = conn.execute(
-                "SELECT * FROM reminders WHERE created_at > ? ORDER BY created_at ASC",
-                (since,),
-            ).fetchall()
-        else:
-            rows = conn.execute("SELECT * FROM reminders ORDER BY created_at ASC").fetchall()
-        # Push dismissals for already-synced reminders — created_at might predate since
-        dismissed_rows = conn.execute(
-            "SELECT * FROM reminders WHERE dismissed=1 AND sync_server_id IS NOT NULL"
+        rows = conn.execute(
+            "SELECT * FROM reminders WHERE sync_dirty > 0 ORDER BY created_at ASC, id ASC"
         ).fetchall()
     count = 0
-    done_ts: list[str] = []
-    failed_ts: list[str] = []
     for r in rows:
-        sync_id = str(r["id"])
-        # Vom Sync-Server gezogene Erinnerungen (z. B. in der App angelegt) tragen
-        # dessen ID — nicht unter der lokalen ID erneut anlegen, sonst entsteht auf
-        # dem Server eine Kopie, die beim nächsten Pull als zweite Erinnerung
-        # zurückkommt. Erledigt-Status läuft über dismissed_rows unten.
-        if r["sync_server_id"] and r["sync_server_id"] != sync_id:
-            done_ts.append(r["created_at"])
+        if r["sync_server_id"] == "":
+            _mark_clean("reminders", r["id"], r["sync_dirty"])
             continue
-        result = _sync_request("POST", "/reminders", {
-            "id":          sync_id,
-            "text":        r["text"],
-            "fire_at":     r["fire_at"],
-            "person_name": r["person_name"],
-            "created_at":  r["created_at"],
-        })
-        if _ok(result):
-            if r["dismissed"]:
-                if _ok(_sync_request("PATCH", f"/reminders/{sync_id}", {"dismissed": True})):
-                    with get_connection() as conn2:
-                        _add_dismiss_sent(conn2, [sync_id])
+        sync_id = str(r["sync_server_id"] or r["id"])
+        status_body: dict[str, bool] = {}
+        if r["dismissed"]:
+            status_body["dismissed"] = True
+        if r["sync_server_id"] is None:
             if r["notified"]:
-                _sync_request("PATCH", f"/reminders/{sync_id}", {"notified": True})
-            if not r["sync_server_id"]:
-                with get_connection() as conn2:
-                    conn2.execute(
-                        "UPDATE reminders SET sync_server_id=? WHERE id=?",
-                        (sync_id, r["id"]),
-                    )
-            count += 1
-            done_ts.append(r["created_at"])
-        else:
-            failed_ts.append(r["created_at"])
-    # Erledigt-Status bereits synchronisierter Erinnerungen — je Erinnerung nur einmal
-    sent = _get_dismiss_sent()
-    newly_sent: list[str] = []
-    for r in dismissed_rows:
-        sid = str(r["sync_server_id"])
-        if sid in sent:
-            continue
-        if _push_dismissal(sid, r["id"]):
-            newly_sent.append(sid)
-    with get_connection() as conn:
-        if newly_sent:
-            _add_dismiss_sent(conn, newly_sent)
-        # Merker auf noch vorhandene Erinnerungen begrenzen
-        from app.database.db import read_state, write_state
-        cur = read_state(conn, _DISMISS_SENT_KEY, []) or []
-        if cur:
-            live = {str(x["sync_server_id"]) for x in conn.execute(
-                "SELECT sync_server_id FROM reminders WHERE sync_server_id IS NOT NULL").fetchall()}
-            kept = [s for s in cur if s in live]
-            if kept != cur:
-                write_state(conn, _DISMISS_SENT_KEY, kept)
-    cursor = _safe_cursor(done_ts, failed_ts)
-    if cursor and (not since or cursor > since):
-        _set_reminders_last_sync(cursor)
+                status_body["notified"] = True
+            status, _ = _sync_call("POST", "/reminders", {
+                "id":          sync_id,
+                "text":        r["text"],
+                "fire_at":     r["fire_at"],
+                "person_name": r["person_name"],
+                "created_at":  r["created_at"],
+            })
+            if not _acked(status):
+                break
+            if status is not None and 200 <= status < 300:
+                with get_connection() as conn:
+                    conn.execute("UPDATE reminders SET sync_server_id=? WHERE id=?", (sync_id, r["id"]))
+                count += 1
+            else:
+                status_body = {}   # dauerhaft abgelehnt → kein Status hinterher
+        if status_body and not _patch_reminder(sync_id, r["id"], status_body):
+            break
+        _mark_clean("reminders", r["id"], r["sync_dirty"])
     return count
 
 
@@ -892,6 +958,7 @@ def _fire_at_passed(fire_at: Any) -> bool:
 
 
 def pull_reminders() -> int:
+    ensure_sync_schema()
     since = _get_reminders_pull_sync()
     path  = "/reminders" + (f"?since={_q(since)}" if since else "")
     result = _sync_request("GET", path)
@@ -906,20 +973,22 @@ def pull_reminders() -> int:
                 merged += 1
                 continue
             existing = conn.execute(
-                "SELECT id, dismissed FROM reminders WHERE sync_server_id = ?", (sync_id,)
+                "SELECT id, dismissed, sync_dirty FROM reminders WHERE sync_server_id = ?", (sync_id,)
             ).fetchone()
             if existing:
                 if rem.get("dismissed") and not existing["dismissed"]:
+                    # Status kam vom Server — nicht zurückmelden: der Trigger
+                    # zählt sync_dirty hoch, daher den vorigen Wert wiederherstellen
                     conn.execute("UPDATE reminders SET dismissed=1 WHERE id=?", (existing["id"],))
-                    # Status kam vom Server — nicht zurückmelden
-                    _add_dismiss_sent(conn, [sync_id])
+                    conn.execute("UPDATE reminders SET sync_dirty=? WHERE id=?",
+                                 (existing["sync_dirty"], existing["id"]))
                 merged += 1
             else:
                 # Status übernehmen; vergangene Erinnerungen nicht erneut auslösen
                 notified = 1 if (rem.get("notified") or _fire_at_passed(rem.get("fire_at"))) else 0
                 dismissed = 1 if rem.get("dismissed") else 0
                 conn.execute(
-                    "INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at, sync_server_id) VALUES (?,?,?,?,?,?,?)",
+                    "INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at, sync_server_id, sync_dirty) VALUES (?,?,?,?,?,?,?,0)",
                     (
                         rem["text"],
                         rem["fire_at"],
@@ -930,8 +999,6 @@ def pull_reminders() -> int:
                         sync_id,
                     ),
                 )
-                if dismissed:
-                    _add_dismiss_sent(conn, [sync_id])
                 merged += 1
     # Cursor mit Server-Uhr (wie Einkaufsliste)
     if result.get("server_time"):
@@ -940,33 +1007,6 @@ def pull_reminders() -> int:
 
 
 # ── Hausaufgaben ───────────────────────────────────────────────────────────
-
-def _chores_last_sync_key() -> str:
-    return "__chores_last_sync__"
-
-
-def _get_chores_last_sync() -> str | None:
-    with get_connection() as conn:
-        row = conn.execute(
-            "SELECT value FROM system_state WHERE key = ?", (_chores_last_sync_key(),)
-        ).fetchone()
-    if not row:
-        return None
-    import json as _json
-    try:
-        return _json.loads(row["value"]).get("t")
-    except Exception:
-        return None
-
-
-def _set_chores_last_sync(ts: str) -> None:
-    import json as _json
-    with get_connection() as conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO system_state(key, value) VALUES (?,?)",
-            (_chores_last_sync_key(), _json.dumps({"t": ts})),
-        )
-
 
 def push_chore_tasks() -> int:
     with get_connection() as conn:
@@ -990,41 +1030,31 @@ def push_chore_tasks() -> int:
 
 
 def push_chore_completions() -> int:
-    since = _get_chores_last_sync()
+    """Sendet lokal angelegte Erledigungen (sync_dirty > 0) und danach
+    ausstehende Löschungen. Vom Server gezogene Zeilen sind nie dirty."""
+    ensure_sync_schema()
     with get_connection() as conn:
-        if since:
-            rows = conn.execute(
-                "SELECT * FROM chore_completions WHERE completed_at > ? ORDER BY completed_at ASC",
-                (since,),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT * FROM chore_completions ORDER BY completed_at ASC"
-            ).fetchall()
+        rows = conn.execute(
+            "SELECT * FROM chore_completions WHERE sync_dirty > 0 ORDER BY completed_at ASC, id ASC"
+        ).fetchall()
     count = 0
-    done_ts: list[str] = []
-    failed_ts: list[str] = []
     for r in rows:
-        # Vom Server gezogene Erledigungen (UUID in sync_id) nicht unter
-        # lokaler ID erneut hochladen — sonst doppelt auf dem Server
+        # Sicherheitsnetz: Zeilen mit Server-UUID nie unter lokaler ID senden
         if r["sync_id"]:
-            done_ts.append(r["completed_at"])
+            _mark_clean("chore_completions", r["id"], r["sync_dirty"])
             continue
-        result = _sync_request("POST", "/chores/completions", {
+        status, _ = _sync_call("POST", "/chores/completions", {
             "id":           str(r["id"]),
             "task_id":      str(r["task_id"]),
             "person_id":    str(r["person_id"]),
             "completed_at": r["completed_at"],
         })
-        if _ok(result):
+        if not _acked(status):
+            break
+        _mark_clean("chore_completions", r["id"], r["sync_dirty"])
+        if 200 <= status < 300:
             count += 1
-            done_ts.append(r["completed_at"])
-        else:
-            failed_ts.append(r["completed_at"])
-    # Cursor nur bis vor den ersten Fehlschlag vorrücken (nicht _now())
-    cursor = _safe_cursor(done_ts, failed_ts)
-    if cursor and (not since or cursor > since):
-        _set_chores_last_sync(cursor)
+    push_chore_completion_deletions()
     return count
 
 
@@ -1052,6 +1082,7 @@ def _set_chores_last_pull(ts: str) -> None:
 
 
 def pull_chore_completions() -> int:
+    ensure_sync_schema()
     since = _get_chores_last_pull()
     path  = "/chores/completions" + (f"?since={_q(since)}" if since else "")
     result = _sync_request("GET", path)
@@ -1098,12 +1129,12 @@ def pull_chore_completions() -> int:
             try:
                 if local_id is not None:
                     conn.execute(
-                        "INSERT INTO chore_completions(id, task_id, person_id, completed_at) VALUES (?,?,?,?)",
+                        "INSERT INTO chore_completions(id, task_id, person_id, completed_at, sync_dirty) VALUES (?,?,?,?,0)",
                         (local_id, task_id, person_id, comp["completed_at"]),
                     )
                 else:
                     conn.execute(
-                        "INSERT INTO chore_completions(task_id, person_id, completed_at, sync_id) VALUES (?,?,?,?)",
+                        "INSERT INTO chore_completions(task_id, person_id, completed_at, sync_id, sync_dirty) VALUES (?,?,?,?,0)",
                         (task_id, person_id, comp["completed_at"], sync_id),
                     )
                 merged += 1
@@ -1115,10 +1146,39 @@ def pull_chore_completions() -> int:
     return merged
 
 
+CHORE_DELETE_QUEUE_KEY = "__chores_pending_deletes__"
+
+
 def push_chore_completion_deletion(completion_id: int, sync_id: str | None = None) -> None:
-    """Informiert den Sync-Server über eine lokal gelöschte Completion."""
+    """Informiert den Sync-Server über eine lokal gelöschte Completion.
+    Scheitert das (Server weg), bleibt sie in einer Warteschlange und wird von
+    push_chore_completions() nachgeholt — vorher ging sie verloren."""
     remote_id = sync_id if sync_id else str(completion_id)
-    _sync_request("DELETE", f"/chores/completions/{remote_id}")
+    status, _ = _sync_call("DELETE", f"/chores/completions/{remote_id}")
+    if _acked(status):
+        return
+    from app.database.db import read_state, write_state
+    with get_connection() as conn:
+        queue = read_state(conn, CHORE_DELETE_QUEUE_KEY, []) or []
+        if remote_id not in queue:
+            write_state(conn, CHORE_DELETE_QUEUE_KEY, [*queue, remote_id])
+
+
+def push_chore_completion_deletions() -> int:
+    from app.database.db import read_state, write_state
+    with get_connection() as conn:
+        pending = read_state(conn, CHORE_DELETE_QUEUE_KEY, []) or []
+    sent: list[str] = []
+    for rid in pending:
+        status, _ = _sync_call("DELETE", f"/chores/completions/{rid}")
+        if not _acked(status):
+            break
+        sent.append(rid)
+    if sent:
+        with get_connection() as conn:
+            current = read_state(conn, CHORE_DELETE_QUEUE_KEY, []) or []
+            write_state(conn, CHORE_DELETE_QUEUE_KEY, [x for x in current if x not in sent])
+    return len(sent)
 
 
 # ── Abfallkalender ─────────────────────────────────────────────────────────

@@ -44,6 +44,9 @@ _executed_lights: dict[str, float] = {}
 _chat_queue: "queue.Queue[dict[str, Any]]" = queue.Queue()
 _chat_worker: threading.Thread | None = None
 _chat_lock = threading.Lock()
+# Ergebnis des letzten /erika/pending-Abrufs (False = Server nicht erreichbar)
+# — erika_relay_loop verlängert danach seine Pause exponentiell (loop.py)
+last_poll_ok = True
 
 
 def _modules(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -536,8 +539,10 @@ def poll(cfg: dict[str, Any] | None = None) -> int:
     if "notifications" in active and _notifications_dirty.is_set():
         _notifications_dirty.clear()
         push_snapshot("notifications", cfg)
+    global last_poll_ok
     lights = bool(_modules(cfg).get("lights", False))
     result = _sync._sync_request("GET", "/erika/pending" + ("?include_lights=true" if lights else ""))
+    last_poll_ok = result is not None
     if not result:
         return 0
     now = time.monotonic()

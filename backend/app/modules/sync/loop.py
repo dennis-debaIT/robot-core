@@ -5,10 +5,35 @@
 * ``shopping_fast_sync_loop`` – Einkaufsliste alle 3 s
 * ``erika_relay_loop`` – jede Sekunde Befehle/Fragen aus der App (nur wenn ein
   Relay-Bereich an ist, siehe ``erika_relay.py``)
+
+Beide schnellen Loops verlängern ihre Pause bei nicht erreichbarem Server
+exponentiell bis 60 s (``Backoff``).
 """
 from __future__ import annotations
 
 import asyncio
+
+# Ist der Sync-Server weg, liefen Relay (1 s) und Einkaufsliste (3 s) im
+# Normaltakt weiter — jeder Abruf hing bis zum 8-s-Timeout, pausenlos.
+# Jetzt verdoppelt sich die Pause nach jedem Fehlschlag bis BACKOFF_MAX_S und
+# springt nach dem ersten Erfolg sofort auf den Normaltakt zurück.
+BACKOFF_MAX_S = 60.0
+
+
+class Backoff:
+    def __init__(self, base: float, maximum: float = BACKOFF_MAX_S, factor: float = 2.0) -> None:
+        self.base = base
+        self.maximum = maximum
+        self.factor = factor
+        self.failures = 0
+
+    def success(self) -> float:
+        self.failures = 0
+        return self.base
+
+    def failure(self) -> float:
+        self.failures += 1
+        return min(self.maximum, self.base * self.factor ** self.failures)
 
 
 async def sync_loop(interval_seconds: int = 60) -> None:
@@ -84,7 +109,10 @@ async def shopping_fast_sync_loop(interval_seconds: int = 3) -> None:
     _audit = AuditService()
     await asyncio.sleep(20)
 
-    def _tick() -> None:
+    backoff = Backoff(interval_seconds)
+
+    def _tick() -> bool:
+        """False = Sync-Server nicht erreichbar."""
         try:
             url, tok = _sync.get_credentials()
             if url and tok:
@@ -94,12 +122,14 @@ async def shopping_fast_sync_loop(interval_seconds: int = 3) -> None:
                     _sync.push_unsynced()
                     since = _sync.get_last_sync_time()
                     _sync.pull_and_merge(since)
+                    return bool(_sync.last_items_pull_ok)
         except Exception as exc:
             _audit.log_warn(source="shopping_fast_sync_loop", message=f"Einkaufslisten-Sync fehlgeschlagen: {type(exc).__name__}: {exc}")
+        return True
 
     while True:
-        await asyncio.to_thread(_tick)
-        await asyncio.sleep(interval_seconds)
+        ok = await asyncio.to_thread(_tick)
+        await asyncio.sleep(backoff.success() if ok else backoff.failure())
 
 
 async def erika_relay_loop(interval_seconds: float = 1.0) -> None:
@@ -113,6 +143,8 @@ async def erika_relay_loop(interval_seconds: float = 1.0) -> None:
     _audit = AuditService()
     await asyncio.sleep(36)
 
+    backoff = Backoff(interval_seconds)
+
     def _tick() -> tuple[bool, int]:
         cfg = _ICS().get_config()
         if not _relay.active_areas(cfg):
@@ -124,11 +156,20 @@ async def erika_relay_loop(interval_seconds: float = 1.0) -> None:
 
     while True:
         active = False
+        ok = True
         try:
             active, executed_lights = await asyncio.to_thread(_tick)
+            ok = not active or bool(_relay.last_poll_ok)
             if executed_lights:
                 await asyncio.sleep(0.3)
                 await asyncio.to_thread(_sync.push_lights)
         except Exception as exc:
+            ok = False
             _audit.log_warn(source="erika_relay_loop", message=f"Relay-Abruf fehlgeschlagen: {type(exc).__name__}: {exc}")
-        await asyncio.sleep(interval_seconds if active else 10)
+        if not ok:
+            await asyncio.sleep(backoff.failure())
+        elif active:
+            await asyncio.sleep(backoff.success())
+        else:
+            backoff.success()
+            await asyncio.sleep(10)

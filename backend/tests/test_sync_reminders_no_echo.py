@@ -28,6 +28,7 @@ def test_pulled_reminder_is_not_pushed_again(temp_db, monkeypatch):
         return {"ok": True}
 
     monkeypatch.setattr(sync_service, "_sync_request", fake_request)
+    monkeypatch.setattr(sync_service, "_sync_call", lambda m, p, b=None: (200, fake_request(m, p, b)))
 
     # Erst ziehen, dann (wie im sync_loop) mehrfach push + pull
     sync_service.pull_reminders()
@@ -47,6 +48,8 @@ def test_local_reminder_is_still_pushed(temp_db, monkeypatch):
     posts: list[dict] = []
     monkeypatch.setattr(sync_service, "_sync_request",
                         lambda m, p, b=None: posts.append(b) or {"ok": True} if m == "POST" else {"reminders": []})
+    monkeypatch.setattr(sync_service, "_sync_call",
+                        lambda m, p, b=None: (200, sync_service._sync_request(m, p, b)))
 
     from app.database.db import get_connection
     with get_connection() as conn:
