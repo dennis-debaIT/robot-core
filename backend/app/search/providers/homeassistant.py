@@ -354,14 +354,23 @@ class HomeAssistantProvider:
         Grund steht nur im Log. Leer, wenn nichts Passendes gefunden wurde."""
         if not self._token:
             return ""
-        try:
-            _, _, raw = http_pool.request(
-                "GET", f"{self._base_url}/api/error_log", None,
-                {"Authorization": f"Bearer {self._token}"}, timeout=8,
-            )
-        except Exception:  # noqa: BLE001
+        raw = b""
+        # HA OS: Protokoll über den Supervisor (/api/error_log gibt dort 404);
+        # sonst (HA Container/Core) das klassische error_log.
+        for path, extra in (("/api/hassio/core/logs", {"Accept": "text/plain", "Range": "entries=:-600:"}),
+                            ("/api/error_log", {})):
+            try:
+                _, _, raw = http_pool.request(
+                    "GET", f"{self._base_url}{path}", None,
+                    {"Authorization": f"Bearer {self._token}", **extra}, timeout=8,
+                )
+                break
+            except Exception:  # noqa: BLE001
+                raw = b""
+        if not raw:
             return ""
-        lines = raw.decode("utf-8", "replace").splitlines()[-600:]
+        text = re.sub(r"\x1b\[[0-9;]*m", "", raw.decode("utf-8", "replace"))   # Farbcodes
+        lines = text.replace("\x1b", "").splitlines()[-600:]
         kw = keyword.lower()
         now = datetime.now()
         for i in range(len(lines) - 1, -1, -1):
