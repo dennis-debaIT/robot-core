@@ -1843,9 +1843,9 @@
                 <span class="field-label">API-Key</span>
                 <input id="llm2-api-key" class="field-input" type="password" autocomplete="off" placeholder="Neuen Key eingeben (leer = gespeicherter bleibt erhalten)">
               </label>
-              <label class="field-block" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:8px;">
-                <input id="llm2-fallback" type="checkbox">
-                <span class="field-label" style="margin:0;">Als Rückfall nutzen, wenn die Haupt-KI nicht antwortet</span>
+              <label style="grid-column:1/-1;display:flex;align-items:center;gap:10px;cursor:pointer;font-size:0.84rem;">
+                <input id="llm2-fallback" type="checkbox" style="width:18px;height:18px;margin:0;flex:none;">
+                <span>Als Rückfall nutzen, wenn die Haupt-KI nicht antwortet</span>
               </label>
             </div>
             <div id="llm2-key-hint" style="font-size:0.78rem;color:var(--muted);margin-top:6px;"></div>
@@ -7606,6 +7606,16 @@
         : `⚠ Test fehlgeschlagen: ${d.error || 'unbekannter Fehler'}`;
     }
 
+    function _llm2Form() {
+      return {
+        api_provider:    document.getElementById('llm2-provider')?.value || '',
+        api_url:         document.getElementById('llm2-api-url')?.value || '',
+        model:           document.getElementById('llm2-model')?.value || '',
+        api_key:         document.getElementById('llm2-api-key')?.value || '',
+        use_as_fallback: !!document.getElementById('llm2-fallback')?.checked,
+      };
+    }
+
     async function saveLlm2() {
       const st = document.getElementById('llm2-status');
       if (st) st.textContent = 'Speichere…';
@@ -7614,13 +7624,7 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           timeout: 30000,
-          body: JSON.stringify({
-            api_provider:    document.getElementById('llm2-provider')?.value || '',
-            api_url:         document.getElementById('llm2-api-url')?.value || '',
-            model:           document.getElementById('llm2-model')?.value || '',
-            api_key:         document.getElementById('llm2-api-key')?.value || '',
-            use_as_fallback: !!document.getElementById('llm2-fallback')?.checked,
-          }),
+          body: JSON.stringify(_llm2Form()),
         });
         document.getElementById('llm2-api-key').value = '';
         await loadLlmConfig();
@@ -7634,7 +7638,11 @@
       const st = document.getElementById('llm2-status');
       if (st) st.textContent = '⏳ Teste…';
       try {
-        _showLlm2Result(await fetchJson('/llm/secondary/test', { method: 'POST', timeout: 30000 }));
+        _showLlm2Result(await fetchJson('/llm/secondary/test', {
+          method: 'POST', timeout: 30000,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(_llm2Form()),
+        }));
       } catch (e) {
         if (st) st.textContent = '✗ Fehler: ' + e.message;
       }
