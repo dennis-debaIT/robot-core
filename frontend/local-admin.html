@@ -1815,6 +1815,49 @@
 
           <section class="module-card">
             <div class="section-copy">
+              <div class="section-title">Zweiter Anbieter (Vergleich &amp; Rückfall)</div>
+              <p>Ein weiterer KI-Anbieter mit eigenem Schlüssel, z.&nbsp;B. Google Gemini. Erika nutzt ihn nur, wenn du „Als Rückfall nutzen“ einschaltest – dann springt er ein, wenn die Haupt-KI nicht antwortet. Schlüssel bleiben je Anbieter gespeichert.</p>
+            </div>
+            <div class="field-grid">
+              <label class="field-block">
+                <span class="field-label">Anbieter</span>
+                <select id="llm2-provider" class="field-select" onchange="onLlm2ProviderChange()">
+                  <option value="">– keiner –</option>
+                  <option value="groq">Groq</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="gemini">Google Gemini</option>
+                  <option value="mistral">Mistral AI</option>
+                  <option value="custom">Eigene URL</option>
+                </select>
+              </label>
+              <label class="field-block">
+                <span class="field-label">Modell</span>
+                <input id="llm2-model" class="field-input" type="text" list="llm2-models" placeholder="z.B. gemini-3.8-flash">
+                <datalist id="llm2-models"></datalist>
+              </label>
+              <label class="field-block" style="grid-column:1/-1">
+                <span class="field-label">API-URL</span>
+                <input id="llm2-api-url" class="field-input" type="text" placeholder="wird beim Anbieter vorausgefüllt">
+              </label>
+              <label class="field-block" style="grid-column:1/-1">
+                <span class="field-label">API-Key</span>
+                <input id="llm2-api-key" class="field-input" type="password" autocomplete="off" placeholder="Neuen Key eingeben (leer = gespeicherter bleibt erhalten)">
+              </label>
+              <label class="field-block" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:8px;">
+                <input id="llm2-fallback" type="checkbox">
+                <span class="field-label" style="margin:0;">Als Rückfall nutzen, wenn die Haupt-KI nicht antwortet</span>
+              </label>
+            </div>
+            <div id="llm2-key-hint" style="font-size:0.78rem;color:var(--muted);margin-top:6px;"></div>
+            <div style="display:flex;gap:8px;margin-top:10px;">
+              <button type="button" style="padding:8px 20px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.84rem;background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);color:#00c8ff;" onclick="saveLlm2()">Speichern &amp; testen</button>
+              <button type="button" style="padding:8px 20px;border-radius:10px;font-weight:700;cursor:pointer;font-size:0.84rem;background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);color:#00c8ff;" onclick="testLlm2()">Nur testen</button>
+            </div>
+            <div id="llm2-status" style="font-size:0.82rem;color:var(--muted);min-height:24px;margin-top:6px;"></div>
+          </section>
+
+          <section class="module-card">
+            <div class="section-copy">
               <div class="section-title">Parameter</div>
             </div>
             <div class="field-grid">
@@ -7497,13 +7540,104 @@
         if (fbEl)     fbEl.value     = d.fallback_model || '';
         if (maxTokEl) maxTokEl.value = d.max_tokens   ?? 220;
         if (tempEl)   tempEl.value   = d.temperature  ?? 0.4;
-        if (keyHint)  keyHint.textContent = d.api_key_set
-          ? `Gespeicherter Key: ${d.api_key_masked} — Feld leer lassen um ihn beizubehalten`
-          : 'Noch kein API-Key gespeichert.';
+        _llmKeysSet = d.keys_set || {};
+        _updateLlmKeyHint();
         _renderModelSuggestions(d.api_provider || '');
         // Modelle automatisch laden wenn Key vorhanden
         if (d.api_key_set) fetchLlmModels();
       } catch {}
+      loadLlm2();
+    }
+
+    let _llmKeysSet = {};
+    function _updateLlmKeyHint() {
+      const prov = document.getElementById('llm-provider')?.value || '';
+      const hint = document.getElementById('llm-key-hint');
+      if (!hint) return;
+      const m = _llmKeysSet[prov];
+      hint.textContent = m
+        ? `Gespeicherter Key für diesen Anbieter: ${m} — Feld leer lassen, um ihn zu behalten`
+        : 'Für diesen Anbieter ist noch kein API-Key gespeichert.';
+    }
+
+    async function loadLlm2() {
+      try {
+        const d = await fetchJson('/llm/secondary');
+        if (d.providers) _llmProviders = { ..._llmProviders, ...d.providers };
+        document.getElementById('llm2-provider').value = d.api_provider || '';
+        document.getElementById('llm2-api-url').value = d.api_url || '';
+        document.getElementById('llm2-model').value = d.model || '';
+        document.getElementById('llm2-fallback').checked = !!d.use_as_fallback;
+        _renderLlm2Models(d.api_provider || '');
+        _updateLlm2KeyHint();
+      } catch {}
+    }
+
+    function _renderLlm2Models(prov) {
+      const dl = document.getElementById('llm2-models');
+      if (!dl) return;
+      dl.innerHTML = (_llmProviders[prov]?.models || []).map(m => `<option value="${escapeHtml(m)}">`).join('');
+    }
+
+    function _updateLlm2KeyHint() {
+      const prov = document.getElementById('llm2-provider')?.value || '';
+      const hint = document.getElementById('llm2-key-hint');
+      if (!hint) return;
+      const m = _llmKeysSet[prov];
+      hint.textContent = !prov ? '' : (m
+        ? `Gespeicherter Key für diesen Anbieter: ${m}`
+        : 'Für diesen Anbieter ist noch kein API-Key gespeichert.');
+    }
+
+    function onLlm2ProviderChange() {
+      const prov = document.getElementById('llm2-provider')?.value || '';
+      const preset = _llmProviders[prov];
+      if (preset?.url) document.getElementById('llm2-api-url').value = preset.url;
+      if (preset?.models?.[0]) document.getElementById('llm2-model').value = preset.models[0];
+      _renderLlm2Models(prov);
+      _updateLlm2KeyHint();
+    }
+
+    function _showLlm2Result(d) {
+      const st = document.getElementById('llm2-status');
+      if (!st) return;
+      st.textContent = d.ok
+        ? `✓ ${d.model} antwortet in ${d.ms} ms: „${d.reply}“`
+        : `⚠ Test fehlgeschlagen: ${d.error || 'unbekannter Fehler'}`;
+    }
+
+    async function saveLlm2() {
+      const st = document.getElementById('llm2-status');
+      if (st) st.textContent = 'Speichere…';
+      try {
+        const d = await fetchJson('/llm/secondary', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          timeout: 30000,
+          body: JSON.stringify({
+            api_provider:    document.getElementById('llm2-provider')?.value || '',
+            api_url:         document.getElementById('llm2-api-url')?.value || '',
+            model:           document.getElementById('llm2-model')?.value || '',
+            api_key:         document.getElementById('llm2-api-key')?.value || '',
+            use_as_fallback: !!document.getElementById('llm2-fallback')?.checked,
+          }),
+        });
+        document.getElementById('llm2-api-key').value = '';
+        await loadLlmConfig();
+        _showLlm2Result(d.test || {});
+      } catch (e) {
+        if (st) st.textContent = '✗ Fehler: ' + e.message;
+      }
+    }
+
+    async function testLlm2() {
+      const st = document.getElementById('llm2-status');
+      if (st) st.textContent = '⏳ Teste…';
+      try {
+        _showLlm2Result(await fetchJson('/llm/secondary/test', { method: 'POST', timeout: 30000 }));
+      } catch (e) {
+        if (st) st.textContent = '✗ Fehler: ' + e.message;
+      }
     }
 
     function onLlmProviderChange() {
@@ -7515,6 +7649,7 @@
       if (preset?.url) urlEl.value   = preset.url;
       if (preset?.models?.[0]) modelEl.value = preset.models[0];
       _renderModelSuggestions(prov);
+      _updateLlmKeyHint();
     }
 
     function _renderModelSuggestions(prov) {

@@ -494,12 +494,31 @@ def trigger_reboot() -> dict[str, Any]:
 # ── LLM KONFIGURATION ────────────────────────────────────────
 
 _LLM_PROVIDERS: dict[str, dict[str, Any]] = {
-    "groq":    {"url": "https://api.groq.com/openai/v1/chat/completions",                             "models": ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "llama-3.3-70b-versatile", "gemma2-9b-it", "mixtral-8x7b-32768"]},
+    "groq":    {"url": "https://api.groq.com/openai/v1/chat/completions",                             "models": ["qwen/qwen3.8-27b", "openai/gpt-oss-20b", "openai/gpt-oss-120b", "llama-3.3-70b-versatile"]},
     "openai":  {"url": "https://api.openai.com/v1/chat/completions",                                  "models": ["gpt-4o-mini", "gpt-4o", "gpt-4-turbo"]},
-    "gemini":  {"url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",    "models": ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"]},
+    "gemini":  {"url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",    "models": ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview"]},
     "mistral": {"url": "https://api.mistral.ai/v1/chat/completions",                                  "models": ["mistral-small-latest", "open-mistral-nemo", "mistral-large-latest"]},
     "custom":  {"url": "", "models": []},
 }
+
+
+def _mask_key(key: str) -> str:
+    return ("•" * (len(key) - 4) + key[-4:]) if len(key) > 4 else ("•" * len(key))
+
+
+def _provider_keys(cfg: dict[str, Any]) -> dict[str, str]:
+    """Schlüssel je Anbieter. Altbestand: der einzelne api_key gehört zum
+    gespeicherten api_provider."""
+    keys = dict(cfg.get("api_keys") or {})
+    prov = (cfg.get("api_provider") or "").strip()
+    if cfg.get("api_key") and prov and prov not in keys:
+        keys[prov] = cfg["api_key"]
+    return {k: v for k, v in keys.items() if v}
+
+
+def _clean_key(raw: Any) -> str:
+    key = str(raw or "").strip()
+    return "" if "•" in key else key   # maskierter Platzhalter = unverändert
 
 
 @router.get("/llm/config", dependencies=[Depends(require_admin)])
@@ -507,8 +526,10 @@ def get_llm_config() -> dict[str, Any]:
     with get_connection() as conn:
         cfg = read_state(conn, "llm_config", {}) or {}
     key = cfg.get("api_key", "")
-    masked = ("•" * (len(key) - 4) + key[-4:]) if len(key) > 4 else ("•" * len(key))
+    masked = _mask_key(key)
+    keys = _provider_keys(cfg)
     return {
+        "keys_set":       {p: _mask_key(k) for p, k in keys.items()},
         "api_provider":   cfg.get("api_provider", ""),
         "api_url":        cfg.get("api_url", ""),
         "api_key_masked": masked,
@@ -526,8 +547,14 @@ def get_llm_config() -> dict[str, Any]:
 def save_llm_config(payload: dict[str, Any]) -> dict[str, Any]:
     with get_connection() as conn:
         existing = read_state(conn, "llm_config", {}) or {}
-    api_key = payload.get("api_key", "").strip()
-    if not api_key:
+    provider = str(payload.get("api_provider", "custom")).strip()
+    keys = _provider_keys(existing)
+    new_key = _clean_key(payload.get("api_key"))
+    if new_key:
+        keys[provider] = new_key
+    # Beim Anbieterwechsel bleibt jeder Schlüssel unter seinem Anbieter erhalten.
+    api_key = keys.get(provider, "")
+    if not api_key and provider == (existing.get("api_provider") or ""):
         api_key = existing.get("api_key", "")
     try:
         max_tokens = max(50, min(4096, int(payload.get("max_tokens", 320))))
@@ -538,9 +565,10 @@ def save_llm_config(payload: dict[str, Any]) -> dict[str, Any]:
     except (TypeError, ValueError):
         temperature = 0.4
     cfg = {
-        "api_provider":   str(payload.get("api_provider", "custom")).strip(),
+        "api_provider":   provider,
         "api_url":        str(payload.get("api_url", "")).strip(),
         "api_key":        api_key,
+        "api_keys":       keys,
         "model":          str(payload.get("model", "")).strip(),
         "fallback_model": str(payload.get("fallback_model", "")).strip(),
         "max_tokens":     max_tokens,
@@ -570,6 +598,86 @@ def save_llm_config(payload: dict[str, Any]) -> dict[str, Any]:
         },
     )
     return {"ok": True, "test": test_result}
+
+
+@router.get("/llm/secondary", dependencies=[Depends(require_admin)])
+def get_llm_secondary() -> dict[str, Any]:
+    """Zweiter KI-Anbieter für Vergleich und Rückfall. Der Schlüssel liegt im
+    gemeinsamen Schlüsselspeicher je Anbieter (llm_config.api_keys)."""
+    from app.brain.llm_client import load_secondary_config
+    with get_connection() as conn:
+        main = read_state(conn, "llm_config", {}) or {}
+    sec = load_secondary_config()
+    prov = sec.get("api_provider", "")
+    key = _provider_keys(main).get(prov, "")
+    return {
+        "api_provider":    prov,
+        "api_url":         sec.get("api_url", ""),
+        "model":           sec.get("model", ""),
+        "use_as_fallback": bool(sec.get("use_as_fallback")),
+        "api_key_set":     bool(key),
+        "api_key_masked":  _mask_key(key) if key else "",
+        "providers":       _LLM_PROVIDERS,
+    }
+
+
+@router.post("/llm/secondary", dependencies=[Depends(require_admin)])
+def save_llm_secondary(payload: dict[str, Any]) -> dict[str, Any]:
+    from app.brain.llm_client import SECONDARY_STATE_KEY
+    prov = str(payload.get("api_provider", "")).strip()
+    url = str(payload.get("api_url", "")).strip() or (_LLM_PROVIDERS.get(prov, {}).get("url") or "")
+    new_key = _clean_key(payload.get("api_key"))
+    with get_connection() as conn:
+        main = read_state(conn, "llm_config", {}) or {}
+        if new_key and prov:
+            keys = _provider_keys(main)
+            keys[prov] = new_key
+            main["api_keys"] = keys
+            if prov == main.get("api_provider"):
+                main["api_key"] = new_key
+            write_state(conn, "llm_config", main)
+        sec = {
+            "api_provider":    prov,
+            "api_url":         url,
+            "model":           str(payload.get("model", "")).strip(),
+            "use_as_fallback": bool(payload.get("use_as_fallback")),
+        }
+        write_state(conn, SECONDARY_STATE_KEY, sec)
+    test = _run_secondary_test()
+    get_core().audit.log(
+        action="llm.secondary_updated",
+        target_type="llm_config",
+        summary="Zweiter KI-Anbieter geändert." if test["ok"] else "Zweiter KI-Anbieter geändert — Verbindungstest fehlgeschlagen!",
+        level="info" if test["ok"] else "warning",
+        details={**sec, "test_result": test},
+    )
+    return {"ok": True, "test": test}
+
+
+@router.post("/llm/secondary/test", dependencies=[Depends(require_admin)])
+def test_llm_secondary() -> dict[str, Any]:
+    return _run_secondary_test()
+
+
+def _run_secondary_test() -> dict[str, Any]:
+    import time as _time
+    from app.brain.llm_client import secondary_client
+    client = secondary_client()
+    if client is None:
+        return {"ok": False, "error": "Anbieter, Modell oder Schlüssel fehlt"}
+    t0 = _time.monotonic()
+    try:
+        result = client.generate({
+            "message": "Antworte mit genau einem Wort: Hallo",
+            "messages": [
+                {"role": "system", "content": "Du bist ein Testassistent. Antworte kurz."},
+                {"role": "user",   "content": "Antworte mit genau einem Wort: Hallo"},
+            ],
+        }, timeout_seconds=20)
+        return {"ok": True, "reply": (result.get("reply") or "")[:200], "model": client.model,
+                "ms": int((_time.monotonic() - t0) * 1000)}
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
 
 
 _models_cache: dict[str, Any] = {"models": [], "fetched_at": 0.0}

@@ -78,10 +78,12 @@ class RateLimitError(RuntimeError):
 
 
 class ExternalLLMClient:
-    def __init__(self, model_override: str | None = None) -> None:
-        db = self._load_db_config()
-        self.api_url     = db.get("api_url")  or os.getenv("LLM_API_URL")
-        self.api_key     = db.get("api_key")  or os.getenv("LLM_API_KEY")
+    def __init__(self, model_override: str | None = None, config: dict[str, Any] | None = None) -> None:
+        # config: eigene Konfiguration statt der Haupt-KI (z. B. zweiter Anbieter)
+        db = config if config is not None else self._load_db_config()
+        _env = config is None
+        self.api_url     = db.get("api_url")  or (os.getenv("LLM_API_URL") if _env else None)
+        self.api_key     = db.get("api_key")  or (os.getenv("LLM_API_KEY") if _env else None)
         self.model       = model_override or db.get("model") or os.getenv("LLM_MODEL", "").strip()
         self.provider    = "openai_compat"
         self.temperature = self._temperature_from_personality() or (
@@ -298,6 +300,21 @@ class ExternalLLMClient:
                 from app.brain import llm_usage
                 llm_usage.record(self._usage_kind(body), rate_limited=True)
                 raise RateLimitError(f"Rate limit erreicht (429): {error_body[:200]}") from exc
+            if exc.code == 400 and "reasoning" in error_body.lower() and "reasoning_effort" in body \
+                    and not body.get("_reasoning_retry"):
+                # Anbieter (z. B. Gemini) kennt den Wert nicht — erst "low", dann ganz ohne.
+                retry = {**body, "_reasoning_retry": True}
+                if body["reasoning_effort"] != "low":
+                    retry["reasoning_effort"] = "low"
+                else:
+                    retry.pop("reasoning_effort")
+                try:
+                    return self._open_request(retry, timeout_seconds=timeout_seconds)
+                except error.HTTPError as exc2:
+                    if retry.get("reasoning_effort") is None:
+                        raise
+                    retry2 = {k: v for k, v in retry.items() if k != "reasoning_effort"}
+                    return self._open_request(retry2, timeout_seconds=timeout_seconds)
             if "tool_use_failed" in error_body and body.get("tools") and not body.get("_retried"):
                 # Modell hat einen Werkzeugaufruf verpfuscht (Groq prüft das Schema) —
                 # einmal neu würfeln lassen, bevor aufs Fallback-Modell gewechselt wird.
@@ -428,6 +445,49 @@ class ExternalLLMClient:
             return default
 
 
+SECONDARY_STATE_KEY = "llm_secondary"
+
+
+def load_secondary_config() -> dict[str, Any]:
+    try:
+        from app.database.db import get_connection, read_state
+        with get_connection() as conn:
+            cfg = read_state(conn, SECONDARY_STATE_KEY, {}) or {}
+        return cfg if isinstance(cfg, dict) else {}
+    except Exception:
+        return {}
+
+
+def secondary_client(require_fallback: bool = False) -> "ExternalLLMClient | None":
+    """Zweiter KI-Anbieter (Test/Rückfall). None, wenn nicht vollständig eingerichtet
+    oder — mit require_fallback — nicht als Rückfall freigegeben."""
+    cfg = load_secondary_config()
+    if not (cfg.get("api_url") and cfg.get("model")):
+        return None
+    if require_fallback and not cfg.get("use_as_fallback"):
+        return None
+    try:
+        from app.database.db import get_connection, read_state
+        with get_connection() as conn:
+            main = read_state(conn, "llm_config", {}) or {}
+    except Exception:
+        main = {}
+    prov = cfg.get("api_provider") or ""
+    keys = dict(main.get("api_keys") or {})
+    if main.get("api_key") and main.get("api_provider") and main["api_provider"] not in keys:
+        keys[main["api_provider"]] = main["api_key"]
+    key = cfg.get("api_key") or keys.get(prov, "")
+    if not (cfg.get("api_url") and key and cfg.get("model")):
+        return None
+    if require_fallback and not cfg.get("use_as_fallback"):
+        return None
+    merged = {**cfg, "api_key": key}
+    for k in ("max_tokens", "temperature"):
+        if merged.get(k) is None and main.get(k) is not None:
+            merged[k] = main[k]
+    return ExternalLLMClient(config=merged)
+
+
 class LLMRouter:
     def __init__(self) -> None:
         self.mock = MockLLMClient()
@@ -478,6 +538,18 @@ class LLMRouter:
                     except RuntimeError as fb_exc:
                         self._log_issue(
                             f"Fallback-Modell ({fb}) ebenfalls nicht erreichbar: {type(fb_exc).__name__}: {fb_exc}",
+                            error=True,
+                        )
+                sec = secondary_client(require_fallback=True)
+                if sec is not None:
+                    try:
+                        result = sec.generate(payload, timeout_seconds=timeout_seconds)
+                        self._log_issue(f"Zweiter KI-Anbieter ({sec.model}) verwendet, Haupt-KI war nicht erreichbar")
+                        _llm_ok()
+                        return result
+                    except RuntimeError as sec_exc:
+                        self._log_issue(
+                            f"Zweiter KI-Anbieter ({sec.model}) ebenfalls nicht erreichbar: {type(sec_exc).__name__}: {sec_exc}",
                             error=True,
                         )
         self._log_issue("Kein LLM erreichbar — Mock-Antwort wird verwendet", error=True)
@@ -542,6 +614,20 @@ class LLMRouter:
                     except RuntimeError as fb_exc:
                         self._log_issue(
                             f"Fallback-Modell ({fb}) ebenfalls nicht erreichbar: {type(fb_exc).__name__}: {fb_exc}",
+                            error=True,
+                        )
+                sec = secondary_client(require_fallback=True)
+                if sec is not None:
+                    try:
+                        primed = self._prime(sec.stream_generate(payload, timeout_seconds=timeout_seconds))
+                        self._log_issue(f"Zweiter KI-Anbieter ({sec.model}) verwendet, Haupt-KI war nicht erreichbar")
+                        _llm_ok()
+                        return "external_secondary", primed, False
+                    except StopIteration:
+                        return "external_secondary", iter(()), False
+                    except RuntimeError as sec_exc:
+                        self._log_issue(
+                            f"Zweiter KI-Anbieter ({sec.model}) ebenfalls nicht erreichbar: {type(sec_exc).__name__}: {sec_exc}",
                             error=True,
                         )
         self._log_issue("Kein LLM erreichbar — Mock-Antwort wird verwendet", error=True)
