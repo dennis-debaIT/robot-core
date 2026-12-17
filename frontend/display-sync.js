@@ -54,13 +54,11 @@
 
   async function _addItem(text) {
     try {
-      const r = await fetch('/sync/items', {
+      const item = await fetchJson('/sync/items', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text }),
       });
-      if (!r.ok) return;
-      const item = await r.json();
       _items.push(item);
       _renderList();
     } catch {}
@@ -70,13 +68,11 @@
     const item = _items.find(i => i.id === id);
     if (!item) return;
     try {
-      const r = await fetch(`/sync/items/${id}`, {
+      const updated = await fetchJson(`/sync/items/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ checked: !item.checked }),
       });
-      if (!r.ok) return;
-      const updated = await r.json();
       const idx = _items.findIndex(i => i.id === id);
       if (idx !== -1) _items[idx] = updated;
       _renderList();
@@ -85,7 +81,7 @@
 
   async function _deleteItem(id) {
     try {
-      const r = await fetch(`/sync/items/${id}`, { method: 'DELETE' });
+      const r = await fetchWithTimeout(`/sync/items/${id}`, { method: 'DELETE' });
       if (!r.ok) return;
       _items = _items.filter(i => i.id !== id);
       _renderList();
@@ -94,7 +90,7 @@
 
   async function _clearChecked() {
     try {
-      const r = await fetch('/sync/items', { method: 'DELETE' });
+      const r = await fetchWithTimeout('/sync/items', { method: 'DELETE' });
       if (!r.ok) return;
       _items = _items.filter(i => !i.checked);
       _renderList();
@@ -172,7 +168,7 @@
 
   function _saveOrder(orderedOpen) {
     orderedOpen.forEach((item, idx) => {
-      fetch(`/sync/items/${item.id}`, {
+      fetchWithTimeout(`/sync/items/${item.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sort_order: idx }),

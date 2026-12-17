@@ -47,9 +47,7 @@
 
   async function _loadTasks() {
     try {
-      const r = await fetch('/chores/tasks', { cache: 'no-store' });
-      if (!r.ok) return;
-      const d = await r.json();
+      const d = await fetchJson('/chores/tasks', { cache: 'no-store' });
       state.tasks = d.tasks || [];
       state.overallWinnerEnabled = d.overall_winner_enabled !== false;
     } catch {}
@@ -57,18 +55,14 @@
 
   async function _loadPersons() {
     try {
-      const r = await fetch('/profiles', { cache: 'no-store' });
-      if (!r.ok) return;
-      const d = await r.json();
+      const d = await fetchJson('/profiles', { cache: 'no-store' });
       state.persons = (d.items || []).map(p => ({ id: p.id, name: p.name, gender: p.gender || null }));
     } catch {}
   }
 
   async function _fetchStats(taskId, period) {
     try {
-      const r = await fetch(`/chores/tasks/${taskId}/stats?period=${encodeURIComponent(period)}`, { cache: 'no-store' });
-      if (!r.ok) return null;
-      return await r.json();
+      return await fetchJson(`/chores/tasks/${taskId}/stats?period=${encodeURIComponent(period)}`, { cache: 'no-store' });
     } catch {
       return null;
     }
@@ -78,9 +72,7 @@
     try {
       let url = `/chores/tasks/${taskId}/completions?period=${encodeURIComponent(period)}`;
       if (personId != null) url += `&person_id=${encodeURIComponent(personId)}`;
-      const r = await fetch(url, { cache: 'no-store' });
-      if (!r.ok) return [];
-      const d = await r.json();
+      const d = await fetchJson(url, { cache: 'no-store' });
       return d.completions || [];
     } catch {
       return [];
@@ -89,9 +81,7 @@
 
   async function _fetchOverallStats() {
     try {
-      const r = await fetch('/chores/overall-stats', { cache: 'no-store' });
-      if (!r.ok) return null;
-      return await r.json();
+      return await fetchJson('/chores/overall-stats', { cache: 'no-store' });
     } catch {
       return null;
     }
@@ -99,9 +89,7 @@
 
   async function _fetchHallOfFame() {
     try {
-      const r = await fetch('/chores/hall-of-fame', { cache: 'no-store' });
-      if (!r.ok) return null;
-      return await r.json();
+      return await fetchJson('/chores/hall-of-fame', { cache: 'no-store' });
     } catch {
       return null;
     }
@@ -456,9 +444,7 @@
     overlay.innerHTML = '<div class="cal-placeholder">Lade…</div>';
     overlay.classList.add('active');
     try {
-      const r = await fetch(`/chores/persons/${personId}/completions?period=week`, { cache: 'no-store' });
-      if (!r.ok) throw new Error();
-      const d = await r.json();
+      const d = await fetchJson(`/chores/persons/${personId}/completions?period=week`, { cache: 'no-store' });
       if (!_isOpen) return; // während des Ladens geschlossen/wegnavigiert
       const completions = d.completions || [];
       let rowsHtml;
@@ -513,7 +499,7 @@
       setTimeout(() => el.classList.remove('chore-person-flash'), 400);
     }
     try {
-      await fetch('/chores/completions', {
+      await fetchWithTimeout('/chores/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ task_id: state.selectedTaskId, person_id: personId }),
@@ -528,7 +514,7 @@
 
   async function deleteCompletion(completionId) {
     try {
-      await fetch(`/chores/completions/${completionId}`, { method: 'DELETE' });
+      await fetchWithTimeout(`/chores/completions/${completionId}`, { method: 'DELETE' });
     } catch {
       return;
     }
