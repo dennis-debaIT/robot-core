@@ -82,6 +82,14 @@ import pytest
     ("Price 2.09 €", "Price 2 Euro 9"),
     ("Die Rechnung: 2.089 €", "Die Rechnung: 2.089 Euro"),   # Tausenderpunkt bleibt
     ("50 €", "50 Euro"),
+    # Literpreise in jeder Schreibweise, die Sprachmodelle liefern — nie ein "L" vorlesen
+    ("Diesel: aktuell 1.889 €/L, fast Wochentief", "Diesel: aktuell 1 Euro 88 pro Liter, fast Wochentief"),
+    ("Diesel kostet 1.889 EUR/l", "Diesel kostet 1 Euro 88 pro Liter"),
+    ("Diesel kostet 1,889/l", "Diesel kostet 1 Euro 88 pro Liter"),
+    ("Diesel kostet 1,889 €/Ltr", "Diesel kostet 1 Euro 88 pro Liter"),
+    ("Diesel 1,889 €/ℓ", "Diesel 1 Euro 88 pro Liter"),
+    ("Diesel kostet 1,889 € / L", "Diesel kostet 1 Euro 88 pro Liter"),
+    ("Diesel kostet 1,889 Euro pro L", "Diesel kostet 1 Euro 88 pro Liter"),
 ])
 def test_money_spoken_like_people_say_it(raw, spoken):
     assert V.TtsService.normalize_text(raw) == spoken

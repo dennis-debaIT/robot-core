@@ -203,11 +203,26 @@ class TtsService:
     _MONEY = re.compile(
         r"(?<![\d.,])(\d{1,6})(?:,(\d{2,3})|\.(\d{2}))(?![\d])\s*"
         r"(?:€|EUR\b|Euro\b)"
-        r"(?P<litre>\s*(?:/|je|pro)\s*(?:l\b|L\b|Liter\b))?",
+        r"(?P<litre>\s*(?:/|je|pro)\s*(?:Liter\b|Ltr\b\.?|l\b|L\b|ℓ))?",
+    )
+    # Literpreis — hier ist auch "1.889" eindeutig (kein Literpreis kostet 1889 €),
+    # und die Währung darf fehlen ("1,889/l"). Ohne diese Regel blieb bei
+    # "1.889 €/L" ein "/L" stehen, das die Stimme als Buchstaben "L" las.
+    _LITRE_PRICE = re.compile(
+        r"(?<![\d.,])(\d{1,2})[.,](\d{2,3})(?![\d])\s*"
+        r"(?:(?:€|EUR\b|Euro\b)\s*)?"
+        r"(?:/|je\b|pro\b)\s*(?:Liter\b|Ltr\b\.?|l\b|L\b|ℓ)",
     )
 
     @classmethod
     def _money_spoken(cls, text: str) -> str:
+        def litre(m: re.Match) -> str:
+            euros, cents = int(m.group(1)), int(m.group(2)[:2])
+            if euros == 0:
+                return f"{cents} Cent pro Liter"
+            return f"{euros} Euro {cents} pro Liter" if cents else f"{euros} Euro pro Liter"
+        text = cls._LITRE_PRICE.sub(litre, text)
+
         def repl(m: re.Match) -> str:
             euros = int(m.group(1))
             cents = int((m.group(2) or m.group(3))[:2])   # 3. Stelle (Zehntel-Cent) fällt weg

@@ -24,6 +24,11 @@ _WEATHER_HOT_C = 28.0
 _WEATHER_RAIN_MM = 1.0
 
 
+def _euro_de(value: float) -> str:
+    """1.889 → "1,889" (deutsches Dezimalkomma, drei Stellen wie an der Zapfsäule)."""
+    return f"{value:.3f}".replace(".", ",")
+
+
 class InsightService:
     """Wertet bereits bekannte Sensordaten (Kraftstoff, PV, Wetter+Kalender)
     selbständig aus und meldet Auffälligkeiten proaktiv — analog zum
@@ -172,15 +177,19 @@ class InsightService:
         else:
             return None
 
+        # Deutsches Format ("1,889 Euro pro Liter"): Mit "1.889 €/L" übernahmen
+        # manche Sprachmodelle den Punkt, und die Sprachausgabe las "L" als Buchstaben.
+        cur, lo, hi = (_euro_de(current_price), _euro_de(min_7d), _euro_de(max_7d))
         prompt = (
-            f"{label}-Preis Beobachtung: aktueller Preis {current_price:.3f} €/L "
-            f"(Wochenspanne {min_7d:.3f}–{max_7d:.3f} €/L, {note}). "
+            f"{label}-Preis Beobachtung: aktueller Preis {cur} Euro pro Liter "
+            f"(Wochenspanne {lo} bis {hi} Euro pro Liter, {note}). "
             "Formuliere daraus einen kurzen, natürlichen Hinweis für die Familie, ob sich Tanken "
             "gerade lohnt oder eher warten (max. 1 Satz, kein Markdown, keine Anführungszeichen, "
             "auf Deutsch). Nenne den aktuellen Preis und höchstens EINE Vergleichszahl — nicht "
-            "jedes Mal Wochentief und Höchstwert aufzählen. Erfinde keine zusätzlichen Zahlen."
+            "jedes Mal Wochentief und Höchstwert aufzählen. Schreibe Preise im deutschen Format "
+            "wie '1,889 Euro pro Liter' (Komma, Einheit ausgeschrieben). Erfinde keine zusätzlichen Zahlen."
         )
-        fallback = f"{label}: aktuell {current_price:.3f} €/L, {note}."
+        fallback = f"{label}: aktuell {cur} Euro pro Liter, {note}."
         message = self._llm_narrate(prompt, "fuel_price") or fallback
         return message
 

@@ -239,7 +239,7 @@ def test_fuel_check_queries_history_of_selected_station(temp_db, monkeypatch):
     msg = InsightService(notifications=N())._check_fuel_price(
         {"fuel_prices": {"fuel_types": ["diesel"], "selected_station_id": "meine_tanke"}})
     assert asked == ["sensor.meine_tanke_diesel"]
-    assert msg and "1.799" in msg
+    assert msg and "1,799 Euro pro Liter" in msg
 
 
 # ── 13: Laufende Mehrtages-Termine in der Morgen-Zusammenfassung ──────────
