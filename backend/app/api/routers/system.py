@@ -987,6 +987,9 @@ def get_ha_integrations() -> dict[str, Any]:
         if e.get("disabled_by"):
             level, label = "off", "deaktiviert"
         items.append({
+            "entry_id": str(e.get("entry_id") or ""),
+            "supports_options": bool(e.get("supports_options")),
+            "supports_reconfigure": bool(e.get("supports_reconfigure")),
             "domain": domain,
             "name": _ha_domain_name(domain),
             "title": str(e.get("title") or ""),
@@ -998,6 +1001,83 @@ def get_ha_integrations() -> dict[str, Any]:
     order = {"error": 0, "warning": 1, "ok": 2, "off": 3}
     items.sort(key=lambda i: (order.get(i["level"], 9), i["name"].lower(), i["title"].lower()))
     return {"ok": True, "items": items, "hidden": hidden}
+
+
+# ── Integrationen über Erika einrichten (HA-Einrichtungsabläufe) ─────────
+
+def _flow_call(fn, *args, **kwargs):
+    from app.services.ha_flow_service import FlowError
+    try:
+        return fn(*args, **kwargs)
+    except FlowError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+def _flow_audit(step: dict[str, Any]) -> None:
+    """Nur Abschluss/Abbruch protokollieren — nie die Eingaben."""
+    if step.get("type") not in ("create_entry", "abort"):
+        return
+    get_core().audit.log(
+        action="ha.integration_flow",
+        target_type="homeassistant",
+        summary=f"{step.get('integration')}: {step.get('message')}",
+        level="info" if step.get("type") == "create_entry" else "warning",
+        details={"domain": step.get("domain"), "kind": step.get("kind"), "result": step.get("type"),
+                 "reason": step.get("reason", "")},
+    )
+
+
+@router.post("/ha/flow/start", dependencies=[Depends(require_admin)])
+def ha_flow_start(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    from app.services import ha_flow_service as hf
+    step = _flow_call(hf.start, str(payload.get("kind") or "config"),
+                      domain=str(payload.get("domain") or ""), entry_id=str(payload.get("entry_id") or ""))
+    _flow_audit(step)
+    return step
+
+
+@router.post("/ha/flow/step", dependencies=[Depends(require_admin)])
+def ha_flow_step(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    from app.services import ha_flow_service as hf
+    data = payload.get("data")
+    if data is not None and not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Ungültige Eingaben.")
+    step = _flow_call(hf.submit, str(payload.get("kind") or ""), str(payload.get("flow_id") or ""),
+                      str(payload.get("domain") or ""), data)
+    _flow_audit(step)
+    return step
+
+
+@router.post("/ha/flow/cancel", dependencies=[Depends(require_admin)])
+def ha_flow_cancel(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    from app.services import ha_flow_service as hf
+    _flow_call(hf.cancel, str(payload.get("kind") or ""), str(payload.get("flow_id") or ""))
+    return {"ok": True}
+
+
+@router.post("/ha/integrations/{entry_id}/reload", dependencies=[Depends(require_admin)])
+def ha_integration_reload(entry_id: str) -> dict[str, Any]:
+    from app.services import ha_flow_service as hf
+    _flow_call(hf.reload_entry, entry_id)
+    return {"ok": True}
+
+
+@router.post("/ha/integrations/{entry_id}/remove", dependencies=[Depends(require_admin)])
+def ha_integration_remove(entry_id: str, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """Entfernt eine Integration aus HA. Die Seite muss den Titel als
+    Bestätigung mitschicken — Schutz vor versehentlichem Löschen."""
+    from app.services import ha_flow_service as hf
+    if not payload.get("confirm"):
+        raise HTTPException(status_code=400, detail="Bitte das Entfernen bestätigen.")
+    res = _flow_call(hf.remove_entry, entry_id)
+    get_core().audit.log(
+        action="ha.integration_removed",
+        target_type="homeassistant",
+        summary=f"Integration „{res.get('title') or res.get('domain')}“ aus Home Assistant entfernt.",
+        level="warning",
+        details={"domain": res.get("domain"), "title": res.get("title")},
+    )
+    return {"ok": True, **res}
 
 
 @router.post("/face-recognition/status")
