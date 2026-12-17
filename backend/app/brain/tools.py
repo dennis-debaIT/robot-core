@@ -26,6 +26,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
+# Sprechbare Dauer: gemeinsam mit den lokalen Sprach-Skills (app/services/time_parse_de.py)
+from app.services.time_parse_de import format_duration_de  # noqa: F401
+
 MAX_ROUNDS = 2      # höchstens zwei Werkzeug-Runden pro Nachricht
 
 
@@ -91,24 +94,6 @@ def _when(dt: datetime) -> str:
     from app.services.situation_service import relative_day
     local = dt.astimezone(local_tz())
     return f"{relative_day(local.date())} um {local:%H:%M} Uhr"
-
-
-def format_duration_de(seconds: int) -> str:
-    """Dauer sprechbar mit korrekter Einzahl: "1 Minute", "1 Stunde und 30 Minuten"."""
-    seconds = int(round(seconds))
-    if seconds <= 0:
-        return "0 Sekunden"
-    h = seconds // 3600
-    m = (seconds % 3600) // 60
-    s = seconds % 60
-    parts = []
-    if h:
-        parts.append(f"{h} Stunde{'n' if h != 1 else ''}")
-    if m:
-        parts.append(f"{m} Minute{'n' if m != 1 else ''}")
-    if s and not h:
-        parts.append(f"{s} Sekunde{'n' if s != 1 else ''}")
-    return " und ".join(parts) if len(parts) <= 2 else ", ".join(parts[:-1]) + " und " + parts[-1]
 
 
 # ------------------------------------------------------- Kern-Werkzeuge
