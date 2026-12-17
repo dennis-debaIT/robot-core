@@ -65,3 +65,37 @@ def test_status_and_toggle(temp_db):
     assert st["enabled"] is True and {t["id"] for t in st["targets"]} == {"ssh", "web", "devtools"}
     assert router.set_remote({"enabled": False})["enabled"] is False
     assert router.set_remote({"enabled": True})["enabled"] is True
+
+
+def _req(host: str, proof: str | None):
+    from starlette.requests import Request
+    headers = [(b"x-erika-remote", proof.encode())] if proof is not None else []
+    return Request({"type": "http", "method": "GET", "path": "/admin/pin/status", "headers": headers,
+                    "client": (host, 1234), "query_string": b""})
+
+
+def test_remote_proof_skips_pin_only_with_proof_over_loopback(tmp_path, monkeypatch):
+    from app.api import admin_auth
+    monkeypatch.setattr(agent, "_SECRET_FILE", tmp_path / "remote_secret")
+    monkeypatch.setattr(agent, "_enabled", lambda: True)
+    assert agent.remote_proof() == ""                       # ohne Geheimnis kein Nachweis
+    assert not admin_auth.is_remote_maintenance(_req("127.0.0.1", ""))
+    secret = agent._secret()
+    proof = hashlib.sha256(secret.encode()).hexdigest()
+    assert agent.remote_proof() == proof
+    assert admin_auth.is_remote_maintenance(_req("127.0.0.1", proof))
+    assert not admin_auth.is_remote_maintenance(_req("127.0.0.1", None))          # Kiosk-Bildschirm
+    assert not admin_auth.is_remote_maintenance(_req("127.0.0.1", "0" * 64))      # falscher Nachweis
+    assert not admin_auth.is_remote_maintenance(_req("192.168.1.50", proof))      # nicht über den Tunnel
+    monkeypatch.setattr(agent, "_enabled", lambda: False)
+    assert not admin_auth.is_remote_maintenance(_req("127.0.0.1", proof))         # Fernwartung aus
+
+
+def test_pin_status_reports_remote_session(tmp_path, monkeypatch, temp_db):
+    from app.api.routers import admin_pin
+    monkeypatch.setattr(agent, "_SECRET_FILE", tmp_path / "remote_secret")
+    monkeypatch.setattr(agent, "_enabled", lambda: True)
+    proof = hashlib.sha256(agent._secret().encode()).hexdigest()
+    assert admin_pin.pin_status(_req("127.0.0.1", proof))["session"] is True
+    st = admin_pin.pin_status(_req("127.0.0.1", None))
+    assert st["session"] is False and st["remote"] is False

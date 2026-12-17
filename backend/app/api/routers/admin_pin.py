@@ -38,7 +38,9 @@ def pin_status(request: Request) -> dict[str, Any]:
     # admin_auth.is_admin(): am Kiosk (Loopback) soll die Oberfläche trotzdem
     # nach der PIN fragen.
     session = admin_auth.validate_token(admin_auth.request_token(request))
-    return {"set": is_set, "session": session}
+    # Fernwartung (Support-Seite, über den Tunnel): keine Kunden-PIN nötig.
+    remote = admin_auth.is_remote_maintenance(request)
+    return {"set": is_set, "session": session or remote, "remote": remote}
 
 
 def _audit(action: str, summary: str, level: str = "info") -> None:

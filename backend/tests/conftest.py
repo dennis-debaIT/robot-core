@@ -45,3 +45,26 @@ def _no_live_situation(monkeypatch, request):
     situation_service.clear_cache()
     yield
     situation_service.clear_cache()
+
+
+@pytest.fixture(autouse=True)
+def _no_live_push_or_sync(monkeypatch, tmp_path):
+    """Kein Test darf echte Push-Nachrichten verschicken oder den echten Sync-
+    Account benutzen. Die Tests laufen auch im echten Container (gleiche
+    Umgebung, gleiches /data) — ohne diese Sperre landeten Test-Benachrichtigungen
+    ("Testnachricht", "Robert: gewechselt zu Blockiert") auf den Handys des Kunden.
+    Tests, die das gezielt prüfen, setzen ihre eigenen Attrappen darüber."""
+    for var in ("FIREBASE_CREDENTIALS_B64", "FIREBASE_CREDENTIALS_FILE", "SYNC_SERVER_URL",
+                "SYNC_SERVER_TOKEN", "SYNC_EMAIL", "SYNC_PASSWORD"):
+        monkeypatch.delenv(var, raising=False)
+    from app.services import push_service, sync_service
+    monkeypatch.setattr(push_service, "_app", None)
+    monkeypatch.setattr(sync_service, "_LICENSE_FILE", tmp_path / "keine-license.json")
+    # ebenso die echte Lizenzdatei (Lizenz-Endpunkte schreiben/löschen sie)
+    from app.services import license_service
+    monkeypatch.setattr(license_service, "_LICENSE_FILE", tmp_path / "keine-license.json")
+    try:
+        from app.api.routers import license as license_router
+        monkeypatch.setattr(license_router, "_LICENSE_FILE", tmp_path / "keine-license.json")
+    except Exception:
+        pass
