@@ -119,3 +119,14 @@ def test_test_endpoint_uses_form_values_without_saving(monkeypatch):
     assert c.api_key == "AIzaTyped_5678" and c.model == "gemini-3.8-flash"
     assert "generativelanguage" in c.api_url
     assert "gemini" not in (_cfg().get("api_keys") or {})   # nichts gespeichert
+
+
+def test_gemini_body_has_only_one_token_limit():
+    c = llm_client.ExternalLLMClient(config={
+        "api_url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        "api_key": "k", "model": "gemini-3.8-flash", "max_tokens": 300})
+    body = c._build_request_body({"messages": [{"role": "user", "content": "hi"}]})
+    assert body["max_tokens"] == 300 and "max_completion_tokens" not in body
+    g = llm_client.ExternalLLMClient(config={"api_url": "https://api.groq.com/openai/v1/chat/completions",
+                                             "api_key": "k", "model": "m", "max_tokens": 300})
+    assert "max_completion_tokens" in g._build_request_body({"messages": []})
