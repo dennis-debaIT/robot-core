@@ -9311,7 +9311,7 @@
         _flow.flowId = '';
         _flowEl('flow-title').textContent = _flow.kind === 'options' ? 'Gespeichert' : 'Eingerichtet';
         const hint = step.domain === 'dreame_vacuum' && _flow.kind !== 'options'
-          ? '<p class="flow-desc">Tipp: Unter Home Assistant → Roboter den Roboter auswählen und bei „Saugroboter-Konfiguration“ die Räume neu aus HA importieren.</p>' : '';
+          ? '<p class="flow-desc">Nächster Schritt: Unter Home Assistant → Roboter den Roboter wieder auswählen (sein Name in HA kann sich geändert haben) und bei „Saugroboter-Konfiguration“ auf „Von HA importieren“ tippen. Raumnamen kommen aus der Dreame-App; fehlen sie dort, zeigt HA nur „Raum 1, 2, …“.</p>' : '';
         body.innerHTML = `<div class="flow-result is-ok">${escapeHtml(step.message)}</div>${hint}`;
         doneButtons();
       } else if (step.type === 'abort') {
@@ -9381,6 +9381,7 @@
           <li>Halte die Zugangsdaten bereit (z. B. das Konto der Hersteller-App).</li>
           <li>Bis die Einrichtung abgeschlossen ist, ist das Gerät in Home Assistant nicht verfügbar. Brichst du ab, musst du es später neu hinzufügen.</li>
           <li>Automationen, die das Gerät nutzen, funktionieren danach nur weiter, wenn es wieder denselben Namen bekommt.</li>
+          <li>In Erika danach den Roboter unter „Roboter“ neu auswählen und die Räume importieren.</li>
         </ul>
         <label class="mini-check"><input type="checkbox" id="flow-confirm-remove"><span>Ich habe verstanden, „${escapeHtml(it.title || it.name)}“ entfernen und neu einrichten</span></label>`;
       _flowActions([
