@@ -132,3 +132,27 @@ def test_recent_log_error_ignores_old_entries():
         assert prov.recent_log_error("dreame") == ""
     finally:
         hamod.http_pool.request = orig
+
+
+def test_recent_log_error_reads_supervisor_log_with_colors():
+    from datetime import datetime
+    from app.search.providers import homeassistant as hamod
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S.123+01:00")
+    log = (f"\x1b[31m{ts} ERROR (MainThread) [custom_components.dreame_vacuum] Fehler beim Start\x1b[0m\n"
+           "TypeError: clean_segment() got an unexpected keyword argument 'x'\n").encode()
+    seen = []
+
+    def fake(method, url, *a, **k):
+        seen.append(url)
+        return 200, {}, log
+
+    prov = hamod.HomeAssistantProvider.__new__(hamod.HomeAssistantProvider)
+    prov._token = "t"
+    prov._base_url = "http://ha"
+    orig = hamod.http_pool.request
+    hamod.http_pool.request = fake
+    try:
+        assert prov.recent_log_error("dreame") == "TypeError: clean_segment() got an unexpected keyword argument 'x'"
+        assert seen[0].endswith("/api/hassio/core/logs")
+    finally:
+        hamod.http_pool.request = orig
