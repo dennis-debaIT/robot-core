@@ -292,6 +292,10 @@
   </div>
 </div>
 <style>
+/* Klingel außerhalb von Home/Leerlauf (oder wenn verdeckt): Vollbild über allen Overlays */
+#doorbell-overlay.doorbell-global {
+  position: fixed; inset: 0; z-index: 10050;
+}
 @keyframes msgSlideIn {
   from { opacity:0; transform:translateX(-50%) translateY(16px); }
   to   { opacity:1; transform:translateX(-50%) translateY(0); }
@@ -443,6 +447,57 @@
 </div>
 
 <script>
+  // ── FETCH-HELFER (Timeout + HTTP-Status-Prüfung) ─────────
+  // fetchWithTimeout(url, opts): wie fetch(), bricht aber nach opts.timeout ms
+  //   (Default 8000, 0 = kein Timeout) ab. Ein eigenes opts.signal wird beachtet.
+  //   Liefert die Response — r.ok wird NICHT geprüft (für POSTs ohne JSON-Antwort).
+  // fetchJson(url, opts): wie oben, wirft bei !r.ok einen Error mit .status
+  //   (und .body = Antworttext, .message = FastAPI-"detail" bzw. Text/"HTTP <status>"),
+  //   liefert sonst das geparste JSON. Der Timeout gilt bis einschließlich Body-Parsing.
+  // Lang laufende Streams (EventSource, HLS, MJPEG, /chat/stream) laufen NICHT hierüber.
+  function _fetchTimed(url, opts, consume) {
+    const { timeout = 8000, ...init } = opts || {};
+    if (!timeout || typeof AbortController === 'undefined') {
+      return fetch(url, init).then(consume);
+    }
+    const ac = new AbortController();
+    const outer = init.signal;
+    if (outer) {
+      if (outer.aborted) ac.abort(outer.reason);
+      else outer.addEventListener('abort', () => ac.abort(outer.reason), { once: true });
+    }
+    const toId = setTimeout(() => {
+      const e = new Error(`Timeout nach ${timeout} ms: ${url}`);
+      e.name = 'TimeoutError';
+      ac.abort(e);
+    }, timeout);
+    return fetch(url, { ...init, signal: ac.signal })
+      .then(consume)
+      .finally(() => clearTimeout(toId));
+  }
+
+  function fetchWithTimeout(url, opts = {}) {
+    return _fetchTimed(url, opts, r => r);
+  }
+
+  function fetchJson(url, opts = {}) {
+    return _fetchTimed(url, opts, async r => {
+      if (!r.ok) {
+        let body = '';
+        try { body = await r.text(); } catch {}
+        let msg = '';
+        try { const j = JSON.parse(body); if (typeof j?.detail === 'string') msg = j.detail; } catch {}
+        const err = new Error(msg || body.slice(0, 200) || `HTTP ${r.status}`);
+        err.status = r.status;
+        err.body = body;
+        throw err;
+      }
+      return r.json();
+    });
+  }
+  window.fetchJson = fetchJson;
+  window.fetchWithTimeout = fetchWithTimeout;
+
   // ── Wind direction ───────────────────────────────────────
   function windDir(deg) {
     const dirs = ['N','NO','O','SO','S','SW','W','NW'];
@@ -552,7 +607,7 @@
     try {
       // Nur neu laden, wenn die neue Seite auch ausgeliefert wird —
       // sonst stünde das Display nach dem Neuladen leer da.
-      const r = await fetch(location.href, { cache: 'no-store' });
+      const r = await fetchWithTimeout(location.href, { cache: 'no-store' });
       if (!r.ok) throw new Error(String(r.status));
     } catch {
       setTimeout(_reloadWhenQuiet, 30000);
@@ -626,7 +681,7 @@
 
   async function refreshStatus(pre) {
     try {
-      const d = pre || await fetch('/status').then(r => r.json());
+      const d = pre || await fetchJson('/status');
       const batt = d.battery_level != null ? d.battery_level : null;
       document.getElementById('sb-battery').textContent = batt != null ? batt + '%' : 'N/A';
       const bar = document.getElementById('sb-battery-bar');
@@ -742,9 +797,7 @@
     // showWeatherLeft() mit auslöst) das Wetter faktisch alle 60s statt alle 15min neu holte.
     if (cached) return cached;
     try {
-      const resp = await fetch('/weather?_=' + Date.now(), { cache: 'no-store' });
-      if (!resp.ok) return cached || _lastWeatherData || _WEATHER_ERROR;
-      const d = await resp.json();
+      const d = await fetchJson('/weather?_=' + Date.now(), { cache: 'no-store' });
       if (d?.enabled === false) {
         localStorage.removeItem('weather');
         _lastWeatherData = null;
@@ -764,9 +817,7 @@
     const cached = cacheGet('fuel');
     if (cached) return cached;
     try {
-      const resp = await fetch('/fuel');
-      if (!resp.ok) return _widgetLoadError();
-      const d = await resp.json();
+      const d = await fetchJson('/fuel');
       if (d?.cards?.length || d?.cheapest_diesel || d?.grouped) {
         cacheSet('fuel', d, TTL_1M);
         return d;
@@ -835,7 +886,7 @@
   }
 
   async function loadEV() {
-    try { const r = await fetch('/vehicles', { cache: 'no-store' }); return r.ok ? r.json() : _widgetLoadError(); }
+    try { return await fetchJson('/vehicles', { cache: 'no-store' }); }
     catch { return _widgetLoadError(); }
   }
 
@@ -927,7 +978,7 @@
     if (!entityId) return;
     if (btn) { btn.disabled = true; btn.textContent = '...'; }
     try {
-      await fetch(`/ha/button/${entityId}/press`, { method: 'POST' });
+      await fetchWithTimeout(`/ha/button/${entityId}/press`, { method: 'POST' });
       if (btn) { btn.textContent = `${String.fromCharCode(10003)} Gestoppt`; setTimeout(() => { btn.disabled = false; btn.textContent = `${String.fromCharCode(9209)} Laden stoppen`; }, 3000); }
     } catch {
       if (btn) { btn.disabled = false; btn.textContent = `${String.fromCharCode(9209)} Laden stoppen`; }
@@ -942,7 +993,7 @@
       btn.textContent = 'Sende...';
     }
     try {
-      const response = await fetch(`/ha/button/${entityId}/press`, { method: 'POST' });
+      const response = await fetchWithTimeout(`/ha/button/${entityId}/press`, { method: 'POST' });
       if (!response.ok) throw new Error('button press failed');
       if (btn) btn.textContent = activeLabel;
     } catch {
@@ -1097,7 +1148,7 @@
   }
 
   async function loadWasteData() {
-    try { const r = await fetch('/ha/waste', { cache: 'no-store' }); return r.ok ? r.json() : _widgetLoadError(); }
+    try { return await fetchJson('/ha/waste', { cache: 'no-store' }); }
     catch { return _widgetLoadError(); }
   }
 
@@ -1339,7 +1390,7 @@
     const cached = cacheGet(key);
     if (cached) return cached;
     try {
-      const d = await fetch('/football/' + encodeURIComponent(team)).then(r => r.json());
+      const d = await fetchJson('/football/' + encodeURIComponent(team));
       cacheSet(key, d, TTL_2M);
       return d;
     } catch { return null; }
@@ -1350,7 +1401,7 @@
     const cached = cacheGet(key);
     if (cached) return cached;
     try {
-      const d = await fetch('/football/league/' + encodeURIComponent(leagueId || 'bl2')).then(r => r.json());
+      const d = await fetchJson('/football/league/' + encodeURIComponent(leagueId || 'bl2'));
       if (d?.table) { cacheSet(key, d, TTL_2M); return d; }
       return null;
     } catch { return null; }
@@ -1361,9 +1412,7 @@
     const cached = cacheGet('calendar_v2');
     if (cached?.days) return cached;  // nur nutzen wenn neues Format
     try {
-      const resp = await fetch('/calendar', { cache: 'no-store' });
-      if (!resp.ok) return _widgetLoadError();
-      const d = await resp.json();
+      const d = await fetchJson('/calendar', { cache: 'no-store' });
       if (d?.days !== undefined) {
         localStorage.removeItem('calendar');
         cacheSet('calendar_v2', d, TTL_5M);
@@ -1435,9 +1484,7 @@
   async function loadPvData() {
     if (!_enabledModules.pv) return null;
     try {
-      const r = await fetch('/ha/pv/state', { cache: 'no-store' });
-      if (!r.ok) return _widgetLoadError();
-      return await r.json();  // { state, widget_fields }
+      return await fetchJson('/ha/pv/state', { cache: 'no-store' });  // { state, widget_fields }
     } catch { return _widgetLoadError(); }
   }
 
@@ -1448,9 +1495,7 @@
   async function loadPrinterData() {
     if (!_enabledModules.printer) return null;
     try {
-      const r = await fetch('/ha/printer/state', { cache: 'no-store' });
-      if (!r.ok) return _widgetLoadError();
-      _printerData = await r.json();
+      _printerData = await fetchJson('/ha/printer/state', { cache: 'no-store' });
       return _printerData;
     } catch { return _widgetLoadError(); }
   }
@@ -1584,7 +1629,7 @@
   async function printerControl(action) {
     if (action === 'cancel' && !confirm('Druck wirklich abbrechen?')) return;
     try {
-      await fetch(`/ha/printer/control/${action}`, { method: 'POST' });
+      await fetchWithTimeout(`/ha/printer/control/${action}`, { method: 'POST' });
       setTimeout(async () => {
         const p = await loadPrinterData();
         const box = document.getElementById('printer-overlay-box');
@@ -1705,7 +1750,7 @@
   }
 
   async function _dismissTimer(id) {
-    await fetch('/timer/' + id + '/dismiss', {method:'POST'}).catch(()=>{});
+    await fetchWithTimeout('/timer/' + id + '/dismiss', {method:'POST'}).catch(()=>{});
     _timerBeepDoneIds.delete(id);
     _timerFinishedAtMap.delete(id);
     if (_timerFinishedAtMap.size === 0) _stopTimerBeepLoop();
@@ -1713,13 +1758,13 @@
   }
 
   async function _cancelTimer(id) {
-    await fetch('/timer/' + id + '/cancel', {method:'POST'}).catch(()=>{});
+    await fetchWithTimeout('/timer/' + id + '/cancel', {method:'POST'}).catch(()=>{});
     _pollTimer();
   }
 
   async function _pollTimer() {
     try {
-      const d = await fetch('/timer/status', { cache: 'no-store' }).then(r => r.json());
+      const d = await fetchJson('/timer/status', { cache: 'no-store' });
       if (!d.active || !d.timers?.length) {
         _stopTimerBeepLoop();
         _hideTimerOverlay();
@@ -1839,7 +1884,7 @@
   // Timer-Polling beim Laden prüfen (falls Timer schon läuft)
   setTimeout(async () => {
     try {
-      const d = await fetch('/timer/status', { cache: 'no-store' }).then(r => r.json());
+      const d = await fetchJson('/timer/status', { cache: 'no-store' });
       if (d.active && d.timers?.length) {
         for (const t of d.timers) {
           if (t.finished) {
@@ -1888,7 +1933,7 @@
     try {
       const personId = _greetingPersonId;
       const url = personId ? `/profiles/${personId}/notes` : '/notes';
-      const data = await fetch(url, { cache: 'no-store' }).then(r => r.json());
+      const data = await fetchJson(url, { cache: 'no-store' });
       const notes = data.notes || data.items || [];
       const list = document.getElementById('notes-list');
       if (!list) return;
@@ -1927,8 +1972,7 @@
 
   async function _fetchMonthData(year, month) {
     try {
-      const r = await fetch(`/calendar/month?year=${year}&month=${month}`, { cache: 'no-store' });
-      return r.ok ? await r.json() : _widgetLoadError();
+      return await fetchJson(`/calendar/month?year=${year}&month=${month}`, { cache: 'no-store' });
     } catch { return _widgetLoadError(); }
   }
 
@@ -2169,9 +2213,7 @@
     if (!content) return;
     content.innerHTML = '<div style="color:var(--muted);font-size:0.85rem;text-align:center;padding:40px 0;">Lade…</div>';
     try {
-      const r = await fetch(`/ha/energy/history?view=${view}`, { cache: 'no-store' });
-      if (!r.ok) throw new Error(await r.text());
-      const d = await r.json();
+      const d = await fetchJson(`/ha/energy/history?view=${view}`, { cache: 'no-store', timeout: 20000 });
       const sensors = d.sensors || [];
       if (!sensors.length) {
         content.innerHTML = `<div style="padding:40px 0;">${_widgetPlaceholder(false, 'Keine Sensoren konfiguriert.')}</div>`;
@@ -2276,8 +2318,7 @@
 
   async function loadNews() {
     try {
-      const r = await fetch('/news');
-      return r.ok ? await r.json() : _widgetLoadError();
+      return await fetchJson('/news', { timeout: 15000 });
     } catch { return _widgetLoadError(); }
   }
 
@@ -2503,8 +2544,7 @@
     const _iframeBtn = () =>
       `<button class="nio-iframe-btn" onclick="_openNewsInIframe('${escapeAttr(url.replace(/'/g,'%27'))}')">🌐 Im Browser öffnen</button>`;
 
-    fetch('/news/article?' + new URLSearchParams({ url }))
-      .then(r => r.ok ? r.json() : Promise.reject(r.status))
+    fetchJson('/news/article?' + new URLSearchParams({ url }), { timeout: 20000 })
       .then(d => {
         // Overlay inzwischen geschlossen/ersetzt → verspätete Antwort verwerfen
         if (!ov.isConnected) return;
@@ -2846,8 +2886,8 @@
       const submode = data?.submode || 'current';
       const loc = data?.location || null;
       const locParam = loc ? `&location=${encodeURIComponent(loc)}` : '';
-      const resp = await fetch(`/weather?_=${Date.now()}${locParam}`, { cache: 'no-store' });
-      const w = resp.ok ? await resp.json() : _lastWeatherData;
+      const w = await fetchJson(`/weather?_=${Date.now()}${locParam}`, { cache: 'no-store' })
+        .catch(e => { if (e.status) return _lastWeatherData; throw e; });
       // Wappen anzeigen wenn verfügbar (aus State oder Weather-Response)
       const coatUrl = data?.coat_of_arms_url || w?.coat_of_arms_url || null;
       _showCoatOfArms(coatUrl);
@@ -2874,7 +2914,7 @@
 
   async function pollDisplayState(pre) {
     try {
-      const state = pre || await fetch('/display/state', { cache: 'no-store' }).then(r => r.json());
+      const state = pre || await fetchJson('/display/state', { cache: 'no-store' });
       _setOffline(false);
       applyAppHash(state.app_hash);
       applyModuleVisibility(state.modules, state.calendar_config);
@@ -2940,7 +2980,7 @@
 
   async function pollReplyText(pre) {
     try {
-      const d = pre || await fetch('/reply/latest').then(r => r.json());
+      const d = pre || await fetchJson('/reply/latest');
       const text = d?.text || null;
       const done = d?.done !== false;
       if (text) _replyFastUntil = Date.now() + 30000;  // Antwort aktiv → schnell weiter
@@ -3039,7 +3079,7 @@
     // Watchdog: nach 30s force-done wenn Audio steckt
     _doneGuard = setTimeout(() => {
       if (_ttsPlaying) {
-        fetch('/tts/watchdog', { method: 'POST' }).catch(() => {});
+        fetchWithTimeout('/tts/watchdog', { method: 'POST' }).catch(() => {});
         done();
       }
     }, 30_000);
@@ -3419,9 +3459,7 @@
       try {
         const fd = new FormData();
         fd.append('file', blob, 'audio' + (mimeType === 'audio/webm' ? '.webm' : '.ogg'));
-        const res = await fetch('/stt/transcribe', { method: 'POST', body: fd });
-        if (!res.ok) throw new Error(await res.text());
-        const { text } = await res.json();
+        const { text } = await fetchJson('/stt/transcribe', { method: 'POST', body: fd, timeout: 60000 });
         if (text?.trim()) {
           sendToDisplay(text.trim());
         } else {
@@ -3656,7 +3694,7 @@
     dd.style.display = 'block';
     dd.innerHTML = '<div style="padding:8px 14px;font-size:0.72rem;color:#7f8dcb;">Lade…</div>';
     try {
-      const d = await fetch('/profiles').then(r => r.json());
+      const d = await fetchJson('/profiles');
       const persons = d.items || [];
       const items = [{ name: null, label: '— Niemand —' }, ...persons.map(p => ({ name: p.name, label: p.name }))];
       dd.innerHTML = items.map(p => `
@@ -3683,7 +3721,7 @@
     _personDropdownOpen = false;
     const prev = _activePersonName;
     try {
-      await fetch('/active-person', {
+      await fetchWithTimeout('/active-person', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: name || null }),
@@ -3704,11 +3742,11 @@
   async function _triggerGreeting(name) {
     try {
       // Person-ID herausfinden und global speichern
-      const d = await fetch('/profiles').then(r => r.json());
+      const d = await fetchJson('/profiles');
       const person = (d.items || []).find(p => p.name === name);
       if (!person) return;
       _greetingPersonId = person.id;
-      const g = await fetch(`/profiles/${person.id}/greeting`).then(r => r.json());
+      const g = await fetchJson(`/profiles/${person.id}/greeting`, { timeout: 30000 });
       if (g && g.text && !g.skip) {
         _speakText(g.text);
       }
@@ -3748,7 +3786,7 @@
           localStorage.setItem(_todayKey, '1');
           const _recapText = 'Wie war dein Tag heute?';
           try {
-            await fetch('/chat/log', {
+            await fetchWithTimeout('/chat/log', {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ role: 'assistant', message: _recapText, person_name: _activePersonName }),
             });
@@ -3775,10 +3813,10 @@
       }
     }
     try {
-      const d = await fetch('/profiles').then(r => r.json());
+      const d = await fetchJson('/profiles');
       const person = (d.items || []).find(p => p.name === _activePersonName);
       if (!person) return;
-      const g = await fetch(`/profiles/${person.id}/greeting`).then(r => r.json());
+      const g = await fetchJson(`/profiles/${person.id}/greeting`, { timeout: 30000 });
       if (g && g.text && !g.skip) {
         _speakText(g.text);
       }
@@ -4082,7 +4120,7 @@
         if (isActiveConv) {
           // Mark read silently
           m.read = true;
-          fetch(`/messages/${m.id}/read`, { method: 'PATCH' }).catch(() => {});
+          fetchWithTimeout(`/messages/${m.id}/read`, { method: 'PATCH' }).catch(() => {});
         } else {
           _showIncomingMsg(m);
         }
@@ -4272,15 +4310,13 @@
   async function _loadMsgContacts() {
     const scroll = document.getElementById('msg-contact-scroll');
     try {
-      const [inboxRes, contactsRes] = await Promise.all([
-        fetch('/messages/inbox?limit=100', { cache: 'no-store' }),
-        fetch('/messages/contacts', { cache: 'no-store' }).catch(() => null),
+      const [d, contactsD] = await Promise.all([
+        fetchJson('/messages/inbox?limit=100', { cache: 'no-store' }),
+        fetchJson('/messages/contacts', { cache: 'no-store' }).catch(() => null),
       ]);
-      if (!inboxRes.ok) throw new Error();
-      const d = await inboxRes.json();
       _msgAllMessages = d.messages || [];
       if (d.self_label) _msgSelfLabel = d.self_label;
-      _msgContacts = contactsRes?.ok ? ((await contactsRes.json()).contacts || []) : [];
+      _msgContacts = contactsD?.contacts || [];
       _renderMsgContactsFromCache();
     } catch {
       if (scroll) scroll.innerHTML = '<div style="padding:16px;color:#f87171;font-size:0.82rem;">Fehler beim Laden.</div>';
@@ -4294,7 +4330,7 @@
     inp.value = '';
     _toggleBroadcast();
     try {
-      const resp = await fetch('/messages', {
+      const resp = await fetchWithTimeout('/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content, recipient_type: 'broadcast' }),
@@ -4303,8 +4339,8 @@
         const sent = await resp.json();
         if (sent?.message_id) _msgShownIds.add(sent.message_id);
       }
-      const r = await fetch('/messages/inbox?limit=100', { cache: 'no-store' });
-      if (r.ok) { const d = await r.json(); _msgAllMessages = d.messages || []; }
+      const d = await fetchJson('/messages/inbox?limit=100', { cache: 'no-store' }).catch(e => { if (e.status) return null; throw e; });
+      if (d) _msgAllMessages = d.messages || [];
       _renderMsgContactsFromCache();
       if (_msgSelectedContact) _refreshConvMessages();
     } catch {}
@@ -4359,7 +4395,7 @@
       const unreadForContact = !m.read && (m.sender_id === contact.user_id || (contact.user_id === 'device' && m.recipient_type === 'device'));
       if (unreadForContact) {
         m.read = true;
-        fetch(`/messages/${m.id}/read`, { method: 'PATCH' }).catch(() => {});
+        fetchWithTimeout(`/messages/${m.id}/read`, { method: 'PATCH' }).catch(() => {});
       }
     }
     _updateMsgBadge();
@@ -4401,7 +4437,7 @@
       if (!_msgSelectedContact.own_household) {
         payload.recipient_household_id = _msgSelectedContact.household_id;
       }
-      const resp = await fetch('/messages', {
+      const resp = await fetchWithTimeout('/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -4410,8 +4446,8 @@
         const sent = await resp.json();
         if (sent?.message_id) _msgShownIds.add(sent.message_id);
       }
-      const r = await fetch('/messages/inbox?limit=100', { cache: 'no-store' });
-      if (r.ok) { const d = await r.json(); _msgAllMessages = d.messages || []; }
+      const d = await fetchJson('/messages/inbox?limit=100', { cache: 'no-store' }).catch(e => { if (e.status) return null; throw e; });
+      if (d) _msgAllMessages = d.messages || [];
       _renderMsgContactsFromCache();
       _refreshConvMessages();
     } catch {}
@@ -4429,9 +4465,7 @@
   // Fahrzeuge
   async function loadVehiclesData() {
     try {
-      const r = await fetch('/vehicles', { cache: 'no-store' });
-      if (!r.ok) return [];
-      const d = await r.json();
+      const d = await fetchJson('/vehicles', { cache: 'no-store' });
       _vehiclesData = d.vehicles || [];
       return _vehiclesData;
     } catch {
@@ -4455,9 +4489,7 @@
 
   async function loadVehicleHistory(vehicleId) {
     try {
-      const r = await fetch(`/vehicles/${encodeURIComponent(vehicleId)}/location-history?days=14`, { cache: 'no-store' });
-      if (!r.ok) return [];
-      const d = await r.json();
+      const d = await fetchJson(`/vehicles/${encodeURIComponent(vehicleId)}/location-history?days=14`, { cache: 'no-store', timeout: 15000 });
       return d.points || [];
     } catch {
       return [];
@@ -4682,9 +4714,7 @@
     _vehHistCache[vehicleId].open = !isOpen;
     if (isOpen || body.children.length > 0) return;
     try {
-      const r = await fetch(`/vehicles/${encodeURIComponent(vehicleId)}/location-history/addresses`);
-      if (!r.ok) throw new Error(r.status);
-      const d = await r.json();
+      const d = await fetchJson(`/vehicles/${encodeURIComponent(vehicleId)}/location-history/addresses`, { timeout: 20000 });
       const locs = d.locations || [];
       if (!locs.length) {
         body.innerHTML = '<div style="padding:8px;color:var(--muted);font-size:0.78rem;">Kein Verlauf verfügbar.</div>';
@@ -4722,8 +4752,8 @@
         const loc = locs[i];
         const addrEl = document.getElementById(`${_itemId(i)}-addr`);
         try {
-          const gr = await fetch(`/vehicles/geocode?lat=${loc.lat}&lon=${loc.lon}`);
-          const gd = gr.ok ? await gr.json() : null;
+          const gd = await fetchJson(`/vehicles/geocode?lat=${loc.lat}&lon=${loc.lon}`, { timeout: 15000 })
+            .catch(e => { if (e.status) return null; throw e; });
           const addr = gd?.address || `${loc.lat}, ${loc.lon}`;
           if (addrEl) {
             addrEl.textContent = '📍 ' + addr;
@@ -4846,9 +4876,7 @@
 
   async function loadVehicleChargingHistory(vehicleId, period) {
     try {
-      const r = await fetch(`/vehicles/${encodeURIComponent(vehicleId)}/charging-history?period=${period}`, { cache: 'no-store' });
-      if (!r.ok) return null;
-      return await r.json();
+      return await fetchJson(`/vehicles/${encodeURIComponent(vehicleId)}/charging-history?period=${period}`, { cache: 'no-store', timeout: 15000 });
     } catch { return null; }
   }
 
@@ -5452,7 +5480,7 @@
       if (!_enabledModules.tournament) return;
       if (_trnKaderOpen) return;
       try {
-        const d = await fetch('/tournament/state', { cache: 'no-store' }).then(r => r.json());
+        const d = await fetchJson('/tournament/state', { cache: 'no-store' });
         if (!d.enabled) { _hideTournamentOverlay(); return; }
         const overlay = document.getElementById('tournament-overlay');
         if (!overlay) return;
@@ -5465,7 +5493,7 @@
         } else if (live.length > 1) {
           overlay.innerHTML = _renderLiveAll(live);
         } else if (_trnView === 'standings' && isGroupPhase) {
-          const st = await fetch('/tournament/standings', { cache: 'no-store' }).then(r => r.json());
+          const st = await fetchJson('/tournament/standings', { cache: 'no-store' });
           overlay.innerHTML = _renderStandings(st, d);
         } else {
           _trnView = 'matches';
@@ -5542,9 +5570,7 @@
 
   async function loadCamerasData() {
     try {
-      const r = await fetch('/ha/cameras');
-      if (!r.ok) return null;
-      const d = await r.json();
+      const d = await fetchJson('/ha/cameras');
       _camerasData = d.cameras || [];
       return _camerasData;
     } catch { return null; }
@@ -5552,9 +5578,7 @@
 
   async function loadCameraEvents() {
     try {
-      const r = await fetch('/ha/cameras/events');
-      if (!r.ok) return [];
-      return (await r.json()).events || [];
+      return (await fetchJson('/ha/cameras/events')).events || [];
     } catch { return []; }
   }
 
@@ -5779,9 +5803,7 @@
     if (statusEl) { statusEl.textContent = '⏳ Verbinde…'; statusEl.style.color = 'var(--muted)'; }
 
     try {
-      const r = await fetch(`/ha/cameras/${entityId}/live/start`, { method: 'POST' });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const { m3u8_url, timeout_seconds } = await r.json();
+      const { m3u8_url, timeout_seconds } = await fetchJson(`/ha/cameras/${entityId}/live/start`, { method: 'POST', timeout: 20000 });
 
       mediaEl.innerHTML = `<div id="cam-live-wrap" style="flex:1;min-height:0;width:100%;height:100%;">${_camVideo(entityId)}</div>`;
       if (statusEl) { statusEl.textContent = '● Live'; statusEl.style.color = 'var(--success)'; }
@@ -5800,7 +5822,10 @@
     if (!entityId) return;
     const video = document.querySelector(`video[data-cam-id="${entityId}"]`);
     if (video && video._hls) { video._hls.destroy(); video._hls = null; }
-    await fetch(`/ha/cameras/${entityId}/live/stop`, { method: 'POST' }).catch(() => {});
+    // Klingel-Overlay zeigt dieselbe Kamera gerade live → Backend-Stream weiterlaufen lassen
+    if (entityId !== _doorbellLiveEntity) {
+      await fetchWithTimeout(`/ha/cameras/${entityId}/live/stop`, { method: 'POST' }).catch(() => {});
+    }
     _currentLiveEntity = null;
   }
 
@@ -5926,8 +5951,8 @@
     _cameraExpanded = false;
     if (_currentLiveEntity) {
       stopCameraLive(_currentLiveEntity);
-    } else {
-      fetch('/ha/cameras/stop-all', { method: 'POST' }).catch(() => {});
+    } else if (!_doorbellLiveEntity) {  // stop-all würde den Klingel-Stream mit beenden
+      fetchWithTimeout('/ha/cameras/stop-all', { method: 'POST' }).catch(() => {});
     }
     const overlay = document.getElementById('cal-overlay');
     if (overlay) { overlay.classList.remove('active', 'cam-expanded'); overlay.innerHTML = ''; }
@@ -5938,7 +5963,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && _navMode === 'cameras') {
       if (_currentLiveEntity) stopCameraLive(_currentLiveEntity);
-      else fetch('/ha/cameras/stop-all', { method: 'POST' }).catch(() => {});
+      else if (!_doorbellLiveEntity) fetchWithTimeout('/ha/cameras/stop-all', { method: 'POST' }).catch(() => {});
     }
   });
 
@@ -5986,9 +6011,7 @@
 
   async function loadRobots() {
     try {
-      const r = await fetch('/ha/robots');
-      if (!r.ok) return null;
-      const d = await r.json();
+      const d = await fetchJson('/ha/robots');
       _robotsData = d.robots || [];
       _robotsData.forEach(r => {
         if (r.battery != null) _lastKnownBattery[r.entity_id] = { pct: parseInt(r.battery), ts: new Date() };
@@ -5999,7 +6022,7 @@
 
   async function sendRobotCommand(entityId, command) {
     try {
-      await fetch(`/ha/robots/${entityId}/command`, {
+      await fetchWithTimeout(`/ha/robots/${entityId}/command`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ command }),
@@ -6179,8 +6202,7 @@
 
   async function _loadVacuumSensors(slug) {
     try {
-      const r = await fetch(`/ha/robots/${slug}/sensors`);
-      return r.ok ? await r.json() : null;
+      return await fetchJson(`/ha/robots/${slug}/sensors`);
     } catch { return null; }
   }
 
@@ -6301,8 +6323,8 @@
     _vacPreviewKey = key; _vacPreviewAt = Date.now();
     try {
       const q = new URLSearchParams({ segments: segs.join(','), mode: mode?.cleaning_mode_option || '', cycles: String(_vacuumCycles || 1) });
-      const r = await fetch(`/ha/robots/${encodeURIComponent(entityId)}/eta/preview?${q}`, { cache: 'no-store' });
-      const e = r.ok ? await r.json() : null;
+      const e = await fetchJson(`/ha/robots/${encodeURIComponent(entityId)}/eta/preview?${q}`, { cache: 'no-store' })
+        .catch(err => { if (err.status) return null; throw err; });
       if (key !== _vacPreviewKey) return;   // inzwischen andere Auswahl
       el.innerHTML = _vacPreviewText(e);
     } catch (_) { el.textContent = ''; }
@@ -6405,7 +6427,7 @@
     const ss = sensorSlug || slug;
     const _bad = new Set(['unavailable', 'unknown', '']);
     const _f = async (eid) => {
-      try { const r = await fetch(`/ha/entity/${eid}/state`); return r.ok ? r.json() : null; }
+      try { return await fetchJson(`/ha/entity/${eid}/state`); }
       catch { return null; }
     };
     const [timeD, areaD] = await Promise.all([
@@ -6590,9 +6612,9 @@
       const idleNow = ['idle', 'sleeping', 'standby', 'charging_completed', 'error', ''].includes(rawState);
       if (entityId.startsWith('vacuum.') && (isCleaning || !idleNow)) {
         try {
-          const er = await fetch(`/ha/robots/${encodeURIComponent(entityId)}/eta`, { cache: 'no-store' });
-          if (er.ok) {
-            const eta = await er.json();
+          const eta = await fetchJson(`/ha/robots/${encodeURIComponent(entityId)}/eta`, { cache: 'no-store' })
+            .catch(e => { if (e.status) return null; throw e; });
+          if (eta) {
             etaHtml = _vacEtaText(eta);
             // Balken passend zur Restlaufzeit (bisherige Zeit / erwartete Gesamtzeit)
             // statt des Dreame-Fortschritts: der zählt je Abschnitt (Saugen, dann
@@ -6721,7 +6743,7 @@
       const mode = vcfg.modes.find(m => m.key === modeKey) || vcfg.modes[0];
       const roomNames = segmentIds.map(id => vcfg.rooms.find(r => r.id === id)?.name || id).join(', ');
       try {
-        const r = await fetch('/ha/dreame/clean_segments', {
+        const r = await fetchWithTimeout('/ha/dreame/clean_segments', { timeout: 20000,
           method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
             entity_id: entityId,
@@ -6740,7 +6762,7 @@
       }
     } else {
       // Generisch: vacuum.start
-      await fetch(`/ha/robots/${entityId}/command`, {
+      await fetchWithTimeout(`/ha/robots/${entityId}/command`, {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({command: 'start'}),
       }).catch(() => {});
@@ -6748,14 +6770,14 @@
   }
 
   async function stopVacuumCleaning(entityId) {
-    await fetch(`/ha/robots/${entityId}/command`, {
+    await fetchWithTimeout(`/ha/robots/${entityId}/command`, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({command: 'pause'})
     }).catch(() => {});
   }
 
   async function vacuumReturnBase(entityId) {
-    await fetch(`/ha/robots/${entityId}/command`, {
+    await fetchWithTimeout(`/ha/robots/${entityId}/command`, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({command: 'return_to_base'})
     }).catch(() => {});
@@ -6763,8 +6785,8 @@
 
   async function _loadAndRenderErrors(entityId) {
     try {
-      const r = await fetch(`/ha/robots/${entityId}/errors`);
-      const log = r.ok ? await r.json() : null;
+      const log = await fetchJson(`/ha/robots/${entityId}/errors`)
+        .catch(e => { if (e.status) return null; throw e; });
       const el = document.getElementById('robot-err-list');
       if (!el || !log) return;
       const errEntries = log.entries || [];
@@ -6946,32 +6968,74 @@
     document.getElementById('left-content').style.overflowY = '';
   }
 
-  // ── KLINGEL-ERKENNUNG (Doorbell → Kamera im Home-Screen) ──
+  // ── KLINGEL-ERKENNUNG (Doorbell → Kamera) ──────────────────
+  // Läuft in JEDER Ansicht/jedem Modus (nicht nur Home im Leerlauf). Auf dem
+  // Home-Screen ersetzt das Overlay wie bisher nur das Gesicht in der Mitte;
+  // ist dort etwas anderes im Vordergrund (andere Ansicht, News-Reader, Timer,
+  // Kalender-Overlay, Gespräch …), wird es als Vollbild-Ebene über alles gelegt.
+  // Die darunterliegende Ansicht wird dabei NICHT verändert — Schließen kehrt
+  // also automatisch zur vorherigen Ansicht zurück.
   let _doorbellTimer = null;
   let _lastDoorbellChanged = null;
   let _doorbellLiveEntity = null;
+  let _doorbellShowSeq = 0;          // verhindert, dass ein älterer (async) Aufruf einen neueren überschreibt
+  let _doorbellVisibleCheck = null;  // Intervall: Overlay sichtbar halten, solange es aktiv ist
 
   async function pollDoorbellState(pre) {
-    if (_navMode !== 'home' || currentMode !== 'idle') return;
     try {
-      const d = pre || await fetch('/ha/doorbell').then(r => r.json());
+      const d = pre || await fetchJson('/ha/doorbell');
+      const key = (d.doorbells || []).map(s => s.last_changed).join('|');
       if (_lastDoorbellChanged === null) {
-        _lastDoorbellChanged = (d.doorbells || []).map(s => s.last_changed).join('|');
+        _lastDoorbellChanged = key;
         return;
       }
-      const currentKey = (d.doorbells || []).map(s => s.last_changed).join('|');
-      if (currentKey === _lastDoorbellChanged) return;
-      _lastDoorbellChanged = currentKey;
+      if (key === _lastDoorbellChanged) return;
+      _lastDoorbellChanged = key;
       const active = (d.doorbells || []).find(s => s.state === 'on');
       if (active) _showDoorbellCamera(active.entity_id);
     } catch {}
   }
 
+  // Liegt das Overlay im Center-Panel tatsächlich oben? (prüft per Hit-Test,
+  // statt alle anderen Overlays einzeln zu kennen)
+  function _doorbellOverlayOnTop(overlay) {
+    const rect = overlay.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return false;
+    const pts = [[0.5, 0.5], [0.2, 0.3], [0.8, 0.7]];
+    return pts.every(([fx, fy]) => {
+      const el = document.elementFromPoint(rect.left + rect.width * fx, rect.top + rect.height * fy);
+      return !!el && overlay.contains(el);
+    });
+  }
+
+  function _doorbellSetGlobal(overlay, global) {
+    if (global) {
+      if (overlay.parentElement !== document.body) document.body.appendChild(overlay);
+      overlay.classList.add('doorbell-global');
+    } else {
+      overlay.classList.remove('doorbell-global');
+      const center = document.getElementById('center-panel');
+      if (center && overlay.parentElement !== center) center.insertBefore(overlay, center.firstChild);
+    }
+  }
+
+  // Overlay so platzieren, dass es sichtbar ist: im Leerlauf auf Home im
+  // Gesichts-Bereich, sonst (oder wenn verdeckt) als Vollbild-Ebene.
+  function _doorbellEnsureVisible() {
+    const overlay = document.getElementById('doorbell-overlay');
+    if (!overlay || !overlay.classList.contains('active')) return;
+    if (overlay.classList.contains('doorbell-global')) return;  // einmal Vollbild → bleibt Vollbild bis Schließen
+    const homeIdle = _navMode === 'home' && currentMode === 'idle';
+    if (!homeIdle || !_doorbellOverlayOnTop(overlay)) _doorbellSetGlobal(overlay, true);
+  }
+
   async function _showDoorbellCamera(doorbellEntityId) {
+    const seq = ++_doorbellShowSeq;
     const base = doorbellEntityId.replace('binary_sensor.', '').replace(/_ding$/, '');
 
     // Kamera suchen: zuerst in geladenen Daten, dann direkt aus HA
     let cameras = (_camerasData && _camerasData.length) ? _camerasData : (await loadCamerasData()) || [];
+    if (seq !== _doorbellShowSeq) return;  // inzwischen neueres Klingeln → das gewinnt
 
     // 1. Per konfiguriertem doorbell_sensor (systemunabhängig, kein Name-Matching)
     let cam = cameras.find(c => c.doorbell_sensor === doorbellEntityId);
@@ -6985,12 +7049,31 @@
     if (!overlay) return;
 
     const entityId = cam.entity_id;
+    const alreadyActive = overlay.classList.contains('active');
+    // Erneutes Klingeln bei bereits laufendem Overlay derselben Kamera:
+    // nur die Anzeigedauer verlängern, keinen zweiten Stream starten.
+    const sameStream = alreadyActive && _doorbellLiveEntity === entityId;
+    if (alreadyActive && _doorbellLiveEntity && _doorbellLiveEntity !== entityId) {
+      // Andere Klingel → alten Stream sauber beenden
+      _doorbellStopStream(_doorbellLiveEntity);
+    }
     _doorbellLiveEntity = entityId;
 
-    // Snapshot sofort zeigen
-    const img = document.getElementById('doorbell-cam-img');
-    if (img) img.src = _snapUrl(entityId);
+    if (!sameStream) {
+      // Snapshot sofort zeigen (altes Video/HLS vorher freigeben)
+      const media = document.getElementById('doorbell-cam-media');
+      const oldVideo = document.getElementById('doorbell-cam-video');
+      if (oldVideo?._hls) { oldVideo._hls.destroy(); oldVideo._hls = null; }
+      if (media && !document.getElementById('doorbell-cam-img')) {
+        media.innerHTML = '<img id="doorbell-cam-img" src="" alt="Kamera">';
+      }
+      const img = document.getElementById('doorbell-cam-img');
+      if (img) img.src = _snapUrl(entityId);
+    }
     overlay.classList.add('active');
+    _doorbellEnsureVisible();
+    clearInterval(_doorbellVisibleCheck);
+    _doorbellVisibleCheck = setInterval(_doorbellEnsureVisible, 1000);
 
     // Auto-Schließen nach konfigurierter Dauer (default 30s)
     const doorbellDurationMs = ((cam.doorbell_duration ?? 30) * 1000);
@@ -6998,23 +7081,29 @@
     _doorbellTimer = setTimeout(() => _closeDoorbellOverlay(), doorbellDurationMs);
 
     // Live-Stream starten
-    if (cam.has_live_stream !== false) {
-      _startDoorbellLive(entityId);
+    if (!sameStream && cam.has_live_stream !== false) {
+      _startDoorbellLive(entityId, seq);
     }
   }
 
-  async function _startDoorbellLive(entityId) {
-    try {
-      const r = await fetch(`/ha/cameras/${entityId}/live/start`, { method: 'POST' });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const { m3u8_url } = await r.json();
+  // Stream im Backend stoppen — außer die Kamera-Ansicht zeigt dieselbe Kamera gerade live
+  function _doorbellStopStream(entityId) {
+    if (!entityId) return;
+    if (_navMode === 'cameras' && _currentLiveEntity === entityId) return;
+    fetchWithTimeout(`/ha/cameras/${entityId}/live/stop`, { method: 'POST' }).catch(() => {});
+  }
 
-      // Overlay noch aktiv?
+  async function _startDoorbellLive(entityId, seq) {
+    try {
+      const { m3u8_url } = await fetchJson(`/ha/cameras/${entityId}/live/start`, { method: 'POST', timeout: 20000 });
+
+      // Overlay noch aktiv und noch dieselbe Klingel?
       const overlay = document.getElementById('doorbell-overlay');
-      if (!overlay || !overlay.classList.contains('active')) {
-        fetch(`/ha/cameras/${entityId}/live/stop`, { method: 'POST' }).catch(() => {});
+      if (!overlay || !overlay.classList.contains('active') || _doorbellLiveEntity !== entityId) {
+        if (_doorbellLiveEntity !== entityId) _doorbellStopStream(entityId);
         return;
       }
+      if (seq !== undefined && seq !== _doorbellShowSeq) return;  // neuerer Aufruf übernimmt
 
       // img durch video ersetzen
       const media = document.getElementById('doorbell-cam-media');
@@ -7038,8 +7127,17 @@
   function _closeDoorbellOverlay() {
     clearTimeout(_doorbellTimer);
     _doorbellTimer = null;
+    clearInterval(_doorbellVisibleCheck);
+    _doorbellVisibleCheck = null;
+    _doorbellShowSeq++;  // laufende _showDoorbellCamera/_startDoorbellLive-Aufrufe verwerfen
     const overlay = document.getElementById('doorbell-overlay');
-    if (overlay) overlay.classList.remove('active');
+    if (overlay) {
+      overlay.classList.remove('active');
+      _doorbellSetGlobal(overlay, false);  // zurück an den angestammten Platz im Center-Panel
+    }
+    if (document.fullscreenElement && overlay?.contains(document.fullscreenElement)) {
+      (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
+    }
 
     // Media-Container leeren, img wiederherstellen
     const media = document.getElementById('doorbell-cam-media');
@@ -7050,7 +7148,7 @@
     }
 
     if (_doorbellLiveEntity) {
-      fetch(`/ha/cameras/${_doorbellLiveEntity}/live/stop`, { method: 'POST' }).catch(() => {});
+      _doorbellStopStream(_doorbellLiveEntity);
       _doorbellLiveEntity = null;
     }
   }
@@ -7067,9 +7165,7 @@
 
   async function loadLightsData() {
     try {
-      const r = await fetch('/ha/lights');
-      if (!r.ok) return null;
-      const d = await r.json();
+      const d = await fetchJson('/ha/lights');
       _lightsData = d.lights || [];
       return _lightsData;
     } catch { return null; }
@@ -7083,7 +7179,7 @@
     if (colorData?.color_temp_kelvin) body.color_temp_kelvin = colorData.color_temp_kelvin;
     else if (colorData?.color_temp) body.color_temp = colorData.color_temp;
     try {
-      await fetch('/ha/lights/control', {
+      await fetchWithTimeout('/ha/lights/control', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -7176,7 +7272,7 @@
     const memberIds = new Set(_lightsData.flatMap(l => l.members || []));
     const groups = _lightsData.filter(l => (l.is_group || !memberIds.has(l.entity_id)) && l.state === 'on');
     await Promise.all(groups.map(g =>
-      fetch('/ha/lights/control', {
+      fetchWithTimeout('/ha/lights/control', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ entity_id: g.entity_id, service: 'turn_off' }),
@@ -7562,8 +7658,7 @@
     overlay.innerHTML = '<div style="color:var(--muted);font-size:0.8rem;padding:20px;text-align:center;">Lade…</div>';
     let scenes = [];
     try {
-      const r = await fetch('/ha/lights/scenes', { cache: 'no-store' });
-      if (r.ok) scenes = (await r.json()).scenes || [];
+      scenes = (await fetchJson('/ha/lights/scenes', { cache: 'no-store' })).scenes || [];
     } catch {}
 
     const sceneList = scenes.length ? scenes.map(s => `
@@ -7622,7 +7717,7 @@
       rgb_color: l.rgb_color || null,
     }));
     try {
-      await fetch('/ha/lights/scenes', {
+      await fetchWithTimeout('/ha/lights/scenes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, light_states: states }),
@@ -7634,7 +7729,7 @@
 
   async function applyLightScene(sceneId) {
     try {
-      await fetch(`/ha/lights/scenes/${sceneId}/apply`, { method: 'POST' });
+      await fetchWithTimeout(`/ha/lights/scenes/${sceneId}/apply`, { method: 'POST' });
       setTimeout(() => refreshLightsView(), 800);
     } catch {}
   }
@@ -7642,7 +7737,7 @@
   async function deleteLightScene(sceneId, btn) {
     btn.disabled = true;
     try {
-      await fetch(`/ha/lights/scenes/${sceneId}`, { method: 'DELETE' });
+      await fetchWithTimeout(`/ha/lights/scenes/${sceneId}`, { method: 'DELETE' });
     } catch {}
     await renderScenesOverlay();
   }
@@ -7677,9 +7772,7 @@
 
   async function _pollNotifications() {
     try {
-      const r = await fetch('/notifications/count', { cache: 'no-store' });
-      if (!r.ok) return;
-      const { unread } = await r.json();
+      const { unread } = await fetchJson('/notifications/count', { cache: 'no-store' });
       const btn   = document.getElementById('sb-notif-btn');
       const badge = document.getElementById('sb-notif-badge');
       if (!btn || !badge) return;
@@ -7693,8 +7786,8 @@
       }
       // Neue Benachrichtigung → TTS
       if (unread > _notifLastCount && _notifLastCount >= 0) {
-        const diff = await fetch('/notifications?unread_only=true', { cache: 'no-store' })
-          .then(r => r.json()).catch(() => ({ notifications: [] }));
+        const diff = await fetchJson('/notifications?unread_only=true', { cache: 'no-store' })
+          .catch(() => ({ notifications: [] }));
         const newest = (diff.notifications || [])[0];
         if (newest) {
           if (!newest.silent) _playNotificationTts(newest.message);
@@ -7749,7 +7842,7 @@
 
     let notifs = [];
     try {
-      notifs = (await fetch('/notifications', { cache: 'no-store' }).then(r => r.json())).notifications || [];
+      notifs = (await fetchJson('/notifications', { cache: 'no-store' })).notifications || [];
     } catch {}
 
     const items = notifs.length ? notifs.map(n => {
@@ -7788,19 +7881,19 @@
 
   async function _dismissNotif(id, btn) {
     btn.disabled = true;
-    await fetch(`/notifications/${id}`, { method: 'DELETE' }).catch(() => {});
+    await fetchWithTimeout(`/notifications/${id}`, { method: 'DELETE' }).catch(() => {});
     await _renderNotifOverlay();
     _pollNotifications();
   }
 
   async function _deleteAllNotifs() {
-    await fetch('/notifications', { method: 'DELETE' }).catch(() => {});
+    await fetchWithTimeout('/notifications', { method: 'DELETE' }).catch(() => {});
     await _renderNotifOverlay();
     _pollNotifications();
   }
 
   async function _dismissAll() {
-    await fetch('/notifications/read-all', { method: 'POST' }).catch(() => {});
+    await fetchWithTimeout('/notifications/read-all', { method: 'POST' }).catch(() => {});
     await _renderNotifOverlay();
     _pollNotifications();
   }
@@ -7813,7 +7906,7 @@
 
   async function _pollReminders(pre) {
     try {
-      const { reminders } = pre || await fetch('/reminders/pending', { cache: 'no-store' }).then(r => r.json());
+      const { reminders } = pre || await fetchJson('/reminders/pending', { cache: 'no-store' });
       // Overlays entfernen, die nicht mehr pending sind (z.B. auf anderem Gerät quittiert)
       if (Array.isArray(reminders)) {
         const pending = new Set(reminders.map(r => String(r.id)));
@@ -7875,7 +7968,7 @@
   }
 
   async function _dismissReminder(id) {
-    await fetch(`/reminders/${id}/dismiss`, { method: 'POST' }).catch(() => {});
+    await fetchWithTimeout(`/reminders/${id}/dismiss`, { method: 'POST' }).catch(() => {});
     document.getElementById(`reminder-overlay-${id}`)?.remove();
     _layoutReminderOverlays();
   }
@@ -7900,7 +7993,7 @@
   // Beim Start und bei Config-Versionswechsel: Wake-Word/Kamera passend starten bzw. stoppen
   async function _loadAttentionConfig() {
     try {
-      const r = await fetch('/local-admin/integrations/config').then(r => r.json());
+      const r = await fetchJson('/display/attention-config');
       const att = (r.config || r).attention || {};
       _attentionConfig = { ..._attentionConfig, ...att };
     } catch {}
@@ -8043,7 +8136,7 @@
   }
 
   async function _loadFaceMatcher() {
-    const d = await fetch('/profiles/face-descriptors/all').then(r => r.json()).catch(() => ({ persons: [] }));
+    const d = await fetchJson('/profiles/face-descriptors/all', { timeout: 20000 }).catch(() => ({ persons: [] }));
     if (!d.persons?.length) { _faceMatcher = null; return; }
     const labeled = d.persons.map(p =>
       new faceapi.LabeledFaceDescriptors(p.name, p.descriptors.map(arr => new Float32Array(arr)))
@@ -8092,13 +8185,13 @@
       });
       await _faceVideo?.play().catch(() => {});
 
-      fetch('/face-recognition/status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ok: true}) }).catch(() => {});
+      fetchWithTimeout('/face-recognition/status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ok: true}) }).catch(() => {});
       // Während des Starts deaktiviert → gleich wieder freigeben
       if (!_attentionConfig.face_recognition_enabled) { _stopFaceRecognition(); return; }
       _faceLoopTimer = setInterval(_faceDetectionTick, 1500);
     } catch (e) {
       _stopFaceRecognition();  // verwaistes video-Element/Stream nicht liegen lassen
-      fetch('/face-recognition/status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ok: false, error: e?.message || String(e)}) }).catch(() => {});
+      fetchWithTimeout('/face-recognition/status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ok: false, error: e?.message || String(e)}) }).catch(() => {});
       // Retry nach 60s
       setTimeout(() => { if (_attentionConfig.face_recognition_enabled) _startFaceRecognition(); }, 60_000);
     } finally {
@@ -8119,7 +8212,7 @@
       if (match.label !== _lastFacePerson) {
         _lastFacePerson = match.label;
         // Aktive Person setzen
-        fetch('/active-person', {
+        fetchWithTimeout('/active-person', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: match.label }),
@@ -8190,7 +8283,7 @@
     }
   }
 
-  fetch('/features').then(r => r.ok ? r.json() : null).then(d => {
+  fetchJson('/features').catch(() => null).then(d => {
     if (!d) return;
     _features = d.features || {};
     _edition = d.edition || 'plus';
@@ -8244,7 +8337,7 @@
     // Nur im Ruhe-/Home-Zustand sofort neu rendern (sonst andere Ansicht nicht stören)
     if (currentMode === 'idle' && _isHome()) { showWeatherLeft(); showCalendarRight(); }
   }
-  fetch('/display/layout').then(r => r.ok ? r.json() : null).then(_applyLayout).catch(() => {});
+  fetchJson('/display/layout').then(_applyLayout).catch(() => {});
 
   // ── MODUL-OBERFLÄCHEN (app/modules/<id>/web/display.js) ──
   // Ein Modul registriert sein Widget mit ErikaDisplay.registerWidget(...);
@@ -8262,7 +8355,7 @@
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     },
   };
-  fetch('/modules/web', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => {
+  fetchJson('/modules/web', { cache: 'no-store' }).catch(() => null).then(d => {
     (d?.modules || []).filter(m => (m.files || []).includes('display.js')).forEach(m => {
       const el = document.createElement('script');
       el.src = `/modules/web/${encodeURIComponent(m.id)}/display.js`;
@@ -8296,7 +8389,7 @@
     _lastThemeJson = j;
     _applyTheme(t);
   }
-  fetch('/display/theme/effective').then(r => r.ok ? r.json() : null).then(_applyThemeIfChanged).catch(() => {});
+  fetchJson('/display/theme/effective').then(_applyThemeIfChanged).catch(() => {});
 
   // ── INIT ──────────────────────────────────────────────────
   applyMode('idle');
@@ -8315,7 +8408,8 @@
   // fälligen Teile einzeln wie früher (setzt u.a. den Offline-Zustand).
   const _BUNDLE_PARTS = {
     state:     { every: 2000,  apply: d => pollDisplayState(d) },
-    doorbell:  { every: 2000,  apply: d => pollDoorbellState(d), when: () => _navMode === 'home' && currentMode === 'idle' },
+    // Klingel in JEDER Ansicht/jedem Modus abfragen (Overlay legt sich bei Bedarf über alles)
+    doorbell:  { every: 2000,  apply: d => pollDoorbellState(d) },
     reminders: { every: 4000,  apply: d => _pollReminders(d) },
     status:    { every: 4000,  apply: d => refreshStatus(d) },
     // Untertitel nur im Leerlauf gebündelt (2 s); während eines Gesprächs
@@ -8324,9 +8418,9 @@
     pv:        { every: 4000,  apply: d => _applyPvSlot(d), when: () => _enabledModules.pv && currentMode === 'idle' && _isHome(),
                  single: async () => _applyPvSlot(await loadPvData()) },
     layout:    { every: 10000, apply: d => _applyLayout(d),
-                 single: () => fetch('/display/layout').then(r => r.ok ? r.json() : null).then(_applyLayout).catch(() => {}) },
+                 single: () => fetchJson('/display/layout').then(_applyLayout).catch(() => {}) },
     theme:     { every: 10000, apply: d => _applyThemeIfChanged(d),
-                 single: () => fetch('/display/theme/effective').then(r => r.ok ? r.json() : null).then(_applyThemeIfChanged).catch(() => {}) },
+                 single: () => fetchJson('/display/theme/effective').then(_applyThemeIfChanged).catch(() => {}) },
   };
   // Alle Teile starten im selben Raster (state/layout/theme wurden gerade einzeln geladen,
   // Klingel/Erinnerungen/Status folgen beim ersten fälligen Tick mit)
@@ -8348,21 +8442,8 @@
     try {
       let data = null;
       try {
-        // Timeout, damit ein hängender Request _bundleBusy nicht dauerhaft blockiert
-        let signal, toId;
-        if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
-          signal = AbortSignal.timeout(8000);
-        } else if (typeof AbortController !== 'undefined') {
-          const ac = new AbortController();
-          toId = setTimeout(() => ac.abort(), 8000);
-          signal = ac.signal;
-        }
-        try {
-          const r = await fetch('/display/bundle?parts=' + due.join(','), { cache: 'no-store', signal });
-          if (r.ok) data = await r.json();
-        } finally {
-          clearTimeout(toId);
-        }
+        // Timeout (8 s), damit ein hängender Request _bundleBusy nicht dauerhaft blockiert
+        data = await fetchJson('/display/bundle?parts=' + due.join(','), { cache: 'no-store', timeout: 8000 });
       } catch {}
       await Promise.all(due.map(k => {
         const v = data?.[k];

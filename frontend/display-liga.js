@@ -221,9 +221,7 @@
     const el = document.getElementById('liga-tm-card');
     if (el) el.innerHTML = '<div style="font-size:0.72rem;color:var(--muted);">Lade Vereinsinfos…</div>';
     try {
-      const r = await fetch(`/liga/tm/profile?team_name=${encodeURIComponent(teamName)}`, { cache: 'no-store' });
-      if (r.ok) _tmProfile = await r.json();
-      else _tmLoadFailed = true;
+      _tmProfile = await fetchJson(`/liga/tm/profile?team_name=${encodeURIComponent(teamName)}`, { cache: 'no-store', timeout: 30000 });
     } catch {
       _tmLoadFailed = true;
     }
@@ -402,9 +400,7 @@
       const params = new URLSearchParams({ team_name: teamName });
       if (teamId) params.set('team_id', String(teamId));
       try {
-        const resp = await fetch(`/liga/kader-full?${params}`, { cache: 'no-store' });
-        if (!resp.ok) continue;
-        const fresh = await resp.json();
+        const fresh = await fetchJson(`/liga/kader-full?${params}`, { cache: 'no-store', timeout: 30000 });
         if (!_kaderOpen || _kaderTeamName !== teamName) return;
 
         const freshSquad = fresh.squad || [];
@@ -444,9 +440,7 @@
     let fullData = null;
     _kaderLoadFailed = false;
     try {
-      const r = await fetch(`/liga/kader-full?${params}`, { cache: 'no-store' });
-      if (r.ok) fullData = await r.json();
-      else _kaderLoadFailed = true;
+      fullData = await fetchJson(`/liga/kader-full?${params}`, { cache: 'no-store', timeout: 30000 });
     } catch { _kaderLoadFailed = true; }
 
     if (!_kaderOpen) return;
@@ -680,9 +674,9 @@
       let tmId = p._tmId || (!p._source?.startsWith('fdo') && p.id ? String(p.id) : null);
       if (!tmId && p._source?.startsWith('fdo') && p.name) {
         try {
-          const sr = await fetch(`/liga/tm/player-search?name=${encodeURIComponent(p.name)}`, { cache: 'no-store' });
-          if (sr.ok) {
-            const sd = await sr.json();
+          const sd = await fetchJson(`/liga/tm/player-search?name=${encodeURIComponent(p.name)}`, { cache: 'no-store', timeout: 30000 })
+            .catch(e => { if (e.status) return null; throw e; });
+          if (sd) {
             if (sd.tm_id) {
               tmId = sd.tm_id; p._tmId = tmId;
               p.marketValue = sd.marketValue ?? p.marketValue;
@@ -698,8 +692,8 @@
       }
       if (tmId) {
         try {
-          const r = await fetch(`/liga/tm/player/${encodeURIComponent(tmId)}`, { cache: 'no-store' });
-          if (r.ok) { _mergePlayerProfile(p, await r.json()); _rerender(); }
+          _mergePlayerProfile(p, await fetchJson(`/liga/tm/player/${encodeURIComponent(tmId)}`, { cache: 'no-store', timeout: 30000 }));
+          _rerender();
         } catch {}
       } else {
         p._profileLoaded = true;
@@ -710,9 +704,9 @@
       if (!p._source?.startsWith('fdo') || p._fdoPersonLoaded || !p.id) return;
       p._fdoPersonLoaded = true;
       try {
-        const r = await fetch(`/liga/person/${encodeURIComponent(String(p.id))}`, { cache: 'no-store' });
-        if (r.ok) {
-          const person = await r.json();
+        const person = await fetchJson(`/liga/person/${encodeURIComponent(String(p.id))}`, { cache: 'no-store', timeout: 15000 })
+          .catch(e => { if (e.status) return null; throw e; });
+        if (person) {
           const ct = person.currentTeam;
           // fd.o liefert bei Nationalspielern manchmal die Nationalmannschaft als currentTeam.
           // Erkennungsmerkmal: kein LEAGUE-Wettbewerb in runningCompetitions.
@@ -860,8 +854,7 @@
     if (_cTransfers) _setSect('td-transfers-sect', _cTransfers.html);
 
     // ── 1. Letzte Spiele + Nächstes Spiel ─────────────────────────────────────
-    fetch(`/liga/team-detail?team_id=${teamId}`, { cache: 'no-store' })
-      .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
+    fetchJson(`/liga/team-detail?team_id=${teamId}`, { cache: 'no-store', timeout: 15000 })
       .then(focus => {
         if (!focus) { _setSect('td-focus-sect', ''); return; }
         const last5Html = (focus.last5 || []).map(r => {
@@ -891,8 +884,7 @@
       });
 
     // ── 2. TM-Vereinsprofil ────────────────────────────────────────────────────
-    fetch(`/liga/tm/profile?team_name=${encodeURIComponent(teamName)}`, { cache: 'no-store' })
-      .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
+    fetchJson(`/liga/tm/profile?team_name=${encodeURIComponent(teamName)}`, { cache: 'no-store', timeout: 30000 })
       .then(tmProfile => {
         if (!tmProfile) { _setSect('td-tm-sect', ''); return; }
         const mv   = _fmtMv(tmProfile.currentMarketValue);
@@ -917,8 +909,9 @@
     // ── 3. Zugänge ────────────────────────────────────────────────
     const _transfersCtrl = new AbortController();
     const _transfersTid  = setTimeout(() => _transfersCtrl.abort(), 45_000);
-    fetch(`/liga/tm/club-transfers?team_name=${encodeURIComponent(teamName)}`, { cache: 'no-store', signal: _transfersCtrl.signal })
-      .then(r => { clearTimeout(_transfersTid); return r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)); })
+    // eigener 45-s-Abbruch über _transfersCtrl → kein zusätzlicher Helfer-Timeout
+    fetchJson(`/liga/tm/club-transfers?team_name=${encodeURIComponent(teamName)}`, { cache: 'no-store', signal: _transfersCtrl.signal, timeout: 0 })
+      .then(d => { clearTimeout(_transfersTid); return d; })
       .then(tmTransfers => {
         const season = (tmTransfers || {}).season || '';
         const _fmtFee = (fee, feeText) => {
@@ -1399,13 +1392,8 @@
     if (_standingsLoading.has(code)) return;
     _standingsLoading.add(code);
     try {
-      const r = await fetch(`/liga/standings?code=${encodeURIComponent(code)}`, { cache: 'no-store' });
-      if (r.ok) {
-        _standingsCache[code] = await r.json();
-        _standingsAt[code] = Date.now();
-      } else if (!cached || cached._error) {
-        _standingsCache[code] = _widgetLoadError();
-      }
+      _standingsCache[code] = await fetchJson(`/liga/standings?code=${encodeURIComponent(code)}`, { cache: 'no-store', timeout: 15000 });
+      _standingsAt[code] = Date.now();
     } catch {
       // Beim Auffrischen alte Tabelle behalten, nur ohne Daten Fehler zeigen
       if (!cached || cached._error) _standingsCache[code] = _widgetLoadError();
@@ -1428,9 +1416,7 @@
 
   async function _poll() {
     try {
-      const r = await fetch('/liga/state', { cache: 'no-store' });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      _ligaData = await r.json();
+      _ligaData = await fetchJson('/liga/state', { cache: 'no-store' });
       _pollError = false;
       if (!_ligaData.enabled) { _clearOverlay(); return; }
 
@@ -1544,7 +1530,7 @@
 
   async function _clearLigaCache() {
     try {
-      const r = await fetch('/liga/cache', { method: 'DELETE' });
+      const r = await fetchWithTimeout('/liga/cache', { method: 'DELETE' });
       if (r.ok) {
         const overlay = document.getElementById('cal-overlay');
         if (overlay) overlay.innerHTML = '<div class="cal-placeholder" style="padding:24px 0;">✅ Cache geleert. Bitte Seite neu laden.</div>';

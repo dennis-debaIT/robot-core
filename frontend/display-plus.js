@@ -335,20 +335,17 @@
     }
     try {
       if (view === 'flow') {
-        const r = await fetch('/ha/pv/state', { cache: 'no-store' });
-        if (!r.ok) throw new Error(await r.text());
-        const d = await r.json();
+        const d = await fetchJson('/ha/pv/state', { cache: 'no-store' });
         if (isLiveRefresh && _updatePvFlowDiagram(d.state)) return;
         content.innerHTML = _renderPvFlowDiagram(d.state);
         return;
       }
-      const [pvResp, energyResp] = await Promise.all([
-        fetch(`/ha/pv/history?view=${view}`, { cache: 'no-store' }),
-        fetch(`/ha/energy/history?view=${view}`, { cache: 'no-store' }),
+      // Energie-Historie ist optional: HTTP-Fehler → null (wie bisher), Netzwerkfehler → catch unten
+      const [d, ed] = await Promise.all([
+        fetchJson(`/ha/pv/history?view=${view}`, { cache: 'no-store', timeout: 20000 }),
+        fetchJson(`/ha/energy/history?view=${view}`, { cache: 'no-store', timeout: 20000 })
+          .catch(e => { if (e.status) return null; throw e; }),
       ]);
-      if (!pvResp.ok) throw new Error(await pvResp.text());
-      const d = await pvResp.json();
-      const ed = energyResp.ok ? await energyResp.json() : null;
       const gd = _hasFeature('energy_costs') ? (ed?.sensors || []).find(s => s.role === 'grid') : null;
 
       const labels = d.labels || [];
