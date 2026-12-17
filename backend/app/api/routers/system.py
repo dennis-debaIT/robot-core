@@ -655,14 +655,29 @@ def save_llm_secondary(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.post("/llm/secondary/test", dependencies=[Depends(require_admin)])
-def test_llm_secondary() -> dict[str, Any]:
+def test_llm_secondary(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Ohne Inhalt: gespeicherte Einstellung testen. Mit Formularwerten: genau
+    diese testen, ohne zu speichern (Schlüssel leer → gespeicherter des Anbieters)."""
+    if payload and payload.get("api_provider"):
+        from app.brain.llm_client import ExternalLLMClient
+        with get_connection() as conn:
+            main = read_state(conn, "llm_config", {}) or {}
+        prov = str(payload.get("api_provider", "")).strip()
+        key = _clean_key(payload.get("api_key")) or _provider_keys(main).get(prov, "")
+        url = str(payload.get("api_url", "")).strip() or (_LLM_PROVIDERS.get(prov, {}).get("url") or "")
+        model = str(payload.get("model", "")).strip()
+        if not (url and key and model):
+            return {"ok": False, "error": "Anbieter, Modell oder Schlüssel fehlt"}
+        cfg = {"api_url": url, "api_key": key, "model": model,
+               "max_tokens": main.get("max_tokens"), "temperature": main.get("temperature")}
+        return _run_secondary_test(ExternalLLMClient(config={k: v for k, v in cfg.items() if v is not None}))
     return _run_secondary_test()
 
 
-def _run_secondary_test() -> dict[str, Any]:
+def _run_secondary_test(client: Any = None) -> dict[str, Any]:
     import time as _time
     from app.brain.llm_client import secondary_client
-    client = secondary_client()
+    client = client or secondary_client()
     if client is None:
         return {"ok": False, "error": "Anbieter, Modell oder Schlüssel fehlt"}
     t0 = _time.monotonic()

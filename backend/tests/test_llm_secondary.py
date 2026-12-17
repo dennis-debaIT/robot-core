@@ -103,3 +103,19 @@ def test_router_falls_back_to_secondary(monkeypatch):
     monkeypatch.setattr(llm_client.ExternalLLMClient, "generate", fake_generate)
     res = llm_client.LLMRouter().generate({"message": "hi", "messages": [{"role": "user", "content": "hi"}]})
     assert res["reply"] == "von gemini"
+
+
+def test_test_endpoint_uses_form_values_without_saving(monkeypatch):
+    _save(api_provider="groq", api_key="gsk_groqkey1234")
+    seen = {}
+
+    def fake_run(client=None):
+        seen["client"] = client
+        return {"ok": True}
+
+    monkeypatch.setattr(system, "_run_secondary_test", fake_run)
+    system.test_llm_secondary({"api_provider": "gemini", "model": "gemini-3.8-flash", "api_key": "AIzaTyped_5678"})
+    c = seen["client"]
+    assert c.api_key == "AIzaTyped_5678" and c.model == "gemini-3.8-flash"
+    assert "generativelanguage" in c.api_url
+    assert "gemini" not in (_cfg().get("api_keys") or {})   # nichts gespeichert
