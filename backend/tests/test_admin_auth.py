@@ -92,7 +92,7 @@ def test_token_from_verify_grants_access(app_env):
     assert _stored_config()["attention"]["wake_word"] == "hallo"
     assert c.get("/local-admin/integrations/config", headers=h).json().get("restricted") is None
     st = c.get("/admin/pin/status", headers=h).json()
-    assert st == {"set": True, "session": True}
+    assert st == {"set": True, "session": True, "remote": False}
 
 
 def test_query_token_only_for_download(app_env):
@@ -153,7 +153,7 @@ def test_loopback_allowed_without_token(app_env, host):
     assert c.patch("/local-admin/integrations/config", json={"attention": {"wake_word": "lo"}}).status_code == 200
     assert c.get("/local-admin/integrations/config").json().get("restricted") is None
     # Oberfläche fragt am Kiosk trotzdem nach der PIN
-    assert c.get("/admin/pin/status").json() == {"set": True, "session": False}
+    assert c.get("/admin/pin/status").json() == {"set": True, "session": False, "remote": False}
 
 
 def test_no_pin_configured_allows_lan(app_env):

@@ -101,6 +101,31 @@ def is_loopback(request: Request) -> bool:
     return ip.is_loopback
 
 
+REMOTE_HEADER = "X-Erika-Remote"
+
+
+def is_remote_maintenance(request: Request) -> bool:
+    """Anfrage kommt über den Fernwartungs-Tunnel (Support-Seite).
+
+    Tunnel und Kiosk-Bildschirm kommen beide von 127.0.0.1. Unterschieden wird
+    über den Nachweis des Servers (Hash des Gerätegeheimnisses), den der
+    Bildschirm nicht kennt. Nur dann entfällt die PIN-Abfrage der Oberfläche;
+    am Bildschirm bleibt sie Pflicht.
+    """
+    given = request.headers.get(REMOTE_HEADER, "")
+    if not given or not is_loopback(request):
+        return False
+    try:
+        import hmac
+        from app.modules.remote import agent
+        if not agent._enabled():
+            return False
+        proof = agent.remote_proof()
+    except Exception:
+        return False
+    return bool(proof) and hmac.compare_digest(given, proof)
+
+
 def pin_configured() -> bool:
     try:
         from app.database import db as _db

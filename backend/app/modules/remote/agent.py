@@ -104,6 +104,19 @@ def _check_pin(ws: Any) -> None:
         raise PinError("Schlüssel des Sync-Servers stimmt nicht — Fernwartung blockiert")
 
 
+def remote_proof() -> str:
+    """Nachweis, den der Fernwartungs-Server bei Anfragen durch den Tunnel mitschickt.
+
+    sha256 des Gerätegeheimnisses — kennen nur dieses Gerät und der Server (der
+    speichert genau diesen Hash). Legt KEIN Geheimnis an; ohne Datei kein Nachweis.
+    """
+    try:
+        s = _SECRET_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return hashlib.sha256(s.encode()).hexdigest() if len(s) >= 32 else ""
+
+
 def _enabled() -> bool:
     try:
         from app.services.integration_config_service import IntegrationConfigService
