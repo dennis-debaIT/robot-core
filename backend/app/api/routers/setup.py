@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import available_timezones
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from app.api.admin_auth import require_admin, require_admin_or_setup_pending
 from fastapi.responses import FileResponse
 
 from app.api.deps import FRONTEND_INDEX
@@ -78,7 +79,7 @@ def setup_status() -> dict[str, Any]:
     }
 
 
-@router.get("/setup/wifi/scan")
+@router.get("/setup/wifi/scan", dependencies=[Depends(require_admin_or_setup_pending)])
 def wifi_scan() -> dict[str, Any]:
     """Liefert verfügbare WLAN-Netze (liest gecachte Scan-Datei vom Host)."""
     scan_file = Path("/wifi-scan.json")
@@ -95,7 +96,7 @@ def get_timezones() -> dict[str, Any]:
     return {"timezones": _timezone_list()}
 
 
-@router.post("/setup/network")
+@router.post("/setup/network", dependencies=[Depends(require_admin_or_setup_pending)])
 def setup_network(payload: dict[str, Any]) -> dict[str, Any]:
     hostname = str(payload.get("hostname") or "").strip()
     ssid     = str(payload.get("ssid") or "").strip()
@@ -121,7 +122,7 @@ def setup_network(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True}
 
 
-@router.post("/setup/timezone")
+@router.post("/setup/timezone", dependencies=[Depends(require_admin_or_setup_pending)])
 def setup_timezone(payload: dict[str, Any]) -> dict[str, Any]:
     tz = str(payload.get("timezone") or "").strip()
     if not tz:
@@ -142,7 +143,7 @@ def setup_timezone(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "timezone": tz}
 
 
-@router.post("/setup/ha")
+@router.post("/setup/ha", dependencies=[Depends(require_admin_or_setup_pending)])
 def setup_ha(payload: dict[str, Any]) -> dict[str, Any]:
     mode    = str(payload.get("mode") or "existing")  # "existing" | "install"
     ha_url  = str(payload.get("ha_url") or "").strip()
@@ -188,7 +189,7 @@ def setup_ha(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True}
 
 
-@router.post("/setup/components")
+@router.post("/setup/components", dependencies=[Depends(require_admin_or_setup_pending)])
 def setup_components(payload: dict[str, Any]) -> dict[str, Any]:
     """Startet den Download der ausgewählten HA-Komponenten als Hintergrundaufgabe."""
     components = payload.get("components") or []
@@ -207,7 +208,7 @@ def setup_components(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True}
 
 
-@router.post("/setup/complete")
+@router.post("/setup/complete", dependencies=[Depends(require_admin_or_setup_pending)])
 def setup_complete() -> dict[str, Any]:
     state = _get_setup_state()
     state["completed"] = True
@@ -216,7 +217,7 @@ def setup_complete() -> dict[str, Any]:
     return {"ok": True}
 
 
-@router.post("/setup/reset")
+@router.post("/setup/reset", dependencies=[Depends(require_admin)])
 def setup_reset() -> dict[str, Any]:
     _save_setup_state({})
     return {"ok": True}

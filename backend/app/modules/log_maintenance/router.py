@@ -3,7 +3,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from app.api.admin_auth import require_admin
 from pydantic import BaseModel, Field
 
 from . import service
@@ -26,12 +27,12 @@ async def audit_log_stats() -> dict[str, Any]:
     return await asyncio.to_thread(service.stats)
 
 
-@router.put("/audit-log/retention")
+@router.put("/audit-log/retention", dependencies=[Depends(require_admin)])
 def update_audit_retention(payload: RetentionUpdate) -> dict[str, Any]:
     return service.set_settings(payload.model_dump(exclude_none=True))
 
 
-@router.post("/audit-log/cleanup")
+@router.post("/audit-log/cleanup", dependencies=[Depends(require_admin)])
 async def run_audit_cleanup(payload: CleanupRequest | None = None) -> dict[str, Any]:
     if _running.locked():
         return {"ok": False, "error": "Bereinigung läuft bereits."}

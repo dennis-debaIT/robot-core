@@ -7,7 +7,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from app.api.admin_auth import require_admin
 
 from app.audit.service import AuditService
 from app.services.feature_service import FeatureService
@@ -106,7 +107,7 @@ def license_status() -> dict:
     return result
 
 
-@router.post("/license/activate")
+@router.post("/license/activate", dependencies=[Depends(require_admin)])
 def activate_license(payload: dict) -> dict:
     """Kunde gibt nur den Code ein → Server signiert eine an dieses Gerät
     gebundene Lizenz → wird lokal installiert."""
@@ -135,7 +136,7 @@ def activate_license(payload: dict) -> dict:
     return result
 
 
-@router.post("/license")
+@router.post("/license", dependencies=[Depends(require_admin)])
 def install_license(payload: dict) -> dict:
     """Signierte license.json direkt hochladen (Fallback ohne Server)."""
     result = _install_and_apply(payload)
@@ -148,7 +149,7 @@ def install_license(payload: dict) -> dict:
     return result
 
 
-@router.post("/license/pair-device")
+@router.post("/license/pair-device", dependencies=[Depends(require_admin)])
 def pair_device(payload: dict) -> dict:
     """Koppelt dieses Gerät mit einer eigenständigen Geräte-Identität beim
     Sync Server, statt sich weiterhin als die Person hinter email/password
@@ -194,7 +195,7 @@ def pair_device(payload: dict) -> dict:
     return {"ok": True}
 
 
-@router.delete("/license")
+@router.delete("/license", dependencies=[Depends(require_admin)])
 def remove_license() -> dict:
     """Lizenz entfernen → zurück auf Community."""
     try:

@@ -7,12 +7,14 @@ import urllib.error
 import urllib.request as _ureq
 from typing import Any
 
-from fastapi import APIRouter, Body, Header, HTTPException
+from fastapi import APIRouter, Body, Depends, Header, HTTPException
+
+from app.api.admin_auth import require_admin
 
 from app.database.db import get_connection
 from app.services import sync_service as svc
 
-router = APIRouter(prefix="/admin", tags=["admin-members"])
+router = APIRouter(prefix="/admin", tags=["admin-members"], dependencies=[Depends(require_admin)])
 auth_router = APIRouter(tags=["auth"])
 
 _SSL_CTX = ssl.create_default_context()

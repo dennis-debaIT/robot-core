@@ -3,7 +3,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
+
+from app.api.admin_auth import mask_secrets, require_admin, resolve_masked
 
 from app.services.integration_config_service import IntegrationConfigService
 from app.services.tournament_service import _MAX_MATCH_MINUTES, TournamentService
@@ -150,13 +152,23 @@ def get_tournament_debug() -> dict[str, Any]:
         return {"error": str(e), "url": url}
 
 
-@router.patch("/tournament/config")
+@router.patch("/tournament/config", dependencies=[Depends(require_admin)])
 def update_tournament_config(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     allowed = {"enabled", "api_key", "competition_code", "next_competition_code", "next_start_date"}
     patch = {k: v for k, v in payload.items() if k in allowed}
     if not patch:
         raise HTTPException(status_code=400, detail="Keine gültigen Felder")
     cfg = IntegrationConfigService()
+    if "api_key" in patch:
+        # Maskierter Key (Admin-Oberfläche zeigt den Liga-Key) → gespeicherten
+        # Turnier- bzw. Liga-Key übernehmen statt die Maske zu speichern
+        cur = cfg.get_config()
+        key = resolve_masked(patch["api_key"], (cur.get("tournament") or {}).get("api_key"),
+                             (cur.get("liga") or {}).get("api_key"))
+        if key is None:
+            patch.pop("api_key")
+        else:
+            patch["api_key"] = key
     updated = cfg.update_config({"tournament": patch})
     TournamentService.invalidate_cache()
-    return updated.get("tournament", {})
+    return mask_secrets(updated.get("tournament", {}))

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from app.api.admin_auth import require_admin
 
 from app.services.notification_service import NotificationService
 
@@ -48,7 +49,7 @@ def list_rules() -> dict[str, Any]:
     return {"rules": NotificationService().list_rules()}
 
 
-@router.post("/notification-rules")
+@router.post("/notification-rules", dependencies=[Depends(require_admin)])
 def create_rule(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         return NotificationService().create_rule(payload)
@@ -56,13 +57,13 @@ def create_rule(payload: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.put("/notification-rules/{rule_id}")
+@router.put("/notification-rules/{rule_id}", dependencies=[Depends(require_admin)])
 def update_rule(rule_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     NotificationService().update_rule(rule_id, payload)
     return {"ok": True}
 
 
-@router.delete("/notification-rules/{rule_id}")
+@router.delete("/notification-rules/{rule_id}", dependencies=[Depends(require_admin)])
 def delete_rule(rule_id: int) -> dict[str, Any]:
     NotificationService().delete_rule(rule_id)
     return {"ok": True}

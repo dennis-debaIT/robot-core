@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from app.api.admin_auth import require_admin
 
 from app.services.integration_config_service import IntegrationConfigService
 
@@ -19,7 +20,7 @@ def get_appliances() -> dict[str, Any]:
             "default_done_states": service.DEFAULT_DONE_STATES}
 
 
-@router.put("/appliances")
+@router.put("/appliances", dependencies=[Depends(require_admin)])
 def put_appliances(payload: dict[str, Any]) -> dict[str, Any]:
     section = service.normalize_config({
         "enabled": payload.get("enabled", False),

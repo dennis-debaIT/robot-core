@@ -3,7 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
+from app.api.admin_auth import require_admin
 from fastapi.responses import Response
 
 from app.api.deps import get_core
@@ -21,7 +22,7 @@ def get_personality() -> dict[str, Any]:
     return data
 
 
-@router.patch("/personality")
+@router.patch("/personality", dependencies=[Depends(require_admin)])
 def patch_personality(payload: PersonalityPatchRequest) -> dict[str, Any]:
     patch = payload.to_patch()
     result = get_core().personality.update(patch)
@@ -35,7 +36,7 @@ def patch_personality(payload: PersonalityPatchRequest) -> dict[str, Any]:
     return result
 
 
-@router.post("/personality/reset")
+@router.post("/personality/reset", dependencies=[Depends(require_admin)])
 def reset_global_persona() -> dict[str, Any]:
     return get_core().reset_global_persona()
 
@@ -45,18 +46,18 @@ def get_mood() -> dict[str, Any]:
     return get_core().relationship.get_mood()
 
 
-@router.post("/mood/reset")
+@router.post("/mood/reset", dependencies=[Depends(require_admin)])
 def reset_mood() -> dict[str, Any]:
     return get_core().relationship.reset_mood()
 
 
-@router.post("/mood/set")
+@router.post("/mood/set", dependencies=[Depends(require_admin)])
 def set_mood(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     score = float(payload.get("score", 0.0))
     return get_core().relationship.set_mood(score)
 
 
-@router.post("/relationship/global/set")
+@router.post("/relationship/global/set", dependencies=[Depends(require_admin)])
 def set_global_relationship(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     warmth = float(payload.get("warmth", 0.0))
     tension = float(payload.get("tension", 0.0))
@@ -137,7 +138,7 @@ def _edge_voices_fallback() -> list[dict[str, Any]]:
     ]
 
 
-@router.post("/system/tts-config")
+@router.post("/system/tts-config", dependencies=[Depends(require_admin)])
 def save_tts_config(payload: dict[str, Any]) -> dict[str, Any]:
     provider = str(payload.get("tts_provider") or "disabled").strip()
     voice = str(payload.get("edge_voice") or "de-DE-KatjaNeural").strip()

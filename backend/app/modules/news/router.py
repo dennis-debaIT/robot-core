@@ -10,7 +10,8 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from app.api.admin_auth import require_admin
 
 from app.services import last_good as _last_good
 from app.services.integration_config_service import IntegrationConfigService
@@ -243,7 +244,7 @@ def get_news_article(url: str) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.post("/news/keywords")
+@router.post("/news/keywords", dependencies=[Depends(require_admin)])
 def set_news_keywords(payload: dict) -> dict[str, Any]:
     """Speichert Hervorheben- und Ausblenden-Keywords für den News-Feed."""
     highlight = [str(k).strip() for k in (payload.get("highlight") or []) if str(k).strip()]

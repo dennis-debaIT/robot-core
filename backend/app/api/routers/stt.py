@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from app.api.admin_auth import require_admin
 
 router = APIRouter(prefix="/stt", tags=["stt"])
 
@@ -21,7 +22,7 @@ def stt_status() -> dict:
         return {"available": False, "state": "error", "error": str(exc)}
 
 
-@router.post("/download")
+@router.post("/download", dependencies=[Depends(require_admin)])
 def stt_download() -> dict[str, str]:
     """Startet den Modell-Download im Hintergrund (idempotent)."""
     try:

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import traceback
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
-router = APIRouter(prefix="/admin/backup", tags=["backup"])
+from app.api.admin_auth import require_admin
+
+router = APIRouter(prefix="/admin/backup", tags=["backup"], dependencies=[Depends(require_admin)])
 
 
 def _require_backup() -> None:
