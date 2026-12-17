@@ -73,6 +73,10 @@ def _llm_failed(client: "ExternalLLMClient") -> None:
         pass
 
 
+# (api_url, model) → funktionierender reasoning_effort ("" = Feld weglassen)
+_REASONING_LEARNED: dict[tuple[str, str], str] = {}
+
+
 class RateLimitError(RuntimeError):
     """Wird ausgelöst wenn der LLM-Provider einen 429 zurückgibt."""
 
@@ -216,6 +220,12 @@ class ExternalLLMClient:
                 # gpt-oss (Fallback-Modell) kennt kein "none" → 400 bei JEDER
                 # Anfrage; dort das kleinste erlaubte Maß.
                 body["reasoning_effort"] = "low" if "gpt-oss" in (self.model or "").lower() else "none"
+                learned = _REASONING_LEARNED.get((api_url, self.model or ""))
+                if learned is not None:
+                    if learned == "":
+                        body.pop("reasoning_effort", None)
+                    else:
+                        body["reasoning_effort"] = learned
             if payload.get("tools"):
                 body["tools"] = payload["tools"]
                 body["tool_choice"] = "auto"
@@ -307,21 +317,30 @@ class ExternalLLMClient:
                     and "max_completion_tokens" in body:
                 retry = {k: v for k, v in body.items() if k != "max_completion_tokens"}
                 return self._open_request(retry, timeout_seconds=timeout_seconds)
-            if exc.code == 400 and "reasoning" in error_body.lower() and "reasoning_effort" in body \
-                    and not body.get("_reasoning_retry"):
-                # Anbieter (z. B. Gemini) kennt den Wert nicht — erst "low", dann ganz ohne.
-                retry = {**body, "_reasoning_retry": True}
-                if body["reasoning_effort"] != "low":
-                    retry["reasoning_effort"] = "low"
-                else:
-                    retry.pop("reasoning_effort")
-                try:
-                    return self._open_request(retry, timeout_seconds=timeout_seconds)
-                except error.HTTPError as exc2:
-                    if retry.get("reasoning_effort") is None:
-                        raise
-                    retry2 = {k: v for k, v in retry.items() if k != "reasoning_effort"}
-                    return self._open_request(retry2, timeout_seconds=timeout_seconds)
+            if exc.code == 400 and "reasoning_effort" in body and not body.get("_reasoning_retry") \
+                    and ("reasoning" in error_body.lower() or "thinking" in error_body.lower()
+                         or "invalid argument" in error_body.lower()):
+                # Anbieter/Modell kennt den Denk-Wert nicht (Gemini: je Modell anders).
+                # Leiter durchprobieren und den passenden Wert für dieses Modell merken.
+                tried = body["reasoning_effort"]
+                ladder = [v for v in ("none", "minimal", "low", "") if v != tried]
+                last_exc: Exception = exc
+                for value in ladder:
+                    retry = {**body, "_reasoning_retry": True}
+                    if value:
+                        retry["reasoning_effort"] = value
+                    else:
+                        retry.pop("reasoning_effort", None)
+                    try:
+                        resp = self._open_request(retry, timeout_seconds=timeout_seconds)
+                    except error.HTTPError as exc2:
+                        last_exc = exc2
+                        if exc2.code != 400:
+                            raise
+                        continue
+                    _REASONING_LEARNED[((self.api_url or "").lower(), self.model or "")] = value
+                    return resp
+                raise last_exc
             if "tool_use_failed" in error_body and body.get("tools") and not body.get("_retried"):
                 # Modell hat einen Werkzeugaufruf verpfuscht (Groq prüft das Schema) —
                 # einmal neu würfeln lassen, bevor aufs Fallback-Modell gewechselt wird.

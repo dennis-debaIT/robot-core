@@ -695,7 +695,7 @@ def _run_secondary_test(client: Any = None) -> dict[str, Any]:
                 {"role": "system", "content": "Du bist ein Testassistent. Antworte kurz."},
                 {"role": "user",   "content": "Antworte mit genau einem Wort: Hallo"},
             ],
-        }, timeout_seconds=20)
+        }, timeout_seconds=30)
         return {"ok": True, "reply": (result.get("reply") or "")[:200], "model": client.model,
                 "ms": int((_time.monotonic() - t0) * 1000)}
     except Exception as exc:
