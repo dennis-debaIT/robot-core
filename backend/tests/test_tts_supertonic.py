@@ -93,3 +93,15 @@ import pytest
 ])
 def test_money_spoken_like_people_say_it(raw, spoken):
     assert V.TtsService.normalize_text(raw) == spoken
+
+
+@pytest.mark.parametrize("raw,spoken", [
+    ("Morgen werden es 2-4 Grad", "Morgen werden es 2 bis 4 Grad"),
+    ("Morgen 2 – 4 °C und Regen", "Morgen 2 bis 4 Grad Celsius und Regen"),
+    ("Nachts -3-1°", "Nachts minus 3 bis 1 Grad"),
+    ("zwischen -5 und -2 Grad", "zwischen -5 und -2 Grad"),
+    ("Werte von 2°-4° heute", "Werte von 2 bis 4 Grad heute"),
+    ("Dortmund spielte 2-1", "Dortmund spielte 2-1"),          # Ergebnis bleibt
+])
+def test_temperature_range_spoken_as_bis(raw, spoken):
+    assert V.TtsService.normalize_text(raw) == spoken
