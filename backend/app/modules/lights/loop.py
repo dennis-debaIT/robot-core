@@ -57,13 +57,14 @@ async def ha_lights_ws_loop() -> None:
                 await asyncio.sleep(60)
                 continue
 
-            cfg = _ICS().get_config()
+            # Konfig liegt in SQLite — im Thread lesen
+            cfg = await asyncio.to_thread(lambda: _ICS().get_config())
             if not (cfg.get("sync") or {}).get("modules", {}).get("lights", False):
                 await asyncio.sleep(60)
                 continue
 
             from app.services.homeassistant_runtime_config_service import HomeAssistantRuntimeConfigService as _HARCS
-            runtime = _HARCS.to_public_payload()
+            runtime = await asyncio.to_thread(_HARCS.to_public_payload)
             base_url = str(runtime.get("base_url") or "")
             ha_token = str(runtime.get("token") or "")
             if not (base_url and ha_token):

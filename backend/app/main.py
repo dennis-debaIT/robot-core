@@ -39,21 +39,54 @@ from app.services.integration_config_service import IntegrationConfigService
 from app.services.robot_service import RobotService
 
 
-async def _timer_watcher_loop() -> None:
+def _configure_logging() -> None:
+    """Warnungen/Fehler zusätzlich auf stdout, damit ``docker logs`` nach einem
+    Neustart nicht leer ist (das Protokoll steht sonst nur in der DB).
+    uvicorn hat eigene Handler und propagiert nicht zum Root-Logger — daher
+    keine doppelten Zeilen. Idempotent (Reload/Tests)."""
+    import logging
+    import sys
+    root = logging.getLogger()
+    if any(getattr(h, "_erika_stdout", False) for h in root.handlers):
+        return
+    if any(isinstance(h, logging.StreamHandler) and getattr(h, "stream", None) in (sys.stdout, sys.stderr)
+           for h in root.handlers):
+        return  # schon jemand anderes schreibt auf die Konsole
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setLevel(logging.WARNING)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s [%(name)s] %(message)s"))
+    handler._erika_stdout = True  # type: ignore[attr-defined]
+    root.addHandler(handler)
+    if root.level == logging.NOTSET or root.level > logging.WARNING:
+        root.setLevel(logging.WARNING)
+
+
+_configure_logging()
+
+
+def _timer_watcher_tick() -> None:
+    """Ein Durchlauf des Timer-Wächters (synchron, läuft im Thread).
+    Betrifft nur noch das alte Einzel-Timer-Format ``active_timer``."""
     from app.database.db import get_connection, read_state, write_state
     import time as _time
+    with get_connection() as conn:
+        t = read_state(conn, "active_timer")
+    if t and not t.get("finished") and not t.get("notified"):
+        elapsed = _time.time() - float(t["started_at"])
+        if elapsed >= float(t["duration_seconds"]):
+            t["finished"] = True
+            t["notified"] = True
+            with get_connection() as conn:
+                write_state(conn, "active_timer", t)
+            # Nur als abgelaufen markieren; Piepton + TTS macht das Frontend
+
+
+async def _timer_watcher_loop() -> None:
+    # SQLite-Zugriff im Thread — läuft jede Sekunde und würde sonst bei
+    # gesperrter DB (busy_timeout) die Event-Loop blockieren
     while True:
         try:
-            with get_connection() as conn:
-                t = read_state(conn, "active_timer")
-            if t and not t.get("finished") and not t.get("notified"):
-                elapsed = _time.time() - float(t["started_at"])
-                if elapsed >= float(t["duration_seconds"]):
-                    t["finished"] = True
-                    t["notified"] = True
-                    with get_connection() as conn:
-                        write_state(conn, "active_timer", t)
-                    # Nur als abgelaufen markieren; Piepton + TTS macht das Frontend
+            await asyncio.to_thread(_timer_watcher_tick)
         except Exception:
             pass
         await asyncio.sleep(1)

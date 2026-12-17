@@ -117,8 +117,9 @@ def _module_calendar(mod: dict, ha: Any, int_cfg: dict, now: datetime, tz: Any) 
     # get_events_upcoming nutzt dieselbe HA-Abfrage wie das Display (korrekte URL-Formatierung)
     all_events = ha.get_events_upcoming(days=2, selected_calendars=selected)
 
-    today_str = now.date().isoformat()
+    today = now.astimezone(tz).date() if now.tzinfo else now.date()
     today_events: list[tuple[str, str]] = []
+    ongoing: list[str] = []
     for ev in all_events:
         summary = ev.get("summary") or ""
         if not summary:
@@ -131,22 +132,71 @@ def _module_calendar(mod: dict, ha: Any, int_cfg: dict, now: datetime, tz: Any) 
         if not time_str:
             continue
         try:
-            dt = datetime.fromisoformat(time_str)
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=tz)
-            ev_local = dt.astimezone(tz)
-            if ev_local.date().isoformat() != today_str:
+            ev_local = _parse_event_time(time_str, tz)
+            if ev_local.date() == today:
+                time_label = ev_local.strftime("%H:%M") if "T" in time_str else "Ganztags"
+                today_events.append((time_label, summary))
                 continue
-            time_label = ev_local.strftime("%H:%M") if "T" in time_str else "Ganztags"
-            today_events.append((time_label, summary))
+            if ev_local.date() > today:
+                continue
+            # Begann vor heute — läuft es noch (z.B. Urlaub seit gestern)?
+            last_day = _event_last_day(ev, tz)
+            if last_day is not None and last_day >= today:
+                ongoing.append(f"{summary} ({_until_phrase(ev, last_day, today, tz)})")
         except Exception:
             continue
 
+    ongoing_text = ""
+    if ongoing:
+        ongoing_text = " Außerdem läuft noch: " + ", ".join(ongoing[:3]) + "."
+
     if not today_events:
-        return "Heute hast du keine Termine."
+        return "Heute hast du keine Termine." + ongoing_text
     count = len(today_events)
     items = ", ".join(f"um {t} Uhr {s}" if t != "Ganztags" else s for t, s in today_events[:4])
-    return f"Heute hast du {count} {'Termin' if count == 1 else 'Termine'}: {items}."
+    return f"Heute hast du {count} {'Termin' if count == 1 else 'Termine'}: {items}." + ongoing_text
+
+
+_MONTHS_DE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
+              "September", "Oktober", "November", "Dezember"]
+_WEEKDAYS_DE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+
+
+def _parse_event_time(value: str, tz: Any) -> datetime:
+    dt = datetime.fromisoformat(value)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=tz)
+    return dt.astimezone(tz)
+
+
+def _event_last_day(ev: dict, tz: Any):
+    """Letzter Tag, an dem das Ereignis noch stattfindet. Ganztägige Enden
+    (``end.date``) sind in iCal/HA exklusiv — ein Urlaub 16.–19. hat
+    ``end.date`` = 20. Zeitgebundene Enden um genau 0:00 zählen ebenfalls
+    nicht mehr zum Folgetag."""
+    end = ev.get("end") or {}
+    if end.get("dateTime"):
+        end_local = _parse_event_time(end["dateTime"], tz)
+        if (end_local.hour, end_local.minute, end_local.second, end_local.microsecond) == (0, 0, 0, 0):
+            return end_local.date() - timedelta(days=1)
+        return end_local.date()
+    if end.get("date"):
+        return datetime.fromisoformat(end["date"]).date() - timedelta(days=1)
+    return None
+
+
+def _until_phrase(ev: dict, last_day, today, tz: Any) -> str:
+    end = ev.get("end") or {}
+    if last_day == today:
+        if end.get("dateTime"):
+            end_local = _parse_event_time(end["dateTime"], tz)
+            return f"läuft noch bis heute {end_local.strftime('%H:%M')} Uhr"
+        return "endet heute"
+    if last_day == today + timedelta(days=1):
+        return "läuft noch bis morgen"
+    if (last_day - today).days < 7:
+        return f"läuft noch bis {_WEEKDAYS_DE[last_day.weekday()]}"
+    return f"läuft noch bis {last_day.day}. {_MONTHS_DE[last_day.month - 1]}"
 
 
 def _module_reminders(now: datetime, tz: Any) -> str | None:

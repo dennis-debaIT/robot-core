@@ -133,18 +133,17 @@ class InsightService:
 
         fuel_cfg = config.get("fuel_prices") or {}
         fuel_types = fuel_cfg.get("fuel_types") or ["diesel"]
-        label = _FUEL_LABELS.get(str(fuel_types[0]).lower(), "Diesel")
+        type_id = str(fuel_types[0]).lower()
+        label = _FUEL_LABELS.get(type_id, "Diesel")
 
         prices = HomeAssistantProvider().get_fuel_prices()
-        grouped = (prices or {}).get("grouped") or {}
-        entries = grouped.get(label) or []
-        if not entries:
+        chosen = self._select_fuel_entry(prices, fuel_cfg, type_id, label)
+        if not chosen:
             self._mark_fuel_run(today_str)
             return None
 
-        cheapest = entries[0]
-        entity_id = cheapest["entity_id"]
-        current_price = float(cheapest["price"])
+        entity_id = chosen["entity_id"]
+        current_price = float(chosen["price"])
 
         history = HomeAssistantProvider().get_history(
             entity_id, now - timedelta(days=7), now, chunk_hours=24
@@ -184,6 +183,49 @@ class InsightService:
         fallback = f"{label}: aktuell {current_price:.3f} €/L, {note}."
         message = self._llm_narrate(prompt, "fuel_price") or fallback
         return message
+
+    @staticmethod
+    def _select_fuel_entry(
+        prices: dict[str, Any] | None, fuel_cfg: dict[str, Any], type_id: str, label: str
+    ) -> dict[str, Any] | None:
+        """Sensor für den Preis-Hinweis — dieselbe Auswahl wie die Display-Karte
+        (FuelService.get_display_data): 1. feste Zuordnung Sorte → Sensor
+        (``fuel_assignments``), 2. die gewählte Tankstelle
+        (``selected_station_id``), 3. ohne gewählte Tankstelle die günstigste
+        der Sorte über alle Sensoren (bisheriges Verhalten). Ist eine
+        Tankstelle gewählt, aber nicht (mehr) in HA, gibt es keinen Hinweis —
+        sonst ginge es um den Preis einer fremden Tankstelle."""
+        from app.modules.fuel.service import FuelService
+
+        grouped = (prices or {}).get("grouped") or {}
+        entries = [e for items in grouped.values() if isinstance(items, list)
+                   for e in items if isinstance(e, dict) and e.get("entity_id")]
+        if not entries:
+            return None
+
+        fuel = FuelService(ha=object())  # nur Namens-/Sorten-Helfer, kein HA-Zugriff
+        assignments = fuel_cfg.get("fuel_assignments")
+        assigned = str((assignments or {}).get(type_id) or "").strip().lower() if isinstance(assignments, dict) else ""
+        if assigned:
+            for e in entries:
+                if str(e["entity_id"]).lower() == assigned:
+                    return e
+
+        def _price(e: dict[str, Any]) -> float:
+            try:
+                return float(e.get("price"))
+            except (TypeError, ValueError):
+                return 99.0
+
+        station_id = str(fuel_cfg.get("selected_station_id") or "").strip()
+        if station_id:
+            matches = [e for e in entries
+                       if fuel._station_id(e) == station_id and fuel._detect_type_id(e) == type_id]
+            return min(matches, key=_price) if matches else None
+
+        same_type = grouped.get(label) or [e for e in entries if fuel._detect_type_id(e) == type_id]
+        same_type = [e for e in same_type if isinstance(e, dict) and e.get("entity_id")]
+        return min(same_type, key=_price) if same_type else None
 
     @staticmethod
     def _mark_fuel_run(today_str: str) -> None:
