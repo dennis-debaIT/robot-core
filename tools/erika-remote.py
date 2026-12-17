@@ -17,8 +17,13 @@ Sync-Servers in der Umgebungsvariable ``ERIKA_ADMIN_KEY``.
     erika-remote.py forward <gerät> <ssh|web|devtools> <lokaler-port>
         Ein Ziel auf einen lokalen Port legen.
 
+    erika-remote.py ssh <gerät>
+        Als Support-Benutzer aufs Gerät: fragt das Support-Kennwort, holt ein
+        SSH-Zertifikat (4 h, nur dieses Gerät, nur über den Tunnel) und
+        verbindet. Kein Passwort auf dem Gerät nötig.
+
     ssh -o ProxyCommand="python erika-remote.py ssh-proxy <gerät>" <user>@erika
-        SSH aufs Gerät (normale SSH-Anmeldung des Geräts).
+        SSH mit einem eigenen Konto des Geräts.
 
 <gerät> = Geräte-ID oder eindeutiger Teil des Namens (siehe ``list``).
 """
@@ -80,6 +85,61 @@ def _get(path: str) -> dict:
     if r.status != 200:
         sys.exit(f"Server: HTTP {r.status} {body[:200]!r}")
     return json.loads(body)
+
+
+def _support_cert(device_id: str, pubkey: str) -> dict:
+    """Mit dem Support-Kennwort anmelden und ein SSH-Zertifikat holen."""
+    import getpass
+    import http.client
+    pw = os.environ.get("ERIKA_SUPPORT_PASSWORD") or getpass.getpass("Support-Kennwort: ")
+    host, _, port = SERVER.partition(":")
+
+    def call(path: str, body: dict, cookie: str = "") -> tuple[int, dict, str]:
+        conn = http.client.HTTPSConnection(host, int(port or 443), context=_ctx(), timeout=30)
+        conn.connect()
+        _check_pin_sock(conn.sock)
+        hdr = {"Content-Type": "application/json"}
+        if cookie:
+            hdr["Cookie"] = cookie
+        conn.request("POST", path, body=json.dumps(body), headers=hdr)
+        r = conn.getresponse()
+        data = json.loads(r.read() or b"{}")
+        return r.status, data, (r.getheader("Set-Cookie") or "").split(";", 1)[0]
+
+    st, data, cookie = call("/support/login", {"password": pw})
+    if st != 200:
+        sys.exit(f"Anmeldung fehlgeschlagen: {data.get('detail', st)}")
+    st, data, _ = call("/support/api/cert", {"device_id": device_id, "public_key": pubkey}, cookie)
+    if st != 200:
+        sys.exit(f"Kein Zertifikat: {data.get('detail', st)}")
+    return data
+
+
+def _ssh(device_id: str, extra: list[str]) -> None:
+    import shutil
+    import subprocess
+    from pathlib import Path
+    base = Path.home() / ".erika-remote"
+    kdir = base / "keys" / device_id.replace(":", "_")
+    kdir.mkdir(parents=True, exist_ok=True)
+    key = kdir / "id_ed25519"
+    for p in (key, key.with_name("id_ed25519.pub"), key.with_name("id_ed25519-cert.pub")):
+        p.unlink(missing_ok=True)
+    keygen = shutil.which("ssh-keygen") or sys.exit("ssh-keygen fehlt (OpenSSH-Client installieren).")
+    subprocess.run([keygen, "-q", "-t", "ed25519", "-N", "", "-C", "erika-support", "-f", str(key)], check=True)
+    cert = _support_cert(device_id, key.with_name("id_ed25519.pub").read_text().strip())
+    key.with_name("id_ed25519-cert.pub").write_text(cert["certificate"] + "\n")
+    print(f"Zertifikat gültig bis {cert['valid_until'][:16].replace('T', ' ')} UTC (Nr. {cert['serial']}).")
+    proxy = f'"{sys.executable}" "{os.path.abspath(__file__)}" ssh-proxy {device_id}'
+    cmd = [shutil.which("ssh") or "ssh", "-i", str(key), "-o", f"CertificateFile={key.with_name('id_ed25519-cert.pub')}",
+           "-o", "IdentitiesOnly=yes", "-o", f"UserKnownHostsFile={base / 'known_hosts'}",
+           "-o", "StrictHostKeyChecking=accept-new", "-o", f"HostKeyAlias=erika-{device_id}",
+           "-o", f"ProxyCommand={proxy}", f"{cert['user']}@erika-{device_id}", *extra]
+    try:
+        raise SystemExit(subprocess.call(cmd))
+    finally:
+        for p in (key, key.with_name("id_ed25519.pub"), key.with_name("id_ed25519-cert.pub")):
+            p.unlink(missing_ok=True)
 
 
 def _resolve(device: str) -> str:
@@ -168,6 +228,7 @@ def main() -> None:
     f = sub.add_parser("forward"); f.add_argument("device"); f.add_argument("target", choices=["ssh", "web", "devtools"])
     f.add_argument("port", type=int)
     s = sub.add_parser("ssh-proxy"); s.add_argument("device")
+    sh = sub.add_parser("ssh"); sh.add_argument("device"); sh.add_argument("command", nargs=argparse.REMAINDER)
     a = p.parse_args()
 
     if a.cmd == "list":
@@ -176,6 +237,9 @@ def main() -> None:
             print(f"{mark}  {d['device_id']:<20} {d['name'][:28]:<28} {d['edition']:<9} {d['version']:<10} zuletzt {d['last_seen'][:16]}")
         return
     device_id = _resolve(a.device)
+    if a.cmd == "ssh":
+        _ssh(device_id, a.command)
+        return
     if a.cmd == "ssh-proxy":
         asyncio.run(_ssh_proxy(device_id))
         return

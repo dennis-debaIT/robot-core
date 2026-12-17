@@ -158,6 +158,24 @@ fi
 # ── Ab hier reine Hintergrund-Wartung — läuft absichtlich NACH "Abgeschlossen",
 # damit sie den von der Admin-Oberfläche sichtbaren Update-Status nicht mehr blockiert. ──
 
+# Support-Zugang der Fernwartung (support/install-support-access.sh) als root
+# einrichten. Der Update-Lauf selbst hat kein root; der Hilfscontainer aus dem
+# schon vorhandenen robot-core-Image (kein Download) wechselt per nsenter in
+# den Host. Das Skript prüft selbst, ob schon alles aktuell ist, und rollt die
+# SSH-Konfiguration bei Fehlern zurück. Nicht, wenn die Fernwartung im Admin
+# ausgeschaltet ist.
+if [ "$_health_ok" = "1" ] && [ -f "$INSTALL_DIR/support/install-support-access.sh" ]; then
+    _rm_status=$(curl -sk --max-time 5 https://localhost:8000/remote-maintenance/status 2>/dev/null || true)
+    _dev_id=$(docker exec robot-core cat /data/device_id 2>/dev/null | tr -d '[:space:]' || true)
+    _img=$(docker inspect robot-core --format '{{.Config.Image}}' 2>/dev/null || true)
+    if echo "$_rm_status" | grep -q '"enabled":true' && [ -n "$_dev_id" ] && [ -n "$_img" ]; then
+        timeout 300 docker run --rm --privileged --pid=host --net=host --entrypoint /usr/bin/nsenter "$_img" \
+            -t 1 -m -u -i -n -p -- /bin/bash "$INSTALL_DIR/support/install-support-access.sh" \
+            "$_dev_id" "$INSTALL_DIR/support/erika-support-ca.pub" \
+            || echo "[update] WARNUNG: Support-Zugang nicht eingerichtet: $(date)"
+    fi
+fi
+
 # Verwaiste Images + Build-Cache aufräumen
 # -a: auch unbenutzte Images MIT Namen (z.B. ein altes robot-core-test-Image,
 # 2 GB) — "prune -f" allein löscht nur namenlose. Laufende Container behalten
