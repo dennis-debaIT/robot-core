@@ -1399,3 +1399,153 @@ code {
   line-height: 1;
 }
 .keyword-chip button:hover { opacity: 1; }
+
+/* ── Neuordnung 12/2026: Suche, Unterköpfe, Integrationen ─────────────── */
+.sidebar-search {
+  position: relative;
+  padding: 12px 12px 4px;
+}
+.sidebar-search input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px 8px 30px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237f8dcb' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 10px center;
+  color: var(--ink);
+  font-size: 0.8rem;
+}
+.sidebar-search input:focus {
+  outline: none;
+  border-color: var(--accent-40);
+}
+.sidebar-search-results {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: calc(100% - 2px);
+  z-index: 20;
+  max-height: 60vh;
+  overflow-y: auto;
+  background: var(--panel-muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  padding: 4px;
+}
+.search-hit {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.search-hit:hover,
+.search-hit:first-child { background: var(--accent-8); }
+.search-hit .sh-text { font-size: 0.8rem; font-weight: 600; }
+.search-hit .sh-where { font-size: 0.68rem; color: var(--muted); }
+.search-none { padding: 8px 10px; font-size: 0.78rem; color: var(--muted); }
+.search-flash {
+  box-shadow: 0 0 0 2px var(--accent-40);
+  transition: box-shadow 0.3s ease;
+}
+
+.si-badge {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-10);
+  color: var(--accent);
+  font-size: 0.6rem;
+  font-weight: 700;
+}
+
+.panel-desc {
+  margin: 8px 0 0;
+  max-width: 62ch;
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+.panel-header.panel-subheader {
+  margin: 30px 0 4px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+  align-items: center;
+}
+.panel-subheader h3 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.wip-note {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(255, 171, 0, 0.1);
+  border: 1px solid rgba(255, 171, 0, 0.35);
+  color: var(--warning);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+.integration-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.integration-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.integration-row .ir-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--muted);
+}
+.integration-row.level-ok .ir-dot { background: var(--success); }
+.integration-row.level-warning .ir-dot { background: var(--warning); }
+.integration-row.level-error .ir-dot { background: var(--danger); }
+.integration-row .ir-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.integration-row .ir-title { font-weight: 600; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.integration-row .ir-domain { font-size: 0.72rem; color: var(--muted); }
+.integration-row .ir-state { font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+.integration-row.level-error .ir-state { color: var(--danger); }
+.integration-row.level-warning .ir-state { color: var(--warning); }
+.integration-empty,
+.integration-hidden { font-size: 0.8rem; color: var(--muted); padding: 6px 2px; }
+.integration-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.integration-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.integration-tile .it-icon { font-size: 1.2rem; }
+.integration-tile .it-name { font-size: 0.84rem; font-weight: 600; color: var(--ink-light); }
+.integration-tile .it-soon { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.08em; }
+@media (max-width: 780px) {
+  .sidebar-search { width: 100%; padding: 4px 4px 8px; }
+  .sg-body { display: flex; flex-wrap: wrap; max-height: none; }
+  .si-badge { margin-left: 4px; }
+}

@@ -29,6 +29,9 @@ class HomeAssistantService:
     def recent_log_error(self, keyword: str, max_age_s: int = 300) -> str:
         return self.provider.recent_log_error(keyword, max_age_s)
 
+    def get_config_entries(self) -> list[dict] | None:
+        return self.provider.get_config_entries()
+
     def get_lights(self) -> list[dict[str, Any]]:
         return self.provider.get_lights()
 

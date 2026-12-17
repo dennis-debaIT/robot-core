@@ -345,6 +345,23 @@ class HomeAssistantProvider:
                 return False, "timeout", str(exc)[:200]
             return False, "connection", f"{type(exc).__name__}: {str(exc)[:200]}"
 
+    def get_config_entries(self) -> list[dict] | None:
+        """Eingerichtete Integrationen (HA-Konfigurationseinträge) mit Zustand.
+        None, wenn HA nicht erreichbar ist oder der Zugang fehlt."""
+        if not self._token:
+            return None
+        try:
+            _, _, raw = http_pool.request(
+                "GET", f"{self._base_url}/api/config/config_entries/entry", None,
+                {"Authorization": f"Bearer {self._token}"}, timeout=8,
+            )
+            data = json.loads(raw.decode())
+        except Exception as exc:  # noqa: BLE001
+            from app.audit.service import AuditService
+            AuditService().log_warn(source="homeassistant", message=f"HA-Integrationsliste nicht abrufbar: {type(exc).__name__}: {exc}")
+            return None
+        return data if isinstance(data, list) else None
+
     _LOG_EXC_RE = re.compile(r"^\s*([A-Za-z_][\w.]*(?:Error|Exception))\b:?\s*(.*)$")
 
     def recent_log_error(self, keyword: str, max_age_s: int = 300) -> str:
