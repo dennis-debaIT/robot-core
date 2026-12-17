@@ -57,7 +57,7 @@ def test_secret_is_stable(tmp_path, monkeypatch):
     assert len(s1) >= 32 and agent._secret() == s1
 
 
-def test_status_and_toggle(monkeypatch):
+def test_status_and_toggle(temp_db):
     from app.modules.remote import router as _r  # noqa: F401
     import importlib
     router = importlib.import_module("app.modules.remote.router")
