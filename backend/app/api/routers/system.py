@@ -937,6 +937,53 @@ def get_ha_zone_home() -> dict:
         return {"ok": False, "error": str(e)}
 
 
+# Integrationen, die HA selbst mitbringt bzw. bei der Ersteinrichtung anlegt —
+# für den Nutzer uninteressant und würden die Liste nur verstopfen.
+_HA_HIDDEN_SOURCES = {"system", "onboarding", "import"}
+_HA_HIDDEN_DOMAINS = {"group", "mobile_app", "analytics", "marketplace"}
+_HA_STATE_LABELS = {
+    "loaded": ("ok", "läuft"),
+    "setup_error": ("error", "Fehler bei der Einrichtung"),
+    "setup_retry": ("warning", "versucht erneut zu verbinden"),
+    "migration_error": ("error", "Fehler beim Update"),
+    "failed_unload": ("warning", "hängt"),
+    "not_loaded": ("off", "nicht geladen"),
+    "setup_in_progress": ("warning", "startet"),
+}
+
+
+@router.get("/ha/integrations", dependencies=[Depends(require_admin)])
+def get_ha_integrations() -> dict[str, Any]:
+    """Platzhalter-Bereich "Home Assistant → Integrationen": zeigt, was in HA
+    eingerichtet ist und ob es läuft. Einrichten über Erika folgt später."""
+    from app.services.homeassistant_service import HomeAssistantService
+    entries = HomeAssistantService().get_config_entries()
+    if entries is None:
+        return {"ok": False, "error": "Home Assistant ist nicht erreichbar oder der Zugang fehlt.", "items": [], "hidden": 0}
+    items: list[dict[str, Any]] = []
+    hidden = 0
+    for e in entries:
+        domain = str(e.get("domain") or "")
+        if (e.get("source") in _HA_HIDDEN_SOURCES) or domain in _HA_HIDDEN_DOMAINS:
+            hidden += 1
+            continue
+        state = str(e.get("state") or "")
+        level, label = _HA_STATE_LABELS.get(state, ("warning", state or "unbekannt"))
+        if e.get("disabled_by"):
+            level, label = "off", "deaktiviert"
+        items.append({
+            "domain": domain,
+            "title": str(e.get("title") or domain),
+            "state": state,
+            "level": level,
+            "label": label,
+            "reason": str(e.get("reason") or ""),
+        })
+    order = {"error": 0, "warning": 1, "ok": 2, "off": 3}
+    items.sort(key=lambda i: (order.get(i["level"], 9), i["domain"], i["title"].lower()))
+    return {"ok": True, "items": items, "hidden": hidden}
+
+
 @router.post("/face-recognition/status")
 def face_recognition_status(payload: dict) -> dict:
     """Frontend meldet Kamera-Status der Gesichtserkennung."""
