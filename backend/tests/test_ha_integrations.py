@@ -27,9 +27,10 @@ def test_lists_user_integrations_errors_first(monkeypatch):
     d = system.get_ha_integrations()
     assert d["ok"] and d["hidden"] == 3
     assert [i["domain"] for i in d["items"]] == ["fusion_solar", "dreame_vacuum", "huawei_solar"]
+    assert d["items"][1]["name"] == "Dreame-Saugroboter" and d["items"][1]["title"] == "Krümel Knecht"
     assert d["items"][0]["level"] == "warning" and d["items"][0]["reason"] == "timeout"
     assert d["items"][1]["label"] == "läuft"
-    assert d["items"][2]["label"] == "deaktiviert" and d["items"][2]["title"] == "huawei_solar"
+    assert d["items"][2]["label"] == "deaktiviert" and d["items"][2]["title"] == ""
 
 
 def test_ha_unreachable(monkeypatch):

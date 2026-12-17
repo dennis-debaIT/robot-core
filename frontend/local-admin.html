@@ -9118,7 +9118,7 @@
         list.innerHTML = items.length ? items.map((it) => `
           <div class="integration-row level-${escapeHtml(it.level)}">
             <span class="ir-dot" aria-hidden="true"></span>
-            <span class="ir-main"><span class="ir-title">${escapeHtml(it.title)}</span><span class="ir-domain">${escapeHtml(it.domain)}${it.reason ? ' · ' + escapeHtml(it.reason) : ''}</span></span>
+            <span class="ir-main"><span class="ir-title">${escapeHtml(it.name || it.domain)}</span><span class="ir-domain">${escapeHtml([it.title && it.title !== it.name ? it.title : '', it.reason].filter(Boolean).join(' · ') || it.domain)}</span></span>
             <span class="ir-state">${escapeHtml(it.label)}</span>
           </div>`).join('') : '<div class="integration-empty">Keine Integrationen gefunden.</div>';
         if (hiddenEl) hiddenEl.textContent = d.hidden ? `${d.hidden} Einträge von Home Assistant selbst ausgeblendet.` : '';
