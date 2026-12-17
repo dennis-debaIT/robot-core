@@ -7,6 +7,26 @@ Format: neueste Einträge oben.
 
 ## [Unreleased]
 
+### Sicherheit
+- **Admin-API nur noch mit PIN:** Konfiguration, Backup/Restore, Updates, Neustart, WLAN, Lizenz und Einstellungen brauchen jetzt eine PIN-Sitzung (12 h, Kopfzeile `X-Admin-Token`). Aufrufe vom Gerät selbst und Geräte ohne PIN bleiben frei. HA-Token, Passwörter und API-Schlüssel werden in Antworten maskiert; der maskierte Wert überschreibt beim Speichern nichts.
+- PIN ändern oder löschen unterliegt jetzt derselben Sperre gegen Durchprobieren.
+
+### Geändert
+- **Cloud-Backup mit festem Schlüssel** aus dem Lizenzschlüssel. Ältere Backups werden weiter mit den bisherigen Schlüsseln versucht. Ein Restore überschreibt die Lizenz eines anderen Geräts nicht mehr.
+- **Sync über Änderungsmarker:** Notizen, Erinnerungen und Haushaltsaufgaben werden über ein Dirty-Flag statt über Zeitstempel synchronisiert; Änderungen während des Sendens gehen nicht mehr verloren.
+- Bei Serverausfall warten Relay und Einkaufsliste schrittweise länger (bis 60 s).
+- **Zeitangaben in Sprachbefehlen:** „halb acht“, „viertel nach sieben“, „am Freitag abends um 8“, „nächsten Montag“, „in 3 Tagen“, „Weck mich morgen um 7“ werden jetzt lokal verstanden.
+- Die Klingel erscheint in jeder Display-Ansicht, nicht nur auf der Startseite.
+- Warnungen stehen zusätzlich in `docker logs`.
+
+### Behoben
+- Der Tank-Hinweis nutzt die eingestellte Tankstelle statt der günstigsten aller Sensoren.
+- Die Morgen-Zusammenfassung nennt laufende Mehrtagestermine („Urlaub, läuft noch bis …“).
+- Der Ladeanteil im Fahrzeugmodul zählt nur Ladevorgänge, keine Fahrten.
+- Display-Abfragen brechen nach einer Zeitspanne ab, statt zu hängen; Serverfehler zeigen den Ersatzinhalt.
+- Datenbankzugriffe in Hintergrundschleifen blockieren den Server nicht mehr; der Roboter-Fehlerverlauf ruht, wenn Roboter abgeschaltet sind.
+- Wikipedia-404 bei ganzen Suchsätzen erzeugen keine Warnung mehr.
+
 ### Behoben
 - **Sprachbefehle verstehen besser:**
   - „Schreib Milch auf die Einkaufsliste“ speicherte „Schreib Milch“.
