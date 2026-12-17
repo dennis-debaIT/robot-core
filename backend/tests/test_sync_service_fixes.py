@@ -276,18 +276,15 @@ def test_b8_push_llm_and_ha_outside_write_transaction(temp_db, monkeypatch):
 
 # ── B9/B10/B11: Erinnerungen ─────────────────────────────────────────────────
 
-def test_b9_dismissal_sent_only_once(fake_sync, monkeypatch):
+def test_b9_dismissal_sent_only_once(fake_sync):
     s, calls, _, _ = fake_sync
     from app.database.db import get_connection
-    patches: list[str] = []
-    monkeypatch.setattr(s, "get_credentials", lambda: ("https://sync.test", "tok"))
-    monkeypatch.setattr(s, "_http_request", lambda m, url, *a, **k: patches.append(url) or (200, {}, b"{}"))
     with get_connection() as conn:
         conn.execute("INSERT INTO reminders(text, fire_at, notified, dismissed, created_at, sync_server_id) "
                      "VALUES ('Alt', ?, 1, 1, ?, 'srv-1')", (_iso(-60), _iso(-120)))
     for _ in range(3):
         s.push_reminders()
-    assert patches == ["https://sync.test/reminders/srv-1"]
+    assert [(m, p, b) for m, p, b in calls] == [("PATCH", "/reminders/srv-1", {"dismissed": True})]
 
 
 def test_b10_pulled_reminder_keeps_notified(fake_sync):
@@ -320,47 +317,52 @@ def test_b11_pull_cursor_uses_server_time(fake_sync):
     assert s._get_chores_last_pull() == server_time
 
 
-def test_b11_push_watermark_stops_at_failure(fake_sync):
+def test_b11_push_stops_at_failure_and_retries_dirty_rows(fake_sync):
+    """Dirty-Flag statt Wasserzeichen: bestätigte Zeilen sind sauber, die
+    fehlgeschlagene und alle danach bleiben dirty und kommen im nächsten Lauf."""
     s, calls, _, fail = fake_sync
     from app.database.db import get_connection
     with get_connection() as conn:
         for i, text in enumerate(("Eins", "Zwei", "Drei")):
             conn.execute("INSERT INTO reminders(text, fire_at, notified, dismissed, created_at) "
                          "VALUES (?, ?, 0, 0, ?)", (text, _iso(60), f"2026-12-17T10:0{i}:00+00:00"))
-    orig = s._sync_request
+    orig = s._sync_call
     broken = {"on": True}
 
     def flaky(method, path, body=None):
         if method == "POST" and path == "/reminders" and body["text"] == "Zwei" and broken["on"]:
             calls.append((method, path, body))
-            return None
+            return None, None
         return orig(method, path, body)
 
-    import app.services.sync_service as mod
-    monkeypatch_req = pytest.MonkeyPatch()
-    monkeypatch_req.setattr(mod, "_sync_request", flaky)
+    mp = pytest.MonkeyPatch()
+    mp.setattr(s, "_sync_call", flaky)
     try:
-        s.push_reminders()
-        assert s._get_reminders_last_sync() == "2026-12-17T10:00:00+00:00"   # vor "Zwei"
+        assert s.push_reminders() == 1
+        with get_connection() as conn:
+            dirty = {r["text"]: r["sync_dirty"] for r in conn.execute("SELECT text, sync_dirty FROM reminders")}
+        assert dirty == {"Eins": 0, "Zwei": 1, "Drei": 1}
         broken["on"] = False
         calls.clear()
         s.push_reminders()
         assert sorted(b["text"] for m, p, b in calls if m == "POST") == ["Drei", "Zwei"]
-        assert s._get_reminders_last_sync() == "2026-12-17T10:02:00+00:00"
+        calls.clear()
+        s.push_reminders()
+        assert calls == []
     finally:
-        monkeypatch_req.undo()
+        mp.undo()
 
 
-def test_b11_notes_watermark_not_advanced_on_failure(fake_sync):
+def test_b11_notes_stay_dirty_on_failure(fake_sync):
     s, calls, _, fail = fake_sync
     from app.services.note_service import NoteService
     NoteService().create("A", "1")
     fail.add("POST /notes")
-    s.push_notes()
-    assert s._get_notes_last_sync() is None
+    assert s.push_notes() == 0
     fail.clear()
     calls.clear()
     assert s.push_notes() == 1
+    assert s.push_notes() == 0
 
 
 # ── B12: Wochen-Zusammenfassung zusammenführen ───────────────────────────────

@@ -8,7 +8,8 @@ import urllib.request as _ureq
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from app.api.admin_auth import require_admin
 from fastapi.responses import StreamingResponse
 
 from app.services import sync_service as svc
@@ -40,17 +41,22 @@ async def stream_items(request: Request) -> StreamingResponse:
     """SSE-Stream fürs Display: sendet die aktuelle Liste sofort bei jeder
     lokalen Änderung (200ms Poll auf die lokale DB, kein Cloud-Roundtrip
     nötig — der läuft unabhängig im 3s-Fast-Sync-Loop)."""
-    _require_sync()
+    await asyncio.to_thread(_require_sync)
 
+    # SQLite-Zugriffe im Thread: der Poll läuft alle 200 ms pro offenem
+    # Display — direkt in der Event-Loop blockierte jede gesperrte DB
+    # (busy_timeout) das ganze Backend.
     async def generate():
-        last = svc.items_max_updated_at()
-        yield f"data: {json.dumps({'items': svc.list_items()})}\n\n"
+        last = await asyncio.to_thread(svc.items_max_updated_at)
+        items = await asyncio.to_thread(svc.list_items)
+        yield f"data: {json.dumps({'items': items})}\n\n"
         while not await request.is_disconnected():
             await asyncio.sleep(0.2)
-            current = svc.items_max_updated_at()
+            current = await asyncio.to_thread(svc.items_max_updated_at)
             if current != last:
                 last = current
-                yield f"data: {json.dumps({'items': svc.list_items()})}\n\n"
+                items = await asyncio.to_thread(svc.list_items)
+                yield f"data: {json.dumps({'items': items})}\n\n"
 
     return StreamingResponse(
         generate(),
@@ -168,7 +174,7 @@ def trigger_sync() -> dict[str, Any]:
 
 # ── Sync-Credentials (Admin-Konfiguration) ────────────────────────────────
 
-@router.get("/sync/config")
+@router.get("/sync/config", dependencies=[Depends(require_admin)])
 def get_sync_config() -> dict[str, Any]:
     """Aktuelle Sync-Credentials lesen. Passwort wird nicht zurückgegeben."""
     try:
@@ -199,7 +205,7 @@ def _bg_update_edition() -> None:
         pass
 
 
-@router.post("/sync/config")
+@router.post("/sync/config", dependencies=[Depends(require_admin)])
 def save_sync_config(payload: dict[str, Any], bg: BackgroundTasks) -> dict[str, Any]:
     """Sync-Credentials speichern. Bestehende Lizenzfelder bleiben erhalten."""
     url   = str(payload.get("url") or _DEFAULT_SYNC_URL).rstrip("/").strip()
@@ -229,7 +235,7 @@ def save_sync_config(payload: dict[str, Any], bg: BackgroundTasks) -> dict[str, 
     return {"ok": True}
 
 
-@router.delete("/sync/config")
+@router.delete("/sync/config", dependencies=[Depends(require_admin)])
 def remove_sync_config() -> dict[str, Any]:
     """Sync-Credentials aus license.json entfernen."""
     try:
@@ -245,7 +251,7 @@ def remove_sync_config() -> dict[str, Any]:
     return {"ok": True}
 
 
-@router.get("/sync/account")
+@router.get("/sync/account", dependencies=[Depends(require_admin)])
 def get_sync_account() -> dict[str, Any]:
     """Ruft /auth/me vom Sync-Server ab — Tier, Ablaufdatum, Rolle."""
     url_base, token = svc.get_credentials()
