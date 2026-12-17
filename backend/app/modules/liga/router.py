@@ -7,8 +7,10 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import Response
+
+from app.api.admin_auth import mask_secrets, require_admin, resolve_masked
 
 from app.services.integration_config_service import IntegrationConfigService
 from app.services.liga_service import LigaService
@@ -288,13 +290,22 @@ def clear_liga_cache() -> dict[str, Any]:
     return {"cleared": removed}
 
 
-@router.patch("/liga/config")
+@router.patch("/liga/config", dependencies=[Depends(require_admin)])
 def update_liga_config(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     allowed = {"enabled", "api_key", "leagues", "favorite_team_id", "favorite_team_name"}
     patch = {k: v for k, v in payload.items() if k in allowed}
     if not patch:
         raise HTTPException(400, "Keine gültigen Felder")
     cfg_svc = IntegrationConfigService()
+    if "api_key" in patch:
+        # Maskierter Key aus der Admin-Oberfläche → gespeicherten behalten
+        cur = cfg_svc.get_config()
+        key = resolve_masked(patch["api_key"], (cur.get("liga") or {}).get("api_key"),
+                             (cur.get("tournament") or {}).get("api_key"))
+        if key is None:
+            patch.pop("api_key")
+        else:
+            patch["api_key"] = key
     updated = cfg_svc.update_config({"liga": patch})
     LigaService.invalidate_cache()
-    return updated.get("liga", {})
+    return mask_secrets(updated.get("liga", {}))

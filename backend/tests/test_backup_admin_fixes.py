@@ -114,7 +114,8 @@ def test_pin_verify_locks_after_repeated_failures(monkeypatch):
     res = admin_pin.verify_pin(admin_pin.PinBody(pin="1234"))
     assert res["ok"] is False and res["locked"] is True and res["retry_after"] > 0
     t[0] += 31
-    assert admin_pin.verify_pin(admin_pin.PinBody(pin="1234")) == {"ok": True}
+    ok = admin_pin.verify_pin(admin_pin.PinBody(pin="1234"))
+    assert ok["ok"] is True and ok.get("token")  # Erfolg liefert ein Sitzungs-Token
     assert admin_pin._fail_count == 0
 
 

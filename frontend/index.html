@@ -1422,8 +1422,11 @@
     let ttsObjectUrl = null;
 
     async function callApi(path, options = {}) {
+      // Admin-Sitzungs-Token (von /local-admin nach PIN-Eingabe, gleicher Tab)
+      let adminToken = "";
+      try { adminToken = sessionStorage.getItem("erika_admin_token") || ""; } catch {}
       const response = await fetch(path, {
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(adminToken ? { "X-Admin-Token": adminToken } : {}) },
         ...options
       });
       const data = await response.json();

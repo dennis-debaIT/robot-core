@@ -10,7 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Body, File, HTTPException, UploadFile
+from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile
+from app.api.admin_auth import require_admin, require_admin_download
 from fastapi.responses import FileResponse, StreamingResponse
 
 from app.api.deps import FRONTEND_INDEX, get_core, get_settings_service
@@ -127,7 +128,7 @@ def get_update_status() -> dict[str, Any]:
     return cached
 
 
-@router.post("/system/update/check")
+@router.post("/system/update/check", dependencies=[Depends(require_admin)])
 def check_for_update() -> dict[str, Any]:
     try:
         _git("fetch", _REPO_URL, "main:refs/remotes/origin/main", timeout=20)
@@ -159,7 +160,7 @@ def check_for_update() -> dict[str, Any]:
     return result
 
 
-@router.get("/system/update/log")
+@router.get("/system/update/log", dependencies=[Depends(require_admin)])
 def get_update_log() -> dict[str, Any]:
     log_path = "/update.log"
     try:
@@ -172,7 +173,7 @@ def get_update_log() -> dict[str, Any]:
         return {"lines": [], "error": str(exc)}
 
 
-@router.post("/system/update/install")
+@router.post("/system/update/install", dependencies=[Depends(require_admin)])
 def trigger_install() -> dict[str, Any]:
     try:
         # Auto-Backup vor dem Update
@@ -216,7 +217,7 @@ def get_update_settings() -> dict[str, Any]:
     }
 
 
-@router.post("/system/update/settings")
+@router.post("/system/update/settings", dependencies=[Depends(require_admin)])
 def save_update_settings(payload: dict[str, Any]) -> dict[str, Any]:
     interval = payload.get("interval", "daily")
     if interval not in ("never", "daily", "6h", "hourly"):
@@ -263,7 +264,7 @@ def _create_backup_zip() -> bytes:
     return buf.getvalue()
 
 
-@router.post("/system/backup/create")
+@router.post("/system/backup/create", dependencies=[Depends(require_admin)])
 def create_backup() -> dict[str, Any]:
     try:
         data = _create_backup_zip()
@@ -284,7 +285,7 @@ def create_backup() -> dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
-@router.get("/system/backup/download")
+@router.get("/system/backup/download", dependencies=[Depends(require_admin_download)])
 def download_backup() -> StreamingResponse:
     try:
         data = _create_backup_zip()
@@ -306,7 +307,7 @@ def download_backup() -> StreamingResponse:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
-@router.post("/system/backup/restore")
+@router.post("/system/backup/restore", dependencies=[Depends(require_admin)])
 async def restore_backup(file: UploadFile = File(...)) -> dict[str, Any]:
     if not file.filename or not file.filename.endswith(".zip"):
         raise HTTPException(status_code=400, detail="Nur ZIP-Dateien erlaubt")
@@ -353,7 +354,7 @@ async def restore_backup(file: UploadFile = File(...)) -> dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
-@router.post("/system/printer/start")
+@router.post("/system/printer/start", dependencies=[Depends(require_admin)])
 def start_printer_bridge() -> dict[str, Any]:
     """Startet den Anycubic MQTT-Bridge-Container (Profil 'printer')."""
     from app.services.integration_config_service import IntegrationConfigService
@@ -400,7 +401,7 @@ def get_available_tts_models() -> dict[str, Any]:
     return {"models": [{"id": model_id, **info} for model_id, info in _TTS_MODELS.items()]}
 
 
-@router.post("/system/tts/install-model")
+@router.post("/system/tts/install-model", dependencies=[Depends(require_admin)])
 def install_tts_model(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     """Stößt Download + Aktivierung eines Sherpa-ONNX-Modells an. Läuft über
     setup-watcher.sh auf dem Host, da /models read-only in den Container
@@ -475,7 +476,7 @@ def get_system_resources() -> dict[str, Any]:
     return result
 
 
-@router.post("/system/reboot")
+@router.post("/system/reboot", dependencies=[Depends(require_admin)])
 def trigger_reboot() -> dict[str, Any]:
     try:
         with open(_REBOOT_FLAG, "w") as f:
@@ -501,7 +502,7 @@ _LLM_PROVIDERS: dict[str, dict[str, Any]] = {
 }
 
 
-@router.get("/llm/config")
+@router.get("/llm/config", dependencies=[Depends(require_admin)])
 def get_llm_config() -> dict[str, Any]:
     with get_connection() as conn:
         cfg = read_state(conn, "llm_config", {}) or {}
@@ -521,7 +522,7 @@ def get_llm_config() -> dict[str, Any]:
     }
 
 
-@router.post("/llm/config")
+@router.post("/llm/config", dependencies=[Depends(require_admin)])
 def save_llm_config(payload: dict[str, Any]) -> dict[str, Any]:
     with get_connection() as conn:
         existing = read_state(conn, "llm_config", {}) or {}
@@ -578,7 +579,7 @@ _MODELS_TTL = 3600  # 1 Stunde
 _NON_CHAT_IDS = frozenset({"whisper", "guard", "safeguard", "embedding", "tts", "moderation"})
 
 
-@router.get("/llm/models")
+@router.get("/llm/models", dependencies=[Depends(require_admin)])
 def get_llm_models() -> dict[str, Any]:
     import time as _time
     from app.brain.llm_client import ExternalLLMClient
@@ -647,7 +648,7 @@ def _run_llm_test() -> dict[str, Any]:
         return {"ok": False, "error": str(exc), "model": client.model}
 
 
-@router.post("/llm/test")
+@router.post("/llm/test", dependencies=[Depends(require_admin)])
 def test_llm_config() -> dict[str, Any]:
     result = _run_llm_test()
     if not result["ok"]:
@@ -665,7 +666,7 @@ def get_llm_usage() -> dict[str, Any]:
     return {**data, "daily": llm_usage.summary()}
 
 
-@router.post("/llm/usage/refresh")
+@router.post("/llm/usage/refresh", dependencies=[Depends(require_admin)])
 def refresh_llm_usage() -> dict[str, Any]:
     """Macht einen Minimal-Request um aktuelle Rate-Limit-Header zu lesen."""
     from app.brain.llm_client import ExternalLLMClient
@@ -703,7 +704,7 @@ def get_device() -> dict[str, Any]:
     return get_core().get_device()
 
 
-@router.patch("/device")
+@router.patch("/device", dependencies=[Depends(require_admin)])
 def patch_device(payload: DevicePatchRequest) -> dict[str, Any]:
     try:
         return get_core().update_device(payload.to_patch())
@@ -716,7 +717,7 @@ def get_config() -> dict[str, Any]:
     return get_settings_service().describe()
 
 
-@router.patch("/config")
+@router.patch("/config", dependencies=[Depends(require_admin)])
 def patch_config(payload: ConfigPatchRequest) -> dict[str, Any]:
     patch = payload.to_patch()
     effective = get_settings_service().update_runtime_overrides(patch)
@@ -734,7 +735,7 @@ def patch_config(payload: ConfigPatchRequest) -> dict[str, Any]:
 
 
 
-@router.get("/audit-log")
+@router.get("/audit-log", dependencies=[Depends(require_admin)])
 def get_audit_log(
     limit: int = 100,
     level: str | None = None,

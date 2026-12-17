@@ -3,7 +3,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from app.api.admin_auth import require_admin
 
 from . import service
 
@@ -11,12 +12,12 @@ router = APIRouter()
 
 
 # ── Verwaltung (Admin) ───────────────────────────────────────
-@router.get("/webhooks")
+@router.get("/webhooks", dependencies=[Depends(require_admin)])
 def list_webhooks() -> dict[str, Any]:
     return {"hooks": service.list_hooks()}
 
 
-@router.post("/webhooks")
+@router.post("/webhooks", dependencies=[Depends(require_admin)])
 def create_webhook(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         hook, token = service.create(str(payload.get("name") or ""), str(payload.get("action") or "announce"))
@@ -25,7 +26,7 @@ def create_webhook(payload: dict[str, Any]) -> dict[str, Any]:
     return {"hook": hook, "token": token}  # Schlüssel nur jetzt im Klartext
 
 
-@router.patch("/webhooks/{hook_id}")
+@router.patch("/webhooks/{hook_id}", dependencies=[Depends(require_admin)])
 def update_webhook(hook_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     hook = service.update(hook_id, payload)
     if not hook:
@@ -33,7 +34,7 @@ def update_webhook(hook_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     return {"hook": hook}
 
 
-@router.delete("/webhooks/{hook_id}")
+@router.delete("/webhooks/{hook_id}", dependencies=[Depends(require_admin)])
 def delete_webhook(hook_id: str) -> dict[str, Any]:
     if not service.delete(hook_id):
         raise HTTPException(status_code=404, detail="Webhook nicht gefunden")

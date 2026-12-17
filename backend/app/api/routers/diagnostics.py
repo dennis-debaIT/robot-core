@@ -7,7 +7,8 @@ import urllib.request
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from app.api.admin_auth import require_admin
 
 router = APIRouter()
 
@@ -182,7 +183,7 @@ def _chk_last_error() -> dict:
 
 # ── Endpoint ─────────────────────────────────────────────────────────────────
 
-@router.get("/admin/diagnostics")
+@router.get("/admin/diagnostics", dependencies=[Depends(require_admin)])
 def get_diagnostics() -> dict[str, Any]:
     from app.api.routers.system import _current_version
 
