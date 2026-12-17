@@ -112,6 +112,20 @@ def _enabled() -> bool:
         return True
 
 
+def _sync_auth() -> str:
+    """Sync-Zugang dieses Geräts — damit der Server das Gerät dem richtigen
+    Kunden zuordnen kann (Support-Übersicht). Nur wenn der Sync-Server
+    derselbe ist wie der Fernwartungs-Server, sonst nie weitergeben."""
+    try:
+        from urllib.parse import urlparse
+        from app.services.sync_service import get_credentials
+        url, token = get_credentials()
+        same = urlparse(url).hostname and urlparse(url).hostname == urlparse(SERVER_URL).hostname
+        return token if same and token else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _hello() -> dict[str, Any]:
     from app.services.license_service import LicenseService
     name, edition = "Erika", "community"
@@ -127,6 +141,7 @@ def _hello() -> dict[str, Any]:
         pass
     return {
         "type": "hello",
+        "sync_auth": _sync_auth(),
         "device_id": LicenseService.device_id(),
         "secret": _secret(),
         "name": name,
@@ -213,7 +228,7 @@ async def _pipe_stream(sid: str, target: str, device_id: str) -> None:
 async def _session() -> None:
     """Eine Agent-Verbindung, bis sie abbricht."""
     import websockets
-    hello = _hello()
+    hello = await asyncio.to_thread(_hello)   # Sync-Login kann blockieren
     async with websockets.connect(f"{SERVER_URL}/remote/agent", ssl=_ssl_context(), open_timeout=15,
                                   ping_interval=None, close_timeout=5) as ws:
         _check_pin(ws)
