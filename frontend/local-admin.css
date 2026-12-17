@@ -1846,3 +1846,10 @@ button.integration-tile:hover { border-color: var(--accent); background: var(--a
 .flow-dialog button.danger { background: var(--danger); color: #fff; border: 1px solid var(--danger); }
 .flow-dialog button:disabled { opacity: 0.55; cursor: default; }
 .flow-menu button { text-align: left; }
+
+/* ── Fernwartung ─────────────────────────────────────────────────────── */
+.remote-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 12px; font-size: 13px; }
+.remote-status .rs-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+.remote-status.is-ok .rs-dot { background: var(--success); }
+.remote-status.is-warn .rs-dot { background: var(--warning); }
+.remote-status .rs-id { width: 100%; padding-left: 18px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }

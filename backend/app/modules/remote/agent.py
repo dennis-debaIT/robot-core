@@ -1,0 +1,271 @@
+"""Fernwartungs-Agent: hält eine ausgehende Verbindung zum Sync-Server.
+
+Ablauf (Gegenstück: erika-sync-server ``app/routers/remote.py``):
+
+1. Erika verbindet sich mit ``wss://…/remote/agent`` und meldet Geräte-ID,
+   ein zufälliges Geräte-Geheimnis (``/data/remote_secret``), Name, Version.
+2. Will ein Techniker zugreifen, schickt der Server ``{"type":"open","sid","target"}``.
+3. Erika öffnet eine TCP-Verbindung zum Ziel (nur aus ``TARGETS``!) und eine
+   zweite WebSocket-Verbindung ``/remote/stream/{sid}`` und reicht Bytes durch.
+
+Sicherheit:
+* Das Zertifikat des Sync-Servers wird über den Hash seines öffentlichen
+  Schlüssels geprüft (Pinning). Ohne passenden Schlüssel baut Erika keinen
+  Tunnel auf — sonst könnte sich jemand dazwischenschalten und hätte
+  Vollzugriff.
+* Der Server kann nur die festen Ziele anfordern, keine beliebigen Adressen.
+* Jede Sitzung landet in Erikas Protokoll.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import json
+import logging
+import os
+import secrets
+import ssl
+import time
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+SERVER_URL = os.environ.get("REMOTE_MAINTENANCE_URL", "wss://erika.wdk-it.de:9000").rstrip("/")
+# SHA-256 des öffentlichen Schlüssels (SPKI) von erika.wdk-it.de:9000
+# (Zertifikat gültig bis 2036). Mehrere erlaubt, durch Komma getrennt.
+SERVER_PINS = tuple(p.strip() for p in os.environ.get(
+    "REMOTE_MAINTENANCE_PINS", "0/W7WbFBEBExuStHMrJBsK73CTa9caEogH3sUoycqGc=").split(",") if p.strip())
+
+# Ziel → (Host, Port, Bezeichnung). Robot-Core läuft im Host-Netz: 127.0.0.1 ist das Gerät.
+TARGETS: dict[str, tuple[str, int, str]] = {
+    "ssh": ("127.0.0.1", 22, "SSH"),
+    "web": ("127.0.0.1", 8000, "Admin- und Display-Seite"),
+    "devtools": ("127.0.0.1", 9222, "Display live (Chromium)"),
+}
+
+_SECRET_FILE = Path("/data/remote_secret")
+PING_S = 30
+CHUNK = 64 * 1024
+_BACKOFF_MIN, _BACKOFF_MAX = 5.0, 300.0
+
+state: dict[str, Any] = {
+    "connected": False,
+    "since": None,
+    "last_error": "",
+    "sessions": 0,
+    "last_session": None,
+}
+
+
+class PinError(Exception):
+    pass
+
+
+def _secret() -> str:
+    try:
+        s = _SECRET_FILE.read_text(encoding="utf-8").strip()
+        if len(s) >= 32:
+            return s
+    except OSError:
+        pass
+    s = secrets.token_urlsafe(32)
+    _SECRET_FILE.write_text(s, encoding="utf-8")
+    try:
+        os.chmod(_SECRET_FILE, 0o600)
+    except OSError:
+        pass
+    return s
+
+
+def _ssl_context() -> ssl.SSLContext:
+    # Selbstsigniertes Server-Zertifikat: keine CA-Prüfung, dafür Pinning (_check_pin)
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def spki_pin(cert_der: bytes) -> str:
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+    cert = x509.load_der_x509_certificate(cert_der)
+    spki = cert.public_key().public_bytes(serialization.Encoding.DER,
+                                          serialization.PublicFormat.SubjectPublicKeyInfo)
+    return base64.b64encode(hashlib.sha256(spki).digest()).decode()
+
+
+def _check_pin(ws: Any) -> None:
+    transport = getattr(ws, "transport", None)
+    sslobj = transport.get_extra_info("ssl_object") if transport else None
+    der = sslobj.getpeercert(binary_form=True) if sslobj else None
+    if not der or spki_pin(der) not in SERVER_PINS:
+        raise PinError("Schlüssel des Sync-Servers stimmt nicht — Fernwartung blockiert")
+
+
+def _enabled() -> bool:
+    try:
+        from app.services.integration_config_service import IntegrationConfigService
+        return bool((IntegrationConfigService().get_config().get("remote_maintenance") or {}).get("enabled", True))
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _hello() -> dict[str, Any]:
+    from app.services.license_service import LicenseService
+    name, edition = "Erika", "community"
+    try:
+        from app.services.integration_config_service import IntegrationConfigService
+        name = (IntegrationConfigService().get_config().get("system") or {}).get("device", {}).get("name") or "Erika"
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from app.services.feature_service import FeatureService
+        edition = FeatureService().get_edition()
+    except Exception:  # noqa: BLE001
+        pass
+    return {
+        "type": "hello",
+        "device_id": LicenseService.device_id(),
+        "secret": _secret(),
+        "name": name,
+        "version": (os.environ.get("GIT_HASH") or "dev")[:12],
+        "edition": edition,
+        "targets": list(TARGETS),
+    }
+
+
+def _audit(summary: str, level: str = "info", **details: Any) -> None:
+    try:
+        from app.audit.service import AuditService
+        AuditService().log(action="remote.session", target_type="remote_maintenance", actor_type="remote",
+                           actor_id="fernwartung", summary=summary, details=details, level=level)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+async def _pipe_stream(sid: str, target: str, device_id: str) -> None:
+    import websockets
+    host, port, label = TARGETS[target]
+    started = time.time()
+    up = down = 0
+    try:
+        reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), 10)
+    except Exception as exc:  # noqa: BLE001
+        _audit(f"Fernwartung: {label} nicht erreichbar ({type(exc).__name__}).", "warning", target=target)
+        # Server trotzdem informieren, damit der Techniker nicht 20 s wartet
+        try:
+            async with websockets.connect(f"{SERVER_URL}/remote/stream/{sid}", ssl=_ssl_context(),
+                                          open_timeout=10) as ws:
+                _check_pin(ws)
+                await ws.send(json.dumps({"device_id": device_id}))
+        except Exception:  # noqa: BLE001
+            pass
+        return
+
+    state["sessions"] += 1
+    state["last_session"] = {"target": target, "label": label, "started": time.time()}
+    _audit(f"Fernwartung: Sitzung „{label}“ gestartet.", target=target)
+    try:
+        async with websockets.connect(f"{SERVER_URL}/remote/stream/{sid}", ssl=_ssl_context(),
+                                      open_timeout=10, max_size=None, ping_interval=20) as ws:
+            _check_pin(ws)
+            await ws.send(json.dumps({"device_id": device_id}))
+
+            async def tcp_to_ws() -> None:
+                nonlocal up
+                while True:
+                    data = await reader.read(CHUNK)
+                    if not data:
+                        return
+                    up += len(data)
+                    await ws.send(data)
+
+            async def ws_to_tcp() -> None:
+                nonlocal down
+                async for msg in ws:
+                    data = msg if isinstance(msg, bytes) else msg.encode()
+                    down += len(data)
+                    writer.write(data)
+                    await writer.drain()
+
+            tasks = [asyncio.create_task(tcp_to_ws()), asyncio.create_task(ws_to_tcp())]
+            _, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for t in pending:
+                t.cancel()
+    except PinError as exc:
+        _audit(str(exc), "error", target=target)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Fernwartungs-Stream beendet: %s", exc)
+    finally:
+        state["sessions"] = max(0, state["sessions"] - 1)
+        try:
+            writer.close()
+        except Exception:  # noqa: BLE001
+            pass
+        mins = max(1, round((time.time() - started) / 60))
+        _audit(f"Fernwartung: Sitzung „{label}“ beendet ({mins} min, {(up + down) // 1024} KB).",
+               target=target, seconds=round(time.time() - started), bytes=up + down)
+
+
+async def _session() -> None:
+    """Eine Agent-Verbindung, bis sie abbricht."""
+    import websockets
+    hello = _hello()
+    async with websockets.connect(f"{SERVER_URL}/remote/agent", ssl=_ssl_context(), open_timeout=15,
+                                  ping_interval=None, close_timeout=5) as ws:
+        _check_pin(ws)
+        await ws.send(json.dumps(hello))
+        first = json.loads(await asyncio.wait_for(ws.recv(), 15))
+        if first.get("type") != "welcome":
+            raise RuntimeError(first.get("error") or "Server lehnt ab")
+        state.update(connected=True, since=time.time(), last_error="")
+        streams: set[asyncio.Task] = set()
+
+        async def pinger() -> None:
+            while True:
+                await asyncio.sleep(PING_S)
+                if not _enabled():
+                    await ws.close()
+                    return
+                await ws.send(json.dumps({"type": "ping"}))
+
+        ping_task = asyncio.create_task(pinger())
+        try:
+            async for raw in ws:
+                try:
+                    msg = json.loads(raw)
+                except (ValueError, TypeError):
+                    continue
+                if msg.get("type") == "open" and msg.get("target") in TARGETS and msg.get("sid"):
+                    t = asyncio.create_task(_pipe_stream(str(msg["sid"]), msg["target"], hello["device_id"]))
+                    streams.add(t)
+                    t.add_done_callback(streams.discard)
+        finally:
+            ping_task.cancel()
+
+
+async def remote_maintenance_loop() -> None:
+    backoff = _BACKOFF_MIN
+    await asyncio.sleep(20)   # Start nicht ausbremsen
+    while True:
+        if not _enabled():
+            state.update(connected=False, last_error="")
+            await asyncio.sleep(30)
+            continue
+        started = time.time()
+        try:
+            await _session()
+            state["last_error"] = ""
+        except asyncio.CancelledError:
+            raise
+        except PinError as exc:
+            state["last_error"] = str(exc)
+            log.warning("%s", exc)
+        except Exception as exc:  # noqa: BLE001
+            state["last_error"] = f"{type(exc).__name__}: {exc}"[:200]
+        state["connected"] = False
+        # Lief die Verbindung lange, sofort neu; sonst wachsende Pause
+        backoff = _BACKOFF_MIN if time.time() - started > 120 else min(_BACKOFF_MAX, backoff * 2)
+        await asyncio.sleep(backoff)
