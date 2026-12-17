@@ -130,3 +130,11 @@ def test_gemini_body_has_only_one_token_limit():
     g = llm_client.ExternalLLMClient(config={"api_url": "https://api.groq.com/openai/v1/chat/completions",
                                              "api_key": "k", "model": "m", "max_tokens": 300})
     assert "max_completion_tokens" in g._build_request_body({"messages": []})
+
+
+def test_key_with_spaces_or_dashes_is_rejected():
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException):
+        _save(api_provider="gemini", api_key="Mein Schlüssel — AIzaXYZ")
+    with pytest.raises(HTTPException):
+        system.save_llm_secondary({"api_provider": "gemini", "model": "g", "api_key": "AIza abc"})

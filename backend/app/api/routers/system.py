@@ -518,7 +518,14 @@ def _provider_keys(cfg: dict[str, Any]) -> dict[str, str]:
 
 def _clean_key(raw: Any) -> str:
     key = str(raw or "").strip()
-    return "" if "•" in key else key   # maskierter Platzhalter = unverändert
+    if "•" in key:
+        return ""   # maskierter Platzhalter = unverändert
+    if key and (any(ch.isspace() for ch in key) or not key.isascii()):
+        raise HTTPException(
+            status_code=400,
+            detail="Der API-Schlüssel enthält Leerzeichen oder Sonderzeichen. Bitte nur den Schlüssel selbst einfügen.",
+        )
+    return key
 
 
 @router.get("/llm/config", dependencies=[Depends(require_admin)])
