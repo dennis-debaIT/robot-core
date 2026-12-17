@@ -172,7 +172,8 @@ def test_reminder_day_after_tomorrow_uhr_minutes(core):
 
 def test_reminder_unclear_goes_to_llm(core):
     assert core._try_reminder_command("Erinnere mich morgen früh an den Müll", None) is None
-    assert core._try_reminder_command("Erinnere mich am Montag um 9 Uhr an den Müll", None) is None
+    assert core._try_reminder_command("Erinnere mich am 24.12. um 9 Uhr an den Müll", None) is None
+    assert core._try_reminder_command("Erinnere mich jeden Montag um 9 Uhr an den Müll", None) is None
     assert core._try_reminder_command("Erinnere mich um 25:10 Uhr an den Müll", None) is None
     assert _reminders() == []
 

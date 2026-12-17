@@ -26,6 +26,7 @@ from app.profile.service import PersonProfileService
 from app.profile.relationship import PersonRelationshipService
 from app.voice.service import TtsService
 from app.search.service import SearchService
+from app.services import time_parse_de
 from app.skills.base import SkillContext
 
 
@@ -1256,39 +1257,6 @@ class RobotCore:
 
         return captured, payload, proposed_memories, decision, search_result
 
-    # ── Fakten-Extraktion aus User-Nachrichten ───────────────
-    _FACT_PATTERNS: list[tuple[str, str]] = [
-        # Alter
-        (r'\bich\s+bin\s+(?:jetzt\s+)?(\d{1,3})\s*(?:jahre?\s+alt)?\b', 'age'),
-        (r'\b(\d{1,3})\s+jahre?\s+alt\b', 'age'),
-        (r'\bmein\s+alter\s+(?:ist|beträgt|war)\s+(\d{1,3})\b', 'age'),
-        (r'\bich\s+bin\s+(\d{2})\b(?!\s*uhr)', 'age'),
-        (r'\bich\s+wurde\s+(\d{1,3})\b', 'age'),
-        # Lieblingsfarbe
-        (r'\bmeine?\s+lieblingsfarbe\s+ist\s+(\w+)', 'favorite_color'),
-        (r'\bich\s+mag\s+(?:die\s+farbe\s+)?(\w+)\s+am\s+liebsten', 'favorite_color'),
-        # Abneigungen (dislike) — VOR preference, da "ich mag kein/keine" sonst als Vorliebe gilt
-        (r'\bich\s+mag\s+(?:kein|keine|keinen)\s+([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\s\-]{1,25}?)(?:\.|,|$)', 'dislike'),
-        (r'\bich\s+(?:hasse|verabscheue|ekle\s+mich\s+vor)\s+([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\s\-]{1,25}?)(?:\.|,|$)', 'dislike'),
-        (r'\b([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\s\-]{1,25}?)\s+mag\s+ich\s+(?:gar\s+|überhaupt\s+)?nicht\b', 'dislike'),
-        (r'\bich\s+mag\s+([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\s\-]{1,25}?)\s+(?:gar\s+nicht|überhaupt\s+nicht|so\s+gar\s+nicht|wirklich\s+nicht)\b', 'dislike'),
-        (r'\bich\s+esse?\s+(?:kein|keine|keinen)\s+([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\s\-]{1,25}?)(?:\.|,|$)', 'dislike'),
-        # Vorlieben (preference) — kein "kein/keine/keinen" (würde Abneigung sein)
-        (r'\bich\s+liebe\s+(?:es\s+)?([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\s\-]{1,30}?)(?:\.|,|$|\s+sehr|\s+wirklich)', 'preference'),
-        (r'\bich\s+mag\s+(?!kein|keine|keinen)(?:sehr\s+)?([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\s\-]{1,25}?)(?:\s+sehr)?(?:\.|,|$)', 'preference'),
-        (r'\b([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\s\-]{1,25}?)\s+(?:esse|trinke|mag)\s+ich\s+(?:sehr\s+)?gerne?\b', 'preference'),
-        # Interessen
-        (r'\bich\s+interessiere\s+mich\s+(?:sehr\s+)?für\s+([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\s\-]{1,30}?)(?:\.|,|$)', 'interest'),
-        (r'\b([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\s\-]{1,25}?)\s+ist\s+mein\s+(?:lieblingsverein|lieblingsklub)\b', 'interest'),
-        # Wohnort / Herkunft
-        (r'\bich\s+(?:wohne|lebe)\s+in\s+([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\s\-]{1,30}?)(?:\.|,|$)', 'residence'),
-        (r'\bich\s+komme\s+(?:aus|ursprünglich\s+aus)\s+([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\s\-]{1,30}?)(?:\.|,|$)', 'hometown'),
-        (r'\bmein(?:e)?\s+(?:heimat(?:ort)?|heimatstadt)\s+ist\s+([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß\s\-]{1,30}?)(?:\.|,|$)', 'hometown'),
-        # Name (Spitzname)
-        (r'\bnenн mich\s+(.+?)(?:\.|,|$)', 'nickname'),
-        (r'\bich\s+heiße\s+(?:eigentlich\s+)?(.+?)(?:\.|,|$)', 'nickname'),
-    ]
-
     def _build_search_query_from_context(
         self,
         llm_reply: str,
@@ -2363,7 +2331,8 @@ class RobotCore:
         r"|\b(?:alarm|wecker)\s+(?:in|auf|für|stell)\b"
         r"|\b(\d+)\s*(?:minuten?|sekunden?|stunden?)\s+(?:timer|alarm)\b"
         r"|\bstell(?:e)?\s+(?:mir\s+)?(?:einen?\s+)?(?:timer|alarm|wecker)\b"
-        r"|\b(?:setz[e]?|start[e]?)\s+(?:einen?\s+)?timer\b",
+        r"|\b(?:setz[e]?|start[e]?)\s+(?:einen?\s+)?timer\b"
+        r"|\bweck(?:e)?\s+mich\b",
         re.IGNORECASE,
     )
     _TIMER_CANCEL_PATTERN = re.compile(
@@ -2412,71 +2381,16 @@ class RobotCore:
         "halbe", "halben", "halber", "einer", "eine", "einen", "einem", "ein",
         "anderthalb", "eineinhalb", "zweieinhalb", "paar", "ca", "circa", "etwa",
     ])
-    # Zahl (Ziffern oder Zahlwort) + Einheit. Zahlwörter werden in
-    # _number_from_word aufgelöst; Wörter, die keine Zahl sind, werden übersprungen.
-    _DURATION_RE = re.compile(
-        r"(?:\b(\d+(?:[.,]\d+)?)\s*|\b((?:eine[rnm]?\s+)?halbe[nr]?|[a-zäöüß]+)\s+)"
-        r"(stunde[n]?|std?|h(?:our)?|minute[n]?|min?|sekunde[n]?|sek?|s(?:ec)?)\b",
-        re.IGNORECASE,
-    )
-    _UNIT_WORDS = {
-        "ein": 1, "eine": 1, "einer": 1, "einem": 1, "einen": 1, "eins": 1,
-        "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6, "sieben": 7, "acht": 8, "neun": 9,
-    }
-    _TEEN_WORDS = {
-        "zehn": 10, "elf": 11, "zwölf": 12, "dreizehn": 13, "vierzehn": 14, "fünfzehn": 15,
-        "sechzehn": 16, "siebzehn": 17, "achtzehn": 18, "neunzehn": 19,
-    }
-    _TENS_WORDS = {
-        "zwanzig": 20, "dreißig": 30, "dreissig": 30, "vierzig": 40, "fünfzig": 50,
-        "sechzig": 60, "siebzig": 70, "achtzig": 80, "neunzig": 90,
-    }
-
-    @classmethod
-    def _number_from_word(cls, word: str) -> float | None:
+    # Dauer-/Zahlwort-Parser liegen in app/services/time_parse_de.py (gemeinsam für alle Skills)
+    @staticmethod
+    def _number_from_word(word: str) -> float | None:
         """Zahlwort → Zahl (bis 99, halbe/anderthalb). None wenn kein Zahlwort."""
-        w = re.sub(r"\s+", " ", word.strip().lower())
-        if re.fullmatch(r"\d+(?:[.,]\d+)?", w):
-            return float(w.replace(",", "."))
-        if re.fullmatch(r"(?:eine[rnm]?\s+)?halbe[nr]?", w):
-            return 0.5
-        if w == "anderthalb":
-            return 1.5
-        m = re.fullmatch(r"([a-zäöüß]+?)einhalb", w)
-        if m and m.group(1) in cls._UNIT_WORDS:
-            return cls._UNIT_WORDS[m.group(1)] + 0.5
-        if w in cls._UNIT_WORDS:
-            return float(cls._UNIT_WORDS[w])
-        if w in cls._TEEN_WORDS:
-            return float(cls._TEEN_WORDS[w])
-        if w in cls._TENS_WORDS:
-            return float(cls._TENS_WORDS[w])
-        m = re.fullmatch(r"(ein|zwei|drei|vier|fünf|sechs|sieben|acht|neun)und([a-zß]+)", w)
-        if m and m.group(2) in cls._TENS_WORDS:
-            return float(cls._UNIT_WORDS[m.group(1)] + cls._TENS_WORDS[m.group(2)])
-        return None
+        return time_parse_de.number_from_word(word)
 
-    @classmethod
-    def _parse_duration_seconds(cls, text: str) -> int | None:
-        """Erste erkennbare Dauer ("in einer halben Stunde", "fünfundzwanzig Minuten") in Sekunden."""
-        for m in cls._DURATION_RE.finditer(text):
-            amount = cls._number_from_word(m.group(1) or m.group(2) or "")
-            if amount is None:
-                continue
-            unit = m.group(3).lower()
-            # "stunde"/"std" beginnen auch mit "s" → Stunden zuerst prüfen
-            if unit.startswith(("st", "h")):
-                return int(round(amount * 3600))
-            if unit.startswith("m"):
-                return int(round(amount * 60))
-            return int(round(amount))
-        return None
-    _WORD_NUMBERS = {
-        "eine": 1, "ein": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5,
-        "sechs": 6, "sieben": 7, "acht": 8, "neun": 9, "zehn": 10,
-        "elf": 11, "zwölf": 12, "fünfzehn": 15, "zwanzig": 20,
-        "dreißig": 30, "vierzig": 40, "fünfzig": 50, "sechzig": 60,
-    }
+    @staticmethod
+    def _parse_duration_seconds(text: str) -> int | None:
+        """Erste erkennbare Dauer ("in einer halben Stunde", "1 Stunde 20") in Sekunden."""
+        return time_parse_de.parse_duration_seconds(text)
 
     _CALENDAR_PATTERN = re.compile(
         r"\bkalendereintrag\b"
@@ -2531,6 +2445,12 @@ class RobotCore:
             date_str    = str(data.get("date") or today)
             time_str    = str(data.get("time") or "12:00")
             duration_m  = int(data.get("duration_min") or 60)
+
+            # Erkennt der gemeinsame Parser eine eindeutige Uhrzeit (inkl. Tag),
+            # gilt sie statt der LLM-Schätzung ("morgen um halb acht")
+            when = time_parse_de.parse_when(captured)
+            if not when.unsupported and when.at is not None:
+                date_str, time_str = when.at.strftime("%Y-%m-%d"), when.at.strftime("%H:%M")
 
             from datetime import timedelta
             start_dt = datetime.fromisoformat(f"{date_str}T{time_str}:00")
@@ -3015,42 +2935,6 @@ class RobotCore:
         r"|\berinnerung(?:en)?\s+(?:lösch[e]?|abbr[eü]ch?|aus|weg|löschen)\b",
         re.IGNORECASE,
     )
-    _CLOCK_TIME_RE = re.compile(
-        r"\bum\s+(\d{1,2})(?::(\d{2}))?\s*Uhr\b"
-        r"|\b(\d{1,2}):(\d{2})\s*(?:Uhr)?\b",
-        re.IGNORECASE,
-    )
-
-    _REMINDER_DAY_RE = re.compile(r"\b(übermorgen|morgen|heute)\b", re.IGNORECASE)
-    # Angaben, die der einfache Parser nicht auflöst → Sprachmodell (Werkzeug) entscheidet
-    _REMINDER_UNSUPPORTED_RE = re.compile(
-        r"\b(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|wochenende"
-        r"|nächste[nmr]?\s+woche|halb\s+\w+|viertel\s+(?:vor|nach)|früh|abends?|mittags?|nachmittags?|vormittags?"
-        r"|morgens|nachts?)\b"
-        r"|\bam\s+\d{1,2}\.",
-        re.IGNORECASE,
-    )
-
-    @staticmethod
-    def _parse_clock(text: str) -> tuple[int, int] | None | bool:
-        """Uhrzeit aus "15:30", "15.30 Uhr", "15 Uhr 30", "um 15 Uhr".
-        None = keine Uhrzeit, False = ungültig/unklar."""
-        unit_after = r"(?!\s*(?:[.,:]\d|minute|stunde|sekunde|min\b|std\b|h\b))"
-        for pat in (
-            r"\b(\d{1,2})[:.](\d{2})\s*uhr\b",
-            r"\b(\d{1,2}):(\d{2})\b",
-            r"\b(\d{1,2})\s*uhr\s+(\d{1,2})\b" + unit_after,
-            r"\b(\d{1,2})\s*uhr\b",
-        ):
-            m = re.search(pat, text, re.IGNORECASE)
-            if m:
-                hour = int(m.group(1))
-                minute = int(m.group(2)) if m.lastindex and m.lastindex >= 2 and m.group(2) else 0
-                if hour > 23 or minute > 59:
-                    return False
-                return hour, minute
-        return None
-
     def _try_reminder_command(self, captured: str, person_name: str | None) -> str | None:
         from app.database.db import get_connection
         # Erinnerungen löschen — VOR dem Auflisten ("Lösche alle Erinnerungen")
@@ -3084,48 +2968,29 @@ class RobotCore:
                 captured, re.IGNORECASE
             )
             reminder_text = text_match.group(1).strip() if text_match else ""
-            # Zeitangaben aus dem Text entfernen ("den Zahnarzt um 15 Uhr" → "den Zahnarzt")
-            reminder_text = re.sub(
-                r"\b(?:um\s+)?\d{1,2}(?:[:.]\d{2})?\s*uhr(?:\s+\d{1,2}\b)?|\bum\s+\d{1,2}:\d{2}\b"
-                r"|\b(?:in\s+)?(?:\d+(?:[.,]\d+)?|(?:eine[rnm]?\s+)?halben?|[a-zäöüß]+)\s+(?:stunden?|minuten?|sekunden?)\b"
-                r"|\b(?:übermorgen|morgen|heute)\b",
-                lambda m: "" if (m.group(0).lower().split()[0] in ("um", "in", "heute", "morgen", "übermorgen")
-                                 or m.group(0)[0].isdigit()
-                                 or self._parse_duration_seconds(m.group(0)) is not None) else m.group(0),
-                reminder_text, flags=re.IGNORECASE,
-            )
+            # Zeitangaben aus dem Text entfernen ("den Zahnarzt morgen um halb acht" → "den Zahnarzt")
+            reminder_text = time_parse_de.strip_time_expressions(reminder_text)
             reminder_text = re.sub(r"\s{2,}", " ", reminder_text).strip(" ,.!?")
             if not reminder_text:
                 reminder_text = "Erinnerung"
 
-            if self._REMINDER_UNSUPPORTED_RE.search(captured):
+            # Zeitpunkt über den gemeinsamen Parser (Tag, Tageszeit, Uhrzeit — Regeln
+            # siehe app/services/time_parse_de.py). Unklares → Sprachmodell (Werkzeug).
+            when = time_parse_de.parse_when(captured)
+            if when.unsupported:
                 return None
-            day_m = self._REMINDER_DAY_RE.search(captured)
-            day_word = day_m.group(1).lower() if day_m else None
-            day_offset = {"heute": 0, "morgen": 1, "übermorgen": 2}.get(day_word or "", 0)
-
-            # Uhrzeitangabe ("um 14:15 Uhr", "15.30 Uhr", "15 Uhr 30") hat Vorrang vor Dauer
-            clock = self._parse_clock(captured)
-            if clock is False:
-                return None
-            if clock:
-                hour, minute = clock
-                now_local = datetime.now(timezone.utc).astimezone()
-                target = now_local.replace(hour=hour, minute=minute, second=0, microsecond=0)
-                if day_offset:
-                    target += timedelta(days=day_offset)
-                elif target <= now_local:
-                    if day_word == "heute":
-                        return None   # "heute um 8 Uhr" liegt schon zurück → unklar
-                    target += timedelta(days=1)
-                fire_at = target.astimezone(timezone.utc).isoformat()
-                day_label = {1: "morgen ", 2: "übermorgen "}.get(day_offset, "")
-                confirm = f"{day_label}um {hour:02d}:{minute:02d} Uhr"
+            seconds = self._parse_duration_seconds(captured)
+            if when.at is not None:
+                if seconds is not None:
+                    return None   # Uhrzeit UND Dauer genannt → unklar
+                if when.at <= time_parse_de.now_local():
+                    return None
+                fire_at = when.at.astimezone(timezone.utc).isoformat()
+                confirm = time_parse_de.describe_when(when.at)
             else:
-                if day_offset:
-                    return None   # "morgen" ohne Uhrzeit → unklar
+                if when.day_offset is not None or when.daypart:
+                    return None   # "morgen"/"abends" ohne Uhrzeit → unklar
                 # Fallback: relative Dauer ("in 30 Minuten")
-                seconds = self._parse_duration_seconds(captured)
                 if seconds is None:
                     return None
                 if seconds <= 0 or seconds > 86400:
@@ -3182,8 +3047,7 @@ class RobotCore:
 
     @staticmethod
     def _format_duration(seconds: int) -> str:
-        from app.brain.tools import format_duration_de
-        return format_duration_de(seconds)
+        return time_parse_de.format_duration_de(seconds)
 
     def _extract_timer_label(self, text: str) -> str | None:
         # Erster Kandidat, der weder Füllwort noch Zahlwort ist ("für zehn Minuten für die Nudeln")
@@ -3349,6 +3213,8 @@ class RobotCore:
         if not self._TIMER_PATTERN.search(q):
             return None
         seconds = self._parse_duration_seconds(q)
+        if seconds is None and re.search(r"\b(?:wecker|alarm|weck(?:e)?\s+mich)\b", q):
+            return self._set_alarm_at_clock(captured)
         if seconds is None or seconds <= 0 or seconds > 86400:
             return None
         duration_label = self._format_duration(seconds)
@@ -3360,37 +3226,45 @@ class RobotCore:
             return f"Timer für {subject} auf {duration_label} gestellt. Ich melde mich wenn die Zeit um ist."
         return f"Timer auf {duration_label} gestellt. Ich melde mich wenn die Zeit um ist."
 
+    def _set_alarm_at_clock(self, captured: str) -> str | None:
+        """„Stell einen Wecker auf halb sieben“ / „Weck mich morgen um 7“ → Timer bis dahin."""
+        when = time_parse_de.parse_when(captured)
+        if when.unsupported or when.at is None:
+            return None
+        seconds = int((when.at - time_parse_de.now_local()).total_seconds())
+        if seconds <= 0 or seconds > 86400:
+            return None
+        from app.api.routers.timer import set_timer
+        set_timer({"duration_seconds": seconds, "label": f"Wecker {when.at:%H:%M}"})
+        return f"Wecker {time_parse_de.describe_when(when.at)} gestellt."
+
+    # Lichtwort + Schaltverb; die Uhrzeit selbst erkennt der gemeinsame Parser
+    # („um 19 Uhr“, „um halb acht“, „morgen früh um 7“, „um 22:15“)
     _LIGHT_SCHEDULE_PATTERN = re.compile(
-        # verb → um Uhr → licht  (z.B. "Schalte um 19 Uhr das Licht ein")
-        r"\b(?:schalte?|mach[e]?|stell[e]?|dimm[e]?|dreh[e]?)\b.{0,60}"
-        r"\bum\s+\d{1,2}(?::\d{2})?\s*Uhr\b.{0,80}\b(?:licht(?:er)?|lampe[n]?|beleuchtung)\b"
-        # verb → licht → um Uhr  (z.B. "Schalte das Licht um 19 Uhr ein")
-        r"|\b(?:schalte?|mach[e]?|stell[e]?|dimm[e]?|dreh[e]?)\b.{0,80}"
-        r"\b(?:licht(?:er)?|lampe[n]?|beleuchtung)\b.{0,60}\bum\s+\d{1,2}(?::\d{2})?\s*Uhr\b"
-        # licht → um Uhr  (ohne explizites Verb, z.B. "Licht im Wohnzimmer um 19 Uhr einschalten")
-        r"|\b(?:licht(?:er)?|lampe[n]?|beleuchtung)\b.{0,80}\bum\s+\d{1,2}(?::\d{2})?\s*Uhr\b",
+        r"^(?=.*\b(?:licht(?:er)?|lampe[n]?|beleuchtung)\b)"
+        r"(?=.*\b(?:schalte?n?|mach(?:e|en)?|stell(?:e|en)?|dimm(?:e|en)?|dreh(?:e|en)?"
+        r"|ein|aus|an|einschalten|ausschalten|anschalten|anmachen|ausmachen)\b)",
         re.IGNORECASE | re.DOTALL,
     )
+    _LIGHT_QUESTION_START = re.compile(
+        r"^\W*(?:(?:hey\s+)?erika\W+)?(?:wann|wie|was|warum|wieso|ist|sind|geht|brennt|hast|habe)\b", re.IGNORECASE)
 
     def _try_light_schedule_command(self, captured: str, person_name: str | None) -> str | None:
         """Erkennt zeitgesteuerte Lichtbefehle ('Schalte um 19 Uhr das Licht X auf 50% ein')."""
         if not self._LIGHT_SCHEDULE_PATTERN.search(captured):
             return None
-        tm = self._CLOCK_TIME_RE.search(captured)
-        if not tm:
+        if captured.rstrip().endswith("?") or self._LIGHT_QUESTION_START.search(captured):
+            return None
+        if self._REMINDER_PATTERN.search(captured) or re.search(r"einkaufs(?:liste|zettel)", captured, re.IGNORECASE):
+            return None   # „Erinnere mich um 8 an die Lampe“ ist kein Lichtbefehl
+        when = time_parse_de.parse_when(captured)
+        if when.unsupported or when.at is None:
             return None
         try:
-            from datetime import timedelta
-            hour = int(tm.group(1) if tm.group(1) is not None else tm.group(3))
-            minute = int(tm.group(2) if tm.group(2) is not None else (tm.group(4) or 0))
-            now_local = datetime.now(timezone.utc).astimezone()
-            target = now_local.replace(hour=hour, minute=minute, second=0, microsecond=0)
-            if target <= now_local:
-                target += timedelta(days=1)
-            fire_at = target.astimezone(timezone.utc).isoformat()
+            hour, minute = when.at.hour, when.at.minute
+            fire_at = when.at.astimezone(timezone.utc).isoformat()
             # Zeit-Angabe aus dem Befehl entfernen, damit execute_light_command sauber parsen kann
-            clean_cmd = re.sub(r'\bum\s+\d{1,2}(?::\d{2})?\s*Uhr\b', '', captured, flags=re.IGNORECASE)
-            clean_cmd = re.sub(r'\s{2,}', ' ', clean_cmd).strip()
+            clean_cmd = time_parse_de.strip_time_expressions(captured)
             with get_connection() as conn:
                 conn.execute(
                     "INSERT INTO reminders(text, fire_at, person_name, light_command, notified, dismissed, created_at) "
@@ -3403,7 +3277,7 @@ class RobotCore:
                         datetime.now(timezone.utc).isoformat(),
                     ),
                 )
-            return f"Okay, ich führe den Lichtbefehl um {hour:02d}:{minute:02d} Uhr aus."
+            return f"Okay, ich führe den Lichtbefehl {time_parse_de.describe_when(when.at)} aus."
         except Exception:
             return None
 
