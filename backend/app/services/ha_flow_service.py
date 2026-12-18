@@ -271,6 +271,7 @@ def normalize_step(step: dict, kind: str, domain: str) -> dict[str, Any]:
     elif stype == "create_entry":
         out["message"] = f"„{step.get('title') or out['integration']}“ ist eingerichtet." if kind == "config" else "Gespeichert."
         out["entry_title"] = step.get("title") or ""
+        out["entry_id"] = str(((step.get("result") or {}) if isinstance(step.get("result"), dict) else {}).get("entry_id") or "")
     elif stype == "external":
         out["url"] = step.get("url") or ""
         out["message"] = "Bitte im geöffneten Fenster anmelden und danach hier auf „Weiter“ tippen."

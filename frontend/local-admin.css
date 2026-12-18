@@ -1853,3 +1853,16 @@ button.integration-tile:hover { border-color: var(--accent); background: var(--a
 .remote-status.is-ok .rs-dot { background: var(--success); }
 .remote-status.is-warn .rs-dot { background: var(--warning); }
 .remote-status .rs-id { width: 100%; padding-left: 18px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* Integrationen: Suche, Vorschläge, HACS */
+.catalog-results { margin-top: 8px; max-height: 360px; overflow-y: auto; }
+.catalog-results:empty { display: none; }
+.integration-row.catalog-hit { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.integration-row.catalog-hit:hover { border-color: var(--line-strong); }
+.integration-row .ir-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.hacs-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  font-size: 0.85rem; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; }
+.hacs-status.is-ready { border-color: var(--success); }
+.hacs-status.is-not_installed, .hacs-status.is-needs_setup { border-color: var(--warning); }
+.adopt-list { flex-direction: column; align-items: stretch; }
+.adopt-list small { color: var(--muted); }

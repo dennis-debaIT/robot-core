@@ -1078,6 +1078,91 @@ def ha_flow_cancel(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     return {"ok": True}
 
 
+# ── Integrationen finden, HACS, in Erika einbinden ──────────────────────
+
+@router.get("/ha/catalog", dependencies=[Depends(require_admin)])
+def ha_catalog(q: str = "") -> dict[str, Any]:
+    from app.services import ha_setup_service as hs
+    return {"items": _flow_call(hs.catalog, q[:60])}
+
+
+@router.get("/ha/discovered", dependencies=[Depends(require_admin)])
+def ha_discovered() -> dict[str, Any]:
+    from app.services import ha_setup_service as hs
+    return {"items": _flow_call(hs.discovered)}
+
+
+@router.post("/ha/discovered/resume", dependencies=[Depends(require_admin)])
+def ha_discovered_resume(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    from app.services import ha_setup_service as hs
+    step = _flow_call(hs.resume, str(payload.get("flow_id") or ""))
+    _flow_audit(step)
+    return step
+
+
+@router.post("/ha/discovered/ignore", dependencies=[Depends(require_admin)])
+def ha_discovered_ignore(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    from app.services import ha_setup_service as hs
+    _flow_call(hs.ignore, str(payload.get("flow_id") or ""), str(payload.get("title") or ""))
+    return {"ok": True}
+
+
+@router.get("/ha/hacs/status", dependencies=[Depends(require_admin)])
+def ha_hacs_status() -> dict[str, Any]:
+    from app.services import ha_setup_service as hs
+    return _flow_call(hs.hacs_status)
+
+
+@router.post("/ha/hacs/install", dependencies=[Depends(require_admin)])
+def ha_hacs_install(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    from app.services import ha_setup_service as hs
+    res = _flow_call(hs.hacs_install, payload.get("confirm") is True)
+    get_core().audit.log(action="ha.hacs_installed", target_type="homeassistant",
+                         summary="HACS in Home Assistant installiert (Warnung zu fremdem Code bestätigt).",
+                         level="warning", details={})
+    return res
+
+
+@router.get("/ha/hacs/search", dependencies=[Depends(require_admin)])
+def ha_hacs_search(q: str = "") -> dict[str, Any]:
+    from app.services import ha_setup_service as hs
+    return {"items": _flow_call(hs.hacs_search, q[:60])}
+
+
+@router.post("/ha/hacs/download", dependencies=[Depends(require_admin)])
+def ha_hacs_download(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    from app.services import ha_setup_service as hs
+    res = _flow_call(hs.hacs_download, str(payload.get("repository") or ""), payload.get("confirm") is True)
+    get_core().audit.log(action="ha.hacs_download", target_type="homeassistant",
+                         summary=f"HACS-Integration „{res.get('full_name')}“ installiert (fremder Code, bestätigt).",
+                         level="warning", details={"repository": res.get("full_name"), "domain": res.get("domain")})
+    return res
+
+
+@router.post("/ha/restart", dependencies=[Depends(require_admin)])
+def ha_restart() -> dict[str, Any]:
+    from app.services import ha_setup_service as hs
+    _flow_call(hs.restart_ha)
+    get_core().audit.log(action="ha.restart", target_type="homeassistant",
+                         summary="Home Assistant über den Admin neu gestartet.", level="info", details={})
+    return {"ok": True}
+
+
+@router.get("/ha/integrations/{entry_id}/adopt", dependencies=[Depends(require_admin)])
+def ha_adopt_suggest(entry_id: str) -> dict[str, Any]:
+    from app.services import ha_setup_service as hs
+    return _flow_call(hs.suggest_adoption, entry_id)
+
+
+@router.post("/ha/adopt", dependencies=[Depends(require_admin)])
+def ha_adopt(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    from app.services import ha_setup_service as hs
+    picks = payload.get("items")
+    if not isinstance(picks, list):
+        raise HTTPException(status_code=400, detail="Ungültige Auswahl.")
+    return _flow_call(hs.adopt, picks)
+
+
 @router.post("/ha/integrations/{entry_id}/reload", dependencies=[Depends(require_admin)])
 def ha_integration_reload(entry_id: str) -> dict[str, Any]:
     from app.services import ha_flow_service as hf
