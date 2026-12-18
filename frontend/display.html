@@ -2496,7 +2496,13 @@
       const d = isNaN(ts) ? new Date(raw) : new Date(ts * (raw.length <= 10 ? 1000 : 1));
       if (!isNaN(d.getTime())) lastUpdateStr = `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
     }
-    const lastUpdate = lastUpdateStr ? `<div class="pv-footer">Aktualisiert: ${lastUpdateStr}</div>` : '';
+    // Wechselrichter in HA weg → letzter guter Stand, kenntlich gemacht
+    const staleTimes = Object.values(pv).filter(v => v && v.stale && v.as_of).map(v => Date.parse(v.as_of)).filter(t => !isNaN(t));
+    let lastUpdate = lastUpdateStr ? `<div class="pv-footer">Aktualisiert: ${lastUpdateStr}</div>` : '';
+    if (staleTimes.length) {
+      const d = new Date(Math.min(...staleTimes));
+      lastUpdate = `<div class="pv-footer pv-stale">Stand ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')} · Wechselrichter nicht erreichbar</div>`;
+    }
     return `<div class="pv-widget" onclick="openPvStats()" style="cursor:pointer;" title="Statistik anzeigen">${rows}${lastUpdate}</div>`;
   }
 

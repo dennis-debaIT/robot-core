@@ -61,8 +61,9 @@ def test_calendar_failed_fetch_uses_last_good(temp_db, monkeypatch):
     assert got["total_count"] == 1 and got["stale"] is True
 
 
-def test_pv_missing_sensor_filled_for_15_minutes(monkeypatch):
+def test_pv_missing_sensor_filled_with_last_good(monkeypatch):
     pv_service._pv_last.clear()
+    monkeypatch.setattr(pv_service, "_pv_last_from_history", lambda e, n: None)
     t = [1000.0]
     import time as _time
     monkeypatch.setattr(_time, "time", lambda: t[0])
@@ -75,7 +76,34 @@ def test_pv_missing_sensor_filled_for_15_minutes(monkeypatch):
     pv_service._fill_from_last_good(res, sensors)
     assert res["battery"]["value"] == "4" and res["power"]["value"] == "130"
 
-    t[0] += 16 * 60                                    # zu alt
-    res = {"power": {"value": "140"}}
+    t[0] += 10 * 60                                    # länger weg → als alt markiert
+    res = {"power": {"value": "140"}, "battery": {"value": "unavailable", "unit": "%"}}
     pv_service._fill_from_last_good(res, sensors)
-    assert "battery" not in res
+    assert res["battery"]["value"] == "4" and res["battery"]["stale"] is True and res["battery"]["as_of"]
+
+    t[0] += 7 * 60 * 60                                # zu alt → ehrlich „nicht verfügbar"
+    res = {"power": {"value": "140"}, "battery": {"value": "unavailable", "unit": "%"}}
+    pv_service._fill_from_last_good(res, sensors)
+    assert res["battery"]["value"] == "unavailable"
+
+
+def test_pv_after_restart_uses_ha_history(monkeypatch):
+    pv_service._pv_last.clear()
+    pv_service._pv_history_tried.clear()
+    calls = []
+
+    class FakeProvider:
+        def get_history(self, entity_id, start, end, chunk_hours=2):
+            calls.append(entity_id)
+            from datetime import datetime, timedelta, timezone
+            t = (datetime.now(timezone.utc) - timedelta(minutes=12)).isoformat()
+            return [{"state": "192", "last_changed": t}, {"state": "unavailable", "last_changed": t}]
+    import app.search.providers.homeassistant as ha
+    monkeypatch.setattr(ha, "HomeAssistantProvider", FakeProvider)
+    res = {"power": {"value": "unavailable", "unit": "W", "entity_id": "sensor.pv"}}
+    pv_service._fill_from_last_good(res, {"power": "sensor.pv"})
+    assert res["power"]["value"] == "192" and res["power"]["unit"] == "W" and res["power"]["stale"] is True
+    # zweiter Aufruf: aus dem Speicher, keine neue HA-Abfrage
+    res = {"power": {"value": "unavailable", "unit": "W"}}
+    pv_service._fill_from_last_good(res, {"power": "sensor.pv"})
+    assert res["power"]["value"] == "192" and calls == ["sensor.pv"]
