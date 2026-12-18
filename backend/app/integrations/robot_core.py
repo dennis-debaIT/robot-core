@@ -2691,7 +2691,12 @@ class RobotCore:
             if daily_val not in (None, "unavailable", "unknown"):
                 parts.append(f"Heute hat deine PV-Anlage bisher {daily_val} {daily.get('unit') or 'kWh'} produziert.")
             if power_val not in (None, "unavailable", "unknown"):
-                parts.append(f"Aktuell erzeugt sie {power_val} {power.get('unit') or 'W'}.")
+                if power.get("stale"):
+                    hhmm = str(power.get("as_of") or "")[11:16]
+                    parts.append(f"Der Wechselrichter ist gerade nicht erreichbar; zuletzt{(' um ' + hhmm + ' Uhr') if hhmm else ''} "
+                                 f"waren es {power_val} {power.get('unit') or 'W'}.")
+                else:
+                    parts.append(f"Aktuell erzeugt sie {power_val} {power.get('unit') or 'W'}.")
             if not parts:
                 return "Ich habe gerade keine aktuellen PV-Daten verfügbar."
             return " ".join(parts)

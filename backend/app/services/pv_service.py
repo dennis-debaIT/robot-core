@@ -114,22 +114,71 @@ class PvService:
         return result
 
 
-# HA meldet einzelne PV-Sensoren gelegentlich kurz als nicht verfügbar. Dann
-# den letzten Wert zeigen — aber nur kurz, weil Leistungswerte schnell veralten.
-# Nur im Arbeitsspeicher: PV wird alle paar Sekunden abgefragt, ständige
-# Schreibzugriffe auf die SD-Karte wären es nicht wert.
-_PV_FIELD_MAX_AGE_S = 15 * 60
+# Fällt der Wechselrichter in HA aus („unavailable"), den letzten guten Wert
+# zeigen — mit stale/as_of, damit das Display „Stand 10:15" anzeigen kann.
+# Im Arbeitsspeicher (PV wird alle paar Sekunden abgefragt, ständige SD-Schreib-
+# zugriffe wären es nicht wert). Nach einem Neustart ist der Speicher leer: dann
+# einmalig (max. alle 5 Min je Sensor) den letzten guten Wert aus der HA-Historie.
+_PV_FIELD_MAX_AGE_S = 6 * 60 * 60
+_PV_HISTORY_RETRY_S = 5 * 60
+_PV_BAD_VALUES = {"unavailable", "unknown", "none", "null", ""}
 _pv_last: dict[str, tuple[Any, float]] = {}   # key -> (wert, zeitpunkt)
+_pv_history_tried: dict[str, float] = {}      # entity_id -> letzter Versuch
+
+
+def _pv_value_ok(val: Any) -> bool:
+    return isinstance(val, dict) and str(val.get("value", "")).strip().casefold() not in _PV_BAD_VALUES
+
+
+def _pv_last_from_history(entity_id: str, now: float) -> tuple[Any, float] | None:
+    from datetime import datetime, timedelta
+    if now - _pv_history_tried.get(entity_id, 0.0) < _PV_HISTORY_RETRY_S:
+        return None
+    _pv_history_tried[entity_id] = now
+    try:
+        from app.search.providers.homeassistant import HomeAssistantProvider
+        end = datetime.now().astimezone()
+        rows = HomeAssistantProvider().get_history(entity_id, end - timedelta(hours=6), end, chunk_hours=6) or []
+    except Exception:
+        return None
+    for row in reversed(rows):
+        state = str(row.get("state", "")).strip()
+        if state.casefold() in _PV_BAD_VALUES:
+            continue
+        try:
+            ts = datetime.fromisoformat(str(row.get("last_changed", "")).replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+        unit = (row.get("attributes") or {}).get("unit_of_measurement", "")
+        return {"value": state, "unit": unit, "entity_id": entity_id}, ts
+    return None
 
 
 def _fill_from_last_good(result: dict[str, Any], sensors: dict[str, str]) -> None:
     import time as _time
+    from datetime import datetime
     now = _time.time()
-    for key, val in result.items():
-        _pv_last[key] = (val, now)
+    broken: dict[str, Any] = {}
+    for key in list(result):
+        val = result[key]
+        if _pv_value_ok(val):
+            _pv_last[key] = (val, now)
+        else:
+            broken[key] = result.pop(key)
     for key, entity_id in sensors.items():
         if not entity_id or key in result:
             continue
         hit = _pv_last.get(key)
+        if not (hit and now - hit[1] <= _PV_FIELD_MAX_AGE_S):
+            hit = _pv_last_from_history(entity_id, now)
+            if hit:
+                if broken.get(key, {}).get("unit") and not hit[0].get("unit"):
+                    hit = ({**hit[0], "unit": broken[key]["unit"]}, hit[1])
+                _pv_last[key] = hit
         if hit and now - hit[1] <= _PV_FIELD_MAX_AGE_S:
-            result[key] = hit[0]
+            stale = now - hit[1] > 120   # kurze Aussetzer nicht als „alt" markieren
+            result[key] = {**hit[0], "stale": stale,
+                           "as_of": datetime.fromtimestamp(hit[1]).astimezone().isoformat(timespec="seconds")} \
+                if stale else hit[0]
+        elif key in broken:
+            result[key] = broken[key]

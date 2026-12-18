@@ -308,6 +308,8 @@ class InsightService:
             return None
         sensors = pv_cfg.get("sensors") or {}
         state = self.pv.get_state(sensors)
+        if (state.get("grid") or {}).get("stale"):
+            return None   # Wechselrichter weg → alter Wert, kein Überschuss-Hinweis
         grid_raw = (state.get("grid") or {}).get("value")
         try:
             grid_w = float(grid_raw)
