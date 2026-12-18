@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/display.css?v=80">
   <!-- Darstellung „Clean" (Admin → Design). Greift nur mit html.style-clean;
        das Standard-Design bleibt davon unberührt. -->
-  <link rel="stylesheet" href="/display-clean.css?v=4">
+  <link rel="stylesheet" href="/display-clean.css?v=5">
   <script>try { if (localStorage.getItem('display_style') === 'clean') document.documentElement.classList.add('style-clean'); } catch {}</script>
   <!-- leaflet.css/flag-icons.css werden erst für Fahrzeugkarte bzw. Liga-Flaggen gebraucht,
        nie beim initialen Home-Rendering — async laden statt First Paint zu blockieren. -->
@@ -259,8 +259,6 @@
       </svg>
     </div>
     <div class="speech-text" id="speech-text"></div>
-    <!-- Nur Darstellung „Clean": Erikas letzter Satz, leise unter dem Gesicht -->
-    <div id="clean-last-line" class="clean-only"></div>
     <div class="loading-dots" id="search-indicator" style="display:none;color:var(--muted);font-size:0.85rem;text-align:center;margin-top:6px;">Erika sucht</div>
   </div>
 
@@ -796,6 +794,17 @@
           <div class="weather-temp">${c.temperature}&deg;</div>
           <div class="weather-desc">${c.description}</div>
         </div>
+        ${(() => {
+          // Nächste Stunden als 2×2 neben der Temperatur — nur in „Clean" (.clean-only)
+          const nh = (w.forecast_hours || []).filter(h => !h.is_past).slice(0, 4);
+          return nh.length ? `<div class="weather-hours-mini clean-only">
+            ${nh.map(h => `
+              <div class="whm">
+                <div class="whm-t">${escapeHTML(String(h.time || ''))}</div>
+                <div class="whm-v"><span class="whm-i">${wmoIcon(h.code)}</span>${h.temp}&deg;</div>
+              </div>`).join('')}
+          </div>` : '';
+        })()}
         ${coatHtml}
       </div>
       ${stats.length ? `<div class="weather-grid">
@@ -3102,7 +3111,6 @@
       cursor.className = 'speech-cursor';
       el.appendChild(cursor);
     } else {
-      _cleanExtras.setLastLine(text);
       // Anzeigedauer: min 12s, ~70ms pro Zeichen
       const duration = Math.max(12000, text.length * 70);
       _replyHideTimer = setTimeout(() => {
@@ -3114,31 +3122,11 @@
     }
   }
 
-  // ── CLEAN-EXTRAS: Erikas letzter Satz + Hinweiszeile „Heute wichtig" ──
+  // ── CLEAN-EXTRAS: Hinweiszeile „Heute wichtig" ──
   // Nur in der Darstellung „Clean" sichtbar (.clean-only). Die Hinweise fassen
   // zusammen, was heute zählt — aus Daten, die das Display ohnehin abruft.
   const _cleanExtras = (() => {
-    const KEY = 'erika_last_line';
-    const MAX_AGE_MS = 3 * 60 * 60 * 1000;   // letzter Satz bleibt max. 3 Stunden stehen
-
-    function setLastLine(text) {
-      const t = String(text || '').trim();
-      if (!t) return;
-      try { localStorage.setItem(KEY, JSON.stringify({ text: t, ts: Date.now() })); } catch {}
-      renderLastLine();
-    }
-
-    function renderLastLine() {
-      const el = document.getElementById('clean-last-line');
-      if (!el) return;
-      let d = null;
-      try { d = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
-      if (!d || !d.text || Date.now() - d.ts > MAX_AGE_MS) { el.textContent = ''; return; }
-      el.textContent = '\u201E' + d.text + '\u201C';
-    }
-
     async function refreshHints() {
-      renderLastLine();
       const el = document.getElementById('clean-hints');
       if (!el || !document.documentElement.classList.contains('style-clean')) return;
       const hints = [];
@@ -3176,7 +3164,7 @@
 
     setTimeout(refreshHints, 3000);
     setInterval(refreshHints, 5 * 60 * 1000);
-    return { setLastLine, refreshHints };
+    return { refreshHints };
   })();
 
   // Untertitel-Polling: 400 ms nur, solange eine Antwort läuft oder erwartet
