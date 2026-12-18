@@ -234,10 +234,5 @@ html.style-clean.clean-night .nav-btn.active .nav-icon { filter: saturate(0.6) b
 /* Gesicht: dunkle Augenpunkte aufhellen, damit sie auf dunklem Grund sichtbar bleiben; Farben gedämpft */
 html.style-clean.clean-night #robot-face { filter: brightness(1.35) saturate(0.7); }
 
-/* ── Strom als ein Satz statt vier Zahlen ─────────────────────────────── */
-html.style-clean .pv-sentence { display: block; font-size: 1rem; line-height: 1.45; color: var(--text); font-weight: 300; }
-html.style-clean .pv-widget:has(.pv-sentence) .pv-row,
-html.style-clean .pv-widget:has(.pv-sentence) .pv-footer { display: none; }
-
 /* ── Countdown beim nächsten Termin ───────────────────────────────────── */
 html.style-clean .cal-countdown { color: var(--muted); }
