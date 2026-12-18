@@ -8,8 +8,8 @@
   <link rel="stylesheet" href="/display.css?v=80">
   <!-- Darstellung „Clean" (Admin → Design). Greift nur mit html.style-clean;
        das Standard-Design bleibt davon unberührt. -->
-  <link rel="stylesheet" href="/display-clean.css?v=5">
-  <script>try { if (localStorage.getItem('display_style') === 'clean') document.documentElement.classList.add('style-clean'); } catch {}</script>
+  <link rel="stylesheet" href="/display-clean.css?v=6">
+  <script>try { const s = localStorage.getItem('display_style'); if (s === 'clean' || s === 'clean-night') document.documentElement.classList.add('style-clean'); if (s === 'clean-night') document.documentElement.classList.add('clean-night'); } catch {}</script>
   <!-- leaflet.css/flag-icons.css werden erst für Fahrzeugkarte bzw. Liga-Flaggen gebraucht,
        nie beim initialen Home-Rendering — async laden statt First Paint zu blockieren. -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" media="print" onload="this.media='all'">
@@ -8565,8 +8565,10 @@
     const clean = t.style === 'clean';
     const wasClean = document.documentElement.classList.contains('style-clean');
     document.documentElement.classList.toggle('style-clean', clean);
+    // Abendmodus von Clean: folgt der Nachtspanne des Zeitabhängigen Designs
+    document.documentElement.classList.toggle('clean-night', clean && t.night === true);
     if (clean && !wasClean && typeof _cleanExtras !== 'undefined') _cleanExtras.refreshHints();
-    try { localStorage.setItem('display_style', clean ? 'clean' : 'standard'); } catch {}
+    try { localStorage.setItem('display_style', clean ? (t.night === true ? 'clean-night' : 'clean') : 'standard'); } catch {}
     const r = document.documentElement.style;
     if (t.bg)       r.setProperty('--bg',       t.bg);
     if (t.surface)  r.setProperty('--surface',  t.surface);

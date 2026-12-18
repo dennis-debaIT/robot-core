@@ -200,3 +200,36 @@ html.style-clean .weather-hours-mini .whm-v { font-size: 1.02rem; color: var(--t
 html.style-clean .weather-hours-mini .whm-i { font-size: 0.95rem; margin-right: 3px; }
 /* Hauptzeile dafür etwas schmaler: Symbol und Zahl rücken zusammen */
 html.style-clean .weather-main > div[style*="flex:1"] { flex: 0 1 auto !important; }
+
+/* ═══ Abendmodus (html.style-clean.clean-night) ══════════════════════════
+   Folgt der Nachtspanne des Zeitabhängigen Designs (Admin → Design).
+   Warm und dunkel statt hell — kein blaues Licht, wenig Helligkeit. */
+html.style-clean.clean-night {
+  --bg: #1b1916 !important;
+  --surface: #25221e !important;
+  --surface2: #2d2924 !important;
+  --border: #353029 !important;
+  --text: #d9cfc1 !important;
+  --muted: #857b6e !important;
+  --accent: #c9a26b !important;
+  --accent2: #a88a62 !important;
+  --success: #8fa883 !important;
+  --warning: #d0955a !important;
+  --danger: #c4776c !important;
+  --face-bg: #1b1916 !important;
+}
+html.style-clean.clean-night body {
+  background: radial-gradient(ellipse 60% 70% at 50% 42%, #24201b 0%, var(--bg) 70%);
+}
+html.style-clean.clean-night .nav-bar { box-shadow: 0 10px 30px -12px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,240,220,0.04); }
+html.style-clean.clean-night #clean-hints .ch { box-shadow: none; }
+html.style-clean.clean-night .nav-mic .nav-icon { box-shadow: none; }
+/* Bunte Symbole (Emoji, Tonnen, Wappen) abends gedämpft, damit nichts grell leuchtet */
+html.style-clean.clean-night .weather-icon,
+html.style-clean.clean-night .weather-days .wd-icon,
+html.style-clean.clean-night .weather-hours-mini .whm-i,
+html.style-clean.clean-night #clean-hints .ch-i,
+html.style-clean.clean-night [data-widget="waste"] img,
+html.style-clean.clean-night .nav-btn.active .nav-icon { filter: saturate(0.6) brightness(0.8); }
+/* Gesicht: dunkle Augenpunkte aufhellen, damit sie auf dunklem Grund sichtbar bleiben; Farben gedämpft */
+html.style-clean.clean-night #robot-face { filter: brightness(1.35) saturate(0.7); }
