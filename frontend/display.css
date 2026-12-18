@@ -1086,6 +1086,10 @@
     .cam-tile-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
+      /* Zeilen immer so hoch wie ihr Inhalt. Ohne das teilt der Browser die feste
+         Höhe auf alle Kacheln auf (overflow:hidden erlaubt Mindesthöhe 0) und bei
+         vielen Kameras schieben sich die Bilder übereinander. */
+      grid-auto-rows: max-content;
       gap: 10px;
       padding: 10px;
       overflow-y: auto;
