@@ -32,11 +32,16 @@ CACHE_TTL = 90  # etwas länger als football-data.org-Zyklus (kein Rate-Limit-Pr
 
 
 def _fetch_json(url: str) -> Any:
-    try:
-        with urlopen(url, timeout=8) as resp:
-            return json.loads(resp.read().decode())
-    except (URLError, OSError, json.JSONDecodeError, Exception):
-        return None
+    # Verbindungsaufbau hängt gelegentlich (siehe openligadb_liga._fetch) → 1 Wiederholung
+    for timeout in (3, 6):
+        try:
+            with urlopen(url, timeout=timeout) as resp:
+                return json.loads(resp.read().decode())
+        except json.JSONDecodeError:
+            return None
+        except Exception:  # noqa: BLE001
+            continue
+    return None
 
 
 def _normalize(name: str) -> str:

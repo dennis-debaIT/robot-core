@@ -60,14 +60,23 @@ def _team_matches(a: str, b: str) -> bool:
 
 
 def _fetch(url: str) -> Any:
-    try:
-        req = Request(url, headers={"User-Agent": "robot-core/1.0"})
-        with urlopen(req, timeout=5) as resp:
-            return json.loads(resp.read().decode())
-    except (URLError, OSError, json.JSONDecodeError, Exception) as exc:
-        from app.audit.service import AuditService
-        AuditService().log_warn(source="openligadb", message=f"OpenLigaDB-Abruf fehlgeschlagen ({url}): {type(exc).__name__}: {exc}")
-        return None
+    # Etwa jeder 4. Verbindungsaufbau zu OpenLigaDB hängt aus dem Container
+    # heraus (TCP/TLS-Handshake, Dez. 2026 gemessen), der nächste klappt sofort.
+    # Daher kurzer erster Versuch und eine Wiederholung statt 5 s Warten + Fehler.
+    last_exc: Exception | None = None
+    for timeout in (3, 5):
+        try:
+            req = Request(url, headers={"User-Agent": "robot-core/1.0"})
+            with urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode())
+        except json.JSONDecodeError as exc:
+            last_exc = exc
+            break
+        except Exception as exc:  # noqa: BLE001 — Timeout/Netz: einmal wiederholen
+            last_exc = exc
+    from app.audit.service import AuditService
+    AuditService().log_warn(source="openligadb", message=f"OpenLigaDB-Abruf fehlgeschlagen ({url}): {type(last_exc).__name__}: {last_exc}")
+    return None
 
 
 def _season_years_to_try() -> list[int]:

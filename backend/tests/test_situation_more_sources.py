@@ -123,3 +123,22 @@ def test_liga_stale_season_detected():
     assert _season_is_stale([{"utcDate": old}])
     assert not _season_is_stale([{"utcDate": old}, {"utcDate": recent}])
     assert not _season_is_stale([])
+
+
+def test_openligadb_retries_once(monkeypatch):
+    import app.services.openligadb_liga as ol
+    calls = []
+
+    class R:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b'{"ok": 1}'
+
+    def fake(req, timeout=5):
+        calls.append(timeout)
+        if len(calls) == 1:
+            raise TimeoutError("timed out")
+        return R()
+    monkeypatch.setattr(ol, "urlopen", fake)
+    assert ol._fetch("https://api.openligadb.de/x") == {"ok": 1}
+    assert calls == [3, 5]
