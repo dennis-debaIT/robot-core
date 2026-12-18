@@ -141,12 +141,16 @@ def _pv_last_from_history(entity_id: str, now: float) -> tuple[Any, float] | Non
         rows = HomeAssistantProvider().get_history(entity_id, end - timedelta(hours=6), end, chunk_hours=6) or []
     except Exception:
         return None
+    # Zeitpunkt = bis wann der Wert galt (Beginn des Ausfalls danach), nicht
+    # wann er sich zuletzt geändert hat — ein Akku bleibt oft stundenlang bei 3 %.
+    valid_until: str | None = None
     for row in reversed(rows):
         state = str(row.get("state", "")).strip()
         if state.casefold() in _PV_BAD_VALUES:
+            valid_until = row.get("last_changed")
             continue
         try:
-            ts = datetime.fromisoformat(str(row.get("last_changed", "")).replace("Z", "+00:00")).timestamp()
+            ts = datetime.fromisoformat(str(valid_until or row.get("last_changed", "")).replace("Z", "+00:00")).timestamp()
         except ValueError:
             return None
         unit = (row.get("attributes") or {}).get("unit_of_measurement", "")
