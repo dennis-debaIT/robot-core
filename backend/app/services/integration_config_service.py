@@ -77,6 +77,7 @@ class IntegrationConfigService:
                 "vehicle_battery_low_threshold_pct": 20,
                 "severe_weather_enabled": False,
                 "severe_weather_entity_id": "",
+                "anomalies_enabled": True,
             },
             "meta": {
                 "version": 1,
@@ -152,6 +153,7 @@ class IntegrationConfigService:
         attention["greeting_context_pv"] = bool(attention.get("greeting_context_pv", True))
         attention["greeting_context_topics"] = bool(attention.get("greeting_context_topics", True))
         attention["morning_briefing_enabled"] = bool(attention.get("morning_briefing_enabled", True))
+        attention["evening_review_enabled"] = bool(attention.get("evening_review_enabled", True))
         attention["stt_provider"] = attention.get("stt_provider") if attention.get("stt_provider") in ("online", "local") else "online"
         attention["appointment_reminder_enabled"] = bool(attention.get("appointment_reminder_enabled", False))
         try:
@@ -165,6 +167,7 @@ class IntegrationConfigService:
         insights["robot_status_enabled"] = bool(insights.get("robot_status_enabled", True))
         insights["vehicle_status_enabled"] = bool(insights.get("vehicle_status_enabled", True))
         insights["severe_weather_enabled"] = bool(insights.get("severe_weather_enabled", False))
+        insights["anomalies_enabled"] = bool(insights.get("anomalies_enabled", True))
         insights["severe_weather_entity_id"] = str(insights.get("severe_weather_entity_id") or "").strip()
         try:
             insights["vehicle_battery_low_threshold_pct"] = max(5, min(80, int(insights.get("vehicle_battery_low_threshold_pct", 20))))
@@ -223,6 +226,7 @@ class IntegrationConfigService:
         attention["greeting_context_pv"] = bool(attention.get("greeting_context_pv", True))
         attention["greeting_context_topics"] = bool(attention.get("greeting_context_topics", True))
         attention["morning_briefing_enabled"] = bool(attention.get("morning_briefing_enabled", True))
+        attention["evening_review_enabled"] = bool(attention.get("evening_review_enabled", True))
         attention["stt_provider"] = attention.get("stt_provider") if attention.get("stt_provider") in ("online", "local") else "online"
         attention["appointment_reminder_enabled"] = bool(attention.get("appointment_reminder_enabled", False))
         try:
@@ -236,6 +240,7 @@ class IntegrationConfigService:
         insights["robot_status_enabled"] = bool(insights.get("robot_status_enabled", True))
         insights["vehicle_status_enabled"] = bool(insights.get("vehicle_status_enabled", True))
         insights["severe_weather_enabled"] = bool(insights.get("severe_weather_enabled", False))
+        insights["anomalies_enabled"] = bool(insights.get("anomalies_enabled", True))
         insights["severe_weather_entity_id"] = str(insights.get("severe_weather_entity_id") or "").strip()
         try:
             insights["vehicle_battery_low_threshold_pct"] = max(5, min(80, int(insights.get("vehicle_battery_low_threshold_pct", 20))))

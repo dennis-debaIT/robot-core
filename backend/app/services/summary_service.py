@@ -64,6 +64,156 @@ def maybe_morning_briefing(person_id: int, person_name: str) -> str | None:
     return build_summary(person_id, person_name, only_types=_BRIEFING_TYPES)
 
 
+_EVENING_HOURS = (18, 22)
+
+
+def maybe_evening_review(person_id: int, person_name: str) -> str | None:
+    """Abendrückblick bei der ersten Erkennung zwischen 18 und 22 Uhr, höchstens
+    einmal pro Person und Tag (attention.evening_review_enabled)."""
+    from app.services.integration_config_service import IntegrationConfigService
+    att = (IntegrationConfigService().get_config().get("attention") or {})
+    if not att.get("evening_review_enabled", True) or not att.get("proactive_enabled", True):
+        return None
+    now = datetime.now(_tz())
+    if not (_EVENING_HOURS[0] <= now.hour < _EVENING_HOURS[1]):
+        return None
+    key = f"evening_review_sent:{person_id}"
+    today = now.date().isoformat()
+    with get_connection() as conn:
+        if read_state(conn, key) == today:
+            return None
+        write_state(conn, key, today)
+    return build_evening_review(person_name, now)
+
+
+def build_evening_review(person_name: str, now: datetime | None = None) -> str | None:
+    """Was war heute, was kommt morgen. None, wenn es nichts Nennenswertes gibt."""
+    from app.services.integration_config_service import IntegrationConfigService
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    tz = _tz()
+    now = now or datetime.now(tz)
+    cfg = IntegrationConfigService().get_config()
+    ha = HomeAssistantProvider()
+    today_parts: list[str] = []
+    tomorrow_parts: list[str] = []
+    for fn, target in ((_evening_pv, today_parts), (_evening_appliances, today_parts), (_evening_fuel, today_parts),
+                       (_evening_waste, tomorrow_parts), (_evening_calendar, tomorrow_parts),
+                       (_evening_reminders, tomorrow_parts), (_evening_weather, tomorrow_parts)):
+        try:
+            seg = fn(cfg, ha, now, tz)
+        except Exception as exc:  # noqa: BLE001
+            from app.audit.service import AuditService
+            AuditService().log_warn(source="summary", message=f"Abendrückblick '{fn.__name__}': {type(exc).__name__}: {exc}")
+            seg = None
+        if seg:
+            target.append(seg)
+    if not today_parts and not tomorrow_parts:
+        return None
+    return " ".join([f"Guten Abend {person_name}."] + today_parts + tomorrow_parts)
+
+
+def _de_num(v: float, digits: int = 1) -> str:
+    return f"{v:.{digits}f}".replace(".", ",")
+
+
+def _evening_pv(cfg: dict, ha: Any, now: datetime, tz: Any) -> str | None:
+    pv = cfg.get("pv") or {}
+    daily_id = (pv.get("sensors") or {}).get("daily")
+    if not pv.get("enabled") or not daily_id:
+        return None
+    st = ha.get_state(daily_id) or {}
+    try:
+        kwh = float(st.get("state"))
+    except (TypeError, ValueError):
+        return None
+    if kwh <= 0:
+        return None
+    unit = (st.get("attributes") or {}).get("unit_of_measurement") or "kWh"
+    return f"Die PV-Anlage hat heute {_de_num(kwh)} {unit} erzeugt."
+
+
+def _evening_appliances(cfg: dict, ha: Any, now: datetime, tz: Any) -> str | None:
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT summary FROM audit_log WHERE action='appliances' AND created_at >= ? ORDER BY id",
+            (start,)).fetchall()
+    names: list[str] = []
+    for r in rows:
+        name = str(r["summary"] or "").split(" fertig (", 1)[0].strip()
+        if name and " fertig (" in str(r["summary"]) and name not in names:
+            names.append(name)
+    if not names:
+        return None
+    return f"Heute fertig geworden: {', '.join(names)}."
+
+
+def _evening_fuel(cfg: dict, ha: Any, now: datetime, tz: Any) -> str | None:
+    """Nur erwähnen, wenn Tanken gerade günstig ist."""
+    from app.modules.fuel.context import week_stats
+    from app.modules.watches.service import fuel_prices
+    for p in fuel_prices(cfg):
+        stats = week_stats(p.get("entity_id"), p["price"])
+        if stats and stats["cheap"]:
+            return (f"{p['label']} ist gerade günstig: {_de_num(p['price'], 3)} Euro"
+                    f" (Wochenschnitt {_de_num(stats['avg'], 3)}).")
+    return None
+
+
+def _evening_waste(cfg: dict, ha: Any, now: datetime, tz: Any) -> str | None:
+    if not (cfg.get("waste") or {}).get("enabled", True):
+        return None
+    from app.modules.waste.router import get_waste
+    tomorrow = [b["label"] for b in ((get_waste() or {}).get("bins") or []) if b.get("days") == 1]
+    return f"Morgen wird {' und '.join(tomorrow)} abgeholt — heute Abend rausstellen." if tomorrow else None
+
+
+def _evening_calendar(cfg: dict, ha: Any, now: datetime, tz: Any) -> str | None:
+    selected = (cfg.get("calendar") or {}).get("selected_calendars") or None
+    events = ha.get_events_upcoming(days=2, selected_calendars=selected) or []
+    tomorrow = (now + timedelta(days=1)).date()
+    items: list[tuple[str, str]] = []
+    for ev in events:
+        summary = ev.get("summary") or ""
+        start = (ev.get("start") or {})
+        raw = start.get("dateTime") or start.get("date") or ""
+        if not summary or not raw:
+            continue
+        try:
+            local = _parse_event_time(raw, tz)
+        except Exception:  # noqa: BLE001
+            continue
+        if local.date() == tomorrow:
+            items.append((local.strftime("%H:%M") if "T" in raw else "", summary))
+    if not items:
+        return "Morgen stehen keine Termine an."
+    items.sort()
+    text = ", ".join(f"um {t} Uhr {s}" if t else s for t, s in items[:4])
+    return f"Morgen {'steht' if len(items) == 1 else 'stehen'} an: {text}."
+
+
+def _evening_reminders(cfg: dict, ha: Any, now: datetime, tz: Any) -> str | None:
+    t0 = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    t1 = t0.replace(hour=12)
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT text FROM reminders WHERE dismissed=0 AND fire_at >= ? AND fire_at < ? ORDER BY fire_at",
+            (t0.astimezone(timezone.utc).isoformat(), t1.astimezone(timezone.utc).isoformat())).fetchall()
+    if not rows:
+        return None
+    return "Für morgen früh gibt es eine Erinnerung: " + ", ".join(r["text"] for r in rows[:3]) + "."
+
+
+def _evening_weather(cfg: dict, ha: Any, now: datetime, tz: Any) -> str | None:
+    from app.modules.weather.context import _day
+    from app.modules.weather.router import get_weather_display
+    data = get_weather_display()
+    if not isinstance(data, dict) or data.get("error") or data.get("enabled") is False:
+        return None
+    line = _day(data.get("tomorrow"), "morgen")
+    return f"Wetter {line}." if line else None
+
+
 def _tz() -> Any:
     try:
         import os

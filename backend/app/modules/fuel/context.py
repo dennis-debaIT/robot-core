@@ -11,26 +11,34 @@ def _euro(price: Any) -> str | None:
         return None
 
 
-def _week_note(primary: dict[str, Any]) -> str:
-    """„(7 Tage: Tief 2,019, Schnitt 2,081, Hoch 2,139 — eher teuer)" — damit
-    „Lohnt sich Tanken?" eine echte Antwort bekommt. Historie aus HA, 1 h Cache."""
-    entity_id = primary.get("entity_id")
-    try:
-        cur = float(primary.get("price"))
-    except (TypeError, ValueError):
-        return ""
+def week_stats(entity_id: str | None, cur: float) -> dict[str, Any] | None:
+    """Wochentief/-schnitt/-hoch und ob der aktuelle Preis günstig ist."""
     if not entity_id:
-        return ""
+        return None
     try:
         from datetime import datetime
         from app.search.providers.homeassistant import HomeAssistantProvider
         from app.services.insight_service import InsightService
         prices = InsightService._fuel_history(HomeAssistantProvider(), entity_id, datetime.now().astimezone())
     except Exception:  # noqa: BLE001
-        return ""
+        return None
     if len(prices) < 3:
-        return ""
+        return None
     lo, hi, avg = min(prices), max(prices), sum(prices) / len(prices)
+    return {"lo": lo, "hi": hi, "avg": avg, "cheap": cur <= lo + 0.005 or cur <= avg - 0.01}
+
+
+def _week_note(primary: dict[str, Any]) -> str:
+    """„(letzte 7 Tage: Tief 2,019, Schnitt 2,081, Hoch 2,139 — eher teuer)" — damit
+    „Lohnt sich Tanken?" eine echte Antwort bekommt. Historie aus HA, 1 h Cache."""
+    try:
+        cur = float(primary.get("price"))
+    except (TypeError, ValueError):
+        return ""
+    stats = week_stats(primary.get("entity_id"), cur)
+    if not stats:
+        return ""
+    lo, hi, avg = stats["lo"], stats["hi"], stats["avg"]
     if cur <= lo + 0.005:
         verdict = "aktuell am Wochentief, gut zum Tanken"
     elif cur <= avg - 0.01:
