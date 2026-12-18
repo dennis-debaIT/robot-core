@@ -96,13 +96,17 @@ def test_pv_after_restart_uses_ha_history(monkeypatch):
         def get_history(self, entity_id, start, end, chunk_hours=2):
             calls.append(entity_id)
             from datetime import datetime, timedelta, timezone
+            old = (datetime.now(timezone.utc) - timedelta(minutes=70)).isoformat()
             t = (datetime.now(timezone.utc) - timedelta(minutes=12)).isoformat()
-            return [{"state": "192", "last_changed": t}, {"state": "unavailable", "last_changed": t}]
+            return [{"state": "192", "last_changed": old}, {"state": "unavailable", "last_changed": t}]
     import app.search.providers.homeassistant as ha
     monkeypatch.setattr(ha, "HomeAssistantProvider", FakeProvider)
     res = {"power": {"value": "unavailable", "unit": "W", "entity_id": "sensor.pv"}}
     pv_service._fill_from_last_good(res, {"power": "sensor.pv"})
     assert res["power"]["value"] == "192" and res["power"]["unit"] == "W" and res["power"]["stale"] is True
+    from datetime import datetime, timezone
+    age_min = (datetime.now(timezone.utc) - datetime.fromisoformat(res["power"]["as_of"])).total_seconds() / 60
+    assert 11 <= age_min <= 13      # galt bis zum Ausfall, nicht seit der letzten Änderung
     # zweiter Aufruf: aus dem Speicher, keine neue HA-Abfrage
     res = {"power": {"value": "unavailable", "unit": "W"}}
     pv_service._fill_from_last_good(res, {"power": "sensor.pv"})
