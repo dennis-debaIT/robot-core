@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse
 
-from app.api.deps import DISPLAY_CHORES_JS, DISPLAY_CSS, DISPLAY_INDEX, DISPLAY_LIGA_JS, DISPLAY_PLUS_JS, DISPLAY_SYNC_JS, FAVICON_PNG
+from app.api.deps import DISPLAY_CHORES_JS, DISPLAY_CLEAN_CSS, DISPLAY_CSS, DISPLAY_INDEX, DISPLAY_LIGA_JS, DISPLAY_PLUS_JS, DISPLAY_SYNC_JS, FAVICON_PNG
 from app.database.db import get_connection, read_state
 from app.services.integration_config_service import IntegrationConfigService
 
@@ -69,6 +69,20 @@ def display_panel() -> FileResponse | RedirectResponse:
 def display_styles() -> FileResponse:
     return FileResponse(
         DISPLAY_CSS,
+        media_type="text/css",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
+
+
+@router.get("/display-clean.css")
+def display_clean_styles() -> FileResponse:
+    """Darstellung „Clean" — greift im Display nur mit html.style-clean."""
+    return FileResponse(
+        DISPLAY_CLEAN_CSS,
         media_type="text/css",
         headers={
             "Cache-Control": "no-cache, no-store, must-revalidate",

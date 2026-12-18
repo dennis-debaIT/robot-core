@@ -20,6 +20,7 @@ BASE_DIR = (
 FRONTEND_INDEX = BASE_DIR / "frontend" / "index.html"
 DISPLAY_INDEX = BASE_DIR / "frontend" / "display.html"
 DISPLAY_CSS = BASE_DIR / "frontend" / "display.css"
+DISPLAY_CLEAN_CSS = BASE_DIR / "frontend" / "display-clean.css"
 DISPLAY_PLUS_JS = BASE_DIR / "frontend" / "display-plus.js"
 DISPLAY_CHORES_JS = BASE_DIR / "frontend" / "display-chores.js"
 DISPLAY_LIGA_JS = BASE_DIR / "frontend" / "display-liga.js"
