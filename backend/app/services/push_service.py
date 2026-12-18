@@ -13,6 +13,43 @@ import os
 _app = None
 
 
+_FCM_STATE_KEY = "fcm_credentials_b64"
+_FCM_RETRY_S = 10 * 60
+_fcm_last_try = 0.0
+
+
+def _credentials_from_sync() -> str:
+    """Firebase-Dienstkonto vom Sync Server (nur für Erika-Geräte), lokal in der
+    DB gemerkt. Früher stand es im öffentlichen Repo in update.sh; Geräte, die
+    es dadurch schon in der .env haben, brauchen diesen Weg nicht."""
+    import time as _time
+    global _fcm_last_try
+    from app.database.db import get_connection, read_state, write_state
+    try:
+        with get_connection() as conn:
+            cached = read_state(conn, _FCM_STATE_KEY, None)
+        if isinstance(cached, str) and cached:
+            return cached
+    except Exception:
+        pass
+    if _time.time() - _fcm_last_try < _FCM_RETRY_S:
+        return ""
+    _fcm_last_try = _time.time()
+    try:
+        from app.services.sync_service import get_credentials, _sync_request
+        url, token = get_credentials()
+        if not (url and token):
+            return ""
+        result = _sync_request("GET", "/devices/fcm-credentials")
+        b64 = str((result or {}).get("credentials_b64") or "").strip()
+        if b64:
+            with get_connection() as conn:
+                write_state(conn, _FCM_STATE_KEY, b64)
+        return b64
+    except Exception:
+        return ""
+
+
 def _get_firebase_app():
     global _app
     if _app is not None:
@@ -20,7 +57,7 @@ def _get_firebase_app():
     import firebase_admin
     from firebase_admin import credentials
 
-    b64 = os.getenv("FIREBASE_CREDENTIALS_B64", "").strip()
+    b64 = os.getenv("FIREBASE_CREDENTIALS_B64", "").strip() or _credentials_from_sync()
     if b64:
         cred_dict = json.loads(base64.b64decode(b64).decode())
         cred = credentials.Certificate(cred_dict)

@@ -91,7 +91,10 @@ step "Repository klonen"
 _REPO_OK=false
 if [ -d "$INSTALL_DIR/.git" ]; then
     info "Repo bereits vorhanden — aktualisiere..."
-    if (cd "$INSTALL_DIR" && sudo -u "$USER_NAME" git pull --ff-only origin main); then
+    # fetch mit "+" und reset statt eines Fast-Forward-Pulls: übersteht auch eine
+    # umgeschriebene Historie, statt das Repo (samt .env) neu zu klonen
+    if (cd "$INSTALL_DIR" && sudo -u "$USER_NAME" git fetch origin +main:refs/remotes/origin/main \
+            && sudo -u "$USER_NAME" git reset --hard origin/main); then
         _REPO_OK=true
         success "Repository aktualisiert"
     else

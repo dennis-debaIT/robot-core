@@ -43,3 +43,28 @@ def test_retired_groq_models_are_migrated(temp_db):
     with get_connection() as conn:
         cfg = read_state(conn, "llm_config", {})
     assert cfg["model"] == "qwen/qwen3.8-27b" and cfg["fallback_model"] == "openai/gpt-oss-20b"
+
+
+def test_fcm_credentials_fetched_from_sync_and_cached(temp_db, monkeypatch):
+    import app.services.push_service as ps
+    import app.services.sync_service as sync
+    calls = []
+    monkeypatch.setattr(sync, "get_credentials", lambda: ("https://sync", "tok"))
+    monkeypatch.setattr(sync, "_sync_request", lambda m, p, *a, **k: calls.append(p) or {"credentials_b64": "QUJD"})
+    monkeypatch.setattr(ps, "_fcm_last_try", 0.0)
+    assert ps._credentials_from_sync() == "QUJD"
+    assert ps._credentials_from_sync() == "QUJD"          # aus der DB, kein zweiter Abruf
+    assert calls == ["/devices/fcm-credentials"]
+
+
+def test_update_scripts_survive_rewritten_history():
+    from pathlib import Path
+    import pytest
+    root = Path(__file__).resolve().parents[2]
+    if not (root / "update.sh").exists():
+        pytest.skip("Skripte nicht im Testumfeld (nur backend/ kopiert)")
+    upd = (root / "update.sh").read_text(encoding="utf-8")
+    assert upd.count("+main:refs/remotes/origin/main") == 2
+    assert "_FCM_B64" not in upd
+    for f in ("install.sh", "install-complete.sh"):
+        assert "pull --ff-only" not in (root / f).read_text(encoding="utf-8")
