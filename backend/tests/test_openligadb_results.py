@@ -66,3 +66,46 @@ def test_state_marks_live_and_finished(monkeypatch):
     assert by_id[3]["score"]["fullTime"] == {"home": 1, "away": 0}
     assert by_id[4]["status"] == "SCHEDULED"
     assert [m["id"] for m in state["live"]] == [3]
+
+
+def _fd_match(status, minutes_ago, ft=(None, None)):
+    kickoff = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+    return {
+        "status": status,
+        "utcDate": kickoff.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "homeTeam": {"name": "FC Bayern München", "shortName": "Bayern", "tla": "FCB"},
+        "awayTeam": {"name": "SV Werder Bremen", "shortName": "Bremen", "tla": "SVW"},
+        "score": {"fullTime": {"home": ft[0], "away": ft[1]}},
+        "goals": [],
+    }
+
+
+def test_stale_halftime_becomes_in_play(monkeypatch):
+    from app.services import openligadb_service as svc
+    monkeypatch.setattr(svc, "_get_oldb_matches", lambda code: [])
+    late = _fd_match("PAUSED", 75)
+    svc.enrich_goals(late, "BL1")
+    assert late["status"] == "IN_PLAY"
+    pause = _fd_match("PAUSED", 55)
+    svc.enrich_goals(pause, "BL1")
+    assert pause["status"] == "PAUSED"
+    # Turnier: Pause vor der Verlängerung bleibt stehen
+    extra = _fd_match("PAUSED", 100)
+    svc.enrich_goals(extra, "WC")
+    assert extra["status"] == "PAUSED"
+
+
+def test_openligadb_score_and_finish_win(monkeypatch):
+    from app.services import openligadb_service as svc
+    oldb = [{
+        "team1": {"teamName": "SV Werder Bremen", "shortName": "SVW"},
+        "team2": {"teamName": "FC Bayern München", "shortName": "FCB"},
+        "matchIsFinished": True,
+        "matchResults": [{"resultTypeID": 2, "pointsTeam1": 1, "pointsTeam2": 3}],
+        "goals": [],
+    }]
+    monkeypatch.setattr(svc, "_get_oldb_matches", lambda code: oldb)
+    m = _fd_match("IN_PLAY", 115, ft=(1, 0))
+    svc.enrich_goals(m, "BL1")
+    assert m["status"] == "FINISHED"
+    assert m["score"]["fullTime"] == {"home": 3, "away": 1}
