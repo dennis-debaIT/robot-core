@@ -361,28 +361,38 @@ def suggest_adoption(entry_id: str) -> dict[str, Any]:
         raise FlowError("Ungültige Integration.")
     from app.services.integration_config_service import IntegrationConfigService
     cfg = IntegrationConfigService().get_config()
-    reg = _ws_result({"type": "config/entity_registry/list"}) or []
+    reg_r, dev_r = _ws({"type": "config/entity_registry/list"}, {"type": "config/device_registry/list"})
+    reg = reg_r.get("result") or []
+    devices = {d.get("id"): (d.get("name_by_user") or d.get("name") or "") for d in (dev_r.get("result") or [])}
     states = {s.get("entity_id"): s for s in (_request("GET", "/api/states") or [])}
+    mine = [e for e in reg if e.get("config_entry_id") == entry_id and not e.get("disabled_by")
+            and not e.get("hidden_by") and not e.get("entity_category")]   # ohne Diagnose/Einstellungen
+    # Schalter eines Saugroboters oder einer Kamera sind deren Einstellungen, keine Lichter
+    main_devices = {e.get("device_id") for e in mine
+                    if str(e.get("entity_id") or "").split(".", 1)[0] in ("vacuum", "lawn_mower", "camera")}
+    # Kartenbild eines Saugroboters ist keine Überwachungskamera → nicht vorab ankreuzen
+    vac_devices = {e.get("device_id") for e in mine
+                   if str(e.get("entity_id") or "").split(".", 1)[0] in ("vacuum", "lawn_mower")}
     picks, others = [], 0
-    for e in reg:
-        if e.get("config_entry_id") != entry_id or e.get("disabled_by") or e.get("hidden_by"):
-            continue
-        if e.get("entity_category"):   # Diagnose/Einstellungen — nicht fürs Display
-            continue
+    for e in mine:
         eid = str(e.get("entity_id") or "")
         domain = eid.split(".", 1)[0]
         target = _ADOPT_TARGETS.get(domain)
-        if not target:
+        if not target or (domain == "switch" and e.get("device_id") in main_devices):
             others += 1
             continue
         section, label = target
         selected = set((cfg.get(section) or {}).get("selected_entities") or [])
-        name = (e.get("name") or e.get("original_name")
-                or ((states.get(eid) or {}).get("attributes") or {}).get("friendly_name") or eid)
+        own = str(e.get("name") or e.get("original_name") or "").strip()
+        dev = str(devices.get(e.get("device_id")) or "").strip()
+        if own and dev and dev.lower() not in own.lower():
+            own = f"{dev} {own}"
+        name = (own or dev or ((states.get(eid) or {}).get("attributes") or {}).get("friendly_name") or eid)
         picks.append({"entity_id": eid, "name": str(name), "module": section, "module_name": label,
                       "selected": eid in selected,
                       # Schalter sind oft keine Lichter → nicht vorab ankreuzen
-                      "recommended": domain != "switch"})
+                      "recommended": domain != "switch"
+                      and not (domain == "camera" and e.get("device_id") in vac_devices)})
     picks.sort(key=lambda p: (p["module_name"], p["name"].lower()))
     return {"items": picks, "others": others}
 
