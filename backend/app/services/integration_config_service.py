@@ -151,6 +151,7 @@ class IntegrationConfigService:
         attention["greeting_context_calendar"] = bool(attention.get("greeting_context_calendar", True))
         attention["greeting_context_pv"] = bool(attention.get("greeting_context_pv", True))
         attention["greeting_context_topics"] = bool(attention.get("greeting_context_topics", True))
+        attention["morning_briefing_enabled"] = bool(attention.get("morning_briefing_enabled", True))
         attention["stt_provider"] = attention.get("stt_provider") if attention.get("stt_provider") in ("online", "local") else "online"
         attention["appointment_reminder_enabled"] = bool(attention.get("appointment_reminder_enabled", False))
         try:
@@ -221,6 +222,7 @@ class IntegrationConfigService:
         attention["greeting_context_calendar"] = bool(attention.get("greeting_context_calendar", True))
         attention["greeting_context_pv"] = bool(attention.get("greeting_context_pv", True))
         attention["greeting_context_topics"] = bool(attention.get("greeting_context_topics", True))
+        attention["morning_briefing_enabled"] = bool(attention.get("morning_briefing_enabled", True))
         attention["stt_provider"] = attention.get("stt_provider") if attention.get("stt_provider") in ("online", "local") else "online"
         attention["appointment_reminder_enabled"] = bool(attention.get("appointment_reminder_enabled", False))
         try:

@@ -219,6 +219,7 @@ def test_fuel_check_queries_history_of_selected_station(temp_db, monkeypatch):
             return d.replace(tzinfo=tz) if tz else d
 
     monkeypatch.setattr(insight_module, "datetime", _Fixed)
+    insight_module._fuel_history_cache.clear()
     asked = []
 
     class FakeProvider:

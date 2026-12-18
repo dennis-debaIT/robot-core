@@ -146,7 +146,18 @@ def set_active_person(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
 
 @router.get("/profiles/{person_id}/greeting")
 def get_greeting(person_id: int) -> dict[str, Any]:
-    """Gibt eine kontextuelle Begrüßung zurück basierend auf Beziehungsstatus und Gesprächspause."""
+    """Gibt eine kontextuelle Begrüßung zurück basierend auf Beziehungsstatus und Gesprächspause.
+    Morgens bei der ersten Erkennung des Tages stattdessen das Morgenbriefing."""
+    try:
+        from app.services.summary_service import maybe_morning_briefing
+        person = get_core().profile.get_person_by_id(person_id)
+        if person:
+            briefing = maybe_morning_briefing(person_id, person.get("name") or "")
+            if briefing:
+                return {"text": briefing, "skip": False, "kind": "morning_briefing"}
+    except Exception as exc:
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="summary", message=f"Morgenbriefing fehlgeschlagen: {type(exc).__name__}: {exc}")
     result = get_core().generate_greeting(person_id)
     return result or {"text": None, "skip": True}
 

@@ -38,11 +38,49 @@ def save_config(person_id: int, config: dict[str, Any]) -> None:
         write_state(conn, _state_key(person_id), config)
 
 
-def build_summary(person_id: int, person_name: str) -> str:
+# Morgenbriefing: nur, was für den Start in den Tag zählt (kein PV, keine Roboter,
+# keine alten Benachrichtigungen) — plus Abfall, falls heute/morgen etwas abgeholt wird.
+_BRIEFING_TYPES = ("calendar", "reminders", "weather", "waste", "vehicles")
+_BRIEFING_HOURS = (5, 11)
+
+
+def maybe_morning_briefing(person_id: int, person_name: str) -> str | None:
+    """Morgenbriefing bei der ersten Erkennung einer Person zwischen 5 und 11 Uhr,
+    höchstens einmal pro Person und Tag. Abschaltbar unter Aufmerksamkeit
+    (attention.morning_briefing_enabled) und nur bei aktiver Proaktivität."""
+    from app.services.integration_config_service import IntegrationConfigService
+    att = (IntegrationConfigService().get_config().get("attention") or {})
+    if not att.get("morning_briefing_enabled", True) or not att.get("proactive_enabled", True):
+        return None
+    now = datetime.now(_tz())
+    if not (_BRIEFING_HOURS[0] <= now.hour < _BRIEFING_HOURS[1]):
+        return None
+    key = f"morning_briefing_sent:{person_id}"
+    today = now.date().isoformat()
+    with get_connection() as conn:
+        if read_state(conn, key) == today:
+            return None
+        write_state(conn, key, today)     # vor dem Aufbau merken → nie doppelt
+    return build_summary(person_id, person_name, only_types=_BRIEFING_TYPES)
+
+
+def _tz() -> Any:
+    try:
+        import os
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(os.environ.get("TZ", "Europe/Berlin"))
+    except Exception:
+        return timezone.utc
+
+
+def build_summary(person_id: int, person_name: str, only_types: tuple[str, ...] | None = None) -> str:
     from app.services.integration_config_service import IntegrationConfigService
     from app.search.providers.homeassistant import HomeAssistantProvider
     cfg = get_config(person_id)
     modules = cfg.get("modules") or _DEFAULT_MODULES
+    if only_types is not None:
+        configured = {m.get("type"): m for m in modules}
+        modules = [configured.get(t) or {"type": t, "enabled": True} for t in only_types]
     ha = HomeAssistantProvider()
     int_cfg = IntegrationConfigService().get_config()
     parts: list[str] = []
@@ -105,6 +143,9 @@ def _build_module(
 
     if mtype == "notifications":
         return _module_notifications()
+
+    if mtype == "waste":
+        return _module_waste(int_cfg)
 
     return None
 
@@ -199,6 +240,25 @@ def _until_phrase(ev: dict, last_day, today, tz: Any) -> str:
     return f"läuft noch bis {last_day.day}. {_MONTHS_DE[last_day.month - 1]}"
 
 
+def _module_waste(int_cfg: dict) -> str | None:
+    """Nur erwähnen, wenn heute oder morgen etwas abgeholt wird."""
+    if not (int_cfg.get("waste") or {}).get("enabled", True):
+        return None
+    try:
+        from app.modules.waste.router import get_waste
+        bins = (get_waste() or {}).get("bins") or []
+    except Exception:
+        return None
+    today = [b["label"] for b in bins if b.get("days") == 0]
+    tomorrow = [b["label"] for b in bins if b.get("days") == 1]
+    parts = []
+    if today:
+        parts.append(f"Heute wird {' und '.join(today)} abgeholt.")
+    if tomorrow:
+        parts.append(f"Morgen kommt {' und '.join(tomorrow)}, also heute Abend rausstellen.")
+    return " ".join(parts) or None
+
+
 def _module_reminders(now: datetime, tz: Any) -> str | None:
     end_of_day = now.replace(hour=23, minute=59, second=59).astimezone(timezone.utc)
     with get_connection() as conn:
@@ -225,8 +285,10 @@ def _module_weather(int_cfg: dict) -> str | None:
         cur = data.get("current") or {}
         temp = cur.get("temperature")
         desc = cur.get("description") or ""
+        today = data.get("today") or {}
+        hi = today.get("temp_max")
         if temp is not None:
-            return f"Das Wetter: {desc}, {round(temp)} Grad."
+            return f"Das Wetter: {desc}, {round(temp)} Grad" + (f", höchstens {round(hi)} Grad." if hi is not None else ".")
         return f"Das Wetter: {desc}." if desc else None
     except Exception as exc:
         from app.audit.service import AuditService

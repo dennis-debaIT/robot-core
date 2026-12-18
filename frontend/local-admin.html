@@ -957,6 +957,13 @@
                   <span>Aktive Themen der Person einbeziehen</span>
                 </label>
               </label>
+              <label class="field-block checkbox-block">
+                <span class="field-label">Morgenbriefing</span>
+                <label class="mini-check">
+                  <input type="checkbox" id="attention-morning-briefing">
+                  <span>Beim ersten Erkennen zwischen 5 und 11 Uhr: Termine, Wetter, Abfall, Erinnerungen und Auto (1x pro Person und Tag)</span>
+                </label>
+              </label>
             </div>
 
             <div class="stack-actions" style="margin-top:10px;">
@@ -7391,6 +7398,8 @@
         if (gCalEl)   gCalEl.checked   = att.greeting_context_calendar !== false;
         if (gPvEl)    gPvEl.checked    = att.greeting_context_pv !== false;
         if (gTopicEl) gTopicEl.checked = att.greeting_context_topics !== false;
+        const gBriefEl = document.getElementById('attention-morning-briefing');
+        if (gBriefEl) gBriefEl.checked = att.morning_briefing_enabled !== false;
         const silenceEl = document.getElementById('attention-silence-timeout');
         if (silenceEl) silenceEl.value = att.silence_timeout_ms != null ? att.silence_timeout_ms / 1000 : 3;
         const sttEl = document.getElementById('attention-stt-provider');
@@ -7616,6 +7625,7 @@
               greeting_context_time: document.getElementById('attention-greeting-ctx-time')?.checked ?? true,
               greeting_context_calendar: document.getElementById('attention-greeting-ctx-calendar')?.checked ?? true,
               greeting_context_pv: document.getElementById('attention-greeting-ctx-pv')?.checked ?? true,
+              morning_briefing_enabled: document.getElementById('attention-morning-briefing')?.checked ?? true,
               greeting_context_topics: document.getElementById('attention-greeting-ctx-topics')?.checked ?? true,
               stt_provider: document.getElementById('attention-stt-provider')?.value || 'online',
               silence_timeout_ms: Math.round((parseFloat(document.getElementById('attention-silence-timeout')?.value) || 3) * 1000),

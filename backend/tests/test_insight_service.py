@@ -93,11 +93,63 @@ def _fake_llm(monkeypatch, reply: str = "LLM-Text", capture: dict | None = None)
 
 # ── Kraftstoffpreis-Trend ────────────────────────────────────────
 
-def test_fuel_price_no_run_before_18_uhr(monkeypatch, temp_db):
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _clear_fuel_history_cache():
+    insight_module._fuel_history_cache.clear()
+    yield
+    insight_module._fuel_history_cache.clear()
+
+
+def test_fuel_price_no_trend_before_18_uhr(monkeypatch, temp_db):
+    """Tagsüber kein Trend-Hinweis (nur der Tiefpreis darf sofort kommen)."""
     _set_fixed_hour(monkeypatch, 17)
+    monkeypatch.setattr(
+        insight_module, "HomeAssistantProvider",
+        lambda: FakeHAProviderFuel(current_price=1.700, history_prices=[1.600, 1.620, 1.650, 1.640]),
+    )
     svc = InsightService(notifications=FakeNotifications())
     result = svc._check_fuel_price({"fuel_prices": {"fuel_types": ["diesel"]}})
     assert result is None
+
+
+def test_fuel_low_price_fires_immediately_during_day(monkeypatch, temp_db):
+    _set_fixed_hour(monkeypatch, 11)
+    monkeypatch.setattr(
+        insight_module, "HomeAssistantProvider",
+        lambda: FakeHAProviderFuel(current_price=1.789, history_prices=[1.869, 1.849, 1.839, 1.829, 1.789]),
+    )
+    svc = InsightService(notifications=FakeNotifications())
+    monkeypatch.setattr(svc, "_llm_narrate", lambda prompt, key: None)  # Fallback-Text prüfen
+    msg = svc._check_fuel_price({"fuel_prices": {"fuel_types": ["diesel"]}})
+    assert msg and "1,789" in msg and "Cent unter dem Wochenschnitt" in msg
+    # max. 1x pro Tag — auch abends kein zweiter (Trend-)Hinweis
+    assert svc._check_fuel_price({"fuel_prices": {"fuel_types": ["diesel"]}}) is None
+    _set_fixed_hour(monkeypatch, 19)
+    assert svc._check_fuel_price({"fuel_prices": {"fuel_types": ["diesel"]}}) is None
+
+
+def test_fuel_low_price_not_at_night(monkeypatch, temp_db):
+    _set_fixed_hour(monkeypatch, 5)
+    monkeypatch.setattr(
+        insight_module, "HomeAssistantProvider",
+        lambda: FakeHAProviderFuel(current_price=1.789, history_prices=[1.869, 1.849, 1.789]),
+    )
+    svc = InsightService(notifications=FakeNotifications())
+    assert svc._check_fuel_price({"fuel_prices": {"fuel_types": ["diesel"]}}) is None
+
+
+def test_fuel_low_price_needs_real_saving(monkeypatch, temp_db):
+    """Am Wochentief, aber kaum unter dem Schnitt → kein Tiefpreis-Hinweis."""
+    _set_fixed_hour(monkeypatch, 11)
+    monkeypatch.setattr(
+        insight_module, "HomeAssistantProvider",
+        lambda: FakeHAProviderFuel(current_price=1.800, history_prices=[1.810, 1.805, 1.800, 1.812]),
+    )
+    svc = InsightService(notifications=FakeNotifications())
+    assert svc._check_fuel_price({"fuel_prices": {"fuel_types": ["diesel"]}}) is None
 
 
 def test_fuel_price_fires_near_weekly_low(monkeypatch, temp_db):
