@@ -30,6 +30,7 @@ _COMP_MAP: dict[str, str] = {
 # Cache: oldb_key → (timestamp, list[match_dict])
 _MATCHDAY_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 CACHE_TTL = 90  # etwas länger als football-data.org-Zyklus (kein Rate-Limit-Problem)
+STALE_KEEP_S = 900  # bei Abruffehlern letzte gute Liste so lange weiter nutzen
 
 
 def _fetch_json(url: str) -> Any:
@@ -75,6 +76,12 @@ def _get_oldb_matches(oldb_code: str) -> list[dict[str, Any]]:
     from app.services.openligadb_liga import _get_current_matches
     matches = _get_current_matches(oldb_code)
 
+    if not matches and cached and (now - cached[0]) < STALE_KEEP_S:
+        # Abruf gescheitert (Timeouts kommen vor): letzte gute Liste behalten,
+        # sonst springt ein Live-Spiel auf den verzögerten football-data.org-
+        # Stand zurück (Dez. 2026: Bayern–Bremen kurz 1:0 statt 2:0, ohne Tore).
+        # Zeitstempel bleibt alt, damit beim nächsten Aufruf neu gefragt wird.
+        return cached[1]
     _MATCHDAY_CACHE[oldb_code] = (now, matches)
     return matches
 
