@@ -44,8 +44,8 @@ html.style-clean .status-bar,
 html.style-clean .nav-bar,
 html.style-clean .panel { border: none; }
 html.style-clean .panel { padding: 24px 32px 20px; gap: 22px; }
-html.style-clean .widget-slot + .widget-slot { border-top: none; padding-top: 18px; margin-top: 8px; }
-html.style-clean .slot-sep { border-top: none !important; margin-top: 22px !important; padding-top: 0 !important; }
+html.style-clean .widget-slot + .widget-slot { border-top: none; padding-top: 10px; margin-top: 4px; }
+html.style-clean .slot-sep { border-top: none !important; margin-top: 14px !important; padding-top: 0 !important; }
 html.style-clean .panel [style*="overflow-y:auto"] { scrollbar-width: none !important; }
 html.style-clean .panel-label { display: none; }
 html.style-clean .panel [style*="text-transform:uppercase"],
@@ -71,7 +71,7 @@ html.style-clean .status-clock {
 }
 html.style-clean .clock-time { font-size: 4.6rem; font-weight: 200; letter-spacing: -0.03em; line-height: 1; }
 html.style-clean .clock-date { font-size: 0.95rem; color: var(--muted); margin-top: 6px; }
-html.style-clean #left-panel { padding-top: 112px; }
+html.style-clean #left-panel { padding-top: 106px; gap: 12px; }
 
 /* ── Links: Wetter in einer ruhigen Zeile ─────────────────────────────── */
 html.style-clean .weather-main { align-items: center; gap: 12px; }
@@ -84,11 +84,19 @@ html.style-clean .weather-minmax { margin-top: 4px; gap: 14px; font-size: 0.9rem
 html.style-clean .weather-minmax .temp-high,
 html.style-clean .weather-minmax .temp-low { color: var(--text); font-weight: 400; }
 
+/* Drei-Tage-Vorschau unter dem aktuellen Wetter */
+html.style-clean .weather-days { display: flex; gap: 8px; margin-top: 12px; }
+html.style-clean .weather-days .wd { flex: 1; text-align: center; padding: 6px 0; border-radius: 14px; background: var(--surface); }
+html.style-clean .weather-days .wd-label { font-size: 0.75rem; color: var(--muted); }
+html.style-clean .weather-days .wd-icon { font-size: 1.4rem; line-height: 1.35; }
+html.style-clean .weather-days .wd-temp { font-size: 0.9rem; color: var(--text); }
+html.style-clean .weather-days .wd-temp span { color: var(--muted); }
+
 html.style-clean [data-widget="fuel"] span[style*="color:var(--warning)"] { color: var(--text) !important; font-weight: 300 !important; }
 html.style-clean [data-widget="fuel"] .slot-sep > div:last-child:not(:first-child) { display: none; }
 html.style-clean [data-widget="ev"] [style*="height:6px"] { height: 3px !important; }
 html.style-clean [data-widget="ev"] [style*="color:var(--success)"] { font-weight: 500 !important; }
-html.style-clean [data-widget="waste"] img { height: 36px !important; opacity: 0.9; }
+html.style-clean [data-widget="waste"] img { height: 32px !important; margin-bottom: 3px !important; opacity: 0.9; }
 html.style-clean [data-widget="waste"] img + div { font-weight: 500 !important; font-size: 0.72rem !important; }
 html.style-clean [data-widget="waste"] img + div:not([style*="var(--warning)"]) { color: var(--muted) !important; }
 
@@ -96,11 +104,9 @@ html.style-clean [data-widget="waste"] img + div:not([style*="var(--warning)"]) 
 html.style-clean .center-panel.news-mode.news-collapsed { padding-top: 22px; }
 html.style-clean .center-panel.news-mode.news-collapsed .face-wrap,
 html.style-clean .center-panel.news-mode.news-collapsed #robot-face { width: 290px; height: 290px; }
-html.style-clean .center-panel .face-wrap {
-  border-radius: 50%;
-  background: radial-gradient(circle, #ffffff 0%, rgba(255,255,255,0.65) 45%, rgba(255,255,255,0) 70%);
-  box-shadow: 0 30px 60px -30px rgba(91,127,158,0.25);
-}
+/* Gesicht frei auf der Fläche — kein Rahmen, kein Kreis */
+html.style-clean .center-panel .face-wrap { background: none; box-shadow: none; }
+html.style-clean .center-panel .face-wrap::before { display: none; }
 html.style-clean #liga-overlay:not(.live) { opacity: 0.7; }
 html.style-clean .liga-overlay-league { text-transform: none; letter-spacing: 0; }
 

@@ -520,6 +520,8 @@
     .temp-high { color: var(--warning); font-weight: 700; }
     .temp-low  { color: var(--accent);  font-weight: 700; }
 
+    /* Elemente, die nur die Darstellung „Clean" zeigt (display-clean.css) */
+    .clean-only { display: none; }
     .forecast-hours {
       display: flex;
       gap: 6px;

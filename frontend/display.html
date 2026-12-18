@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Erika Display</title>
   <link rel="icon" type="image/png" href="/favicon.png">
-  <link rel="stylesheet" href="/display.css?v=79">
+  <link rel="stylesheet" href="/display.css?v=80">
   <!-- Darstellung „Clean" (Admin → Design). Greift nur mit html.style-clean;
        das Standard-Design bleibt davon unberührt. -->
-  <link rel="stylesheet" href="/display-clean.css?v=2">
+  <link rel="stylesheet" href="/display-clean.css?v=3">
   <script>try { if (localStorage.getItem('display_style') === 'clean') document.documentElement.classList.add('style-clean'); } catch {}</script>
   <!-- leaflet.css/flag-icons.css werden erst für Fahrzeugkarte bzw. Liga-Flaggen gebraucht,
        nie beim initialen Home-Rendering — async laden statt First Paint zu blockieren. -->
@@ -806,6 +806,18 @@
         <span>&darr; <span class="temp-low">${t.temp_min}&deg;C</span></span>
         ${w.stale ? `<span class="stale-note" style="margin-left:auto;font-size:0.66rem;color:var(--muted);">${_staleText(w)}</span>` : ''}
       </div>` : ''}
+      ${(() => {
+        // Drei-Tage-Vorschau — nur in der Darstellung „Clean" sichtbar (.clean-only)
+        const next = [w.tomorrow, ...(w.forecast_days || [])].filter(Boolean).slice(0, 3);
+        return next.length ? `<div class="weather-days clean-only">
+          ${next.map(d => `
+            <div class="wd">
+              <div class="wd-label">${d.label === 'Morgen' ? 'Morgen' : escapeHTML(String(d.label || '').slice(0, 2))}</div>
+              <div class="wd-icon">${wmoIcon(d.weathercode)}</div>
+              <div class="wd-temp">${d.temp_max}&deg; <span>${d.temp_min}&deg;</span></div>
+            </div>`).join('')}
+        </div>` : '';
+      })()}
       ${hours.length ? `<div class="forecast-hours">
         ${hours.map(h => `
           <div class="forecast-hour ${h.is_past ? 'past' : ''}">
