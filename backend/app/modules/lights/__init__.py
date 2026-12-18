@@ -14,6 +14,7 @@ from typing import Any
 
 from app.modules import ModuleSpec
 
+from .context import situation_line
 from .loop import ha_lights_ws_loop, light_command_poll_loop
 from .router import router
 from .tools import tools as _tools
@@ -41,4 +42,5 @@ MODULE = ModuleSpec(
     display_enabled=lambda cfg: bool((cfg.get("lights") or {}).get("enabled", True))
     and bool((cfg.get("lights") or {}).get("selected_entities")),
     tools=_tools,
+    context=situation_line,
 )

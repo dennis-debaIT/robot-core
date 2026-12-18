@@ -418,6 +418,21 @@ class RobotCore:
         return ("Korrektur: Das habe ich nicht wirklich erledigt."
                 + (f" Soll ich {offer}?" if offer else ""))
 
+    # Fragen zu Erikas eigenen Daten gehören nicht ins Internet: „Wie teuer ist
+    # der Diesel?" landete in der Websuche (die oft blockt) statt bei den
+    # Spritpreisen im Lagebild. Wetter und Fußball bleiben suchbar (andere Orte,
+    # andere Vereine).
+    _OWN_DATA_AREAS = frozenset({"fuel_prices", "waste", "chores", "vehicles", "pv", "robots", "timer",
+                                 "reminders", "calendar", "lights", "printer"})
+
+    @classmethod
+    def _answer_from_own_data(cls, message: str) -> bool:
+        try:
+            from app.services.situation_service import is_enabled, topics_for
+            return is_enabled() and bool(set(topics_for(message)) & cls._OWN_DATA_AREAS)
+        except Exception:  # noqa: BLE001
+            return False
+
     @staticmethod
     def _sanitize_reply_text(reply: str) -> str:
         cleaned = reply.replace("\r", "")
@@ -1262,7 +1277,7 @@ class RobotCore:
         # Web-Recherche wenn nötig
         search_result: SearchResult | None = None
         search_context: str | None = None
-        if self.search.needs_search(captured):
+        if self.search.needs_search(captured) and not self._answer_from_own_data(captured):
             query = self.search.extract_query(captured)
             # Pronomen/Verweisworte ("danach", "das") → Thema aus vorheriger Nutzernachricht
             if self.search.is_reference_query(query):
