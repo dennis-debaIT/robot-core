@@ -224,6 +224,11 @@ def check(config: dict[str, Any], ha: Any = None, now: datetime | None = None) -
             AuditService().log_info(source="appliances",
                                     message=f"{dev['name']} fertig (Laufzeit {fmt_duration(finished)}): {text[:120]}")
             done.append({"id": dev["id"], "seconds": finished, "message": text})
+            try:
+                from app.modules.watches.service import appliance_finished
+                appliance_finished(dev["id"], dev["name"])
+            except Exception:  # noqa: BLE001
+                pass
     return done
 
 

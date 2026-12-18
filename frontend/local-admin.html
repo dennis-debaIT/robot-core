@@ -872,6 +872,15 @@
               <div class="field-hint" style="grid-column:1/-1;">Meldet, wenn die Ladung fertig ist (noch eingesteckt) oder der Akku niedrig ist (nicht ladend).</div>
 
               <label class="field-block checkbox-block">
+                <span class="field-label">Auffälligkeiten</span>
+                <label class="mini-check">
+                  <input type="checkbox" id="insights-anomalies-enabled">
+                  <span>Aktiv</span>
+                </label>
+              </label>
+              <div class="field-hint" style="grid-column:1/-1;">Tür/Tor über 30 Min. oder Fenster über 2 Std. offen, Schloss nach 23 Uhr offen, eingebundene Geräte über 3 Std. nicht erreichbar — je Vorfall einmal.</div>
+
+              <label class="field-block checkbox-block">
                 <span class="field-label">Unwetterwarnung</span>
                 <label class="mini-check">
                   <input type="checkbox" id="insights-severe-weather-enabled">
@@ -962,6 +971,13 @@
                 <label class="mini-check">
                   <input type="checkbox" id="attention-morning-briefing">
                   <span>Beim ersten Erkennen zwischen 5 und 11 Uhr: Termine, Wetter, Abfall, Erinnerungen und Auto (1x pro Person und Tag)</span>
+                </label>
+              </label>
+              <label class="field-block checkbox-block">
+                <span class="field-label">Abendrückblick</span>
+                <label class="mini-check">
+                  <input type="checkbox" id="attention-evening-review">
+                  <span>Beim ersten Erkennen zwischen 18 und 22 Uhr: PV-Ertrag, fertige Geräte, günstiger Sprit und was morgen ansteht (1x pro Person und Tag)</span>
                 </label>
               </label>
             </div>
@@ -7403,6 +7419,8 @@
         const severeWeatherInsightEl = document.getElementById('insights-severe-weather-enabled');
         const severeWeatherEntityEl = document.getElementById('insights-severe-weather-entity');
         if (fuelInsightEl) fuelInsightEl.checked = !!insights.fuel_price_enabled;
+        const anomaliesEl = document.getElementById('insights-anomalies-enabled');
+        if (anomaliesEl) anomaliesEl.checked = insights.anomalies_enabled !== false;
         if (pvInsightEl) pvInsightEl.checked = !!insights.pv_surplus_enabled;
         if (pvThresholdEl) pvThresholdEl.value = insights.pv_surplus_threshold_watts ?? 1500;
         if (weatherInsightEl) weatherInsightEl.checked = !!insights.weather_tomorrow_enabled;
@@ -7423,6 +7441,8 @@
         if (gTopicEl) gTopicEl.checked = att.greeting_context_topics !== false;
         const gBriefEl = document.getElementById('attention-morning-briefing');
         if (gBriefEl) gBriefEl.checked = att.morning_briefing_enabled !== false;
+        const gEveEl = document.getElementById('attention-evening-review');
+        if (gEveEl) gEveEl.checked = att.evening_review_enabled !== false;
         const silenceEl = document.getElementById('attention-silence-timeout');
         if (silenceEl) silenceEl.value = att.silence_timeout_ms != null ? att.silence_timeout_ms / 1000 : 3;
         const sttEl = document.getElementById('attention-stt-provider');
@@ -7649,6 +7669,7 @@
               greeting_context_calendar: document.getElementById('attention-greeting-ctx-calendar')?.checked ?? true,
               greeting_context_pv: document.getElementById('attention-greeting-ctx-pv')?.checked ?? true,
               morning_briefing_enabled: document.getElementById('attention-morning-briefing')?.checked ?? true,
+              evening_review_enabled: document.getElementById('attention-evening-review')?.checked ?? true,
               greeting_context_topics: document.getElementById('attention-greeting-ctx-topics')?.checked ?? true,
               stt_provider: document.getElementById('attention-stt-provider')?.value || 'online',
               silence_timeout_ms: Math.round((parseFloat(document.getElementById('attention-silence-timeout')?.value) || 3) * 1000),
@@ -7662,6 +7683,7 @@
               vehicle_status_enabled: document.getElementById('insights-vehicle-status-enabled')?.checked ?? false,
               vehicle_battery_low_threshold_pct: parseInt(document.getElementById('insights-vehicle-battery-low-threshold')?.value) || 20,
               severe_weather_enabled: document.getElementById('insights-severe-weather-enabled')?.checked ?? false,
+              anomalies_enabled: document.getElementById('insights-anomalies-enabled')?.checked ?? true,
               severe_weather_entity_id: document.getElementById('insights-severe-weather-entity')?.value.trim() || '',
             },
           }),

@@ -155,6 +155,10 @@ def get_greeting(person_id: int) -> dict[str, Any]:
             briefing = maybe_morning_briefing(person_id, person.get("name") or "")
             if briefing:
                 return {"text": briefing, "skip": False, "kind": "morning_briefing"}
+            from app.services.summary_service import maybe_evening_review
+            review = maybe_evening_review(person_id, person.get("name") or "")
+            if review:
+                return {"text": review, "skip": False, "kind": "evening_review"}
     except Exception as exc:
         from app.audit.service import AuditService
         AuditService().log_warn(source="summary", message=f"Morgenbriefing fehlgeschlagen: {type(exc).__name__}: {exc}")

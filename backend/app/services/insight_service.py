@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -116,7 +117,88 @@ class InsightService:
             except Exception as exc:
                 self._log_error("severe_weather", exc)
 
+        if insights_cfg.get("anomalies_enabled", True):
+            try:
+                for entry in self._check_anomalies(config):
+                    self.notifications.create_manual_notification(
+                        entry["message"], entity_id=entry["entity_id"], title=entry["title"])
+                    fired.append(entry)
+            except Exception as exc:
+                self._log_error("anomalies", exc)
+
         return fired
+
+    # ── Auffälligkeiten ──────────────────────────────────────────────
+    _OPEN_LIMITS = {"door": 30, "garage_door": 30, "gate": 30, "garage": 30, "window": 120, "opening": 120}
+    _UNREACHABLE_MIN = 180
+    # „Tor“ nur als Wort oder typische Zusammensetzung (nicht Monitor/Motor/Generator)
+    _OPENING_RE = re.compile(r"tür|tuer|door|gate|fenster|window|klappe|luke"
+                             r"|(?:garagen|hof|garten|einfahrts?|roll|scheunen|haus)_?tor|(?<![a-zäöü])tor(?![a-zäöü])")
+
+    @staticmethod
+    def _since_minutes(state: dict[str, Any], now: datetime) -> float | None:
+        try:
+            changed = datetime.fromisoformat(str(state.get("last_changed")).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+        return (now - changed).total_seconds() / 60
+
+    @staticmethod
+    def _dauer(minutes: float) -> str:
+        if minutes < 90:
+            return f"{int(minutes)} Minuten"
+        h = minutes / 60
+        return f"{int(round(h))} Stunden" if h < 48 else f"{int(h // 24)} Tagen"
+
+    def _check_anomalies(self, config: dict[str, Any], states: list[dict[str, Any]] | None = None,
+                         now: datetime | None = None) -> list[dict[str, Any]]:
+        """Offene Türen/Fenster/Tore, nachts offenes Schloss, nicht erreichbare
+        Erika-Geräte — je Vorfall genau einmal (Schlüssel: Zeitpunkt der Änderung)."""
+        now = now or datetime.now(timezone.utc)
+        if states is None:
+            states = self.ha.provider._get("/states") or []
+        with get_connection() as conn:
+            seen: dict[str, str] = read_state(conn, "insight_anomalies_seen", {}) or {}
+        local = now.astimezone()
+        mine = set()
+        for section in ("lights", "cameras", "robots"):
+            mine.update((config.get(section) or {}).get("selected_entities") or [])
+        out: list[dict[str, Any]] = []
+        active_keys = set()
+        for st in states:
+            eid = str(st.get("entity_id") or "")
+            domain = eid.split(".", 1)[0]
+            attrs = st.get("attributes") or {}
+            name = attrs.get("friendly_name") or eid
+            raw = str(st.get("state") or "")
+            since = self._since_minutes(st, now)
+            if since is None:
+                continue
+            msg = title = None
+            dc = str(attrs.get("device_class") or "")
+            if dc == "opening" and not self._OPENING_RE.search(f"{eid} {name}".lower()):
+                dc = ""   # „opening“ ist allgemein (z. B. Tankstelle geöffnet) — nur echte Türen/Fenster
+            if (domain == "binary_sensor" and raw == "on" and dc in self._OPEN_LIMITS) or \
+               (domain == "cover" and raw == "open" and dc in ("garage", "door", "gate")):
+                if since >= self._OPEN_LIMITS.get(dc, 30):
+                    msg, title = f"{name} ist seit {self._dauer(since)} offen.", "🚪 Offen"
+            elif domain == "lock" and raw == "unlocked" and (local.hour >= 23 or local.hour < 5) and since >= 15:
+                msg, title = f"{name} ist noch nicht abgeschlossen.", "🔓 Schloss offen"
+            elif eid in mine and raw == "unavailable" and since >= self._UNREACHABLE_MIN:
+                msg, title = f"{name} ist seit {self._dauer(since)} nicht erreichbar.", "📡 Nicht erreichbar"
+            if not msg:
+                continue
+            key = f"{eid}@{st.get('last_changed')}"
+            active_keys.add(eid)
+            if seen.get(eid) == key:
+                continue
+            seen[eid] = key
+            out.append({"kind": "anomaly", "message": msg, "entity_id": eid, "title": title})
+        # Erledigte Vorfälle vergessen, damit die Liste nicht wächst
+        seen = {k: v for k, v in seen.items() if k in active_keys}
+        with get_connection() as conn:
+            write_state(conn, "insight_anomalies_seen", seen)
+        return out[:5]
 
     @staticmethod
     def _log_error(kind: str, exc: Exception) -> None:
