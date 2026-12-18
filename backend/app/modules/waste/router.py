@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter
 
+from app.services import last_good
 from app.services.integration_config_service import IntegrationConfigService
 
 from .service import WasteService, format_waste_date
@@ -11,10 +13,41 @@ from .service import WasteService, format_waste_date
 router = APIRouter()
 
 
+# Home Assistant liefert den Abfallkalender gelegentlich kurz leer (Timeout,
+# Kalender lädt gerade neu). Dann gilt der letzte gute Stand — mit neu
+# berechneten Tagen und ohne Termine, die inzwischen vorbei sind.
+_WASTE_KEY = "waste"
+_WASTE_MAX_AGE_S = 3 * 24 * 3600
+
+
+def _waste_from_last_good() -> dict[str, Any] | None:
+    stale = last_good.recall(_WASTE_KEY, max_age_s=_WASTE_MAX_AGE_S)
+    if not isinstance(stale, dict):
+        return None
+    today = date.today()
+    bins = []
+    for b in stale.get("bins") or []:
+        try:
+            d = date.fromisoformat(str(b.get("date") or ""))
+        except ValueError:
+            continue
+        if d < today:
+            continue
+        bins.append({**b, "days": (d - today).days})
+    if not bins:
+        return None
+    bins.sort(key=lambda b: b["days"])
+    return {"bins": bins, "entity": stale.get("entity"), "stale": True, "as_of": stale.get("as_of")}
+
+
 @router.get("/ha/waste")
 def get_waste() -> dict[str, Any]:
     config = IntegrationConfigService().get_config()
-    return WasteService().get_display_data(config)
+    data = WasteService().get_display_data(config)
+    if data.get("bins"):
+        last_good.remember(_WASTE_KEY, {"bins": data["bins"], "entity": data.get("entity")})
+        return data
+    return _waste_from_last_good() or data
 
 
 @router.post("/ha/waste/push-test")
