@@ -145,3 +145,15 @@ def test_fdorg_timed_matches_get_live_and_final_status(monkeypatch):
     assert by_id[1]["status"] == "IN_PLAY"
     assert by_id[2]["status"] == "FINISHED"
     assert by_id[2]["score"]["fullTime"] == {"home": 2, "away": 1}
+
+
+def test_failed_fetch_keeps_last_good_matchday(monkeypatch):
+    import time as _time
+    from app.services import openligadb_liga, openligadb_service as svc
+    good = [{"matchID": 1}]
+    svc._MATCHDAY_CACHE["bl1"] = (_time.time() - 120, good)  # abgelaufen, aber frisch genug
+    monkeypatch.setattr(openligadb_liga, "_get_current_matches", lambda code: [])
+    assert svc._get_oldb_matches("bl1") == good
+    svc._MATCHDAY_CACHE["bl1"] = (_time.time() - 3600, good)  # zu alt
+    assert svc._get_oldb_matches("bl1") == []
+    svc._MATCHDAY_CACHE.clear()
