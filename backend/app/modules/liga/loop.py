@@ -17,7 +17,7 @@ def run_cache_warm() -> None:
         codes = [c for c in (cfg.get("leagues") or []) if c in VALID_CODES]
         if not codes:
             return
-        LigaService(cfg["api_key"]).warm_all_league_caches(codes, cfg.get("favorite_team_name", ""))
+        LigaService(cfg["api_key"], background=True).warm_all_league_caches(codes, cfg.get("favorite_team_name", ""))
     except Exception as exc:
         from app.audit.service import AuditService
         AuditService().log_warn(source="liga_cache_daemon", message=f"Liga-Cache-Warmup fehlgeschlagen: {type(exc).__name__}: {exc}")

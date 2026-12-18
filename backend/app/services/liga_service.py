@@ -74,13 +74,15 @@ class LigaService:
     _enriching_teams:  set[str] = set()
     _enriching_lock:   threading.Lock = threading.Lock()
 
-    def __init__(self, api_key: str) -> None:
+    def __init__(self, api_key: str, background: bool = False) -> None:
         self.api_key = api_key
+        # Hintergrund-Instanz (Cache-Vorladen) drosselt ihre fd.org-Anfragen
+        self.background = background
 
     # ── HTTP ──────────────────────────────────────────────────────
     def _fetch(self, path: str) -> dict[str, Any] | None:
         from app.services.fdorg_http import fetch
-        return fetch(path, self.api_key, source="liga")
+        return fetch(path, self.api_key, source="liga", background=getattr(self, "background", False))
 
     def _enrich_with_details(self, live_matches: list[dict[str, Any]], now: float, code: str = "") -> None:
         """Holt goals + bookings via /matches/{id} für die ersten Live-Spiele.
