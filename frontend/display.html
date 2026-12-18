@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/display.css?v=80">
   <!-- Darstellung „Clean" (Admin → Design). Greift nur mit html.style-clean;
        das Standard-Design bleibt davon unberührt. -->
-  <link rel="stylesheet" href="/display-clean.css?v=3">
+  <link rel="stylesheet" href="/display-clean.css?v=4">
   <script>try { if (localStorage.getItem('display_style') === 'clean') document.documentElement.classList.add('style-clean'); } catch {}</script>
   <!-- leaflet.css/flag-icons.css werden erst für Fahrzeugkarte bzw. Liga-Flaggen gebraucht,
        nie beim initialen Home-Rendering — async laden statt First Paint zu blockieren. -->
@@ -118,6 +118,8 @@
 
   <!-- ── CENTER PANEL (FACE) ────────────────────────────── -->
   <div class="center-panel" id="center-panel" style="position:relative;overflow:hidden;">
+    <!-- Nur Darstellung „Clean": Hinweiszeile „Heute wichtig" (siehe _cleanExtras) -->
+    <div id="clean-hints" class="clean-only"></div>
     <!-- Klingel-Overlay: ersetzt das Gesicht wenn jemand klingelt -->
     <div id="doorbell-overlay">
       <div id="doorbell-banner">🔔 Jemand an der Tür</div>
@@ -257,6 +259,8 @@
       </svg>
     </div>
     <div class="speech-text" id="speech-text"></div>
+    <!-- Nur Darstellung „Clean": Erikas letzter Satz, leise unter dem Gesicht -->
+    <div id="clean-last-line" class="clean-only"></div>
     <div class="loading-dots" id="search-indicator" style="display:none;color:var(--muted);font-size:0.85rem;text-align:center;margin-top:6px;">Erika sucht</div>
   </div>
 
@@ -3098,6 +3102,7 @@
       cursor.className = 'speech-cursor';
       el.appendChild(cursor);
     } else {
+      _cleanExtras.setLastLine(text);
       // Anzeigedauer: min 12s, ~70ms pro Zeichen
       const duration = Math.max(12000, text.length * 70);
       _replyHideTimer = setTimeout(() => {
@@ -3108,6 +3113,71 @@
       }, duration);
     }
   }
+
+  // ── CLEAN-EXTRAS: Erikas letzter Satz + Hinweiszeile „Heute wichtig" ──
+  // Nur in der Darstellung „Clean" sichtbar (.clean-only). Die Hinweise fassen
+  // zusammen, was heute zählt — aus Daten, die das Display ohnehin abruft.
+  const _cleanExtras = (() => {
+    const KEY = 'erika_last_line';
+    const MAX_AGE_MS = 3 * 60 * 60 * 1000;   // letzter Satz bleibt max. 3 Stunden stehen
+
+    function setLastLine(text) {
+      const t = String(text || '').trim();
+      if (!t) return;
+      try { localStorage.setItem(KEY, JSON.stringify({ text: t, ts: Date.now() })); } catch {}
+      renderLastLine();
+    }
+
+    function renderLastLine() {
+      const el = document.getElementById('clean-last-line');
+      if (!el) return;
+      let d = null;
+      try { d = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
+      if (!d || !d.text || Date.now() - d.ts > MAX_AGE_MS) { el.textContent = ''; return; }
+      el.textContent = '\u201E' + d.text + '\u201C';
+    }
+
+    async function refreshHints() {
+      renderLastLine();
+      const el = document.getElementById('clean-hints');
+      if (!el || !document.documentElement.classList.contains('style-clean')) return;
+      const hints = [];
+      const tasks = [
+        fetchJson('/ha/waste').then(w => {
+          (w?.bins || []).filter(b => b.days != null && b.days <= 1)
+            .forEach(b => hints.push(['🗑️', _fmtWasteDays(b.days) + ' ' + b.label]));
+        }).catch(() => {}),
+        fetchJson('/vehicles').then(v => {
+          (v?.vehicles || []).forEach(x => {
+            const pct = parseFloat(x?.battery?.state);
+            const charging = /charg|lade/i.test(String(x?.activity?.state || '')) && !/not_in/i.test(String(x?.activity?.state || ''));
+            if (!isNaN(pct) && pct < 30 && !charging) hints.push(['🔋', (x.label || 'Auto') + ' nur ' + Math.round(pct) + ' %']);
+          });
+        }).catch(() => {}),
+        fetchJson('/reminders/pending').then(r => {
+          const n = (r?.reminders || []).length;
+          if (n) hints.push(['⏰', n === 1 ? '1 Erinnerung' : n + ' Erinnerungen']);
+        }).catch(() => {}),
+      ];
+      await Promise.all(tasks);
+      const w = await loadWeather().catch(() => null);   // Cache-first, kein Extra-Abruf
+      if (w?.today && w.today.temp_min != null && w.today.temp_min <= 1) hints.push(['❄️', 'Glätte möglich']);
+      else if (w?.tomorrow && w.tomorrow.precipitation >= 5) hints.push(['☔', 'Morgen viel Regen']);
+      const lo = document.querySelector('#liga-overlay:not(.live) .liga-overlay-next');
+      if (lo) {
+        const teams = lo.querySelector('.liga-overlay-teams')?.textContent.trim();
+        const when = lo.querySelector('.liga-overlay-time')?.textContent.trim();
+        if (teams) hints.push(['⚽', teams.replace(/\s*★\s*$/, '') + (when ? ' · ' + when : '')]);
+      }
+      el.innerHTML = hints.length
+        ? hints.map(([i, t]) => `<span class="ch"><span class="ch-i">${i}</span>${escapeHTML(t)}</span>`).join('')
+        : '<span class="ch ch-calm">Heute steht nichts Besonderes an</span>';
+    }
+
+    setTimeout(refreshHints, 3000);
+    setInterval(refreshHints, 5 * 60 * 1000);
+    return { setLastLine, refreshHints };
+  })();
 
   // Untertitel-Polling: 400 ms nur, solange eine Antwort läuft oder erwartet
   // wird (siehe _replyPollLoop) — sonst 1,5 s, im unsichtbaren Tab gar nicht.
@@ -8505,7 +8575,9 @@
     // Darstellung Standard/Clean — zuletzt gewählte Variante merken, damit beim
     // nächsten Laden nicht erst kurz das andere Design aufblitzt.
     const clean = t.style === 'clean';
+    const wasClean = document.documentElement.classList.contains('style-clean');
     document.documentElement.classList.toggle('style-clean', clean);
+    if (clean && !wasClean && typeof _cleanExtras !== 'undefined') _cleanExtras.refreshHints();
     try { localStorage.setItem('display_style', clean ? 'clean' : 'standard'); } catch {}
     const r = document.documentElement.style;
     if (t.bg)       r.setProperty('--bg',       t.bg);
