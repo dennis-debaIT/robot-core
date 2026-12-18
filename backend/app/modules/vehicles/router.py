@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -35,21 +37,64 @@ _VEHICLE_VALUE_KEYS = ("battery", "fuel_level", "range", "charging", "plug", "od
                        "remaining_charge_time", "adblue_level")
 
 
+# Wie lange ein einzelner Wert ersatzweise gezeigt wird, wenn HA ihn gerade
+# nicht liefert (z.B. Akku kurz "unavailable", Rest da).
+_FIELD_MAX_AGE_S = 48 * 3600
+# Unveränderte Werte nur alle 10 Min neu datieren → kein Schreibzugriff pro Abruf
+_FIELD_REFRESH_S = 600
+
+
+def _stored_fields(key: str) -> dict[str, dict[str, Any]]:
+    prev = last_good.recall(key, max_age_s=_FIELD_MAX_AGE_S)
+    if not isinstance(prev, dict):
+        return {}
+    if isinstance(prev.get("_fields"), dict):
+        return {k: f for k, f in prev["_fields"].items()
+                if k in _VEHICLE_VALUE_KEYS and isinstance(f, dict) and "v" in f and "t" in f}
+    # älteres Format: alle Werte gemeinsam mit einem Zeitstempel
+    try:
+        t = datetime.fromisoformat(str(prev.get("as_of"))).timestamp()
+    except ValueError:
+        t = time.time()
+    return {k: {"v": v, "t": t} for k, v in prev.items() if k in _VEHICLE_VALUE_KEYS and v}
+
+
 def _vehicle_with_last_good(vehicle: dict[str, Any]) -> dict[str, Any]:
+    """Fehlende Live-Werte einzeln durch den letzten guten Wert ersetzen.
+
+    HA meldet einzelne Sensoren gelegentlich kurz als "unavailable" — dann
+    fehlte z.B. nur der Akkustand und das Widget sprang. Jetzt wird jeder
+    Wert für sich bis zu 48 h ersetzt; fehlen alle, gilt das als Ausfall."""
     vid = str(vehicle.get("id") or "")
     if not vid:
         return vehicle
     key = f"vehicle:{vid}"
+    now = time.time()
     values = {k: vehicle[k] for k in _VEHICLE_VALUE_KEYS if vehicle.get(k)}
+    fields = _stored_fields(key)
+
+    for k, v in values.items():
+        old = fields.get(k)
+        if old and old["v"] == v and now - float(old["t"]) < _FIELD_REFRESH_S:
+            continue
+        fields[k] = {"v": v, "t": now}
+    fields = {k: f for k, f in fields.items() if now - float(f["t"]) <= _FIELD_MAX_AGE_S}
+
     if values:
-        last_good.remember(key, values)
+        last_good.remember(key, {"_fields": fields})
+    else:
+        last_good.mark_failed(key, f"Fahrzeug {vehicle.get('label') or vid}", "Fahrzeug-Cloud über Home Assistant",
+                              "Sensoren nicht verfügbar")
+
+    missing = {k: f for k, f in fields.items() if k not in values}
+    if not missing:
         return vehicle
-    last_good.mark_failed(key, f"Fahrzeug {vehicle.get('label') or vid}", "Fahrzeug-Cloud über Home Assistant",
-                          "Sensoren nicht verfügbar")
-    stale = last_good.recall(key, max_age_s=48 * 3600)
-    if isinstance(stale, dict):
-        return {**vehicle, **stale}
-    return vehicle
+    out = {**vehicle, **{k: f["v"] for k, f in missing.items()}}
+    if not values:
+        newest = max(float(f["t"]) for f in missing.values())
+        out["stale"] = True
+        out["as_of"] = datetime.fromtimestamp(newest, timezone.utc).isoformat(timespec="seconds")
+    return out
 
 
 @router.get("/vehicles/{vehicle_id}/location-history")
