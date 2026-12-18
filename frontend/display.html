@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/display.css?v=80">
   <!-- Darstellung „Clean" (Admin → Design). Greift nur mit html.style-clean;
        das Standard-Design bleibt davon unberührt. -->
-  <link rel="stylesheet" href="/display-clean.css?v=7">
+  <link rel="stylesheet" href="/display-clean.css?v=8">
   <script>try { const s = localStorage.getItem('display_style'); if (s === 'clean' || s === 'clean-night') document.documentElement.classList.add('style-clean'); if (s === 'clean-night') document.documentElement.classList.add('clean-night'); } catch {}</script>
   <!-- leaflet.css/flag-icons.css werden erst für Fahrzeugkarte bzw. Liga-Flaggen gebraucht,
        nie beim initialen Home-Rendering — async laden statt First Paint zu blockieren. -->
@@ -2497,33 +2497,7 @@
       if (!isNaN(d.getTime())) lastUpdateStr = `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
     }
     const lastUpdate = lastUpdateStr ? `<div class="pv-footer">Aktualisiert: ${lastUpdateStr}</div>` : '';
-    const sentence = _pvSentence(pv);
-    return `<div class="pv-widget" onclick="openPvStats()" style="cursor:pointer;" title="Statistik anzeigen">${sentence ? `<div class="pv-sentence clean-only">${escapeHTML(sentence)}</div>` : ''}${rows}${lastUpdate}</div>`;
-  }
-
-  // Strom als ein Satz (Darstellung „Clean"): „Das Haus braucht 800 W, alles aus dem Netz. Akku 4 %."
-  // grid: positiv = Einspeisung, negativ = Netzbezug (wie pv_service).
-  function _pvSentence(pv) {
-    const num = o => { const n = parseFloat(o?.value); return isNaN(n) ? null : n; };
-    const w = n => Math.abs(n) >= 1000
-      ? (Math.abs(n) / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' kW'
-      : Math.round(Math.abs(n)).toLocaleString('de-DE') + ' W';
-    const sun = num(pv.power), house = num(pv.house_consumption), grid = num(pv.grid);
-    const bat = num(pv.battery), daily = num(pv.daily);
-    const parts = [];
-    const sunOn = sun != null && sun >= 20;
-    if (house != null) {
-      if (sunOn && grid != null && grid > 20) parts.push(`Die Sonne liefert ${w(sun)}, das Haus braucht ${w(house)}, ${w(grid)} gehen ins Netz.`);
-      else if (sunOn && grid != null && grid < -20) parts.push(`Das Haus braucht ${w(house)}, ${w(sun)} davon von der Sonne, der Rest aus dem Netz.`);
-      else if (sunOn) parts.push(`Das Haus braucht ${w(house)}, die Sonne deckt alles.`);
-      else if (grid != null && grid < -20) parts.push(`Das Haus braucht ${w(house)}, alles aus dem Netz.`);
-      else parts.push(`Das Haus braucht ${w(house)}, gerade aus dem Akku.`);
-    } else if (sun != null) {
-      parts.push(`Die Sonne liefert ${w(sun)}.`);
-    }
-    if (daily != null && daily > 0 && pv.daily?.unit) parts.push(`Heute bisher ${daily.toLocaleString('de-DE', { maximumFractionDigits: 1 })} ${pv.daily.unit}.`);
-    if (bat != null) parts.push(`Akku ${Math.round(bat)} %.`);
-    return parts.join(' ');
+    return `<div class="pv-widget" onclick="openPvStats()" style="cursor:pointer;" title="Statistik anzeigen">${rows}${lastUpdate}</div>`;
   }
 
   // ── NEWS CENTER ───────────────────────────────────────────
