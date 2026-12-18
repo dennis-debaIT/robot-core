@@ -98,21 +98,25 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _kicked_off_minutes_ago(match: dict[str, Any]) -> float:
+    """Minuten seit Anstoß; negativ vor dem Anstoß, -inf ohne gültiges Datum."""
+    utc = match.get("utcDate")
+    if not utc:
+        return float("-inf")
+    try:
+        kickoff = datetime.fromisoformat(utc.replace("Z", "+00:00"))
+    except ValueError:
+        return float("-inf")
+    return (_utc_now() - kickoff).total_seconds() / 60
+
+
 def _infer_live(match: dict[str, Any]) -> bool:
     """Zeitbasierte Live-Erkennung (OpenLigaDB hat keinen IN_PLAY-Status)."""
     if match.get("status") in {"IN_PLAY", "PAUSED"}:
         return True
     if match.get("status") != "SCHEDULED":
         return False
-    utc = match.get("utcDate")
-    if not utc:
-        return False
-    try:
-        kickoff = datetime.fromisoformat(utc.replace("Z", "+00:00"))
-        elapsed = (_utc_now() - kickoff).total_seconds() / 60
-        return 0 <= elapsed <= 130
-    except Exception:
-        return False
+    return 0 <= _kicked_off_minutes_ago(match) <= 130
 
 
 def _oldb_to_match(m: dict[str, Any], fdorg_code: str) -> dict[str, Any]:
@@ -193,24 +197,24 @@ def _oldb_to_match(m: dict[str, Any], fdorg_code: str) -> dict[str, Any]:
 
 
 def _get_current_matches(oldb_code: str) -> list[dict[str, Any]]:
-    """Aktueller Spieltag von OpenLigaDB. Zwei-Schritt-Strategie."""
-    # Versuch 1: einfach
-    data = _fetch(f"{BASE}/getmatchdata/{oldb_code}")
-    matches = data if isinstance(data, list) else []
+    """Aktueller Spieltag von OpenLigaDB.
 
-    # Versuch 2: explizite Gruppe
-    if not matches:
-        group = _fetch(f"{BASE}/getcurrentgroup/{oldb_code}")
-        if isinstance(group, dict):
-            gid = group.get("groupOrderID") or group.get("groupOrderId")
-            if gid is not None:
-                for season in _season_years_to_try():
-                    data2 = _fetch(f"{BASE}/getmatchdata/{oldb_code}/{season}/{gid}")
-                    if isinstance(data2, list) and data2:
-                        matches = data2
-                        break
-
-    return matches
+    Zuerst explizit über getcurrentgroup → /getmatchdata/{liga}/{saison}/{spieltag}.
+    Der Kurz-Endpunkt /getmatchdata/{liga} ohne Saison liefert einen alten,
+    zwischengespeicherten Stand ohne Ergebnisse (Dez. 2026: letzte Änderung
+    im November, Bayern–Bremen live ohne Tore, beendete Spiele ohne
+    Endergebnis, teils sogar Spiele eines anderen Spieltags) und wird deshalb
+    nicht mehr benutzt. Schlägt die Abfrage fehl, kommt eine leere Liste
+    zurück und get_state zeigt den letzten guten Stand weiter."""
+    group = _fetch(f"{BASE}/getcurrentgroup/{oldb_code}")
+    if isinstance(group, dict):
+        gid = group.get("groupOrderID") or group.get("groupOrderId")
+        if gid is not None:
+            for season in _season_years_to_try():
+                data = _fetch(f"{BASE}/getmatchdata/{oldb_code}/{season}/{gid}")
+                if isinstance(data, list) and data:
+                    return data
+    return []
 
 
 def get_state(fdorg_code: str) -> dict[str, Any] | None:
@@ -240,9 +244,19 @@ def get_state(fdorg_code: str) -> dict[str, Any] | None:
     matchday_nr, matchday_matches = _resolve_matchday(matches, None)
     matchday_matches.sort(key=lambda m: m.get("utcDate") or "")
 
+    # OpenLigaDB kennt nur "beendet" oder nicht. Laufende Spiele bekommen den
+    # Status IN_PLAY, sonst zeigt die Spielkarte "vs" statt des Live-Stands.
+    # Spiele, die länger als die Live-Spanne her sind und ein Ergebnis haben,
+    # gelten als beendet, auch wenn OpenLigaDB matchIsFinished noch nicht setzt.
+    for m in matchday_matches:
+        if m.get("status") != "SCHEDULED":
+            continue
+        if _infer_live(m):
+            m["status"] = "IN_PLAY"
+        elif _kicked_off_minutes_ago(m) > 130 and (m.get("score") or {}).get("fullTime", {}).get("home") is not None:
+            m["status"] = "FINISHED"
+
     live = [m for m in matchday_matches if m.get("status") in {"IN_PLAY", "PAUSED"}]
-    if not live:
-        live = [m for m in matchday_matches if _infer_live(m)]
 
     # Live-Score aus Goals ableiten wenn fullTime noch null
     for m in live:
