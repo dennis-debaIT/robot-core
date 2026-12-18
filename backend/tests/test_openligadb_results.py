@@ -109,3 +109,39 @@ def test_openligadb_score_and_finish_win(monkeypatch):
     svc.enrich_goals(m, "BL1")
     assert m["status"] == "FINISHED"
     assert m["score"]["fullTime"] == {"home": 3, "away": 1}
+
+
+def test_fdorg_timed_matches_get_live_and_final_status(monkeypatch):
+    from app.services import liga_service, openligadb_service
+    now = datetime.now(timezone.utc)
+
+    def fd(mid, minutes_ago, home, away, tla_h, tla_a):
+        return {
+            "id": mid, "status": "TIMED", "matchday": 14,
+            "utcDate": (now - timedelta(minutes=minutes_ago)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "homeTeam": {"name": home, "shortName": home, "tla": tla_h},
+            "awayTeam": {"name": away, "shortName": away, "tla": tla_a},
+            "score": {"fullTime": {"home": None, "away": None}},
+        }
+
+    data = {
+        "competition": {"currentSeason": {"currentMatchday": 14}},
+        "matches": [fd(1, 79, "Bayern", "Bremen", "FCB", "SVW"),
+                    fd(2, 200, "Leipzig", "Dortmund", "RBL", "BVB")],
+    }
+    oldb = [{
+        "team1": {"teamName": "Leipzig", "shortName": "RBL"},
+        "team2": {"teamName": "Dortmund", "shortName": "BVB"},
+        "matchIsFinished": True,
+        "matchResults": [{"resultTypeID": 2, "pointsTeam1": 2, "pointsTeam2": 1}],
+        "goals": [],
+    }]
+    monkeypatch.setattr(liga_service.LigaService, "_fetch", lambda self, path: {} if "/matches/" in path else data)
+    monkeypatch.setattr(openligadb_service, "_get_oldb_matches", lambda code: oldb)
+    liga_service.LigaService._state_cache.clear()
+
+    state = liga_service.LigaService("k").get_state(["BL1"])[0]
+    by_id = {m["id"]: m for m in state["matches"]}
+    assert by_id[1]["status"] == "IN_PLAY"
+    assert by_id[2]["status"] == "FINISHED"
+    assert by_id[2]["score"]["fullTime"] == {"home": 2, "away": 1}
