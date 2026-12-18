@@ -702,55 +702,77 @@ def _run_secondary_test(client: Any = None) -> dict[str, Any]:
         return {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
 
 
-_models_cache: dict[str, Any] = {"models": [], "fetched_at": 0.0}
+_models_cache_by: dict[str, dict[str, Any]] = {}   # je Anbieter ("_main" = Hauptanbieter)
 _MODELS_TTL = 3600  # 1 Stunde
 
 # Modelle die für Konversations-KI ungeeignet sind
-_NON_CHAT_IDS = frozenset({"whisper", "guard", "safeguard", "embedding", "tts", "moderation"})
+_NON_CHAT_IDS = frozenset({"whisper", "guard", "safeguard", "embedding", "tts", "moderation",
+                           "imagen", "veo", "image", "audio", "transcribe", "realtime", "dall-e", "aqa"})
+
+
+def _models_url(api_url: str) -> str:
+    """Modellliste liegt neben /chat/completions (OpenAI-kompatibel):
+    …/openai/v1/models (Groq), …/v1/models (OpenAI, Mistral),
+    …/v1beta/openai/models (Gemini)."""
+    url = (api_url or "").strip().rstrip("/")
+    if url.endswith("/chat/completions"):
+        return url[: -len("/chat/completions")] + "/models"
+    if "/v1/" in url:
+        return url.split("/v1/")[0] + "/v1/models"
+    return ""
 
 
 @router.get("/llm/models", dependencies=[Depends(require_admin)])
-def get_llm_models() -> dict[str, Any]:
+def get_llm_models(provider: str | None = None) -> dict[str, Any]:
+    """Aktuelle Modellliste direkt vom Anbieter (1 h zwischengespeichert).
+    Ohne provider: der eingestellte Hauptanbieter; mit provider: dessen
+    gespeicherter Schlüssel und Standard-URL (z.B. für das Zweitmodell)."""
+    import json as _json
     import time as _time
-    from app.brain.llm_client import ExternalLLMClient
     import urllib.request as _req
-    import urllib.error as _err
+    from app.brain.llm_client import ExternalLLMClient
+
+    if provider:
+        prov = provider.strip()
+        if prov not in _LLM_PROVIDERS or prov == "custom":
+            return {"models": [], "error": "Unbekannter Anbieter"}
+        with get_connection() as conn:
+            main = read_state(conn, "llm_config", {}) or {}
+        api_key = _provider_keys(main).get(prov, "")
+        api_url = _LLM_PROVIDERS[prov]["url"]
+        fallback = list(_LLM_PROVIDERS[prov]["models"])
+    else:
+        client = ExternalLLMClient()
+        prov = "_main"
+        api_key, api_url, fallback = client.api_key, client.api_url, []
 
     now = _time.time()
-    if now - _models_cache["fetched_at"] < _MODELS_TTL and _models_cache["models"]:
-        return {"models": _models_cache["models"], "cached": True}
-
-    client = ExternalLLMClient()
-    if not client.api_key:
-        return {"models": [], "error": "Kein API-Key konfiguriert"}
-
-    # Basis-URL aus api_url ableiten (alles bis /v1/)
-    base = (client.api_url or "").split("/v1/")[0] if "/v1/" in (client.api_url or "") else ""
-    if not base:
-        return {"models": [], "error": "API-URL ungültig"}
-
+    hit = _models_cache_by.get(prov)
+    if hit and now - hit["fetched_at"] < _MODELS_TTL and hit["models"]:
+        return {"models": hit["models"], "cached": True}
+    as_list = lambda ids: [{"id": m, "owned_by": ""} for m in ids]  # noqa: E731
+    if not api_key:
+        return {"models": as_list(fallback), "error": "Kein API-Key konfiguriert"}
+    url = _models_url(api_url)
+    if not url:
+        return {"models": as_list(fallback), "error": "API-URL ungültig"}
     try:
-        req = _req.Request(
-            f"{base}/v1/models",
-            headers={"Authorization": f"Bearer {client.api_key}", "User-Agent": "Mozilla/5.0"},
-        )
-        import json as _json
+        req = _req.Request(url, headers={"Authorization": f"Bearer {api_key}", "User-Agent": "Mozilla/5.0"})
         with _req.urlopen(req, timeout=8) as resp:
             data = _json.loads(resp.read().decode())
-        raw = data.get("data", [])
         models = [
-            {"id": m["id"], "owned_by": m.get("owned_by", "")}
-            for m in raw
-            if not any(kw in m["id"].lower() for kw in _NON_CHAT_IDS)
+            {"id": str(m["id"]).removeprefix("models/"), "owned_by": m.get("owned_by", "")}
+            for m in data.get("data", [])
+            if m.get("id") and not any(kw in str(m["id"]).lower() for kw in _NON_CHAT_IDS)
         ]
         models.sort(key=lambda m: m["id"])
-        _models_cache["models"] = models
-        _models_cache["fetched_at"] = now
+        _models_cache_by[prov] = {"models": models, "fetched_at": now}
         return {"models": models, "cached": False}
     except Exception as exc:
         from app.audit.service import AuditService
-        AuditService().log_warn(source="llm", message=f"LLM-Modellliste konnte nicht von {base} geladen werden: {type(exc).__name__}: {exc}")
-        return {"models": _models_cache.get("models", []), "error": str(exc)}
+        AuditService().log_warn(source="llm", message=f"LLM-Modellliste konnte nicht von {url} geladen werden: {type(exc).__name__}: {exc}")
+        old = (_models_cache_by.get(prov) or {}).get("models") or as_list(fallback)
+        return {"models": old, "error": str(exc)}
 
 
 def _run_llm_test() -> dict[str, Any]:

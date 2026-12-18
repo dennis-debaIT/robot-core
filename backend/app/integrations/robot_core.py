@@ -371,6 +371,53 @@ class RobotCore:
             if token not in {"und", "oder", "aber", "dass", "weil", "eine", "einer", "einem", "einen"}
         }
 
+    # Erfundene Aktionen: Das Modell behauptet „Ich habe dir einen Timer gestellt",
+    # obwohl in dieser Runde kein Werkzeug lief (z.B. weil gar keine angeboten
+    # wurden). Erkannt wird nur die Kombination Ich-habe + Aktions-Objekt + Erledigt-Verb.
+    _CLAIM_OBJECTS = (
+        ("Timer", r"timer"), ("Wecker", r"wecker"), ("Erinnerung", r"erinnerung"),
+        ("Licht", r"licht|lampe|beleuchtung"), ("Notiz", r"notiz"), ("Termin", r"termin"),
+        ("Einkaufsliste", r"einkaufsliste|einkaufszettel"), ("Hausaufgabe", r"hausaufgabe"),
+        ("Saugroboter", r"saugroboter|staubsauger|sauger|roboter"), ("Nachricht", r"nachricht"),
+    )
+    _CLAIM_VERBS = (r"gestellt|gesetzt|eingestellt|eingetragen|eingeschaltet|ausgeschaltet|angeschaltet|"
+                    r"angemacht|ausgemacht|gedimmt|angelegt|erstellt|hinzugefügt|notiert|gespeichert|"
+                    r"gestartet|losgeschickt|gesendet|geschickt|gelöscht|aktiviert|deaktiviert")
+
+    @classmethod
+    def _unbacked_action_claim(cls, reply: str) -> tuple[str, str] | None:
+        """(bereinigte Antwort, Objekt) wenn die Antwort eine erledigte Aktion
+        behauptet — sonst None. Nur aufrufen, wenn KEIN Werkzeug ausgeführt wurde."""
+        sentences = re.split(r"(?<=[.!?])\s+", (reply or "").strip())
+        kept: list[str] = []
+        found: str | None = None
+        for s in sentences:
+            low = s.casefold()
+            if (re.search(r"\b(ich\s+hab(e)?|hab(e)?\s+ich)\b", low)
+                    and re.search(rf"\b({cls._CLAIM_VERBS})\b", low)
+                    and not re.search(r"\b(nicht|kein|keine|keinen|nie)\b", low)):
+                obj = next((name for name, pat in cls._CLAIM_OBJECTS if re.search(rf"({pat})", low)), None)
+                if obj:
+                    found = found or obj
+                    continue
+            kept.append(s)
+        if not found:
+            return None
+        return " ".join(kept).strip(), found
+
+    _CLAIM_OFFERS = {
+        "Timer": "den Timer stellen", "Wecker": "den Wecker stellen", "Erinnerung": "die Erinnerung anlegen",
+        "Licht": "das Licht schalten", "Notiz": "die Notiz speichern", "Termin": "den Termin eintragen",
+        "Einkaufsliste": "das auf die Einkaufsliste setzen", "Hausaufgabe": "die Hausaufgabe eintragen",
+        "Saugroboter": "den Saugroboter starten", "Nachricht": "die Nachricht senden",
+    }
+
+    @classmethod
+    def _claim_correction(cls, obj: str) -> str:
+        offer = cls._CLAIM_OFFERS.get(obj)
+        return ("Korrektur: Das habe ich nicht wirklich erledigt."
+                + (f" Soll ich {offer}?" if offer else ""))
+
     @staticmethod
     def _sanitize_reply_text(reply: str) -> str:
         cleaned = reply.replace("\r", "")
@@ -1570,6 +1617,12 @@ class RobotCore:
                 llm_result = {"reply": "Das konnte ich leider auch nicht herausfinden.", "provider": llm_result.get("provider", "mock"), "used_fallback": True}
 
         reply = self._sanitize_reply_text(llm_result["reply"])
+        if not llm_result.get("actions"):
+            claim = self._unbacked_action_claim(reply)
+            if claim:
+                rest, obj = claim
+                self.audit.log_warn(source="assistant.action", message=f"Erfundene Aktion ({obj}) aus der Antwort entfernt: '{reply[:160]}'")
+                reply = f"{rest} {self._claim_correction(obj)}".strip() if rest else self._claim_correction(obj)
         self._finalize_chat(reply, person_name)
         self._store_reply_text(reply)
         if search_result:
@@ -1771,6 +1824,15 @@ class RobotCore:
                         full_reply = "Das konnte ich leider auch nicht herausfinden."
                         yield self._sse_event("delta", {"text": full_reply})
 
+            if not tool_calls:
+                # Schon gesprochen → nicht zurücknehmbar; ehrlich korrigieren.
+                claim = self._unbacked_action_claim(self._sanitize_reply_text(full_reply))
+                if claim:
+                    obj = claim[1]
+                    self.audit.log_warn(source="assistant.action", message=f"Erfundene Aktion ({obj}) im Stream korrigiert: '{full_reply[:160]}'")
+                    correction = self._claim_correction(obj)
+                    yield self._sse_event("delta", {"text": " " + correction})
+                    full_reply = f"{full_reply.strip()} {correction}"
             reply = self._sanitize_reply_text(full_reply)
             self._finalize_chat(reply, person_name)
             self._store_reply_text(reply, done=True)
