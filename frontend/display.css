@@ -2060,6 +2060,21 @@
   box-sizing: border-box; padding: 4px 6px 8px;
 }
 .center-panel.news-mode #liga-overlay.live { max-height: 300px; }
+/* News-Modus: die Vorschau aufs nächste Spiel bekommt einen eigenen Platz über
+   dem Gesicht, statt oben frei darüber zu schweben (lag sonst — vor allem bei
+   ausgeklappten News mit kleinem Kopf — direkt auf dem Gesicht). */
+.center-panel.news-mode #liga-overlay:not(.live):not(:empty) {
+  position: relative; top: auto; left: auto; right: auto; z-index: 1;
+  flex-shrink: 0; pointer-events: none;
+}
+.center-panel.news-mode #liga-overlay:not(.live) .liga-overlay-next { padding: 0 16px; }
+.center-panel.news-mode.news-collapsed:has(#liga-overlay:not(.live):not(:empty)) { padding-top: 16px; }
+/* Eingeklappte News: Gesicht mittig im freien Platz zwischen oben (bzw. Spiel)
+   und News statt oben angeklebt mit großer Lücke darunter. */
+.center-panel.news-mode.news-collapsed .face-wrap { margin-block: auto; }
+/* Unsichtbare Sprechblase reserviert im News-Modus keinen Platz (~95 px Lücke
+   zwischen Gesicht und News); erscheint, sobald Erika spricht. */
+.center-panel.news-mode .speech-text:not(.visible) { display: none; }
 body:not(.liga-yield) #liga-overlay.live ~ .face-wrap,
 body:not(.liga-yield) #liga-overlay.live ~ #speech-text { display: none; }
 body.liga-yield #liga-overlay.live { display: none; }
