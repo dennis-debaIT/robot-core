@@ -332,92 +332,52 @@
           <div id="admin-search-results" class="sidebar-search-results" hidden></div>
         </div>
 
-        <div class="sidebar-group">
-          <button type="button" class="tab-button sidebar-item active" data-tab-target="tab-overview">
+        <!-- Bereiche (12/2026): je Bereich ein Eintrag, die Unterseiten als Tabs
+             oben im Inhalt. Die Bereiche baut _initSections() aus _SECTIONS. -->
+        <div class="sidebar-group sidebar-sections" id="sidebar-sections"></div>
+
+        <!-- Alle Unterseiten (für Tabs, Suche und Lizenz-Freischaltung) -->
+        <div id="tab-registry" hidden>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-overview">
             <span class="si-icon"><svg><use href="#i-overview"/></svg></span><span>Übersicht</span>
           </button>
-        </div>
-
-        <div class="sidebar-group" data-group="erika">
-          <div class="sidebar-group-label">Erika</div>
-          <div class="sg-body">
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-erika" data-keywords="Stimmung Beziehung Charakter"><span class="si-icon"><svg><use href="#i-smile"/></svg></span><span>Persönlichkeit</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-llm" data-keywords="LLM Groq Gemini API Schlüssel Key Modell Rückfall"><span class="si-icon"><svg><use href="#i-cpu"/></svg></span><span>KI-Modell</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-voice" data-keywords="Stimme TTS Sprachausgabe Wake Word Mikrofon Lautstärke"><span class="si-icon"><svg><use href="#i-mic"/></svg></span><span>Sprechen und Hören</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-persons" data-keywords="Gesicht Erkennung"><span class="si-icon"><svg><use href="#i-user"/></svg></span><span>Personen</span></button>
-          </div>
-        </div>
-
-        <div class="sidebar-group" data-group="homeassistant">
-          <div class="sidebar-group-label">Home Assistant</div>
-          <div class="sg-body">
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-ha" data-keywords="HA Token Adresse Host"><span class="si-icon"><svg><use href="#i-plug"/></svg></span><span>Verbindung</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-integrations" data-keywords="HACS Integration Add-on"><span class="si-icon"><svg><use href="#i-layers"/></svg></span><span>Integrationen</span><span class="si-badge">neu</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-lights"><span class="si-icon"><svg><use href="#i-bulb"/></svg></span><span>Lichter</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-robots" data-keywords="Saugroboter Dreame Mähroboter"><span class="si-icon"><svg><use href="#i-bot"/></svg></span><span>Roboter</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-cameras" data-keywords="Ring Türklingel"><span class="si-icon"><svg><use href="#i-camera"/></svg></span><span>Kameras</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-pv" data-keywords="PV Solar Strom Tarif"><span class="si-icon"><svg><use href="#i-zap"/></svg></span><span>Energie</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-vehicles" data-keywords="Auto Akku Kraftstoff Tankstelle Spritpreis"><span class="si-icon"><svg><use href="#i-car"/></svg></span><span>Fahrzeuge und Tanken</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-printer" data-keywords="Anycubic MQTT"><span class="si-icon"><svg><use href="#i-printer"/></svg></span><span>3D-Drucker</span></button>
-          </div>
-        </div>
-
-        <div class="sidebar-group" data-group="alltag">
-          <div class="sidebar-group-label">Alltag</div>
-          <div class="sg-body">
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-calendar" data-keywords="Termine"><span class="si-icon"><svg><use href="#i-calendar"/></svg></span><span>Kalender</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-waste" data-keywords="Müll Tonne"><span class="si-icon"><svg><use href="#i-trash"/></svg></span><span>Abfall</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-chores" data-keywords="Aufgaben Erinnerungen"><span class="si-icon"><svg><use href="#i-checks"/></svg></span><span>Hausaufgaben</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-schedules" data-keywords="Erinnerung Timer"><span class="si-icon"><svg><use href="#i-clock"/></svg></span><span>Zeitpläne</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-notifications" data-keywords="Webhook Regeln Waschmaschine fertig"><span class="si-icon"><svg><use href="#i-bell"/></svg></span><span>Benachrichtigungen</span></button>
-          </div>
-        </div>
-
-        <div class="sidebar-group" data-group="infos">
-          <div class="sidebar-group-label">Infos</div>
-          <div class="sg-body">
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-news" data-keywords="RSS Nachrichten Feed"><span class="si-icon"><svg><use href="#i-news"/></svg></span><span>News</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-weather"><span class="si-icon"><svg><use href="#i-cloud"/></svg></span><span>Wetter</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-liga" data-keywords="Bundesliga Verein WM EM"><span class="si-icon"><svg><use href="#i-trophy"/></svg></span><span>Fußball</span></button>
-          </div>
-        </div>
-
-        <div class="sidebar-group" data-group="display">
-          <div class="sidebar-group-label">Display</div>
-          <div class="sg-body">
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-tiles" data-keywords="Module anzeigen ausblenden"><span class="si-icon"><svg><use href="#i-grid"/></svg></span><span>Kacheln</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-design" data-keywords="Farben Theme Nacht Layout"><span class="si-icon"><svg><use href="#i-palette"/></svg></span><span>Design</span></button>
-          </div>
-        </div>
-
-        <div class="sidebar-group" data-group="erweiterungen" id="sidebar-addons" hidden>
-          <div class="sidebar-group-label">Erweiterungen</div>
-          <div class="sg-body" id="sidebar-addons-body"></div>
-        </div>
-
-        <div class="sidebar-group" data-group="familie">
-          <div class="sidebar-group-label">Familie und App</div>
-          <div class="sg-body">
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-sync" data-keywords="Einkaufsliste Sync Handy"><span class="si-icon"><svg><use href="#i-phone"/></svg></span><span>Companion-App</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-members" id="btn-tab-members" style="display:none;" data-keywords="Haushalt einladen"><span class="si-icon"><svg><use href="#i-users"/></svg></span><span>Mitglieder</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-messages" data-keywords="Haushalte Chat"><span class="si-icon"><svg><use href="#i-message"/></svg></span><span>Nachrichten</span></button>
-          </div>
-        </div>
-
-        <div class="sidebar-group" data-group="system">
-          <div class="sidebar-group-label">System</div>
-          <div class="sg-body">
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-system" data-keywords="Name Neustart Reboot Koordinaten"><span class="si-icon"><svg><use href="#i-pin"/></svg></span><span>Gerät und Standort</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-account" data-keywords="Lizenz Plus Community Anmeldung"><span class="si-icon"><svg><use href="#i-card"/></svg></span><span>Konto und Edition</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-updates" data-keywords="Sicherung Wiederherstellen"><span class="si-icon"><svg><use href="#i-refresh"/></svg></span><span>Updates und Backup</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-security" data-keywords="PIN Passwort Zugang"><span class="si-icon"><svg><use href="#i-lock"/></svg></span><span>Sicherheit</span></button>
-            <button type="button" class="tab-button sidebar-item" data-tab-target="tab-auditlog" data-keywords="Log Fehler Audit"><span class="si-icon"><svg><use href="#i-activity"/></svg></span><span>Diagnose und Protokoll</span></button>
-          </div>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-erika" data-keywords="Stimmung Beziehung Charakter"><span class="si-icon"><svg><use href="#i-smile"/></svg></span><span>Persönlichkeit</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-llm" data-keywords="LLM Groq Gemini API Schlüssel Key Modell Rückfall"><span class="si-icon"><svg><use href="#i-cpu"/></svg></span><span>KI-Modell</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-voice" data-keywords="Stimme TTS Sprachausgabe Wake Word Mikrofon Lautstärke"><span class="si-icon"><svg><use href="#i-mic"/></svg></span><span>Sprechen und Hören</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-persons" data-keywords="Gesicht Erkennung"><span class="si-icon"><svg><use href="#i-user"/></svg></span><span>Personen</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-ha" data-keywords="HA Token Adresse Host"><span class="si-icon"><svg><use href="#i-plug"/></svg></span><span>Verbindung</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-integrations" data-keywords="HACS Integration Add-on"><span class="si-icon"><svg><use href="#i-layers"/></svg></span><span>Integrationen</span><span class="si-badge">neu</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-lights"><span class="si-icon"><svg><use href="#i-bulb"/></svg></span><span>Lichter</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-robots" data-keywords="Saugroboter Dreame Mähroboter"><span class="si-icon"><svg><use href="#i-bot"/></svg></span><span>Roboter</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-cameras" data-keywords="Ring Türklingel"><span class="si-icon"><svg><use href="#i-camera"/></svg></span><span>Kameras</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-pv" data-keywords="PV Solar Strom Tarif"><span class="si-icon"><svg><use href="#i-zap"/></svg></span><span>Energie</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-vehicles" data-keywords="Auto Akku Kraftstoff Tankstelle Spritpreis"><span class="si-icon"><svg><use href="#i-car"/></svg></span><span>Fahrzeuge und Tanken</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-printer" data-keywords="Anycubic MQTT"><span class="si-icon"><svg><use href="#i-printer"/></svg></span><span>3D-Drucker</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-calendar" data-keywords="Termine"><span class="si-icon"><svg><use href="#i-calendar"/></svg></span><span>Kalender</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-waste" data-keywords="Müll Tonne"><span class="si-icon"><svg><use href="#i-trash"/></svg></span><span>Abfall</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-chores" data-keywords="Aufgaben Erinnerungen"><span class="si-icon"><svg><use href="#i-checks"/></svg></span><span>Hausaufgaben</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-schedules" data-keywords="Erinnerung Timer"><span class="si-icon"><svg><use href="#i-clock"/></svg></span><span>Zeitpläne</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-notifications" data-keywords="Webhook Regeln Waschmaschine fertig"><span class="si-icon"><svg><use href="#i-bell"/></svg></span><span>Benachrichtigungen</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-news" data-keywords="RSS Nachrichten Feed"><span class="si-icon"><svg><use href="#i-news"/></svg></span><span>News</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-weather"><span class="si-icon"><svg><use href="#i-cloud"/></svg></span><span>Wetter</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-liga" data-keywords="Bundesliga Verein WM EM"><span class="si-icon"><svg><use href="#i-trophy"/></svg></span><span>Fußball</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-tiles" data-keywords="Module anzeigen ausblenden"><span class="si-icon"><svg><use href="#i-grid"/></svg></span><span>Kacheln</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-design" data-keywords="Farben Theme Nacht Layout"><span class="si-icon"><svg><use href="#i-palette"/></svg></span><span>Design</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-sync" data-keywords="Einkaufsliste Sync Handy"><span class="si-icon"><svg><use href="#i-phone"/></svg></span><span>Companion-App</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-members" id="btn-tab-members" style="display:none;" data-keywords="Haushalt einladen"><span class="si-icon"><svg><use href="#i-users"/></svg></span><span>Mitglieder</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-messages" data-keywords="Haushalte Chat"><span class="si-icon"><svg><use href="#i-message"/></svg></span><span>Nachrichten</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-system" data-keywords="Name Neustart Reboot Koordinaten"><span class="si-icon"><svg><use href="#i-pin"/></svg></span><span>Gerät und Standort</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-account" data-keywords="Lizenz Plus Community Anmeldung"><span class="si-icon"><svg><use href="#i-card"/></svg></span><span>Konto und Edition</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-updates" data-keywords="Sicherung Wiederherstellen"><span class="si-icon"><svg><use href="#i-refresh"/></svg></span><span>Updates und Backup</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-security" data-keywords="PIN Passwort Zugang"><span class="si-icon"><svg><use href="#i-lock"/></svg></span><span>Sicherheit</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-auditlog" data-keywords="Log Fehler Audit"><span class="si-icon"><svg><use href="#i-activity"/></svg></span><span>Diagnose und Protokoll</span></button>
+          <div id="sidebar-addons" hidden><div class="sg-body" id="sidebar-addons-body"></div></div>
         </div>
 
       </nav>
 
       <section class="admin-content">
+      <nav id="section-tabs" class="section-tabs" aria-label="Unterseiten" hidden></nav>
       <section class="panel-stack">
         <!-- ── Übersicht → Erika auf einen Blick ────────────────────────────── -->
         <article id="tab-overview" class="panel-card tab-panel active">
@@ -3145,8 +3105,100 @@
         _saveSidebarCollapsed();
       }
       document.querySelector('.admin-content')?.scrollTo?.({ top: 0 });
+      _syncSections(tabId);
       _runTabHooks(tabId);
     }
+
+    // ── Bereiche + Tabs ─────────────────────────────────────
+    // [id, Name, Symbol, [[Unterseite, Tab-Name], …]]
+    const _SECTIONS = [
+      ['overview', 'Übersicht', 'i-overview', [['tab-overview', 'Übersicht']]],
+      ['erika', 'Erika', 'i-smile', [['tab-erika', 'Persönlichkeit'], ['tab-llm', 'KI-Modell'], ['tab-voice', 'Sprechen und Hören'], ['tab-addon-situation', 'Lagebild']]],
+      ['family', 'Personen und Familie', 'i-users', [['tab-persons', 'Personen'], ['tab-members', 'Mitglieder'], ['tab-sync', 'Companion-App'], ['tab-messages', 'Nachrichten']]],
+      ['ha', 'Home Assistant', 'i-plug', [['tab-ha', 'Verbindung'], ['tab-integrations', 'Integrationen'], ['tab-addon-ha_watchdog', 'HA-Wächter']]],
+      ['devices', 'Geräte', 'i-bulb', [['tab-lights', 'Lichter'], ['tab-cameras', 'Kameras'], ['tab-robots', 'Roboter'], ['tab-printer', '3D-Drucker']]],
+      ['energy', 'Energie und Auto', 'i-zap', [['tab-pv', 'Energie'], ['tab-vehicles', 'Fahrzeuge und Tanken']]],
+      ['daily', 'Alltag', 'i-calendar', [['tab-calendar', 'Kalender'], ['tab-waste', 'Abfall'], ['tab-chores', 'Hausaufgaben'], ['tab-schedules', 'Zeitpläne']]],
+      ['notify', 'Benachrichtigungen', 'i-bell', [['tab-notifications', 'Benachrichtigungen']]],
+      ['infos', 'Infos', 'i-news', [['tab-news', 'News'], ['tab-weather', 'Wetter'], ['tab-liga', 'Fußball']]],
+      ['display', 'Display', 'i-grid', [['tab-tiles', 'Kacheln'], ['tab-design', 'Design']]],
+      ['system', 'System', 'i-pin', [['tab-system', 'Gerät und Standort'], ['tab-account', 'Konto und Edition'], ['tab-updates', 'Updates und Backup'], ['tab-security', 'Sicherheit']]],
+      ['diag', 'Diagnose', 'i-activity', [['tab-auditlog', 'Diagnose und Protokoll']]],
+    ];
+    let _currentSection = 'overview';
+
+    function _tabAvailable(tabId) {
+      const b = document.querySelector(`#tab-registry .tab-button[data-tab-target="${tabId}"]`);
+      return !!(b && document.getElementById(tabId) && b.style.display !== 'none');
+    }
+    function _sectionOf(tabId) {
+      const hit = _SECTIONS.find(([, , , tabs]) => tabs.some(([t]) => t === tabId));
+      return hit ? hit[0] : 'system';     // unbekannte Erweiterungen landen unter System
+    }
+    function _sectionTabs(id) {
+      const sec = _SECTIONS.find(x => x[0] === id);
+      const tabs = (sec ? sec[3] : []).filter(([t]) => _tabAvailable(t));
+      if (id === 'system') {               // Erweiterungen ohne festen Platz
+        document.querySelectorAll('#sidebar-addons-body .tab-button[data-tab-target]').forEach((b) => {
+          const t = b.dataset.tabTarget;
+          if (!_SECTIONS.some(([, , , ts]) => ts.some(([x]) => x === t))) tabs.push([t, b.textContent.trim()]);
+        });
+      }
+      return tabs;
+    }
+    function _lastTab(id) {
+      try { return JSON.parse(localStorage.getItem('admin-section-last') || '{}')[id]; } catch { return null; }
+    }
+    function _rememberTab(id, tabId) {
+      try {
+        const m = JSON.parse(localStorage.getItem('admin-section-last') || '{}');
+        m[id] = tabId;
+        localStorage.setItem('admin-section-last', JSON.stringify(m));
+      } catch {}
+    }
+    function openSection(id) {
+      const tabs = _sectionTabs(id);
+      if (!tabs.length) return;
+      const last = _lastTab(id);
+      activateTab(tabs.some(([t]) => t === last) ? last : tabs[0][0]);
+    }
+    function _renderSectionButtons() {
+      const box = document.getElementById('sidebar-sections');
+      if (!box) return;
+      box.innerHTML = _SECTIONS.map(([id, label, icon]) => {
+        const n = _sectionTabs(id).length;
+        if (!n) return '';
+        return `<button type="button" class="tab-button sidebar-item section-button${id === _currentSection ? ' active' : ''}" data-section="${id}">
+          <span class="si-icon"><svg><use href="#${icon}"/></svg></span><span>${escapeHtml(label)}</span></button>`;
+      }).join('');
+      box.querySelectorAll('[data-section]').forEach(b => b.addEventListener('click', () => openSection(b.dataset.section)));
+    }
+    function _syncSections(tabId) {
+      _currentSection = _sectionOf(tabId);
+      _rememberTab(_currentSection, tabId);
+      document.querySelectorAll('#sidebar-sections [data-section]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.section === _currentSection);
+      });
+      // Überschrift über dem Seitentitel = Name des Bereichs
+      const sec = _SECTIONS.find(x => x[0] === _currentSection);
+      const kicker = document.querySelector(`#${CSS.escape(tabId)} .panel-header .panel-kicker`);
+      if (kicker && sec && sec[0] !== 'overview') kicker.textContent = sec[1];
+      const strip = document.getElementById('section-tabs');
+      if (!strip) return;
+      const tabs = _sectionTabs(_currentSection);
+      strip.hidden = tabs.length < 2;
+      strip.innerHTML = tabs.length < 2 ? '' : tabs.map(([t, label]) =>
+        `<button type="button" class="section-tab${t === tabId ? ' active' : ''}" data-tab="${t}">${escapeHtml(label)}</button>`).join('');
+      strip.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => activateTab(b.dataset.tab)));
+    }
+    // Nach Lizenz-Freischaltung oder neuen Erweiterungen neu aufbauen
+    function refreshSections() {
+      _renderSectionButtons();
+      const active = document.querySelector('.tab-panel.active');
+      if (active) _syncSections(active.id);
+    }
+
+    refreshSections();
 
     // ── Sidebar Collapse ────────────────────────────────────
     function _saveSidebarCollapsed() {
@@ -4749,6 +4801,7 @@
         const backupCard = document.getElementById('backup-card');
         if (backupCard) backupCard.style.display = feats.backup ? '' : 'none';
       } catch {}
+      refreshSections();
     }
 
     async function boot() {
@@ -4781,7 +4834,7 @@
       });
     }
 
-    document.querySelectorAll('.tab-button').forEach((button) => {
+    document.querySelectorAll('.tab-button[data-tab-target]').forEach((button) => {
       button.addEventListener('click', () => activateTab(button.dataset.tabTarget));
     });
     rangeEl.addEventListener('input', () => {
@@ -9126,10 +9179,10 @@
         + '<div class="addon-body"></div>';
       document.querySelector('.panel-stack')?.appendChild(article);
       const body = article.querySelector('.addon-body');
-      btn.addEventListener('click', () => {
-        activateTab(tabId);
-        Promise.resolve(render(body)).catch(e => { body.textContent = 'Fehler: ' + e.message; });
-      });
+      // Inhalt beim Öffnen rendern — egal ob über Tab, Bereich oder Suche
+      onTabOpen(tabId, () => Promise.resolve(render(body)).catch(e => { body.textContent = 'Fehler: ' + e.message; }));
+      btn.addEventListener('click', () => activateTab(tabId));
+      refreshSections();
     },
   };
   fetchJson('/modules/web', { cache: 'no-store' }).catch(() => null).then(d => {

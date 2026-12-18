@@ -1866,3 +1866,24 @@ button.integration-tile:hover { border-color: var(--accent); background: var(--a
 .hacs-status.is-not_installed, .hacs-status.is-needs_setup { border-color: var(--warning); }
 .adopt-list { flex-direction: column; align-items: stretch; }
 .adopt-list small { color: var(--muted); }
+
+/* Bereiche (Seitenleiste) und Tabs über dem Inhalt */
+.sidebar-sections { padding-top: 8px; }
+.section-tabs {
+  display: flex; gap: 4px; flex-wrap: wrap;
+  max-width: 1040px; margin: 0 0 18px;
+  border-bottom: 1px solid var(--line);
+}
+.section-tabs[hidden] { display: none; }
+.section-tab {
+  appearance: none; border: none; background: transparent; cursor: pointer;
+  font: inherit; font-size: 14px; font-weight: 500; color: var(--muted);
+  padding: 9px 14px 10px; margin-bottom: -1px;
+  border-bottom: 2px solid transparent; border-radius: 0;
+}
+.section-tab:hover { color: var(--ink); }
+.section-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+@media (max-width: 780px) {
+  .section-tabs { flex-wrap: nowrap; overflow-x: auto; margin-bottom: 12px; }
+  .section-tab { white-space: nowrap; padding: 8px 12px; font-size: 13px; }
+}
