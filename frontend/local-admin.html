@@ -2189,6 +2189,22 @@
 
           <section class="module-card">
             <div class="section-copy">
+              <div class="section-title">Darstellung</div>
+              <p>Standard ist das bisherige Display. Clean ist eine ruhigere Variante mit weniger Rahmen, größerer Schrift für den Blick aus der Entfernung und dezenten Symbolen. Beide funktionieren mit jeder Farbpalette; das Display übernimmt die Wahl nach wenigen Sekunden.</p>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+              <label style="display:flex;align-items:center;gap:8px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;cursor:pointer;">
+                <input type="radio" name="display-style" value="standard" onchange="saveDisplayStyle(this.value)"> Standard
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;cursor:pointer;">
+                <input type="radio" name="display-style" value="clean" onchange="saveDisplayStyle(this.value)"> Clean
+              </label>
+              <span id="display-style-status" style="font-size:0.8rem;color:var(--muted);"></span>
+            </div>
+          </section>
+
+          <section class="module-card">
+            <div class="section-copy">
               <div class="section-title">Farben</div>
               <p>Passe die Farbpalette des Displays an. Änderungen werden nach dem Speichern beim nächsten Laden des Displays übernommen.</p>
             </div>
@@ -8458,6 +8474,30 @@
     if (hexEl) hexEl.textContent = val;
   }
 
+  async function loadDisplayStyle() {
+    try {
+      const r = await fetch('/display/style');
+      if (!r.ok) return;
+      const { style } = await r.json();
+      document.querySelectorAll('input[name="display-style"]').forEach(i => { i.checked = i.value === style; });
+    } catch {}
+  }
+
+  async function saveDisplayStyle(style) {
+    const statusEl = document.getElementById('display-style-status');
+    if (statusEl) statusEl.textContent = 'Speichere …';
+    try {
+      const r = await fetch('/display/style', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ style }),
+      });
+      if (!r.ok) throw new Error(String(r.status));
+      if (statusEl) statusEl.textContent = 'Gespeichert — das Display wechselt in wenigen Sekunden.';
+    } catch {
+      if (statusEl) statusEl.textContent = 'Speichern fehlgeschlagen.';
+      loadDisplayStyle();
+    }
+  }
+
   async function loadTheme() {
     _renderPresetButtons('theme-preset-btns', 'day');
     try {
@@ -8743,6 +8783,7 @@
   }
 
   onTabOpen('tab-design', () => {
+    loadDisplayStyle();
     loadTheme();
     loadThemeSchedule();
     loadLayout();

@@ -6,6 +6,10 @@
   <title>Erika Display</title>
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="stylesheet" href="/display.css?v=79">
+  <!-- Darstellung „Clean" (Admin → Design). Greift nur mit html.style-clean;
+       das Standard-Design bleibt davon unberührt. -->
+  <link rel="stylesheet" href="/display-clean.css?v=1">
+  <script>try { if (localStorage.getItem('display_style') === 'clean') document.documentElement.classList.add('style-clean'); } catch {}</script>
   <!-- leaflet.css/flag-icons.css werden erst für Fahrzeugkarte bzw. Liga-Flaggen gebraucht,
        nie beim initialen Home-Rendering — async laden statt First Paint zu blockieren. -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" media="print" onload="this.media='all'">
@@ -1473,7 +1477,7 @@
         <div class="cal-clickable" onclick="event.stopPropagation();showCalEventDetail(${_calRegister(ne)})"
              style="background:rgba(0,200,255,0.08);border:1px solid rgba(0,200,255,0.25);
                     border-radius:10px;padding:10px 12px;margin-bottom:12px;">
-          <div style="font-size:0.62rem;color:var(--accent);letter-spacing:0.11em;margin-bottom:4px;">NÄCHSTER TERMIN</div>
+          <div style="font-size:0.62rem;color:var(--accent);letter-spacing:0.11em;text-transform:uppercase;margin-bottom:4px;">Nächster Termin</div>
           <div style="font-weight:700;font-size:0.9rem;line-height:1.3;">${escapeHTML(ne.title)}</div>
           <div style="color:var(--muted);font-size:0.76rem;margin-top:3px;">${ne.weekday} · ${ne.date} · ${ne.time}${ne.location ? ' · ' + escapeHTML(ne.location) : ''}</div>
         </div>`;
@@ -8486,6 +8490,11 @@
   // ── THEME ─────────────────────────────────────────────────
   function _applyTheme(t) {
     if (!t) return;
+    // Darstellung Standard/Clean — zuletzt gewählte Variante merken, damit beim
+    // nächsten Laden nicht erst kurz das andere Design aufblitzt.
+    const clean = t.style === 'clean';
+    document.documentElement.classList.toggle('style-clean', clean);
+    try { localStorage.setItem('display_style', clean ? 'clean' : 'standard'); } catch {}
     const r = document.documentElement.style;
     if (t.bg)       r.setProperty('--bg',       t.bg);
     if (t.surface)  r.setProperty('--surface',  t.surface);

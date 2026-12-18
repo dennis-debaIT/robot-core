@@ -13,6 +13,13 @@ except ZoneInfoNotFoundError:
 
 _STATE_KEY = "display_theme"
 _SCHEDULE_KEY = "display_theme_schedule"
+_STYLE_KEY = "display_style"
+
+# Darstellung (unabhängig von den Farben): "standard" = bisheriges Display,
+# "clean" = ruhigere Variante (frontend/display-clean.css, nur aktiv mit
+# html.style-clean). Beide funktionieren mit jeder Farbpalette.
+DISPLAY_STYLES = ("standard", "clean")
+DEFAULT_STYLE = "standard"
 
 DEFAULT_THEME: dict[str, str] = {
     "bg":       "#07070f",
@@ -96,6 +103,22 @@ class ThemeService:
             write_state(conn, _STATE_KEY, DEFAULT_THEME)
         return dict(DEFAULT_THEME)
 
+    # ── Darstellung (Standard / Clean) ────────────────────────
+
+    def get_style(self) -> str:
+        with get_connection() as conn:
+            saved = read_state(conn, _STYLE_KEY)
+        if isinstance(saved, dict):
+            saved = saved.get("style")
+        return saved if saved in DISPLAY_STYLES else DEFAULT_STYLE
+
+    def save_style(self, style: object) -> str:
+        if style not in DISPLAY_STYLES:
+            raise ValueError(f"Unbekannte Darstellung: {style!r}")
+        with get_connection() as conn:
+            write_state(conn, _STYLE_KEY, {"style": style})
+        return str(style)
+
     # ── Zeitabhängiges Design (Plus) ──────────────────────────
 
     def get_schedule(self) -> dict:
@@ -134,6 +157,9 @@ class ThemeService:
         Ohne Plus-Lizenz bleibt das manuelle Theme immer aktiv, unabhängig
         vom gespeicherten Schedule-Zustand.
         """
+        return {**self._effective_colors(), "style": self.get_style()}
+
+    def _effective_colors(self) -> dict[str, str]:
         day_theme = self.get_theme()
 
         from app.services.feature_service import FeatureService

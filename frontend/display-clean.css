@@ -1,0 +1,114 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Darstellung „Clean" — ruhigere Variante des Displays.
+
+   Aktiv nur mit <html class="style-clean"> (Admin → Design → Darstellung).
+   Ohne diese Klasse greift hier NICHTS; das Standard-Design bleibt unverändert.
+   Farben kommen weiterhin aus der gewählten Palette (CSS-Variablen).
+
+   Leitlinien:
+   - Gruppieren durch Abstand statt Rahmen/Kästen
+   - Keine gesperrten GROSSBUCHSTABEN-Labels, sondern leise Normalschrift
+   - Wenige, klare Gewichte (400 / 600), große Werte für den Blick aus 2–3 m
+   - Technikwerte (Akku, LAN, Status) zurückhaltend; Farbe nur mit Bedeutung
+   Viele Module setzen Inline-Styles — dort ist !important nötig.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── Grundton ─────────────────────────────────────────────────────────── */
+html.style-clean body { letter-spacing: 0; }
+html.style-clean .panel { padding: 26px 26px; gap: 18px; border-right-color: transparent; }
+html.style-clean .panel + .center-panel,
+html.style-clean .center-panel { border-left: none; }
+
+/* Panel-Überschriften: leise statt laut */
+html.style-clean .panel-label {
+  font-size: 0.8rem; font-weight: 600; letter-spacing: 0; text-transform: none;
+  color: var(--muted); margin-bottom: 0;
+}
+html.style-clean .panel-label span { color: inherit; }
+
+/* Alle inline gesetzten Großbuchstaben-Labels in den Seitenpanels beruhigen
+   (Diesel, Fahrzeugname, Kalendertage, „Nächster Termin" …) */
+html.style-clean .panel [style*="text-transform:uppercase"],
+html.style-clean .panel [style*="text-transform: uppercase"],
+html.style-clean .panel [style*="letter-spacing:0.1"] {
+  text-transform: none !important; letter-spacing: 0 !important;
+  font-weight: 600 !important; color: var(--muted) !important; font-size: 0.78rem !important;
+}
+
+/* ── Statusleiste: Technik leise, Uhr klar ────────────────────────────── */
+html.style-clean .status-bar { gap: 22px; border-bottom-color: transparent; background: transparent; }
+html.style-clean .status-label,
+html.style-clean .battery-bar { display: none; }
+html.style-clean .status-icon { font-size: 0.95rem; opacity: 0.6; filter: grayscale(1); }
+html.style-clean .status-val { font-size: 0.82rem; font-weight: 500; color: var(--muted); }
+html.style-clean .status-val.status-ok { color: var(--muted); }
+html.style-clean .clock-time { font-size: 1.5rem; font-weight: 600; }
+html.style-clean .clock-date { color: var(--muted); }
+
+/* ── Wetter ───────────────────────────────────────────────────────────── */
+html.style-clean .weather-temp { font-size: 4rem; font-weight: 300; letter-spacing: -0.02em; }
+html.style-clean .weather-desc { color: var(--muted); }
+html.style-clean .weather-grid { gap: 10px 18px; margin-top: 4px; }
+html.style-clean .weather-stat { background: none; border: none; border-radius: 0; padding: 0; }
+html.style-clean .weather-stat-label { text-transform: none; letter-spacing: 0; font-size: 0.74rem; }
+html.style-clean .weather-stat-val { font-size: 1rem; font-weight: 500; margin-top: 0; }
+html.style-clean .weather-minmax { gap: 14px; font-weight: 500; }
+
+/* Trennlinien zwischen Widgets nur noch angedeutet */
+html.style-clean .slot-sep { border-top-color: transparent !important; margin-top: 18px !important; padding-top: 0 !important; }
+
+/* Kraftstoffpreis: Zahl ruhig in Textfarbe statt Warnfarbe */
+html.style-clean [data-widget="fuel"] span[style*="color:var(--warning)"] {
+  color: var(--text) !important; font-weight: 500 !important;
+}
+
+/* ── Kalender ─────────────────────────────────────────────────────────── */
+html.style-clean .cal-item {
+  background: none; border: none; border-radius: 0; padding: 6px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+html.style-clean .cal-time { font-weight: 500; font-size: 0.86rem; color: var(--muted); min-width: 70px; }
+html.style-clean .cal-title { font-weight: 500; font-size: 0.92rem; }
+/* „Nächster Termin" als ruhiger Block mit Akzentstrich statt Kasten */
+html.style-clean .cal-clickable[style*="border-radius:10px"] {
+  background: none !important; border: none !important; border-radius: 0 !important;
+  border-left: 3px solid var(--accent) !important; padding: 2px 0 2px 12px !important; margin-bottom: 18px !important;
+}
+html.style-clean .cal-clickable[style*="border-radius:10px"] > div:nth-child(2) {
+  font-size: 1.15rem !important; font-weight: 600 !important;
+}
+/* Tagesüberschriften ohne Linie */
+html.style-clean [data-widget="calendar"] div[style*="border-bottom:1px solid var(--border)"] {
+  border-bottom: none !important; padding-top: 8px !important; margin-bottom: 0 !important;
+}
+
+/* ── PV-Anlage ────────────────────────────────────────────────────────── */
+html.style-clean .pv-row { border-bottom: none; padding: 6px 0; }
+html.style-clean .pv-val { font-weight: 500; }
+html.style-clean .pv-lbl { text-transform: none; letter-spacing: 0; font-size: 0.76rem; }
+html.style-clean .pv-divider { background: transparent; }
+
+/* ── Mitte: Gesicht und News ──────────────────────────────────────────── */
+html.style-clean .news-section-label { font-size: 0.8rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
+html.style-clean #news-toggle-hint { text-transform: none; letter-spacing: 0; font-size: 0.74rem; }
+/* Quellen-Filter nur bei ausgeklappten News */
+html.style-clean #news-center.collapsed .news-filter-bar { display: none; }
+html.style-clean .news-filter-btn { border-color: transparent; font-weight: 500; letter-spacing: 0; }
+html.style-clean .news-filter-btn.active { background: none; border-color: transparent; color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
+html.style-clean .news-item { border-bottom-color: color-mix(in srgb, var(--border) 50%, transparent); padding: 9px 0; }
+html.style-clean .news-title { font-size: 0.95rem; }
+html.style-clean .news-more-row { background: none; border: none; font-weight: 600; letter-spacing: 0; text-align: left; padding: 8px 0; }
+html.style-clean .liga-overlay-league { text-transform: none; letter-spacing: 0; }
+
+/* ── Navigation: ruhige Symbolleiste ──────────────────────────────────── */
+html.style-clean .nav-bar { border-top-color: transparent; background: transparent; }
+html.style-clean .nav-btn { border-right: none; }
+html.style-clean .nav-icon { filter: grayscale(1); opacity: 0.55; transition: opacity 0.15s, filter 0.15s; }
+html.style-clean .nav-btn.active .nav-icon { filter: none; opacity: 1; }
+html.style-clean .nav-label { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 0.7rem; }
+html.style-clean .nav-btn.active { background: none; }
+html.style-clean .nav-btn.active .nav-label { color: var(--accent); }
+
+/* Trennlinien zwischen den Widget-Kacheln → nur Abstand */
+html.style-clean .widget-slot + .widget-slot { border-top-color: transparent; padding-top: 14px; margin-top: 6px; }
+html.style-clean .panel .cal-clickable[style*="border-radius:10px"] > div:first-child { color: var(--accent) !important; }
