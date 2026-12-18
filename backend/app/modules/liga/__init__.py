@@ -12,6 +12,7 @@ from typing import Any
 
 from app.modules import ModuleSpec
 
+from .context import highlight, situation_line
 from .loop import VALID_CODES, liga_cache_daemon
 from .router import router
 
@@ -47,4 +48,6 @@ MODULE = ModuleSpec(
     },
     normalize_config=normalize_config,
     display_enabled=_display_enabled,
+    context=situation_line,
+    highlight=highlight,
 )

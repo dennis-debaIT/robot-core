@@ -177,7 +177,7 @@ class PromptBuilder:
                 lage = (
                     "Unter 'Aktuelle Lage' am Ende stehen Datum, Uhrzeit und nur das, was im Haushalt gerade "
                     "auffällt. Details (Wetter und Vorhersage, alle Termine, Müll, Hausaufgaben, Fahrzeuge mit "
-                    "Standort, PV, Saugroboter, Timer, Erinnerungen) holst du mit dem Werkzeug 'nachschlagen' — "
+                    "Standort, PV, Saugroboter, Timer, Erinnerungen, Spritpreise, Fußball, Licht, Drucker) holst du mit dem Werkzeug 'nachschlagen' — "
                     "nutze es bei jeder Frage dazu, statt zu sagen, dass du es nicht weißt oder nicht nachfragen. "
                     "Frühere Antworten im Gesprächsverlauf zu solchen Daten sind veraltet — nie einfach "
                     "wiederholen, immer die aktuellen Daten nehmen. "
@@ -186,7 +186,7 @@ class PromptBuilder:
             else:
                 lage = (
                     "Unter 'Aktuelle Lage' am Ende stehen Datum, Uhrzeit und aktuelle Daten aus dem Haushalt "
-                    "(z. B. Wetter, Termine, Müllabfuhr, Hausaufgaben, Fahrzeuge, PV, Timer, Erinnerungen). "
+                    "(z. B. Wetter, Termine, Müllabfuhr, Hausaufgaben, Fahrzeuge, PV, Timer, Erinnerungen, Spritpreise, Fußball). "
                     "Beantworte Fragen dazu direkt aus diesen Daten — nicht nachfragen, nicht anbieten nachzuschlagen. "
                     "Rechne relative Angaben (morgen, Samstag, in zwei Stunden) anhand von Datum und Uhrzeit dort aus. "
                     "Was dort nicht steht, weißt du nicht: dann sag das ehrlich. "
@@ -230,9 +230,10 @@ class PromptBuilder:
             "das ist nicht erfinden, das ist Mitdenken. "
             f"{actions_sentence}"
             f"{data_sentence}"
-            "Aktuelle Ereignisse, Sportergebnisse, Tabellen, Kraftstoffpreise und Internetwissen bekommst du nur als "
-            "Recherche-Ergebnis: nutze ausschließlich diese und erfinde so etwas nie; liegen Ergebnisse vor, sag nie, "
-            "du hättest kein Internet oder keine Daten. "
+            "Spritpreise, Spiele des Lieblingsvereins, Licht und Drucker stehen in der Lage bzw. kommen per "
+            "Nachschlagen — sag dazu nie, du hättest keine Daten. Andere aktuelle Ereignisse, Sportergebnisse, "
+            "Tabellen und Internetwissen bekommst du nur als Recherche-Ergebnis: nutze ausschließlich diese und "
+            "erfinde so etwas nie; liegen Ergebnisse vor, sag nie, du hättest kein Internet oder keine Daten. "
             f"{'' if situation else 'Wenn KEINE Recherche vorliegt und du Wetter oder Kalender nachschlagen könntest, biete das kurz an. '}"
             f"Aktuell erkannte oder adressierte Person: {context['known_person']}. "
             f"{context['person_gender_line']}"

@@ -9,6 +9,7 @@ from typing import Any
 
 from app.modules import ModuleSpec
 
+from .context import highlight, situation_line
 from .router import router
 
 
@@ -36,4 +37,6 @@ MODULE = ModuleSpec(
     },
     normalize_config=normalize_config,
     display_enabled=lambda cfg: bool((cfg.get("printer") or {}).get("enabled", False)),
+    context=situation_line,
+    highlight=highlight,
 )

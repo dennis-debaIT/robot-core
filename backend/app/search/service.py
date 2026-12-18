@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.search.providers.football import FootballProvider
+from app.search.providers.groq_search import GroqSearchProvider
 from app.search.providers.homeassistant import HomeAssistantProvider
 from app.search.providers.weather import WeatherProvider
 from app.search.providers.web import WebProvider
@@ -230,6 +231,11 @@ class SearchService:
                     raw = provider.search(query)
                     if raw:
                         return self._to_result(query, raw, stable)
+        # Allerletzte Stufe: Websuche über Groq (DuckDuckGo blockt immer wieder
+        # mit Ratelimit). Teuer in Tokens → nur hier, mit Cache und Tageslimit.
+        raw = GroqSearchProvider().search(query)
+        if raw:
+            return self._to_result(query, raw, stable)
         return None
 
     def _to_result(self, query: str, raw: dict[str, Any], stable: bool) -> SearchResult:

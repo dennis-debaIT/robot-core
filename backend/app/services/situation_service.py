@@ -337,6 +337,11 @@ _TOPICS: dict[str, tuple[str, ...]] = {
     "robots": ("roboter", "sauger", "saugt", "saugen", "putzt", "krümel"),
     "timer": ("timer", "wecker", "wie lange noch"),
     "reminders": ("erinner",),
+    "fuel_prices": ("sprit", "tank", "diesel", "benzin", "super", "e10", "e5", "kraftstoff", "zapf"),
+    "liga": ("fußball", "fussball", "bundesliga", "liga", "spielt", "spiel ", "anpfiff", "tabelle", "verein",
+             "gewonnen", "verloren", "unentschieden", "ergebnis", "tor ", "tore"),
+    "lights": ("licht", "lampe", "leuchte", "beleuchtung"),
+    "printer": ("drucker", "druck"),
 }
 PREFETCH_BUDGET_S = 4.0
 
@@ -358,7 +363,19 @@ def topics_for(message: str) -> list[str]:
             found.append("vehicles")
     except Exception:  # noqa: BLE001
         pass
+    try:
+        if "liga" not in found and any(w and w in text for w in _team_words()):
+            found.append("liga")
+    except Exception:  # noqa: BLE001
+        pass
     return found
+
+
+def _team_words() -> list[str]:
+    """Lieblingsverein als Stichwort: „SV Darmstadt 98" → „darmstadt", „lilien" nicht."""
+    from app.services.integration_config_service import IntegrationConfigService
+    name = str(((IntegrationConfigService().get_config().get("liga") or {}).get("favorite_team_name")) or "").lower()
+    return [w for w in name.replace("-", " ").split() if len(w) >= 5 and not w.isdigit()]
 
 
 def prefetch_for(message: str) -> list[str]:

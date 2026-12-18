@@ -13,6 +13,7 @@ from typing import Any
 
 from app.modules import ModuleSpec
 
+from .context import situation_line
 from .router import router
 
 
@@ -63,4 +64,5 @@ MODULE = ModuleSpec(
     routers=(router,),
     config_defaults={"enabled": True, "fuel_types": ["diesel"], "selected_station_id": "", "selected_entities": []},
     normalize_config=normalize_config,
+    context=situation_line,
 )
