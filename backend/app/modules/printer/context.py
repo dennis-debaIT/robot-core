@@ -32,4 +32,7 @@ def situation_line(config: dict[str, Any]) -> str | None:
     return "3D-Drucker druckt: " + ", ".join(parts) + "." if parts else "3D-Drucker druckt gerade."
 
 
-highlight = situation_line
+def highlight(config: dict[str, Any]) -> str | None:
+    """Kurzlage: nur ein laufender Druck fällt auf, nicht der Leerlauf."""
+    line = situation_line(config)
+    return line if line and line.startswith("3D-Drucker druckt") else None

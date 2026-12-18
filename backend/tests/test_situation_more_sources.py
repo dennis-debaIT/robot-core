@@ -142,3 +142,13 @@ def test_openligadb_retries_once(monkeypatch):
     monkeypatch.setattr(ol, "urlopen", fake)
     assert ol._fetch("https://api.openligadb.de/x") == {"ok": 1}
     assert calls == [3, 5]
+
+
+def test_printer_idle_is_no_highlight(monkeypatch):
+    from app.modules.printer import context as pc
+    cfg = {"printer": {"enabled": True}}
+    monkeypatch.setattr(pc, "_state", lambda c: {"printing": False})
+    assert pc.situation_line(cfg) == "3D-Drucker: druckt gerade nicht."
+    assert pc.highlight(cfg) is None
+    monkeypatch.setattr(pc, "_state", lambda c: {"printing": True, "progress": 40})
+    assert pc.highlight(cfg).startswith("3D-Drucker druckt")
