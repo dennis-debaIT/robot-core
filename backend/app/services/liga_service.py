@@ -52,6 +52,15 @@ def _season_is_stale(matches: list[dict[str, Any]], max_gap_days: int = 60) -> b
     return bool(gaps) and min(gaps) > max_gap_days
 
 
+def _kickoff_passed(match: dict[str, Any]) -> bool:
+    from datetime import datetime, timezone
+    try:
+        dt = datetime.fromisoformat(str(match.get("utcDate") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return dt <= datetime.now(timezone.utc)
+
+
 class LigaService:
     _state_cache:      dict[str, dict[str, Any]] = {}  # code → {data, ts}
     _standings_cache:  dict[str, dict[str, Any]] = {}
@@ -140,10 +149,23 @@ class LigaService:
             live = [m for m in matchday_matches if m.get("status") in _LIVE]
             if not live:
                 live = [m for m in matchday_matches if _infer_probably_live(m)]
+            # Free-Tier meldet laufende Spiele teils noch als TIMED/SCHEDULED
+            # (Dez. 2026: Bayern–Bremen in der 79. Minute) → Karte zeigte "vs".
+            for m in live:
+                if m.get("status") in {"SCHEDULED", "TIMED"}:
+                    m["status"] = "IN_PLAY"
 
             # Spieldetails (goals/bookings) für Live-Spiele separat nachladen
             if live:
                 self._enrich_with_details(live, now, code)
+            # Bereits angepfiffene, aber nicht als beendet gemeldete Spiele:
+            # Endstand + FINISHED aus OpenLigaDB übernehmen.
+            from app.services.openligadb_service import enrich_goals as _oldb_enrich
+            for m in matchday_matches:
+                if m in live or m.get("status") not in {"SCHEDULED", "TIMED", "IN_PLAY", "PAUSED"}:
+                    continue
+                if _kickoff_passed(m):
+                    _oldb_enrich(m, code)
 
             league_data: dict[str, Any] = {
                 "code": code,
