@@ -494,7 +494,7 @@ def trigger_reboot() -> dict[str, Any]:
 # ── LLM KONFIGURATION ────────────────────────────────────────
 
 _LLM_PROVIDERS: dict[str, dict[str, Any]] = {
-    "groq":    {"url": "https://api.groq.com/openai/v1/chat/completions",                             "models": ["qwen/qwen3.8-27b", "openai/gpt-oss-20b", "openai/gpt-oss-120b", "llama-3.3-70b-versatile"]},
+    "groq":    {"url": "https://api.groq.com/openai/v1/chat/completions",                             "models": ["qwen/qwen3.8-27b", "openai/gpt-oss-20b", "openai/gpt-oss-120b"]},
     "openai":  {"url": "https://api.openai.com/v1/chat/completions",                                  "models": ["gpt-4o-mini", "gpt-4o", "gpt-4-turbo"]},
     "gemini":  {"url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",    "models": ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview"]},
     "mistral": {"url": "https://api.mistral.ai/v1/chat/completions",                                  "models": ["mistral-small-latest", "open-mistral-nemo", "mistral-large-latest"]},
@@ -707,7 +707,8 @@ _MODELS_TTL = 3600  # 1 Stunde
 
 # Modelle die für Konversations-KI ungeeignet sind
 _NON_CHAT_IDS = frozenset({"whisper", "guard", "safeguard", "embedding", "tts", "moderation",
-                           "imagen", "veo", "image", "audio", "transcribe", "realtime", "dall-e", "aqa"})
+                           "imagen", "veo", "image", "audio", "transcribe", "realtime", "dall-e", "aqa",
+                           "orpheus", "computer-use", "deep-research", "antigravity", "robotics", "lyria"})
 
 
 def _models_url(api_url: str) -> str:

@@ -32,3 +32,14 @@ def test_models_url_for_all_providers():
     assert _models_url(_LLM_PROVIDERS["gemini"]["url"]) == "https://generativelanguage.googleapis.com/v1beta/openai/models"
     assert _models_url(_LLM_PROVIDERS["mistral"]["url"]) == "https://api.mistral.ai/v1/models"
     assert _models_url("") == ""
+
+
+def test_retired_groq_models_are_migrated(temp_db):
+    from app.database.db import get_connection, read_state, write_state
+    from app.main import _migrate_deprecated_llm_models
+    with get_connection() as conn:
+        write_state(conn, "llm_config", {"model": "llama-3.3-70b-versatile", "fallback_model": "llama-3.1-8b-instant"})
+    _migrate_deprecated_llm_models()
+    with get_connection() as conn:
+        cfg = read_state(conn, "llm_config", {})
+    assert cfg["model"] == "qwen/qwen3.8-27b" and cfg["fallback_model"] == "openai/gpt-oss-20b"

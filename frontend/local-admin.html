@@ -597,12 +597,12 @@
                   <button type="button" onclick="fetchLlmModels()" class="secondary btn-sm" style="margin-left:8px;">Laden</button>
                 </span>
                 <select id="llm-model-select" class="field-select" onchange="document.getElementById('llm-model').value=this.value" style="display:none;"></select>
-                <input id="llm-model" class="field-input" type="text" placeholder="z.B. llama-3.3-70b-versatile">
+                <input id="llm-model" class="field-input" type="text" placeholder="z.B. qwen/qwen3.8-27b">
               </label>
               <label class="field-block">
                 <span class="field-label">Fallback-Modell (bei Rate Limit)</span>
                 <select id="llm-fallback-select" class="field-select" onchange="document.getElementById('llm-fallback-model').value=this.value" style="display:none;"></select>
-                <input id="llm-fallback-model" class="field-input" type="text" placeholder="z.B. llama-3.1-8b-instant">
+                <input id="llm-fallback-model" class="field-input" type="text" placeholder="z.B. openai/gpt-oss-20b">
               </label>
             </div>
             <div id="llm-models-status" style="font-size:0.72rem;color:var(--muted);margin-top:4px;"></div>
