@@ -57,6 +57,15 @@ if [ -n "$(git -c safe.directory=. status --porcelain 2>/dev/null)" ]; then
 fi
 git -c safe.directory=. reset --hard origin/main 2>&1
 
+# Alte automatische Sicherungen aufräumen: bis zur Korrektur des Dateimodus
+# (ad8c9f1) entstand auf manchen Geräten jede Nacht ein auto-update-safety-Stash.
+# Nur diese automatischen Stashes, nur älter als 30 Tage — alles andere bleibt.
+_cutoff=$(( $(date +%s) - 30*24*3600 ))
+git -c safe.directory=. stash list --format='%gd %ct %gs' 2>/dev/null \
+  | awk -v c="$_cutoff" '$2 < c && $0 ~ /auto-update-safety-/ {print $1}' \
+  | sort -t'{' -k2 -n -r \
+  | while read -r _ref; do git -c safe.directory=. stash drop -q "$_ref" 2>/dev/null || true; done
+
 # .git-Verzeichnis dem aktuellen User gehören lassen (verhindert Permission-Fehler bei gemischten sudo/User-Runs)
 chown -R "$(id -u):$(id -g)" .git 2>/dev/null || true
 
