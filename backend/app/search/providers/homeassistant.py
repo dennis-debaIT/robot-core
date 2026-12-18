@@ -635,9 +635,13 @@ class HomeAssistantProvider:
 
     def get_events_upcoming(self, days: int = 7, selected_calendars: list[str] | None = None,
                             exclude_calendars: list[str] | None = None) -> list[dict]:
+        # last_fetch_ok: False, wenn HA nicht (vollständig) geantwortet hat —
+        # dann ist eine leere Liste kein „keine Termine", sondern ein Aussetzer.
+        self.last_fetch_ok = False
         calendars = self.list_calendars()
         if not calendars:
             return []
+        self.last_fetch_ok = True
         calendars = self._filter_calendars(calendars, selected_calendars, exclude_calendars)
         if not calendars:
             return []
@@ -658,6 +662,7 @@ class HomeAssistantProvider:
             })
             data = self._get(f"/calendars/{entity}?{params}")
             if not isinstance(data, list):
+                self.last_fetch_ok = False
                 continue
             for ev in data:
                 ev["_calendar"] = cal.get("name", entity)

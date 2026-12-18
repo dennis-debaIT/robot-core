@@ -5,6 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
+from app.services import last_good
 from app.services.integration_config_service import IntegrationConfigService
 
 from .service import CalendarWriteService
@@ -118,11 +119,70 @@ def get_calendar() -> dict[str, Any]:
     # Abfallkalender nie im normalen Kalender-Widget zeigen (eigenes Abfall-Widget)
     _waste = ((config.get("waste") or {}).get("calendar_entity") or "").strip()
     exclude = [_waste] if _waste else None
-    result = HomeAssistantProvider().get_display_data(
+    provider = HomeAssistantProvider()
+    result = provider.get_display_data(
         days=days,
         selected_calendars=selected if selected else None,
         exclude_calendars=exclude,
     )
+    if result and getattr(provider, "last_fetch_ok", True):
+        last_good.remember(_CAL_KEY, result)
+        return result
+    stale = _calendar_from_last_good()
+    if stale:
+        return stale
     if not result:
         raise HTTPException(status_code=503, detail="Kalender nicht verfügbar")
     return result
+
+
+# Home Assistant antwortet beim Kalender gelegentlich nicht (vollständig).
+# Dann gilt der letzte gute Stand (max. 12 h) — mit neu berechneten
+# „Heute/Morgen"-Labels, ohne vergangene Tage und mit neuem nächsten Termin.
+_CAL_KEY = "calendar"
+_CAL_MAX_AGE_S = 12 * 3600
+
+
+def _calendar_from_last_good() -> dict[str, Any] | None:
+    from datetime import date as _date
+    stale = last_good.recall(_CAL_KEY, max_age_s=_CAL_MAX_AGE_S)
+    if not isinstance(stale, dict) or not isinstance(stale.get("days"), list):
+        return None
+    now = datetime.now()
+    today = now.date()
+    days = []
+    for d in stale["days"]:
+        try:
+            dd = _date.fromisoformat(str(d.get("date_key")))
+        except ValueError:
+            continue
+        if dd < today:
+            continue
+        label = ("Heute" if dd == today else "Morgen" if dd == today + timedelta(days=1)
+                 else d.get("weekday") or d.get("label"))
+        days.append({**d, "label": label})
+    nxt = stale.get("next_event")
+    try:
+        if nxt and datetime.fromisoformat(str(nxt.get("start"))[:19]) <= now:
+            nxt = None
+    except ValueError:
+        nxt = None
+    if nxt is None:
+        for d in days:
+            for ev in d.get("events") or []:
+                if ev.get("is_allday"):
+                    continue
+                try:
+                    start = datetime.fromisoformat(str(ev.get("start"))[:19])
+                except ValueError:
+                    continue
+                if start > now:
+                    nxt = {"time": ev.get("time"), "title": ev.get("title"), "location": ev.get("location") or "",
+                           "description": ev.get("description") or "", "calendar": ev.get("calendar") or "",
+                           "start": ev.get("start"), "end": ev.get("end"),
+                           "weekday": d.get("weekday"), "date": d.get("date")}
+                    break
+            if nxt:
+                break
+    return {**stale, "days": days, "next_event": nxt,
+            "total_count": sum(len(d.get("events") or []) for d in days)}
