@@ -11,6 +11,40 @@ def _euro(price: Any) -> str | None:
         return None
 
 
+def _week_note(primary: dict[str, Any]) -> str:
+    """„(7 Tage: Tief 2,019, Schnitt 2,081, Hoch 2,139 — eher teuer)" — damit
+    „Lohnt sich Tanken?" eine echte Antwort bekommt. Historie aus HA, 1 h Cache."""
+    entity_id = primary.get("entity_id")
+    try:
+        cur = float(primary.get("price"))
+    except (TypeError, ValueError):
+        return ""
+    if not entity_id:
+        return ""
+    try:
+        from datetime import datetime
+        from app.search.providers.homeassistant import HomeAssistantProvider
+        from app.services.insight_service import InsightService
+        prices = InsightService._fuel_history(HomeAssistantProvider(), entity_id, datetime.now().astimezone())
+    except Exception:  # noqa: BLE001
+        return ""
+    if len(prices) < 3:
+        return ""
+    lo, hi, avg = min(prices), max(prices), sum(prices) / len(prices)
+    if cur <= lo + 0.005:
+        verdict = "aktuell am Wochentief, gut zum Tanken"
+    elif cur <= avg - 0.01:
+        verdict = "unter dem Wochenschnitt, eher günstig"
+    elif cur >= hi - 0.005:
+        verdict = "am Wochenhoch, eher warten"
+    elif cur >= avg + 0.01:
+        verdict = "über dem Wochenschnitt, eher teuer"
+    else:
+        verdict = "etwa Wochenschnitt"
+    return (f" (letzte 7 Tage: Tief {_euro(lo)}, Schnitt {_euro(avg)}, Hoch {_euro(hi)} — {verdict}; "
+            "Preise schwanken im Tagesverlauf, abends meist günstiger)")
+
+
 def situation_line(config: dict[str, Any]) -> str | None:
     if not (config.get("fuel_prices") or {}).get("enabled", True):
         return None
@@ -25,7 +59,8 @@ def situation_line(config: dict[str, Any]) -> str | None:
         primary = card.get("primary") or {}
         price = _euro(primary.get("price"))
         if price:
-            parts.append(f"{card.get('label') or primary.get('fuel_type') or 'Sprit'} {price} Euro pro Liter")
+            parts.append(f"{card.get('label') or primary.get('fuel_type') or 'Sprit'} {price} Euro pro Liter"
+                         + _week_note(primary))
         for alt in (card.get("alternatives") or [])[:2]:
             p = _euro(alt.get("price"))
             if p:

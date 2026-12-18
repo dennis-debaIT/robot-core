@@ -14,8 +14,18 @@ def test_fuel_line(monkeypatch):
     monkeypatch.setattr(svc.FuelService, "get_display_data", lambda self, cfg: {
         "station_name": "bft-willer Winnerter Str.  2",
         "cards": [{"label": "Diesel", "primary": {"price": 2.119}, "alternatives": []}]})
-    from app.modules.fuel.context import situation_line
-    assert situation_line({}) == "Spritpreise bei bft-willer Winnerter Str. 2: Diesel 2,119 Euro pro Liter."
+    import app.modules.fuel.context as fc
+    monkeypatch.setattr(fc, "_week_note", lambda primary: "")
+    assert fc.situation_line({}) == "Spritpreise bei bft-willer Winnerter Str. 2: Diesel 2,119 Euro pro Liter."
+
+
+def test_fuel_week_verdict(monkeypatch):
+    import app.services.insight_service as ins
+    from app.modules.fuel.context import _week_note
+    monkeypatch.setattr(ins.InsightService, "_fuel_history", staticmethod(lambda p, e, n: [2.019, 2.059, 2.089, 2.139]))
+    note = _week_note({"entity_id": "sensor.d", "price": 2.119})
+    assert "Tief 2,019" in note and "Hoch 2,139" in note and "eher teuer" in note
+    assert "Wochentief" in _week_note({"entity_id": "sensor.d", "price": 2.019})
 
 
 def test_liga_line_and_highlight(monkeypatch):
@@ -103,3 +113,13 @@ def test_groq_search_last_resort(monkeypatch):
     assert r and r.snippet == "Diesel kostet im Schnitt 2,19 Euro."
     svc.search("Dieselpreis Deutschland heute")
     assert calls == [1]                      # zweite Anfrage aus dem Cache
+
+
+def test_liga_stale_season_detected():
+    from datetime import datetime, timedelta, timezone
+    from app.services.liga_service import _season_is_stale
+    old = (datetime.now(timezone.utc) - timedelta(days=370)).isoformat()
+    recent = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
+    assert _season_is_stale([{"utcDate": old}])
+    assert not _season_is_stale([{"utcDate": old}, {"utcDate": recent}])
+    assert not _season_is_stale([])
