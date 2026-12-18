@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import time
 import unicodedata
+from datetime import datetime, timezone
 from typing import Any
 from urllib.error import URLError
 from urllib.request import urlopen
@@ -116,6 +117,28 @@ def _find_oldb_match(
     return None, None
 
 
+# Ligen ohne Verlängerung: "Halbzeit" ist nur rund um die Pause plausibel.
+# Im Turnier (WM/EM) gibt es zusätzlich Pausen vor und in der Verlängerung.
+_LEAGUE_CODES = {"BL1", "BL2", "BL3"}
+_HALFTIME_WINDOW_MIN = (40, 75)  # Minuten nach Anstoß
+
+
+def _fix_stale_halftime(match: dict[str, Any]) -> None:
+    """football-data.org (Free-Tier, verzögert) meldet teils noch PAUSED, obwohl
+    die zweite Halbzeit längst läuft (Dez. 2026: "HZ" in der 75. Minute).
+    Außerhalb des Pausenfensters wird daraus IN_PLAY."""
+    if match.get("status") != "PAUSED":
+        return
+    try:
+        kickoff = datetime.fromisoformat(str(match.get("utcDate") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return
+    elapsed = (datetime.now(timezone.utc) - kickoff).total_seconds() / 60
+    lo, hi = _HALFTIME_WINDOW_MIN
+    if not lo <= elapsed <= hi:
+        match["status"] = "IN_PLAY"
+
+
 def _convert_goals(
     raw_goals: list[dict[str, Any]],
     home_short: str,
@@ -162,7 +185,11 @@ def enrich_goals(
     OpenLigaDB-Spiel gefunden wird (OpenLigaDB ist aktueller als football-data.org
     Free-Tier, der fullTime.home/away während des Spiels null lässt).
     """
-    oldb_code = _COMP_MAP.get((competition_code or "").upper())
+    code = (competition_code or "").upper()
+    if code in _LEAGUE_CODES:
+        _fix_stale_halftime(match)
+
+    oldb_code = _COMP_MAP.get(code)
     if not oldb_code:
         return
 
@@ -180,7 +207,20 @@ def enrich_goals(
 
     raw_goals: list[dict] = oldb_match.get("goals") or []
 
-    # Score nur aus OpenLigaDB setzen wenn football-data.org null liefert
+    # Spielstand: OpenLigaDB ist aktueller als der verzögerte Free-Tier von
+    # football-data.org — dessen Ergebnis daher überschreiben, wenn vorhanden.
+    oldb_ft = next((r for r in oldb_match.get("matchResults") or []
+                    if r.get("resultTypeID") == 2), None)
+    # Nur Ligen: im Turnier zählen Verlängerung/Elfmeter anders.
+    if code in _LEAGUE_CODES and oldb_ft and oldb_ft.get("pointsTeam1") is not None:
+        p1, p2 = oldb_ft.get("pointsTeam1"), oldb_ft.get("pointsTeam2")
+        full_time = match.setdefault("score", {}).setdefault("fullTime", {})
+        full_time["home"] = p1 if home_is_team1 else p2
+        full_time["away"] = p2 if home_is_team1 else p1
+    if oldb_match.get("matchIsFinished") and match.get("status") in {"IN_PLAY", "PAUSED", "SCHEDULED", "TIMED"}:
+        match["status"] = "FINISHED"
+
+    # Sonst Score aus dem letzten Tor, wenn football-data.org null liefert
     ft = (match.get("score") or {}).get("fullTime") or {}
     fdorg_home = ft.get("home") if ft.get("home") is not None else ft.get("homeTeam")
     if fdorg_home is None and raw_goals:
