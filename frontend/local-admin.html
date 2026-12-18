@@ -7835,10 +7835,18 @@
       } catch {}
     }
 
-    function _renderLlm2Models(prov) {
+    async function _renderLlm2Models(prov) {
       const dl = document.getElementById('llm2-models');
       if (!dl) return;
+      // Sofort die feste Liste, dann (falls Schlüssel vorhanden) die aktuelle vom Anbieter
       dl.innerHTML = (_llmProviders[prov]?.models || []).map(m => `<option value="${escapeHtml(m)}">`).join('');
+      if (!prov || prov === 'custom') return;
+      try {
+        const d = await fetchJson('/llm/models?provider=' + encodeURIComponent(prov), { timeout: 20000 });
+        if ((d.models || []).length && document.getElementById('llm2-provider')?.value === prov) {
+          dl.innerHTML = d.models.map(m => `<option value="${escapeHtml(m.id)}">`).join('');
+        }
+      } catch {}
     }
 
     function _updateLlm2KeyHint() {
