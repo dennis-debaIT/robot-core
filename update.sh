@@ -30,12 +30,12 @@ echo "[update] Starte Update: $(date)"
 # Timeout beim GitHub-Zugriff) — ohne das konnte ein einzelner haengender Lauf die
 # Admin-Oberflaeche weit ueber ihr 5-Minuten-Warten hinaus blockieren, ohne jede
 # Fehlermeldung im Log.
-if timeout 60 git -c safe.directory=. fetch git@github.com:dennis-debaIT/robot-core.git main:refs/remotes/origin/main 2>&1; then
+if timeout 60 git -c safe.directory=. fetch git@github.com:dennis-debaIT/robot-core.git +main:refs/remotes/origin/main 2>&1; then
     echo "[update] Fetch via SSH"
 else
     echo "[update] SSH nicht verfügbar, versuche HTTPS..."
     if ! GIT_TERMINAL_PROMPT=0 timeout 60 git -c safe.directory=. -c credential.helper= \
-        fetch https://github.com/dennis-debaIT/robot-core.git main:refs/remotes/origin/main 2>&1; then
+        fetch https://github.com/dennis-debaIT/robot-core.git +main:refs/remotes/origin/main 2>&1; then
         echo "[update] FEHLER: git fetch (HTTPS) fehlgeschlagen oder Timeout nach 60s — Update abgebrochen: $(date)"
         exit 1
     fi
@@ -96,13 +96,9 @@ if [ -f "${INSTALL_DIR}/restore.env" ] && [ -s "${INSTALL_DIR}/restore.env" ]; t
     echo "[update] .env aus Backup-Restore übernommen"
 fi
 
-# Firebase-Credentials automatisch in .env eintragen (einmalig, kein Überschreiben)
-_FCM_B64=""
-if ! grep -q "^FIREBASE_CREDENTIALS_B64=[^[:space:]]" "${INSTALL_DIR}/.env" 2>/dev/null; then
-    sed -i '/^FIREBASE_CREDENTIALS_B64=/d' "${INSTALL_DIR}/.env" 2>/dev/null || true
-    echo "FIREBASE_CREDENTIALS_B64=${_FCM_B64}" >> "${INSTALL_DIR}/.env"
-    echo "[update] FIREBASE_CREDENTIALS_B64 in .env eingetragen"
-fi
+# Firebase-Dienstkonto: kommt nicht mehr aus dem Repo, sondern holt sich
+# robot-core bei Bedarf selbst vom Sync Server (nur für Erika-Geräte).
+# Bereits in der .env eingetragene Werte bleiben unverändert gültig.
 
 export GIT_HASH=$(git -c safe.directory=. rev-parse HEAD)
 

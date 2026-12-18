@@ -131,7 +131,7 @@ def get_update_status() -> dict[str, Any]:
 @router.post("/system/update/check", dependencies=[Depends(require_admin)])
 def check_for_update() -> dict[str, Any]:
     try:
-        _git("fetch", _REPO_URL, "main:refs/remotes/origin/main", timeout=20)
+        _git("fetch", _REPO_URL, "+main:refs/remotes/origin/main", timeout=20)
         # Laufender Build-Hash (gebacken beim docker build)
         built = _built_hash() or _git("rev-parse", "HEAD")
         latest_hash = _git("rev-parse", "origin/main")
