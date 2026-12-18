@@ -126,6 +126,8 @@ fi
 step ".env Konfiguration"
 if [ ! -f .env ]; then
     cat > .env << EOF
+TZ=${TZ:-Europe/Berlin}
+
 # Home Assistant (kann auch im Admin-Panel eingetragen werden)
 ROBOT_HA_URL=
 ROBOT_HA_TOKEN=
@@ -155,7 +157,7 @@ cd "$INSTALL_DIR"
 chmod +x update.sh reboot-watcher.sh setup-watcher.sh 2>/dev/null || true
 
 # Falsch angelegte Verzeichnisse (Docker-Artefakte) entfernen
-for _f in update.flag reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag printer-start.flag tts-model.flag restore.env host-ip.txt wifi-scan.json update.log; do
+for _f in update.flag reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag printer-start.flag tts-model.flag restore.env host-ip.txt wifi-scan.json update.log reboot.log setup-watcher.log edition; do
     [ -d "$INSTALL_DIR/$_f" ] && rm -rf "$INSTALL_DIR/$_f" || true
 done
 # Flag-Dateien und Logs als REAL_USER anlegen (nicht als root)
@@ -165,7 +167,10 @@ sudo -u "$REAL_USER" touch \
     "$INSTALL_DIR/hostname.flag" "$INSTALL_DIR/wlan.flag" \
     "$INSTALL_DIR/ha-install.flag" "$INSTALL_DIR/components.flag" \
     "$INSTALL_DIR/printer-start.flag" "$INSTALL_DIR/tts-model.flag" \
-    "$INSTALL_DIR/restore.env"
+    "$INSTALL_DIR/restore.env" "$INSTALL_DIR/reboot.log" "$INSTALL_DIR/setup-watcher.log"
+# Edition-Datei (Default community; Plus/Family setzt später der Lizenz-Check).
+# Fehlt sie, legt Docker beim Mounten ein Verzeichnis "edition" an.
+[ -s "$INSTALL_DIR/edition" ] || sudo -u "$REAL_USER" bash -c "echo community > \"$INSTALL_DIR/edition\""
 [ -s "$INSTALL_DIR/wifi-scan.json" ] || \
     sudo -u "$REAL_USER" bash -c 'echo '"'"'{"networks":[]}'"'"' > '"\"$INSTALL_DIR/wifi-scan.json\""
 sudo -u "$REAL_USER" bash -c "hostname -I | awk '{print \$1}' > \"$INSTALL_DIR/host-ip.txt\""
@@ -190,17 +195,34 @@ echo "$REAL_USER ALL=(ALL) NOPASSWD: /bin/rm -rf $INSTALL_DIR/*.flag, /bin/rm -r
 chmod 440 /etc/sudoers.d/erika-reboot
 # Watcher starten
 chmod +x "$INSTALL_DIR/reboot-watcher.sh" "$INSTALL_DIR/setup-watcher.sh" 2>/dev/null || true
-nohup bash "$INSTALL_DIR/reboot-watcher.sh" >> "$INSTALL_DIR/reboot.log" 2>&1 &
-nohup bash "$INSTALL_DIR/setup-watcher.sh" >> "$INSTALL_DIR/setup-watcher.log" 2>&1 &
+# Als REAL_USER starten (wie per Cron nach dem Neustart) — als root angelegte
+# Dateien könnte der Watcher später nicht mehr überschreiben.
+sudo -u "$REAL_USER" nohup bash "$INSTALL_DIR/reboot-watcher.sh" >> "$INSTALL_DIR/reboot.log" 2>&1 &
+sudo -u "$REAL_USER" nohup bash "$INSTALL_DIR/setup-watcher.sh" >> "$INSTALL_DIR/setup-watcher.log" 2>&1 &
 success "Cron-Jobs eingerichtet (inkl. Neustart-, Setup- und Update-Trigger)"
 
 # ── 7. Container bauen und starten ────────────────────────
 step "Container bauen und starten"
 info "Dies kann einige Minuten dauern..."
-GIT_HASH=$(git rev-parse HEAD)
-docker compose build --build-arg GIT_HASH="$GIT_HASH" robot-core transfermarkt-api
+# Gleiche Build-Variablen wie update.sh (docker-compose.yml liest sie als build args)
+export GIT_HASH=$(git -c safe.directory="$INSTALL_DIR" rev-parse HEAD)
+export EDITION=$(tr -d '[:space:]' < "$INSTALL_DIR/edition" 2>/dev/null)
+[ -n "$EDITION" ] || EDITION=community
+docker compose build robot-core transfermarkt-api
 docker compose up -d robot-core transfermarkt-api
-success "Container gestartet"
+info "Warte, bis Erika antwortet..."
+_UP=false
+for _i in $(seq 1 60); do
+    if curl -sk --max-time 3 -o /dev/null -w "%{http_code}" https://127.0.0.1:8000/health 2>/dev/null | grep -q 200; then
+        _UP=true; break
+    fi
+    sleep 5
+done
+if [ "$_UP" = true ]; then
+    success "Container gestartet, Erika antwortet (Edition: $EDITION)"
+else
+    warn "Erika antwortet noch nicht — Logs: docker compose logs --tail 50 robot-core"
+fi
 
 systemctl enable docker > /dev/null 2>&1 || true
 
@@ -364,7 +386,7 @@ done
 while true; do
     rm -rf /tmp/chrome-user /tmp/chrome-cache
     mkdir -p /tmp/chrome-user /tmp/chrome-cache
-    /snap/bin/chromium \\
+    "${CHROME_BIN}" \\
         --kiosk \\
         --noerrdialogs \\
         --disable-infobars \\
