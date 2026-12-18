@@ -93,6 +93,8 @@ class PvService:
                     "entity_id": entity_id,
                 }
 
+        _fill_from_last_good(result, sensors)
+
         # Hausverbrauch berechnen wenn PV-Leistung + Netz-Sensor vorhanden
         # grid:         positiv = Einspeisung (Export), negativ = Netzbezug (Import)
         # battery_power: positiv = Laden (Batterie zieht Strom), negativ = Entladen
@@ -110,3 +112,24 @@ class PvService:
             }
 
         return result
+
+
+# HA meldet einzelne PV-Sensoren gelegentlich kurz als nicht verfügbar. Dann
+# den letzten Wert zeigen — aber nur kurz, weil Leistungswerte schnell veralten.
+# Nur im Arbeitsspeicher: PV wird alle paar Sekunden abgefragt, ständige
+# Schreibzugriffe auf die SD-Karte wären es nicht wert.
+_PV_FIELD_MAX_AGE_S = 15 * 60
+_pv_last: dict[str, tuple[Any, float]] = {}   # key -> (wert, zeitpunkt)
+
+
+def _fill_from_last_good(result: dict[str, Any], sensors: dict[str, str]) -> None:
+    import time as _time
+    now = _time.time()
+    for key, val in result.items():
+        _pv_last[key] = (val, now)
+    for key, entity_id in sensors.items():
+        if not entity_id or key in result:
+            continue
+        hit = _pv_last.get(key)
+        if hit and now - hit[1] <= _PV_FIELD_MAX_AGE_S:
+            result[key] = hit[0]

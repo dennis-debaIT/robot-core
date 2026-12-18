@@ -1248,6 +1248,8 @@
     waste:    { label: 'Abfall',     load: () => loadWasteData(),         render: _renderWasteSlot,     compact: true  },
   };
 
+  const _widgetLastGood = {};   // widgetId -> { data, at } — siehe showPanel()
+
   function _widgetEnabled(widgetId) {
     const modDef = _WIDGET_DEFS[widgetId];
     if (modDef && modDef.module) return _enabledModules[modDef.module] === true;
@@ -1270,6 +1272,17 @@
       _widgetEnabled(s.widget) ? _WIDGET_DEFS[s.widget].load() : Promise.resolve(null)
     ));
     if (_panelRenderSeq[side] !== seq) return;
+    // Kurzer Aussetzer (Timeout, HA lädt neu): zuletzt angezeigten Stand behalten
+    // statt „gerade nicht abrufbar" — höchstens 2 Stunden lang.
+    slots.forEach((s, i) => {
+      const d = dataArr[i];
+      const prev = _widgetLastGood[s.widget];
+      if (d && d._error) {
+        if (prev && Date.now() - prev.at < 2 * 60 * 60 * 1000) dataArr[i] = prev.data;
+      } else if (d) {
+        _widgetLastGood[s.widget] = { data: d, at: Date.now() };
+      }
+    });
 
     // Drucker immer oben im rechten Panel (wenn aktiv)
     let printerHtml = '';
