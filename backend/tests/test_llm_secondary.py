@@ -166,3 +166,30 @@ def test_reasoning_value_is_learned_per_model(monkeypatch):
     assert sent == ["none", "minimal"]
     body2 = c._build_request_body({"messages": [{"role": "user", "content": "hi"}]})
     assert body2["reasoning_effort"] == "minimal"
+
+
+def test_tool_call_without_tools_is_retried_with_hint(monkeypatch):
+    import io
+    import json
+    from urllib import error as uerr
+    c = llm_client.ExternalLLMClient(config={
+        "api_url": "https://api.groq.com/openai/v1/chat/completions",
+        "api_key": "k", "model": "openai/gpt-oss-20b", "max_tokens": 300})
+    sent = []
+
+    class _Resp:
+        headers = {}
+
+    def fake_urlopen(req, timeout=0):
+        body = json.loads(req.data)
+        sent.append(body["messages"])
+        if len(sent) == 1:
+            raise uerr.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(
+                b'{"error":{"message":"Tool choice is none, but model called a tool","code":"tool_use_failed"}}'))
+        return _Resp()
+
+    monkeypatch.setattr(llm_client.request, "urlopen", fake_urlopen)
+    body = c._build_request_body({"messages": [{"role": "user", "content": "Wetter?"}]})
+    assert isinstance(c._open_request(body, 5), _Resp)
+    assert len(sent) == 2
+    assert sent[1][-1]["role"] == "system" and "ohne Werkzeugaufruf" in sent[1][-1]["content"]

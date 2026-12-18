@@ -346,6 +346,16 @@ class ExternalLLMClient:
                 # einmal neu würfeln lassen, bevor aufs Fallback-Modell gewechselt wird.
                 retry = {**body, "_retried": True}
                 return self._open_request(retry, timeout_seconds=timeout_seconds)
+            if "tool_use_failed" in error_body and not body.get("tools") and not body.get("_retried"):
+                # Folgerunde ohne Werkzeuge (nach dem Nachschlagen), das Modell
+                # ruft trotzdem eins auf → Groq: "Tool choice is none, but model
+                # called a tool" (Dez. 2026, gpt-oss). Einmal mit klarer Ansage.
+                retry = {**body, "_retried": True, "messages": [*body.get("messages", []), {
+                    "role": "system",
+                    "content": "Werkzeuge stehen jetzt nicht zur Verfügung. Antworte direkt "
+                               "mit den Daten aus dem Verlauf, ohne Werkzeugaufruf.",
+                }]}
+                return self._open_request(retry, timeout_seconds=timeout_seconds)
             if self._supports_only_user_and_assistant(error_body):
                 fallback_body = self._merge_system_into_first_user(body)
                 fallback_req = request.Request(
