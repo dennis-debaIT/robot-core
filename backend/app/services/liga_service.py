@@ -37,6 +37,21 @@ _LIVE = {"IN_PLAY", "PAUSED"}
 COMP_TEAMS_TTL = 3600      # WC/EC-Teamlisten: 1h
 KADER_DISK_TTL = 7 * 86_400  # Stale-Schwelle: 7 Tage (Hintergrund-Refresh)
 
+def _season_is_stale(matches: list[dict[str, Any]], max_gap_days: int = 60) -> bool:
+    """True, wenn kein Spiel näher als ``max_gap_days`` am heutigen Datum liegt
+    (weder kürzlich gespielt noch bald geplant) — dann ist es eine alte Saison."""
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    gaps = []
+    for m in matches:
+        try:
+            dt = datetime.fromisoformat(str(m.get("utcDate") or "").replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        gaps.append(abs((dt - now).days))
+    return bool(gaps) and min(gaps) > max_gap_days
+
+
 class LigaService:
     _state_cache:      dict[str, dict[str, Any]] = {}  # code → {data, ts}
     _standings_cache:  dict[str, dict[str, Any]] = {}
@@ -98,6 +113,10 @@ class LigaService:
                     continue
 
             data = self._fetch(f"/competitions/{code}/matches")
+            if data and _season_is_stale(data.get("matches") or []):
+                # football-data.org liefert im Free-Tier teils die Vorsaison
+                # (Dez. 2026: 1. Bundesliga Spieltag 14 vom Dez. 2025) → OpenLigaDB
+                data = None
             if not data:
                 # BL2/BL3 liefern 403 auf Free-Tier → OpenLigaDB als Fallback
                 oldb = _oldb_get_state(code)
