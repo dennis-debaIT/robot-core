@@ -117,3 +117,24 @@ def test_background_requests_are_throttled(monkeypatch):
         fdorg_http.fetch(f"/z{i}", "k", "liga")
     assert slept == []
     fdorg_http._reset_for_tests()
+
+
+def test_forbidden_paths_survive_restart(monkeypatch, _clean, temp_db):
+    calls = []
+
+    def fake(req, timeout):
+        calls.append(req.full_url)
+        raise _http_error(403)
+
+    monkeypatch.setattr(fdorg_http, "urlopen", fake)
+    fdorg_http._reset_for_tests(load_from_db=True)
+    assert fdorg_http.fetch("/competitions/BL2/teams", "geheim", "liga") is None
+    # "Neustart": Speicher leer, Sperre kommt aus der Datenbank zurück
+    fdorg_http._reset_for_tests(load_from_db=True)
+    assert fdorg_http.fetch("/competitions/BL2/teams", "geheim", "liga") is None
+    assert len(calls) == 1
+    # Schlüssel steht nicht im Klartext in der Datenbank
+    from app.database.db import get_connection, read_state
+    with get_connection() as conn:
+        saved = read_state(conn, "fdorg_forbidden", {})
+    assert saved and not any("geheim" in k for k in saved)
