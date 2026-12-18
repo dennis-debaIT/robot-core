@@ -18,6 +18,12 @@ _FUEL_LABELS = {
 }
 _FUEL_TREND_DELTA_EUR = 0.05
 _FUEL_NEAR_LOW_MARGIN_EUR = 0.01
+# Tiefpreis-Hinweis tagsüber (sofort statt erst abends): aktueller Preis am
+# Wochentief UND mindestens so weit unter dem Wochenschnitt. Höchstens 1x/Tag.
+_FUEL_LOW_BELOW_AVG_EUR = 0.03
+_FUEL_LOW_HOURS = (7, 21)          # nur in diesem Zeitfenster sofort melden
+_FUEL_HISTORY_TTL_S = 3600         # 7-Tage-Historie höchstens stündlich aus HA holen
+_fuel_history_cache: dict[str, tuple[float, list[float]]] = {}
 _PV_SURPLUS_COOLDOWN_SECONDS = 2 * 60 * 60
 _WEATHER_COLD_C = 5.0
 _WEATHER_HOT_C = 28.0
@@ -123,17 +129,22 @@ class InsightService:
     # ── Kraftstoffpreis-Trend ────────────────────────────────────
 
     def _check_fuel_price(self, config: dict[str, Any]) -> str | None:
-        """Läuft 1x/Tag ab 18 Uhr. Holt den aktuellen Preis sowie die echte
-        7-Tage-Historie direkt aus HA (kein eigener Zwischenspeicher) und
-        entscheidet deterministisch, ob der Trend erwähnenswert ist — das
-        LLM formuliert nur, es erfindet keine Einschätzung."""
+        """Zwei Hinweise, beide deterministisch entschieden (das LLM formuliert nur):
+
+        1. Tiefpreis sofort (7–21 Uhr, max. 1x/Tag): Preis liegt am Wochentief
+           und deutlich unter dem Wochenschnitt — „jetzt tanken lohnt sich".
+        2. Abendlicher Trend (ab 18 Uhr, 1x/Tag): wie bisher; entfällt, wenn
+           heute schon der Tiefpreis gemeldet wurde.
+        Preis und 7-Tage-Historie kommen direkt aus HA (Historie max. stündlich)."""
         now = datetime.now().astimezone()
-        if now.hour < 18:
-            return None
         today_str = now.date().isoformat()
         with get_connection() as conn:
             last_run = read_state(conn, "insight_fuel_last_run_date", None)
-        if last_run == today_str:
+            low_sent = read_state(conn, "insight_fuel_low_date", None)
+        low_window = _FUEL_LOW_HOURS[0] <= now.hour < _FUEL_LOW_HOURS[1]
+        want_low = low_window and low_sent != today_str
+        want_trend = now.hour >= 18 and last_run != today_str and low_sent != today_str
+        if not (want_low or want_trend):
             return None
 
         fuel_cfg = config.get("fuel_prices") or {}
@@ -141,31 +152,52 @@ class InsightService:
         type_id = str(fuel_types[0]).lower()
         label = _FUEL_LABELS.get(type_id, "Diesel")
 
-        prices = HomeAssistantProvider().get_fuel_prices()
+        provider = HomeAssistantProvider()
+        prices = provider.get_fuel_prices()
         chosen = self._select_fuel_entry(prices, fuel_cfg, type_id, label)
         if not chosen:
-            self._mark_fuel_run(today_str)
+            if want_trend:
+                self._mark_fuel_run(today_str)
             return None
 
         entity_id = chosen["entity_id"]
         current_price = float(chosen["price"])
-
-        history = HomeAssistantProvider().get_history(
-            entity_id, now - timedelta(days=7), now, chunk_hours=24
-        )
-        self._mark_fuel_run(today_str)
-
-        prices_7d: list[float] = []
-        for row in history:
-            try:
-                prices_7d.append(float(row.get("state")))
-            except (TypeError, ValueError):
-                continue
+        prices_7d = self._fuel_history(provider, entity_id, now)
+        if want_trend:
+            self._mark_fuel_run(today_str)
         if not prices_7d:
             return None
 
         min_7d = min(prices_7d)
         max_7d = max(prices_7d)
+        avg_7d = sum(prices_7d) / len(prices_7d)
+        cur, lo, hi = (_euro_de(current_price), _euro_de(min_7d), _euro_de(max_7d))
+
+        # 1. Tiefpreis sofort
+        if (want_low and current_price <= min_7d + 0.005
+                and (avg_7d - current_price) >= _FUEL_LOW_BELOW_AVG_EUR):
+            with get_connection() as conn:
+                write_state(conn, "insight_fuel_low_date", today_str)
+            station = self._fuel_station_name(chosen, label)
+            cents = int(round((avg_7d - current_price) * 100))
+            prompt = (
+                f"{label} ist gerade günstig: aktuell {cur} Euro pro Liter"
+                + (f" bei {station}" if station else "")
+                + f", das ist der niedrigste Preis der letzten sieben Tage und etwa {cents} Cent "
+                "unter dem Wochenschnitt. Formuliere daraus einen kurzen, natürlichen Hinweis für die "
+                "Familie, dass sich Tanken jetzt lohnt (max. 1 Satz, kein Markdown, keine "
+                "Anführungszeichen, auf Deutsch). Schreibe Preise wie '1,789 Euro pro Liter'. "
+                "Erfinde keine zusätzlichen Zahlen."
+            )
+            fallback = (f"{label} ist gerade günstig: {cur} Euro pro Liter"
+                        + (f" bei {station}" if station else "")
+                        + f", etwa {cents} Cent unter dem Wochenschnitt.")
+            return self._llm_narrate(prompt, "fuel_price") or fallback
+
+        if not want_trend:
+            return None
+
+        # 2. Abendlicher Trend (bisheriges Verhalten)
         near_low = abs(current_price - min_7d) <= _FUEL_NEAR_LOW_MARGIN_EUR
         down_from_high = (max_7d - current_price) >= _FUEL_TREND_DELTA_EUR
         up_from_low = (current_price - min_7d) >= _FUEL_TREND_DELTA_EUR
@@ -179,7 +211,6 @@ class InsightService:
 
         # Deutsches Format ("1,889 Euro pro Liter"): Mit "1.889 €/L" übernahmen
         # manche Sprachmodelle den Punkt, und die Sprachausgabe las "L" als Buchstaben.
-        cur, lo, hi = (_euro_de(current_price), _euro_de(min_7d), _euro_de(max_7d))
         prompt = (
             f"{label}-Preis Beobachtung: aktueller Preis {cur} Euro pro Liter "
             f"(Wochenspanne {lo} bis {hi} Euro pro Liter, {note}). "
@@ -192,6 +223,31 @@ class InsightService:
         fallback = f"{label}: aktuell {cur} Euro pro Liter, {note}."
         message = self._llm_narrate(prompt, "fuel_price") or fallback
         return message
+
+    @staticmethod
+    def _fuel_history(provider: Any, entity_id: str, now: datetime) -> list[float]:
+        import time as _time
+        hit = _fuel_history_cache.get(entity_id)
+        if hit and _time.time() - hit[0] < _FUEL_HISTORY_TTL_S:
+            return hit[1]
+        history = provider.get_history(entity_id, now - timedelta(days=7), now, chunk_hours=24)
+        values: list[float] = []
+        for row in history or []:
+            try:
+                values.append(float(row.get("state")))
+            except (TypeError, ValueError):
+                continue
+        if values:
+            _fuel_history_cache[entity_id] = (_time.time(), values)
+        return values
+
+    @staticmethod
+    def _fuel_station_name(entry: dict[str, Any], label: str) -> str:
+        """'bft-willer Winnerter Str.  2 Diesel' → 'bft-willer'."""
+        name = " ".join(str(entry.get("name") or "").split())
+        if not name:
+            return ""
+        return name.split(" ")[0]
 
     @staticmethod
     def _select_fuel_entry(
