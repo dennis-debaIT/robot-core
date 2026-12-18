@@ -2,7 +2,14 @@
 set -e
 
 # ── Erika Komplett-Installation ────────────────────────────
-# Robot-Core (Backend) + Display-Kiosk auf einer Maschine
+# Robot-Core (Backend) + Home Assistant + Display-Kiosk auf einer Maschine
+#
+# Optionen:
+#   --ha=install          HA + Mosquitto hier als Container (Standard)
+#   --ha=existing         vorhandenes HA im Netzwerk verbinden (URL wird gefragt)
+#   --ha=none             kein HA (später im Setup-Assistenten)
+#   --ha-url=URL          URL des vorhandenen HA (impliziert --ha=existing)
+#   --no-kiosk            ohne Display-Kiosk (reiner Server)
 #
 #   curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/main/install-complete.sh | bash
 #   oder: curl -fsSL ... -o /tmp/install.sh && sudo bash /tmp/install.sh
@@ -20,6 +27,15 @@ REPO="https://github.com/dennis-debaIT/robot-core.git"
 INSTALL_DIR="$REAL_HOME/robot-core"
 USER_NAME="$REAL_USER"
 
+HA_MODE="install"; HA_URL=""; WITH_KIOSK=true
+for _arg in "$@"; do
+    case "$_arg" in
+        --ha=install|--ha=existing|--ha=none) HA_MODE="${_arg#--ha=}" ;;
+        --ha-url=*) HA_URL="${_arg#--ha-url=}"; HA_MODE="existing" ;;
+        --no-kiosk) WITH_KIOSK=false ;;
+    esac
+done
+
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
 CYAN='\033[0;36m'; BOLD='\033[1m'; NC='\033[0m'
 
@@ -36,8 +52,40 @@ echo "  █████╗  ██████╔╝██║█████╔�
 echo "  ██╔══╝  ██╔══██╗██║██╔═██╗ ██╔══██║"
 echo "  ███████╗██║  ██║██║██║  ██╗██║  ██║"
 echo "  ╚══════╝╚═╝  ╚═╝╚═╝╚═╝  ╚═╝╚═╝  ╚═╝"
-echo -e "${NC}  Komplett-Installation (Robot-Core + Display-Kiosk)"
+echo -e "${NC}  Komplett-Installation (Robot-Core + Home Assistant + Display)"
 echo ""
+
+# ── Home Assistant: Zugang einmal vorab abfragen ───────────
+# Damit der Rest unbeaufsichtigt durchläuft. Das Passwort wird nur für die
+# Anmeldung bei HA benutzt (Erika erzeugt sich daraus einen eigenen Token)
+# und nirgends gespeichert.
+HA_USER=""; HA_PASS=""
+_tty_ok() { [ -r /dev/tty ] && [ -w /dev/tty ] && ( : </dev/tty ) 2>/dev/null; }
+if [ "$HA_MODE" != "none" ]; then
+    if _tty_ok; then
+        echo -e "${BOLD}Home Assistant${NC}" >/dev/tty
+        if [ "$HA_MODE" = "install" ]; then
+            echo "  Home Assistant wird mitinstalliert. Lege jetzt das HA-Konto an," >/dev/tty
+            echo "  mit dem du dich später in Home Assistant anmeldest." >/dev/tty
+        else
+            [ -n "$HA_URL" ] || { printf "  HA-Adresse (z.B. http://192.168.1.50:8123): " >/dev/tty; IFS= read -r HA_URL </dev/tty; }
+            echo "  Anmeldedaten deines HA-Kontos (Administrator):" >/dev/tty
+        fi
+        printf "  Benutzername [admin]: " >/dev/tty; IFS= read -r HA_USER </dev/tty; HA_USER="${HA_USER:-admin}"
+        while true; do
+            printf "  Passwort: " >/dev/tty; IFS= read -rs HA_PASS </dev/tty; echo >/dev/tty
+            if [ "$HA_MODE" = "install" ]; then
+                if [ "${#HA_PASS}" -lt 8 ]; then echo "  Bitte mindestens 8 Zeichen." >/dev/tty; continue; fi
+                printf "  Passwort wiederholen: " >/dev/tty; IFS= read -rs _P2 </dev/tty; echo >/dev/tty
+                [ "$HA_PASS" = "$_P2" ] || { echo "  Passwörter stimmen nicht überein." >/dev/tty; continue; }
+                unset _P2
+            fi
+            [ -n "$HA_PASS" ] && break
+        done
+    else
+        echo "[!] Keine Eingabe möglich — Home Assistant wird nicht automatisch verbunden (später im Setup-Assistenten)."
+    fi
+fi
 
 # ══════════════════════════════════════════════════════════
 # TEIL 1: ROBOT-CORE (Backend)
@@ -226,9 +274,39 @@ fi
 
 systemctl enable docker > /dev/null 2>&1 || true
 
+# ── 8. Home Assistant ──────────────────────────────────────
+if [ "$HA_MODE" = "install" ]; then
+    step "Home Assistant installieren"
+    sudo -u "$REAL_USER" mkdir -p ha_config mosquitto_config mosquitto_data mosquitto_log
+    if [ ! -f mosquitto_config/mosquitto.conf ]; then
+        printf '%s\n' "listener 1883" "allow_anonymous true" "persistence true" \
+            "persistence_location /mosquitto/data/" "log_dest file /mosquitto/log/mosquitto.log" \
+            | sudo -u "$REAL_USER" tee mosquitto_config/mosquitto.conf > /dev/null
+    fi
+    docker compose --profile ha up -d homeassistant mosquitto
+    HA_URL="http://127.0.0.1:8123"
+    success "Home Assistant + Mosquitto gestartet (erster Start dauert einige Minuten)"
+fi
+
+if [ "$HA_MODE" != "none" ] && [ -n "$HA_PASS" ] && [ -n "$HA_URL" ]; then
+    step "Erika mit Home Assistant verbinden"
+    info "Warte auf Home Assistant und richte den Zugang ein..."
+    # Werte NUL-getrennt an python übergeben → sauberes JSON auch bei
+    # Sonderzeichen im Passwort; nichts landet in Dateien oder Prozessargumenten.
+    if printf '%s\0%s\0%s' "$HA_URL" "$HA_USER" "$HA_PASS" \
+        | python3 -c 'import json,sys; u,n,p=sys.stdin.read().split("\0")[:3]; print(json.dumps({"url":u,"username":n,"password":p,"name":n}))' \
+        | docker exec -i robot-core python -m app.services.ha_connect_service; then
+        success "Erika ist mit Home Assistant verbunden"
+    else
+        warn "Automatische Verbindung fehlgeschlagen — im Setup-Assistenten nachholen (https://<IP>:8000/setup)"
+    fi
+fi
+unset HA_PASS
+
 # ══════════════════════════════════════════════════════════
 # TEIL 2: DISPLAY-KIOSK
 # ══════════════════════════════════════════════════════════
+if [ "$WITH_KIOSK" = true ]; then
 
 KIOSK_URL="https://localhost:8000/display"
 KIOSK_USER="$USER_NAME"
@@ -538,6 +616,8 @@ else
     warn "Plymouth nicht verfügbar — kein Boot-Screen"
 fi
 
+fi  # WITH_KIOSK
+
 # ── Fertig ────────────────────────────────────────────────
 IP=$(hostname -I | awk '{print $1}')
 echo ""
@@ -548,8 +628,9 @@ echo -e "  Web-Interface:   ${CYAN}https://${IP}:8000${NC}"
 echo -e "  Admin-Panel:     ${CYAN}https://${IP}:8000/local-admin${NC}"
 echo -e "  Setup-Wizard:    ${CYAN}https://localhost:8000/setup${NC} (erscheint beim ersten Start)"
 echo -e "  Display-Kiosk:   ${CYAN}https://localhost:8000/display${NC} (nach Setup automatisch)"
-echo -e "  Browser:         ${CYAN}${CHROME_BIN}${NC}"
-echo -e "  VM-Typ:          ${CYAN}${VIRT}${NC}"
+[ "$HA_MODE" = "install" ] && echo -e "  Home Assistant:  ${CYAN}http://${IP}:8123${NC}"
+[ -n "$CHROME_BIN" ] && echo -e "  Browser:         ${CYAN}${CHROME_BIN}${NC}"
+[ -n "${VIRT:-}" ] && echo -e "  VM-Typ:          ${CYAN}${VIRT}${NC}"
 echo ""
 echo -e "  ${YELLOW}Hinweis:${NC} Browser-Warnung beim SSL-Zertifikat ist normal."
 echo ""
