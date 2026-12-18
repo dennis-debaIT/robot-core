@@ -419,13 +419,19 @@ async def _warmup_task() -> None:
 
 def _migrate_deprecated_llm_models() -> None:
     """Ersetzt abgekündigte LLM-Modelle automatisch durch den empfohlenen Nachfolger."""
-    _REPLACEMENTS = {"llama-3.1-8b-instant": "openai/gpt-oss-20b"}
+    # Groq bietet beide Llama-Modelle nicht mehr an (Live-Modellliste Dez. 2026)
+    _REPLACEMENTS = {"llama-3.1-8b-instant": "openai/gpt-oss-20b",
+                     "llama-3.3-70b-versatile": "qwen/qwen3.8-27b"}
     try:
         from app.database.db import get_connection, read_state, write_state
         with get_connection() as conn:
             cfg = dict(read_state(conn, "llm_config", {}) or {})
-            if cfg.get("model") in _REPLACEMENTS:
-                cfg["model"] = _REPLACEMENTS[cfg["model"]]
+            changed = False
+            for field in ("model", "fallback_model"):
+                if cfg.get(field) in _REPLACEMENTS:
+                    cfg[field] = _REPLACEMENTS[cfg[field]]
+                    changed = True
+            if changed:
                 write_state(conn, "llm_config", cfg)
     except Exception:
         pass
