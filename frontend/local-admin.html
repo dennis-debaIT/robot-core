@@ -1146,11 +1146,22 @@
             <div id="ha-integrations-hidden" class="integration-hidden"></div>
           </section>
 
+          <section class="module-card" id="ha-discovered-card" hidden>
+            <div class="section-copy">
+              <div class="section-title">Von Home Assistant gefunden</div>
+              <p>Diese Geräte hat Home Assistant selbst im Netz entdeckt. Ein Tipp auf „Einrichten“ genügt meist.</p>
+            </div>
+            <div id="ha-discovered-list" class="integration-list"></div>
+          </section>
+
           <section class="module-card">
             <div class="section-copy">
               <div class="section-title">Hinzufügen</div>
-              <p>Erika führt durch den Einrichtungsassistenten der Integration. Mit „HACS“ markierte Integrationen müssen in Home Assistant installiert sein.</p>
+              <p>Hersteller oder Gerät suchen (z. B. „Shelly“, „Fritz“, „Sonos“). Erika führt danach durch die Einrichtung und bietet an, die neuen Geräte in Erika zu übernehmen.</p>
             </div>
+            <input id="ha-catalog-q" class="field-input" type="search" placeholder="Integration suchen …" autocomplete="off" oninput="haCatalogSearch()">
+            <div id="ha-catalog-results" class="integration-list catalog-results"></div>
+            <div class="field-hint" style="margin:10px 0 6px">Häufig genutzt:</div>
             <div class="integration-grid">
               <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'dreame_vacuum'})"><span class="it-name">Dreame-Saugroboter</span><span class="it-soon">HACS</span></button>
               <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'tankerkoenig'})"><span class="it-name">Tankerkönig</span><span class="it-soon">Spritpreise</span></button>
@@ -1160,6 +1171,18 @@
               <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'dwd_weather_warnings'})"><span class="it-name">DWD-Wetterwarnungen</span><span class="it-soon">Unwetter</span></button>
               <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'google'})"><span class="it-name">Google-Kalender</span><span class="it-soon">Konto</span></button>
               <button type="button" class="integration-tile" onclick="startHaFlowByDomain()"><span class="it-name">Andere …</span><span class="it-soon">Domäne eingeben</span></button>
+            </div>
+          </section>
+
+          <section class="module-card">
+            <div class="section-copy">
+              <div class="section-title">HACS – Integrationen der Community</div>
+              <p>Für Geräte, die Home Assistant nicht selbst mitbringt (z. B. Dreame, Huawei Solar, Abfallkalender). <strong>Fremder Code</strong> — vor jeder Installation fragt Erika nach.</p>
+            </div>
+            <div id="hacs-status" class="hacs-status">Lädt…</div>
+            <div id="hacs-search-box" hidden>
+              <input id="hacs-q" class="field-input" type="search" placeholder="In HACS suchen …" autocomplete="off" oninput="hacsSearch()">
+              <div id="hacs-results" class="integration-list catalog-results"></div>
             </div>
           </section>
         </article>
@@ -9227,7 +9250,204 @@
         list.innerHTML = `<div class="integration-empty">Liste konnte nicht geladen werden: ${escapeHtml(e.message || String(e))}</div>`;
       }
     }
-    onTabOpen('tab-integrations', loadHaIntegrations);
+    onTabOpen('tab-integrations', () => { loadHaIntegrations(); loadHaDiscovered(); loadHacsStatus(); });
+
+    // ── Gefunden / Suche / HACS ───────────────────────────────────
+    const _jsq = (v) => escapeHtml(String(v ?? '').replace(/['\\]/g, ''));
+
+    async function loadHaDiscovered() {
+      const card = document.getElementById('ha-discovered-card');
+      const list = document.getElementById('ha-discovered-list');
+      if (!card) return;
+      try {
+        const d = await fetchJson('/ha/discovered', { timeout: 20000 });
+        const items = d.items || [];
+        card.hidden = !items.length;
+        list.innerHTML = items.map((it) => `
+          <div class="integration-row level-ok">
+            <span class="ir-dot" aria-hidden="true"></span>
+            <span class="ir-main"><span class="ir-title">${escapeHtml(it.name || it.integration)}</span><span class="ir-domain">${escapeHtml(it.integration)}${it.url ? ' · ' + escapeHtml(it.url) : ''}</span></span>
+            <span class="ir-actions">
+              <button type="button" class="primary btn-sm" onclick="startDiscoveredFlow('${_jsq(it.flow_id)}', '${_jsq(it.name || it.integration)}')">Einrichten</button>
+              <button type="button" class="secondary btn-sm" onclick="ignoreDiscovered('${_jsq(it.flow_id)}', '${_jsq(it.name || it.integration)}', this)">Ignorieren</button>
+            </span>
+          </div>`).join('');
+      } catch { card.hidden = true; }
+    }
+
+    async function startDiscoveredFlow(flowId, label) {
+      _flow.kind = 'config'; _flow.flowId = flowId; _flow.domain = ''; _flow.onDone = () => loadHaDiscovered();
+      _flowOpen(label, 'Einrichtung');
+      try {
+        _flowRender(await fetchJson('/ha/discovered/resume', { method: 'POST', timeout: 60000, body: JSON.stringify({ flow_id: flowId }) }));
+      } catch (e) {
+        _flowEl('flow-body').innerHTML = '';
+        _flowShowError(_flowErrText(e));
+        _flowActions([['Schließen', 'secondary', () => { _flow.kind = ''; _flow.flowId = ''; closeHaFlow(); loadHaDiscovered(); }]]);
+      }
+    }
+
+    async function ignoreDiscovered(flowId, title, btn) {
+      if (!confirm(`„${title}“ ignorieren? Home Assistant schlägt es dann nicht mehr vor (in HA wieder aufhebbar).`)) return;
+      btn.disabled = true;
+      try { await fetchJson('/ha/discovered/ignore', { method: 'POST', body: JSON.stringify({ flow_id: flowId, title }) }); }
+      catch (e) { setStatus('Ignorieren: ' + _flowErrText(e), true); }
+      loadHaDiscovered();
+    }
+
+    let _catTimer = null, _catSeq = 0;
+    function haCatalogSearch() {
+      clearTimeout(_catTimer);
+      _catTimer = setTimeout(async () => {
+        const q = document.getElementById('ha-catalog-q').value.trim();
+        const box = document.getElementById('ha-catalog-results');
+        const seq = ++_catSeq;
+        if (q.length < 2) { box.innerHTML = ''; return; }
+        box.innerHTML = '<div class="integration-empty">Sucht…</div>';
+        try {
+          const d = await fetchJson('/ha/catalog?q=' + encodeURIComponent(q), { timeout: 30000 });
+          if (seq !== _catSeq) return;
+          const items = d.items || [];
+          box.innerHTML = items.length ? items.map((it) => `
+            <button type="button" class="integration-row catalog-hit" onclick="startHaFlow('config', {domain: '${_jsq(it.domain)}', label: '${_jsq(it.name)}', onDone: _offerAdoption})">
+              <span class="ir-main"><span class="ir-title">${escapeHtml(it.name)}</span><span class="ir-domain">${escapeHtml([it.brand && it.brand !== it.name ? it.brand : '', it.local === true ? 'lokal' : it.local === false ? 'über Cloud' : '', it.custom ? 'HACS' : ''].filter(Boolean).join(' · ') || it.domain)}</span></span>
+              ${it.installed ? '<span class="ir-state">schon eingerichtet</span>' : ''}
+            </button>`).join('')
+            : `<div class="integration-empty">Nichts gefunden. Vielleicht gibt es die Integration über HACS (weiter unten).</div>`;
+        } catch (e) {
+          if (seq === _catSeq) box.innerHTML = `<div class="integration-empty">${escapeHtml(_flowErrText(e))}</div>`;
+        }
+      }, 300);
+    }
+
+    let _hacsWarning = '';
+    async function loadHacsStatus() {
+      const el = document.getElementById('hacs-status');
+      const search = document.getElementById('hacs-search-box');
+      if (!el) return;
+      try {
+        const s = await fetchJson('/ha/hacs/status', { timeout: 30000 });
+        _hacsWarning = s.warning || '';
+        search.hidden = s.state !== 'ready';
+        let btn = '';
+        if (s.state === 'not_installed') btn = '<button type="button" class="primary btn-sm" onclick="installHacs()">HACS installieren</button>';
+        else if (s.state === 'needs_setup') btn = `<button type="button" class="primary btn-sm" onclick="startHaFlow('config', {domain: 'hacs', label: 'HACS', onDone: loadHacsStatus})">Mit GitHub verbinden</button>`;
+        else if (s.state === 'starting') btn = '<button type="button" class="secondary btn-sm" onclick="loadHacsStatus()">Erneut prüfen</button>';
+        el.className = 'hacs-status is-' + s.state;
+        el.innerHTML = `<span>${escapeHtml(s.text)}</span>${btn}`;
+      } catch (e) {
+        el.textContent = 'HACS-Status nicht abrufbar: ' + _flowErrText(e);
+      }
+    }
+
+    // Warnung vor fremdem Code: nur mit Häkchen geht es weiter
+    function _foreignCodeConfirm(title, what, onOk) {
+      _flow.kind = ''; _flow.flowId = '';
+      _flowOpen('HACS', title);
+      _flowEl('flow-body').innerHTML = `
+        <div class="flow-result is-warn"><strong>Achtung: fremder Code.</strong> ${escapeHtml(_hacsWarning)}</div>
+        <p class="flow-desc">${what}</p>
+        <label class="mini-check"><input id="foreign-ok" type="checkbox"><span>Ich habe verstanden und möchte das installieren.</span></label>`;
+      _flowActions([['Abbrechen', 'secondary', closeHaFlow], ['Installieren', 'primary', async () => {
+        if (!document.getElementById('foreign-ok').checked) { _flowShowError('Bitte zuerst das Häkchen setzen.'); return; }
+        _flowEl('flow-actions').querySelectorAll('button').forEach(b => { b.disabled = true; });
+        _flowEl('flow-body').innerHTML = '<div class="flow-loading">Wird installiert … das kann einige Minuten dauern.</div>';
+        try { await onOk(); }
+        catch (e) { _flowShowError(_flowErrText(e)); _flowActions([['Schließen', 'secondary', closeHaFlow]]); }
+      }]]);
+    }
+
+    function installHacs() {
+      _foreignCodeConfirm('HACS installieren',
+        'Erika startet in Home Assistant das Add-on „Get HACS“, das HACS von GitHub lädt, und startet Home Assistant danach neu. Anschließend verbindest du HACS mit deinem GitHub-Konto.',
+        async () => {
+          const r = await fetchJson('/ha/hacs/install', { method: 'POST', timeout: 600000, body: JSON.stringify({ confirm: true }) });
+          _flowEl('flow-body').innerHTML = `<div class="flow-result is-ok">${escapeHtml(r.message)}</div>`;
+          _flowActions([['Fertig', 'primary', () => { closeHaFlow(); setTimeout(loadHacsStatus, 60000); }]]);
+        });
+    }
+
+    let _hacsTimer = null, _hacsSeq = 0, _hacsHits = [];
+    function hacsSearch() {
+      clearTimeout(_hacsTimer);
+      _hacsTimer = setTimeout(async () => {
+        const q = document.getElementById('hacs-q').value.trim();
+        const box = document.getElementById('hacs-results');
+        const seq = ++_hacsSeq;
+        if (q.length < 2) { box.innerHTML = ''; return; }
+        box.innerHTML = '<div class="integration-empty">Sucht…</div>';
+        try {
+          const d = await fetchJson('/ha/hacs/search?q=' + encodeURIComponent(q), { timeout: 60000 });
+          if (seq !== _hacsSeq) return;
+          _hacsHits = d.items || [];
+          box.innerHTML = _hacsHits.length ? _hacsHits.map((it, i) => `
+            <div class="integration-row">
+              <span class="ir-main"><span class="ir-title">${escapeHtml(it.name)}</span>
+                <span class="ir-domain">${escapeHtml(it.full_name)} · ★ ${it.stars}${it.last_updated ? ' · zuletzt ' + escapeHtml(it.last_updated) : ''}</span>
+                ${it.description ? `<span class="ir-domain">${escapeHtml(it.description)}</span>` : ''}</span>
+              <span class="ir-actions">${it.installed
+                ? (it.domain ? `<button type="button" class="secondary btn-sm" onclick="startHaFlow('config', {domain: '${_jsq(it.domain)}', label: '${_jsq(it.name)}', onDone: _offerAdoption})">Einrichten</button>` : '<span class="ir-state">installiert</span>')
+                : `<button type="button" class="primary btn-sm" onclick="hacsDownload(${i})">Installieren</button>`}</span>
+            </div>`).join('') : '<div class="integration-empty">Nichts gefunden.</div>';
+        } catch (e) {
+          if (seq === _hacsSeq) box.innerHTML = `<div class="integration-empty">${escapeHtml(_flowErrText(e))}</div>`;
+        }
+      }, 400);
+    }
+
+    function hacsDownload(i) {
+      const it = _hacsHits[i];
+      if (!it) return;
+      _foreignCodeConfirm(`${it.name} installieren`,
+        `Quelle: <a href="https://github.com/${escapeHtml(it.full_name)}" target="_blank" rel="noopener">github.com/${escapeHtml(it.full_name)}</a> · ★ ${it.stars}. Danach muss Home Assistant neu starten.`,
+        async () => {
+          const r = await fetchJson('/ha/hacs/download', { method: 'POST', timeout: 300000, body: JSON.stringify({ repository: it.id, confirm: true }) });
+          _flowEl('flow-body').innerHTML = `<div class="flow-result is-ok">${escapeHtml(r.message)}</div>`;
+          _flowActions([['Später', 'secondary', closeHaFlow], ['Jetzt neu starten', 'primary', () => _restartHaThenSetup(r.domain, r.name)]]);
+        });
+    }
+
+    async function _restartHaThenSetup(domain, name) {
+      _flowEl('flow-body').innerHTML = '<div class="flow-loading">Home Assistant startet neu … (1–2 Minuten)</div>';
+      _flowActions([]);
+      try { await fetchJson('/ha/restart', { method: 'POST', body: '{}' }); } catch {}
+      await new Promise(r => setTimeout(r, 20000));
+      for (let i = 0; i < 30; i++) {
+        try { const d = await fetchJson('/ha/integrations', { timeout: 8000 }); if (d.ok) break; } catch {}
+        await new Promise(r => setTimeout(r, 5000));
+      }
+      closeHaFlow();
+      loadHacsStatus();
+      if (domain) startHaFlow('config', { domain, label: name, onDone: _offerAdoption });
+    }
+
+    // Nach der Einrichtung: neue Geräte in Erika übernehmen
+    async function _offerAdoption(step) {
+      if (!step || step.type !== 'create_entry' || !step.entry_id) return;
+      let d;
+      try { d = await fetchJson(`/ha/integrations/${encodeURIComponent(step.entry_id)}/adopt`, { timeout: 30000 }); }
+      catch { return; }
+      const items = d.items || [];
+      if (!items.length) {
+        if (d.others) setStatus(`${step.entry_title || 'Integration'} ist eingerichtet. Die Geräte stehen in Home Assistant bereit.`);
+        return;
+      }
+      _flow.kind = ''; _flow.flowId = '';
+      _flowOpen(step.entry_title || step.integration || '', 'In Erika übernehmen');
+      _flowEl('flow-body').innerHTML = `<p class="flow-desc">Diese Geräte kann Erika anzeigen und im Gespräch steuern:</p>
+        <div class="flow-multi adopt-list">${items.map((it, i) => `
+          <label class="flow-chip"><input type="checkbox" data-i="${i}" ${it.selected ? 'checked disabled' : it.recommended ? 'checked' : ''}>
+          <span>${escapeHtml(it.name)} <small>→ ${escapeHtml(it.module_name)}${it.selected ? ' (schon drin)' : ''}</small></span></label>`).join('')}</div>`;
+      _flowActions([['Nicht jetzt', 'secondary', closeHaFlow], ['Übernehmen', 'primary', async () => {
+        const picks = [..._flowEl('flow-body').querySelectorAll('input[data-i]:checked:not(:disabled)')].map(c => items[+c.dataset.i]);
+        try {
+          const r = await fetchJson('/ha/adopt', { method: 'POST', body: JSON.stringify({ items: picks }) });
+          closeHaFlow();
+          setStatus(r.added ? `${r.added} Gerät${r.added === 1 ? '' : 'e'} in Erika übernommen.` : 'Nichts geändert.');
+          if (r.added) loadConfig();
+        } catch (e) { _flowShowError(_flowErrText(e)); }
+      }]]);
+    }
 
     // ── Fernwartung (System → Sicherheit) ─────────────────────────
     function _renderRemoteStatus(s) {
@@ -9411,7 +9631,7 @@
         _flowActions([['Abbrechen', 'secondary', closeHaFlow], ['Weiter', 'primary', () => _flowSubmit({})]]);
       } else if (step.type === 'progress') {
         _flowEl('flow-title').textContent = step.title || 'Bitte warten';
-        body.innerHTML = `<div class="flow-loading">${escapeHtml(step.message)}</div>`;
+        body.innerHTML = `<div class="flow-loading">${_flowRichText(String(step.message || '').replace(/```/g, ''))}</div>`;
         _flowActions([['Abbrechen', 'secondary', closeHaFlow]]);
         setTimeout(() => { if (_flow.flowId === step.flow_id && !_flowEl('flow-dialog').hidden) _flowSubmit({}); }, 2500);
       } else if (step.type === 'create_entry') {
@@ -9455,7 +9675,7 @@
     }
 
     async function startHaFlow(kind, { domain = '', entry_id = '', label = '', onDone = null } = {}) {
-      _flow.kind = kind; _flow.flowId = ''; _flow.domain = domain; _flow.onDone = onDone;
+      _flow.kind = kind; _flow.flowId = ''; _flow.domain = domain; _flow.onDone = onDone || (kind === 'config' ? _offerAdoption : null);
       _flowOpen(label || domain, kind === 'options' ? 'Optionen' : 'Einrichtung');
       try {
         const step = await fetchJson('/ha/flow/start', { method: 'POST', timeout: 60000,
