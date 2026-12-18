@@ -157,22 +157,25 @@ class ThemeService:
         Ohne Plus-Lizenz bleibt das manuelle Theme immer aktiv, unabhängig
         vom gespeicherten Schedule-Zustand.
         """
-        return {**self._effective_colors(), "style": self.get_style()}
+        colors, night = self._effective_colors()
+        # "night": Nachtspanne des Zeitabhängigen Designs ist aktiv — die
+        # Darstellung „Clean" nutzt das für ihren Abendmodus (eigene Palette).
+        return {**colors, "style": self.get_style(), "night": night}
 
-    def _effective_colors(self) -> dict[str, str]:
+    def _effective_colors(self) -> tuple[dict[str, str], bool]:
         day_theme = self.get_theme()
 
         from app.services.feature_service import FeatureService
         if not FeatureService().has_feature("theme_schedule"):
-            return day_theme
+            return day_theme, False
 
         schedule = self.get_schedule()
         if not schedule.get("enabled"):
-            return day_theme
+            return day_theme, False
 
         if self._is_night(schedule):
-            return dict(schedule["night_theme"])
-        return day_theme
+            return dict(schedule["night_theme"]), True
+        return day_theme, False
 
     @staticmethod
     def _is_night(schedule: dict) -> bool:
