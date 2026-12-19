@@ -120,28 +120,48 @@ class FootballProvider:
                     "is_stable": False,
                     "team_name": name,
                     "league_id": league_id,
+                    "card": self._table_card(table, f"{league_name} {season_year}/{str(season_year + 1)[2:]}", rank),
                 }
 
         # Kein Team gefunden — allgemeine Tabellenanfrage?
         league_id, league_name = self._detect_league(query)
         table = self._fetch_table(league_id, season_year)
         if table:
-            lines = [
-                f"{i+1}. {e.get('teamName','?')} {e.get('points','?')} Punkte"
-                for i, e in enumerate(table[:18])
-            ]
+            # Die Tabelle wird angezeigt (App-Karte, Display-Liga-Ansicht), nicht
+            # vorgelesen: gesprochen wird nur, wer vorne liegt.
+            top = table[0]
             snippet = (
-                f"Tabelle {league_name} {season_year}/{season_year+1}: "
-                + ", ".join(lines) + "."
+                f"Hier ist die Tabelle der {league_name}. Vorne liegt "
+                f"{top.get('teamName', '?')} mit {top.get('points', '?')} Punkten."
             )
             return {
                 "snippet": snippet,
                 "title": f"{league_name} Tabelle",
                 "url": "https://www.openligadb.de/",
                 "is_stable": False,
+                "card": self._table_card(table, f"{league_name} {season_year}/{str(season_year + 1)[2:]}"),
             }
 
         return None
+
+    @staticmethod
+    def _table_card(table: list[dict], title: str, highlight: int | None = None) -> dict[str, Any]:
+        """Tabelle als Anzeige-Karte für die App (generisches Tabellenformat)."""
+        rows = []
+        for i, e in enumerate(table, start=1):
+            goals, opp = e.get("goals"), e.get("opponentGoals")
+            rows.append([
+                str(i),
+                str(e.get("shortName") or e.get("teamName") or "?"),
+                str(e.get("matches", "")),
+                f"{goals}:{opp}" if goals is not None and opp is not None else "",
+                str(e.get("points", "")),
+            ])
+        card: dict[str, Any] = {"type": "table", "title": f"Tabelle {title}",
+                                "columns": ["#", "Verein", "Sp", "Tore", "Pkt"], "rows": rows}
+        if highlight:
+            card["highlight"] = highlight - 1
+        return card
 
     @staticmethod
     def _day_results(query: str) -> dict[str, Any] | None:

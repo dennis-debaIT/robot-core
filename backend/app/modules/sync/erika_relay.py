@@ -470,7 +470,10 @@ def _parse_sse(chunk: str) -> list[dict[str, Any]]:
         elif etype == "searching":
             events.append({"type": "searching"})
         elif etype == "done" and isinstance(data, dict):
-            events.append({"type": "done", "reply": data.get("reply")})
+            ev = {"type": "done", "reply": data.get("reply")}
+            if isinstance(data.get("card"), dict):
+                ev["card"] = data["card"]
+            events.append(ev)
     return events
 
 

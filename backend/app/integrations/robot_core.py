@@ -1587,7 +1587,7 @@ class RobotCore:
             self._store_reply_text(reply)
             if template_search_result:
                 self._update_display_intent(template_search_result, person_name)
-            return {
+            result = {
                 "reply": reply,
                 "llm_provider": "template",
                 "used_fallback": False,
@@ -1595,6 +1595,10 @@ class RobotCore:
                 "proposed_memories": proposed_memories,
                 "status": self.get_status(),
             }
+            card = self._reply_card(template_search_result)
+            if card:
+                result["card"] = card
+            return result
 
         settings = self.settings.get_effective()
         payload["llm_max_tokens"] = self._dynamic_max_tokens(
@@ -1716,10 +1720,14 @@ class RobotCore:
                 self._store_reply_text(text, done=True)
                 if template_search_result:
                     self._update_display_intent(template_search_result, person_name)
-                yield self._sse_event("done", {"reply": text, "llm_provider": "template",
-                                               "used_fallback": False,
-                                               "decision": {"should_respond": True, "response_reason": reason, "candidates": []},
-                                               "proposed_memories": [], "status": self.get_status()})
+                done = {"reply": text, "llm_provider": "template",
+                        "used_fallback": False,
+                        "decision": {"should_respond": True, "response_reason": reason, "candidates": []},
+                        "proposed_memories": [], "status": self.get_status()}
+                card = self._reply_card(template_search_result)
+                if card:
+                    done["card"] = card
+                yield self._sse_event("done", done)
 
             return template_generate()
 
@@ -2188,6 +2196,13 @@ class RobotCore:
         if name.casefold().endswith(("s", "ß", "x", "z")):
             return f"{name}'"
         return f"{name}s"
+
+    @staticmethod
+    def _reply_card(search_result: Any) -> dict[str, Any] | None:
+        """Anzeige-Karte (z. B. Tabelle) aus dem Suchergebnis — die App zeigt sie
+        unter der Antwort an, statt sie vorlesen zu lassen."""
+        card = (getattr(search_result, "meta", None) or {}).get("card")
+        return card if isinstance(card, dict) else None
 
     def _try_template_search(self, query: str) -> tuple[str | None, Any]:
         """Versucht Football/Wetter/Kalender-Anfragen ohne LLM zu beantworten."""

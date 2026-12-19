@@ -86,8 +86,12 @@ def test_provider_table_question_skips_day_results(monkeypatch):
     monkeypatch.setattr(FootballProvider, "_day_results", staticmethod(lambda q: {"snippet": "FALSCH"}))
     monkeypatch.setattr(fp, "_fetch_table", lambda lid, y: [
         {"teamName": "Hertha BSC", "points": 42, "won": 13, "draw": 3, "lost": 1}])
-    snip = fp.search("wie ist die tabelle heute in der 2. bundesliga")["snippet"]
-    assert snip == "Tabelle 2. Bundesliga 2026/2027: 1. Hertha BSC 42 Punkte."
+    res = fp.search("wie ist die tabelle heute in der 2. bundesliga")
+    # Tabelle wird gezeigt, nicht vorgelesen
+    assert res["snippet"] == "Hier ist die Tabelle der 2. Bundesliga. Vorne liegt Hertha BSC mit 42 Punkten."
+    assert res["card"]["type"] == "table"
+    assert res["card"]["title"] == "Tabelle 2. Bundesliga 2026/27"
+    assert res["card"]["rows"][0][:2] == ["1", "Hertha BSC"]
 
 
 def test_results_leave_team_questions_to_team_answer(monkeypatch):
@@ -101,3 +105,10 @@ def test_results_leave_team_questions_to_team_answer(monkeypatch):
 def test_live_match_without_score_says_so():
     m = _m("Duisburg", "Aachen", "IN_PLAY", "2026-12-19T13:00:00Z")
     assert liga_ctx._match_text(m) == "Duisburg gegen Aachen läuft (noch kein Spielstand gemeldet)"
+
+
+def test_relay_forwards_card():
+    from app.modules.sync import erika_relay
+    chunk = 'event: done\ndata: {"reply": "Hier ist die Tabelle.", "card": {"type": "table", "rows": []}}\n\n'
+    ev = erika_relay._parse_sse(chunk)
+    assert ev == [{"type": "done", "reply": "Hier ist die Tabelle.", "card": {"type": "table", "rows": []}}]
