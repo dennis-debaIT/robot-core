@@ -163,3 +163,52 @@ def test_history_endpoint_today_returns_grid_and_device_sensors(temp_db, monkeyp
         assert device["role"] == "device"
         assert device["verbrauch"] == 0.0
         assert device["cost"] == 0.0  # grid_price_ct > 0 -> cost is reported
+
+
+def _vehicle_setup(capacity=26.8):
+    from app.database.db import get_connection
+    IntegrationConfigService().update_config({
+        "vehicles": {"enabled": True, "items": [{
+            "id": "dacia_spring", "label": "Dacia", "battery_entity": "sensor.batterie",
+            "ev_profile_enabled": True, "battery_capacity_kwh": capacity,
+        }]},
+    })
+    today = datetime.now(mod._LOCAL_TZ).strftime("%Y-%m-%d")
+    with get_connection() as conn:
+        conn.execute(
+            "INSERT INTO vehicle_charging_daily(vehicle_id, day, min_pct, max_pct, charged_pct, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            ("dacia_spring", today, 40.0, 90.0, 50.0, today),
+        )
+
+
+def test_history_endpoint_vehicle_sensor_uses_charged_percent(temp_db, monkeypatch):
+    """E-Auto-Sensor rechnet geladene Akku-Prozent × Kapazität statt eines
+    Hausstrom-Sensors — und erscheint im Display als normales Gerät."""
+    _vehicle_setup()
+    _configure_energy(
+        sensors=[{"label": "Dacia", "role": "vehicle", "vehicle_id": "dacia_spring"}],
+        tariffs={"grid_price_ct": 30.0},
+    )
+    monkeypatch.setattr(mod, "HomeAssistantProvider", FakeHAProvider)
+    app = FastAPI()
+    app.include_router(mod.router)
+    with TestClient(app) as client:
+        data = client.get("/ha/energy/history?view=today").json()
+        s = data["sensors"][0]
+        assert s["role"] == "device" and s["source"] == "vehicle"
+        assert s["verbrauch"] == 13.4   # 50 % von 26,8 kWh
+        assert s["cost"] == 4.02
+        week = client.get("/ha/energy/history?view=7days").json()["sensors"][0]
+        assert week["verbrauch_total"] == 13.4
+
+
+def test_vehicle_sensor_without_capacity_reports_zero(temp_db, monkeypatch):
+    _vehicle_setup(capacity=None)
+    _configure_energy(sensors=[{"label": "Dacia", "role": "vehicle", "vehicle_id": "dacia_spring"}])
+    monkeypatch.setattr(mod, "HomeAssistantProvider", FakeHAProvider)
+    app = FastAPI()
+    app.include_router(mod.router)
+    with TestClient(app) as client:
+        s = client.get("/ha/energy/history?view=today").json()["sensors"][0]
+        assert s["verbrauch"] == 0.0

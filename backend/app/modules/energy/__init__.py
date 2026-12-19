@@ -49,11 +49,21 @@ def sanitize_energy_sensors(value: Any) -> list[dict[str, Any]]:
         if not isinstance(item, dict):
             continue
         entity_id = str(item.get("entity_id") or "").strip()
-        if not entity_id:
-            continue
-        label = str(item.get("label") or "").strip()[:40] or entity_id
         role = str(item.get("role") or "device").strip().lower()
-        if role == "grid" and not grid_seen:
+        # "vehicle": Verbrauch eines E-Autos aus den Fahrzeugdaten (geladene
+        # Akku-Prozent × Akkukapazität) statt aus einem Leistungssensor —
+        # für Häuser ohne Wallbox-Messung (z.B. Laden an der Steckdose).
+        vehicle_id = re.sub(r"[^A-Za-z0-9_.-]+", "", str(item.get("vehicle_id") or ""))[:60]
+        if role == "vehicle":
+            if not vehicle_id:
+                continue
+            entity_id = ""
+        elif not entity_id:
+            continue
+        label = str(item.get("label") or "").strip()[:40] or entity_id or vehicle_id
+        if role == "vehicle":
+            pass
+        elif role == "grid" and not grid_seen:
             grid_seen = True
         else:
             role = "device"
@@ -73,10 +83,13 @@ def sanitize_energy_sensors(value: Any) -> list[dict[str, Any]]:
                 min_power_w = max(0.0, min(float(item.get("min_power_w") or 0), 50000.0))
             except (TypeError, ValueError):
                 min_power_w = 0.0
-        sensors.append({
+        sensor = {
             "id": sensor_id, "label": label, "entity_id": entity_id, "role": role,
             "min_power_w": min_power_w,
-        })
+        }
+        if role == "vehicle":
+            sensor["vehicle_id"] = vehicle_id
+        sensors.append(sensor)
     return sensors
 
 

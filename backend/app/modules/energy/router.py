@@ -288,6 +288,34 @@ def _monthly_series(daily: dict[str, dict[str, float]]) -> tuple[list[str], list
     return labels, ein_vals, bez_vals
 
 
+def _vehicle_charged_daily(
+    vehicle_id: str, start_utc: datetime, end_utc: datetime, config: dict,
+) -> dict[str, dict[str, float]]:
+    """Tägliche Ladeenergie eines E-Autos (kWh) aus dem Fahrzeug-Tagesaggregat:
+    geladene Akku-Prozentpunkte × Akkukapazität. Das ist die im Akku
+    angekommene Energie (ohne Ladeverluste) — gemessen vom Auto selbst statt
+    über einen Hausstrom-Sensor. Ohne Kapazität im Fahrzeug-Profil: {}."""
+    items = ((config.get("vehicles") or {}).get("items")) or []
+    vehicle = next((v for v in items if isinstance(v, dict) and v.get("id") == vehicle_id), None)
+    capacity = _safe_float((vehicle or {}).get("battery_capacity_kwh")) or 0.0
+    if capacity <= 0:
+        return {}
+    first_day = start_utc.astimezone(_LOCAL_TZ).strftime("%Y-%m-%d")
+    last_day = end_utc.astimezone(_LOCAL_TZ).strftime("%Y-%m-%d")
+    from app.database.db import get_connection
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT day, charged_pct FROM vehicle_charging_daily"
+            " WHERE vehicle_id = ? AND day >= ? AND day <= ?",
+            (vehicle_id, first_day, last_day),
+        ).fetchall()
+    result: dict[str, dict[str, float]] = {}
+    for row in rows:
+        pct = _safe_float(row["charged_pct"]) or 0.0
+        result[row["day"]] = {"einspeisung": 0.0, "netzbezug": round(max(0.0, pct) * capacity / 100, 3)}
+    return result
+
+
 @router.get("/ha/energy/history")
 async def get_energy_history(view: str = Query("today")) -> dict[str, Any]:
     config = IntegrationConfigService().get_config()
@@ -320,12 +348,19 @@ async def get_energy_history(view: str = Query("today")) -> dict[str, Any]:
     result_sensors: list[dict[str, Any]] = []
     for sensor in sensors_cfg:
         signed = sensor.get("role") == "grid"
-        min_power_w = _safe_float(sensor.get("min_power_w")) or 0.0
-        daily = await _integrate_power_daily(sensor["entity_id"], period_start_utc, now_utc, ha, signed, min_power_w)
+        if sensor.get("role") == "vehicle":
+            daily = _vehicle_charged_daily(sensor.get("vehicle_id") or "", period_start_utc, now_utc, config)
+        else:
+            min_power_w = _safe_float(sensor.get("min_power_w")) or 0.0
+            daily = await _integrate_power_daily(sensor["entity_id"], period_start_utc, now_utc, ha, signed, min_power_w)
 
+        # Das Display kennt nur "grid" und "device" — ein Fahrzeug wird wie ein Gerät angezeigt.
         entry: dict[str, Any] = {
-            "id": sensor["id"], "label": sensor["label"], "role": sensor.get("role", "device"), "unit": "kWh",
+            "id": sensor["id"], "label": sensor["label"],
+            "role": "grid" if signed else "device", "unit": "kWh",
         }
+        if sensor.get("role") == "vehicle":
+            entry["source"] = "vehicle"
 
         if view == "today":
             today = daily.get(now_loc.strftime("%Y-%m-%d"), {"einspeisung": 0.0, "netzbezug": 0.0})

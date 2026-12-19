@@ -5669,8 +5669,10 @@
     const _ENERGY_ROLES = [
       ['device', 'Gerät (Verbrauch & Kosten)'],
       ['grid', 'Gesamt-Netzbezug (Saldo)'],
+      ['vehicle', 'E-Auto (Ladung laut Fahrzeug)'],
     ];
     let _energySensors = [];
+    let _energyVehicles = [];
 
     function _renderEnergySensors() {
       const box = document.getElementById('energy-sensors');
@@ -5681,8 +5683,14 @@
       }
       box.innerHTML = _energySensors.map((s, i) => `
         <div class="layout-slot-row" style="gap:10px;flex-wrap:wrap;">
+          ${s.role === 'vehicle' ? `
+          <select class="field-input" style="flex:1;min-width:150px;" onchange="_energySensors[${i}].vehicle_id=this.value"
+                  title="Geladene Akku-Prozent × Akkukapazität aus dem Fahrzeug-Profil (Kapazität dort eintragen)">
+            <option value="">– Fahrzeug wählen –</option>
+            ${_energyVehicles.map(v => `<option value="${_esc(v.id)}" ${s.vehicle_id===v.id?'selected':''}>${_esc(v.label||v.id)}${v.battery_capacity_kwh ? '' : ' (Akkukapazität fehlt)'}</option>`).join('')}
+          </select>` : `
           <input class="field-input" style="flex:1;min-width:150px;" placeholder="sensor.xxx_power"
-                 value="${(s.entity_id||'').replace(/"/g,'&quot;')}" oninput="_energySensors[${i}].entity_id=this.value">
+                 value="${(s.entity_id||'').replace(/"/g,'&quot;')}" oninput="_energySensors[${i}].entity_id=this.value">`}
           <input class="field-input" style="flex:1;min-width:110px;" placeholder="Anzeigename"
                  value="${(s.label||'').replace(/"/g,'&quot;')}" oninput="_energySensors[${i}].label=this.value">
           <select class="field-input" style="width:170px;flex-shrink:0;" onchange="_setEnergySensorRole(${i}, this.value)">
@@ -5726,6 +5734,8 @@
         if (energyTariffBasePriceEl) energyTariffBasePriceEl.value = tariffs.base_price_eur_year ?? '';
         if (energyTariffExtraFeesEl) energyTariffExtraFeesEl.value = tariffs.extra_fees_eur_year ?? '';
         _energySensors = Array.isArray(energy.sensors) ? energy.sensors.map(s => ({ ...s })) : [];
+        const vehicles = (cfg.config || cfg).vehicles || {};
+        _energyVehicles = Array.isArray(vehicles.items) ? vehicles.items.filter(v => v && v.id) : [];
         _renderEnergySensors();
       } catch {}
     }
@@ -5734,10 +5744,11 @@
       const statusEl = document.getElementById('pv-energy-status');
       const sensors = _energySensors
         .map(s => ({
-          entity_id: (s.entity_id||'').trim(), label: (s.label||'').trim(), role: s.role || 'device',
+          entity_id: s.role === 'vehicle' ? '' : (s.entity_id||'').trim(), label: (s.label||'').trim(), role: s.role || 'device',
           min_power_w: s.role === 'device' ? (parseFloat(s.min_power_w) || 0) : 0,
+          vehicle_id: s.role === 'vehicle' ? (s.vehicle_id || '') : '',
         }))
-        .filter(s => s.entity_id);
+        .filter(s => s.role === 'vehicle' ? s.vehicle_id : s.entity_id);
       // Gesamt-Netzbezug-Sensor versorgt zusaetzlich pv.sensors.grid (Hausverbrauch-
       // Berechnung in pv_service.py) — ein Feld im UI statt zweier getrennter.
       const gridSensor = sensors.find(s => s.role === 'grid');

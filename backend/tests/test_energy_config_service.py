@@ -129,3 +129,16 @@ def test_no_migration_without_pv_grid_sensor(temp_db):
     config = IntegrationConfigService().get_config()
     assert config["energy"]["enabled"] is False
     assert config["energy"]["sensors"] == []
+
+
+def test_sanitize_energy_sensors_vehicle_role():
+    result = sanitize_energy_sensors([
+        {"label": "Dacia", "role": "vehicle", "vehicle_id": "dacia_spring", "entity_id": "sensor.x"},
+        {"label": "Ohne Auto", "role": "vehicle"},
+        {"entity_id": "sensor.grid", "role": "grid"},
+    ])
+    assert len(result) == 2
+    car = result[0]
+    assert car["role"] == "vehicle" and car["vehicle_id"] == "dacia_spring"
+    assert car["entity_id"] == "" and car["min_power_w"] == 0.0
+    assert "vehicle_id" not in result[1]
