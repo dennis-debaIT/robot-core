@@ -480,11 +480,13 @@ class HomeAssistantProvider:
     @staticmethod
     def calendar_snippet(days: list[dict], focus: str = "today", max_week_days: int = 5) -> str:
         """Kurze Kalender-Antwort: 'Heute: 07:00–12:00 Kurs, 20:00 Radio.'"""
+        from app.services.summary_service import spoken_title  # "A | B" → "A, B" (wird vorgelesen)
+
         def items(day: dict) -> str:
             out = []
             seen = set()
             for ev in day.get("events") or []:
-                title = str(ev.get("title") or "").strip()
+                title = spoken_title(str(ev.get("title") or "").strip())
                 t = str(ev.get("time") or "")
                 allday = not t or t.lower() in ("ganztags", "allday", "all day", "00:00")
                 key = (title.lower(), "" if allday else t)
