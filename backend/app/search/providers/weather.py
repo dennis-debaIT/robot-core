@@ -97,6 +97,15 @@ _WEATHER_CODES: dict[int, str] = {
     99: "Gewitter mit schwerem Hagel",
 }
 
+def _weather_card(data: dict[str, Any], location: str, focus_iso: str | None = None) -> dict[str, Any] | None:
+    """Anzeige-Karte (aktuell + nächste Tage) — wird gezeigt, nicht vorgelesen."""
+    try:
+        from app.search.providers.cards import weather_card
+        return weather_card(data, location, focus_iso)
+    except Exception:  # noqa: BLE001 — Karte ist Beiwerk, die Antwort zählt
+        return None
+
+
 _FALLBACK_LOCATION = os.environ.get("ROBOT_WEATHER_LOCATION", "Darmstadt")
 
 
@@ -331,6 +340,7 @@ class WeatherProvider:
                 "url": "https://open-meteo.com/",
                 "is_stable": False,
                 "resolved_name": resolved_name,
+                "card": _weather_card(data, resolved_name, target_str),
             }
 
         c = data.get("current", {})
@@ -351,6 +361,7 @@ class WeatherProvider:
             "is_stable": False,
             "resolved_name": resolved_name,
             "coat_of_arms_url": data.get("coat_of_arms_url"),
+            "card": _weather_card(data, resolved_name),
         }
 
     # ── Stadtwappen via Wikidata ─────────────────────────────────────────────

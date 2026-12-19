@@ -3,6 +3,7 @@
 import json
 import random
 import re
+import threading
 from datetime import datetime, timezone
 from typing import Any
 
@@ -1527,6 +1528,7 @@ class RobotCore:
         _prepare_chat() (Decision-Engine + Memory-Vorschläge), nicht davor — das
         wird unten in chat()/stream_chat() weiterhin exakt so sequenziert."""
         from app.skills.registry import get_skills
+        self._take_reply_card()  # Karte eines früheren Aufrufs nicht weiterreichen
         for skill in get_skills():
             if not skill.can_handle(ctx):
                 continue
@@ -1576,6 +1578,9 @@ class RobotCore:
             }
             if reason == "core_direct_answer":
                 result["llm_context"] = self.preview_chat_prompt(captured, person_name)
+            skill_card = self._take_reply_card()
+            if skill_card:
+                result["card"] = skill_card
             return result
 
         # LLM-Pfad: _prepare_chat übernimmt Logging, Decision-Engine und Memory-Vorschläge
@@ -1646,7 +1651,7 @@ class RobotCore:
         self._store_reply_text(reply)
         if search_result:
             self._update_display_intent(search_result, person_name)
-        return {
+        result = {
             "reply": reply,
             "llm_provider": llm_result.get("provider", "mock"),
             "used_fallback": llm_result.get("used_fallback", False),
@@ -1655,6 +1660,10 @@ class RobotCore:
             "proposed_memories": proposed_memories,
             "status": self.get_status(),
         }
+        topic_card = self._topic_card(captured)
+        if topic_card:
+            result["card"] = topic_card
+        return result
 
     def stream_chat(self, message: str, person_name: str | None = None) -> Any:
         settings = self.settings.get_effective()
@@ -1667,6 +1676,7 @@ class RobotCore:
             self._record_direct_chat_input(captured, person_name)
             self._learn_from_interaction(person_name, captured)
             provider = "core" if reason == "core_direct_answer" else "template"
+            skill_card = self._take_reply_card()
 
             def direct_generate() -> Any:
                 direct_text = self._sanitize_reply_text(direct_reply)
@@ -1684,17 +1694,17 @@ class RobotCore:
                 self._store_reply_text(direct_text, done=True)
                 if extra:
                     self._update_display_intent(extra, person_name)
-                yield self._sse_event(
-                    "done",
-                    {
-                        "reply": direct_text,
-                        "llm_provider": provider,
-                        "used_fallback": False,
-                        "decision": {"should_respond": True, "response_reason": reason, "candidates": []},
-                        "proposed_memories": [],
-                        "status": self.get_status(),
-                    },
-                )
+                done = {
+                    "reply": direct_text,
+                    "llm_provider": provider,
+                    "used_fallback": False,
+                    "decision": {"should_respond": True, "response_reason": reason, "candidates": []},
+                    "proposed_memories": [],
+                    "status": self.get_status(),
+                }
+                if skill_card:
+                    done["card"] = skill_card
+                yield self._sse_event("done", done)
 
             return direct_generate()
 
@@ -1861,11 +1871,15 @@ class RobotCore:
             self._store_reply_text(reply, done=True)
             if search_result:
                 self._update_display_intent(search_result, person_name)
-            yield self._sse_event("done", {
+            done = {
                 "reply": reply, "llm_provider": provider, "used_fallback": used_fallback,
                 "decision": {"should_respond": True, "response_reason": "llm", "candidates": []},
                 "proposed_memories": proposed_memories, "status": self.get_status(),
-            })
+            }
+            topic_card = self._topic_card(captured)
+            if topic_card:
+                done["card"] = topic_card
+            yield self._sse_event("done", done)
 
         return llm_generate()
 
@@ -2203,6 +2217,42 @@ class RobotCore:
         unter der Antwort an, statt sie vorlesen zu lassen."""
         card = (getattr(search_result, "meta", None) or {}).get("card")
         return card if isinstance(card, dict) else None
+
+    # Karten aus direkten Antworten (Skills liefern nur Text): der Handler legt
+    # die Karte hier ab, chat()/stream_chat() holen sie direkt nach dem Dispatch
+    # im selben Thread ab — parallele Anfragen kommen sich so nicht in die Quere.
+    _card_slot = threading.local()
+
+    def _set_reply_card(self, card: dict[str, Any] | None) -> None:
+        RobotCore._card_slot.card = card if isinstance(card, dict) else None
+
+    def _take_reply_card(self) -> dict[str, Any] | None:
+        card = getattr(RobotCore._card_slot, "card", None)
+        RobotCore._card_slot.card = None
+        return card
+
+    _WASTE_QUESTION = re.compile(
+        r"\b(?:wann|welche\w*|was|nächste\w*|kommt|kommen|abgeholt|abholung|abfuhr|geleert|raus\w*)\b",
+        re.IGNORECASE,
+    )
+
+    def _topic_card(self, message: str) -> dict[str, Any] | None:
+        """Karte zu einer frei (vom LLM) beantworteten Frage — bisher nur Müll:
+        „Wann kommt der Müll?" zeigt die nächsten Abholtermine an."""
+        try:
+            from app.services.situation_service import topics_for
+            text = str(message or "")
+            if "waste" not in topics_for(text) or not self._WASTE_QUESTION.search(text):
+                return None
+            from app.services.integration_config_service import IntegrationConfigService
+            if not (IntegrationConfigService().get_config().get("waste") or {}).get("enabled", False):
+                return None
+            from app.modules.waste.router import get_waste
+            from app.search.providers.cards import waste_card
+            return waste_card((get_waste() or {}).get("bins") or [])
+        except Exception as exc:  # noqa: BLE001 — Karte ist Beiwerk
+            self.audit.log_warn(source="chat.card", message=f"Müll-Karte fehlgeschlagen: {type(exc).__name__}: {exc}")
+            return None
 
     def _try_template_search(self, query: str) -> tuple[str | None, Any]:
         """Versucht Football/Wetter/Kalender-Anfragen ohne LLM zu beantworten."""
@@ -2678,11 +2728,13 @@ class RobotCore:
 
             # Alle Fahrzeuge wenn explizit gefragt oder nur eines vorhanden
             if target is None and ("alle" in q or "fahrzeuge" in q or len(vehicles) == 1):
+                self._set_vehicle_card(vehicles)
                 return self._format_vehicles_reply(vehicles)
 
             if target is None:
                 target = vehicles[0]
 
+            self._set_vehicle_card([target])
             return self._format_vehicle_reply(target)
         except Exception as exc:
             self.audit.log_warn(source="ha", message=f"Fahrzeugabfrage fehlgeschlagen: {type(exc).__name__}: {exc}")
@@ -2760,6 +2812,13 @@ class RobotCore:
             return f"{val} Kilometer"
         except (TypeError, ValueError):
             return f"{state} {unit}"
+
+    def _set_vehicle_card(self, vehicles: list) -> None:
+        try:
+            from app.search.providers.cards import vehicle_card
+            self._set_reply_card(vehicle_card(vehicles))
+        except Exception:  # noqa: BLE001 — Karte ist Beiwerk
+            pass
 
     def _format_vehicle_reply(self, v: dict) -> str:
         label = v.get("label") or v.get("id") or "Fahrzeug"

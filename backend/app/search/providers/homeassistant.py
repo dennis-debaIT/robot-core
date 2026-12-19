@@ -458,7 +458,14 @@ class HomeAssistantProvider:
         q = query.lower()
         focus_tomorrow = bool(re.search(r"\bmorgen\b", q))
         focus_week = bool(re.search(r"\bwoche\b|\bwochenende\b|\bnächsten\s+tage", q))
-        snippet = self.calendar_snippet(days, "tomorrow" if focus_tomorrow else ("week" if focus_week else "today"))
+        focus = "tomorrow" if focus_tomorrow else ("week" if focus_week else "today")
+        snippet = self.calendar_snippet(days, focus)
+        card = None
+        try:
+            from app.search.providers.cards import calendar_card
+            card = calendar_card(days, focus)
+        except Exception:  # noqa: BLE001 — Karte ist Beiwerk
+            pass
 
         return {
             "snippet": snippet,
@@ -466,7 +473,8 @@ class HomeAssistantProvider:
             "url": f"{self._base_url}/lovelace",
             "is_stable": False,
             "provider": "calendar",
-            "focus": "tomorrow" if focus_tomorrow else ("week" if focus_week else "today"),
+            "focus": focus,
+            "card": card,
         }
 
     @staticmethod
