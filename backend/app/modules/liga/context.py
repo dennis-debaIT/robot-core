@@ -89,7 +89,7 @@ def _match_text(m: dict[str, Any]) -> str:
     if status in _LIVE and score:
         return f"{pair} steht gerade {score}"
     if status in _LIVE:
-        return f"{pair} läuft gerade, Spielstand noch nicht gemeldet"
+        return f"{pair} läuft (noch kein Spielstand gemeldet)"
     when = _when(m.get("utcDate", ""))
     if status in ("SCHEDULED", "TIMED") and when:
         return f"{pair} beginnt um {when[1]:%H:%M} Uhr"

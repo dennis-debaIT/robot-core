@@ -100,4 +100,4 @@ def test_results_leave_team_questions_to_team_answer(monkeypatch):
 
 def test_live_match_without_score_says_so():
     m = _m("Duisburg", "Aachen", "IN_PLAY", "2026-12-19T13:00:00Z")
-    assert liga_ctx._match_text(m) == "Duisburg gegen Aachen läuft gerade, Spielstand noch nicht gemeldet"
+    assert liga_ctx._match_text(m) == "Duisburg gegen Aachen läuft (noch kein Spielstand gemeldet)"
