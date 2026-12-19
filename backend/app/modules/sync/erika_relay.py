@@ -348,6 +348,16 @@ def execute_command(cmd: dict[str, Any], cfg: dict[str, Any], active: set[str]) 
             svc.mark_all_read()
         notify_changed()
         return {"ok": True}
+    if ctype == "chat_history":
+        if "chat" not in active:
+            return {"ok": False, "error": "Bereich aus"}
+        from app.services import chat_feed_service
+        res = chat_feed_service.history(
+            str(payload.get("person_name") or "") or None,
+            min(int(payload.get("limit") or 40), 60),
+            str(payload.get("before") or "") or None,
+        )
+        return {"ok": True, **res}
     if ctype == "button_press":
         if "vehicles" not in active:
             return {"ok": False, "error": "Bereich aus"}

@@ -203,7 +203,7 @@ def test_create_manual_notification_has_no_rule_id(temp_db):
 def test_create_notification_sends_push_with_title(monkeypatch, temp_db):
     calls = []
 
-    def fake_send(title, body, channel="reminders"):
+    def fake_send(title, body, channel="reminders", data=None):
         calls.append({"title": title, "body": body, "channel": channel})
         return 1
 
@@ -221,7 +221,7 @@ def test_create_notification_sends_push_with_title(monkeypatch, temp_db):
 def test_check_rules_uses_rule_label_as_push_title(monkeypatch, temp_db):
     calls = []
 
-    def fake_send(title, body, channel="reminders"):
+    def fake_send(title, body, channel="reminders", data=None):
         calls.append({"title": title, "body": body})
         return 1
 

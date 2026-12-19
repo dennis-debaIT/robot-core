@@ -202,7 +202,7 @@ class ConversationService:
             if person_name:
                 rows = conn.execute(
                     """
-                    SELECT id, role, message
+                    SELECT id, role, message, created_at
                     FROM conversation_messages
                     WHERE lower(coalesce(person_name, '')) = lower(?)
                     ORDER BY id DESC
@@ -213,7 +213,7 @@ class ConversationService:
             else:
                 rows = conn.execute(
                     """
-                    SELECT id, role, message
+                    SELECT id, role, message, created_at
                     FROM conversation_messages
                     ORDER BY id DESC
                     LIMIT 60
@@ -245,14 +245,36 @@ class ConversationService:
 
         selected = [item for item in reversed(items) if item["id"] in selected_ids and item["role"] in {"user", "assistant"}]
         selected = self._sanitize_prompt_messages(selected)[-limit:]
+        prompt_messages = [{"role": item["role"], "content": item["message"]} for item in selected]
+        prompt_messages = self._with_recent_notices(prompt_messages, items)
         return (
-            [{"role": item["role"], "content": item["message"]} for item in selected],
+            prompt_messages,
             {
                 "strategy": "follow_up" if follow_up else "recent_plus_topic",
                 "focus_topics": focus_topics,
                 "selected_count": len(selected),
             },
         )
+
+    @staticmethod
+    def _with_recent_notices(messages: list[dict[str, str]], items: list[dict[str, Any]]) -> list[dict[str, str]]:
+        """Hat Erika sich gerade von selbst gemeldet (Push/Glocke) und kommt
+        danach eine Frage, gehört die Meldung in den Kontext — sonst versteht
+        sie „Ja, mach das“ nicht. Nur Meldungen nach der letzten Erika-Antwort."""
+        try:
+            from app.services.chat_feed_service import recent_for_prompt
+            notices = recent_for_prompt()
+        except Exception:  # noqa: BLE001
+            return messages
+        last_answer = next((i.get("created_at") or "" for i in items if i.get("role") == "assistant"), "")
+        notices = [n for n in notices if n["created_at"] > last_answer]
+        if not notices:
+            return messages
+        extra = [{"role": "assistant", "content": n["content"]} for n in notices]
+        # vor die aktuelle Frage, falls die schon gespeichert ist
+        if messages and messages[-1]["role"] == "user":
+            return messages[:-1] + extra + messages[-1:]
+        return messages + extra
 
     @staticmethod
     def _format_topic_label(topic: str) -> str:

@@ -27,7 +27,7 @@ class FakeNotifications:
     def __init__(self):
         self.created = []
 
-    def create_manual_notification(self, message, entity_id=None, title="Erika"):
+    def create_manual_notification(self, message, entity_id=None, title="Erika", **kw):
         self.created.append({"message": message, "entity_id": entity_id, "title": title})
         return len(self.created)
 
@@ -818,8 +818,10 @@ def test_vehicle_charging_finished_without_plug_sensor_fires(monkeypatch, temp_d
 
 def test_pv_surplus_appends_ev_charge_hint(monkeypatch, temp_db):
     _fake_llm(monkeypatch, reply="Gerade viel PV-Strom übrig.")
-    monkeypatch.setattr("app.modules.house_events.service.ev_charge_hint",
-                        lambda config, ha: "Guter Moment, den Dacia zu laden (44 %).")
+    monkeypatch.setattr("app.modules.house_events.service.ev_charge_suggestion",
+                        lambda config, ha: ("Guter Moment, den Dacia zu laden (44 %).",
+                                            [{"type": "button", "label": "Dacia laden", "entity_id": "button.start"}]))
     svc = InsightService(pv=FakePv(2000), notifications=FakeNotifications())
     result = svc._check_pv_surplus({"pv": {"enabled": True, "sensors": {}}}, {"pv_surplus_threshold_watts": 1500})
     assert result == "Gerade viel PV-Strom übrig. Guter Moment, den Dacia zu laden (44 %)."
+    assert svc._pv_actions[0]["entity_id"] == "button.start"

@@ -61,9 +61,11 @@ class InsightService:
 
         if insights_cfg.get("pv_surplus_enabled"):
             try:
+                self._pv_actions = []
                 msg = self._check_pv_surplus(config, insights_cfg)
                 if msg:
-                    self.notifications.create_manual_notification(msg, entity_id="pv", title="☀️ PV-Überschuss")
+                    self.notifications.create_manual_notification(msg, entity_id="pv", title="☀️ PV-Überschuss",
+                                                                  actions=self._pv_actions or None)
                     fired.append({"kind": "pv_surplus", "message": msg})
             except Exception as exc:
                 self._log_error("pv_surplus", exc)
@@ -439,10 +441,11 @@ class InsightService:
         message = self._llm_narrate(prompt, "pv_surplus") or fallback
         # Konkreter Tipp, wenn ein E-Auto nicht lädt und nicht voll ist
         try:
-            from app.modules.house_events.service import ev_charge_hint
-            hint = ev_charge_hint(config, self.ha)
-            if hint:
-                message = f"{message.rstrip()} {hint}"
+            from app.modules.house_events.service import ev_charge_suggestion
+            sug = ev_charge_suggestion(config, self.ha)
+            if sug:
+                message = f"{message.rstrip()} {sug[0]}"
+                self._pv_actions = sug[1]
         except Exception:  # noqa: BLE001 — Tipp ist Beiwerk
             pass
         return message

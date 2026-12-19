@@ -106,7 +106,8 @@ def _get_device_tokens() -> list[str]:
     return []
 
 
-def send_notification(title: str, body: str, channel: str = "reminders") -> int:
+def send_notification(title: str, body: str, channel: str = "reminders",
+                      data: dict[str, str] | None = None) -> int:
     """Sendet Push-Notification an alle registrierten Geräte.
     Gibt die Anzahl der erfolgreich gesendeten Nachrichten zurück."""
     try:
@@ -120,7 +121,7 @@ def send_notification(title: str, body: str, channel: str = "reminders") -> int:
             try:
                 messaging.send(messaging.Message(
                     notification=messaging.Notification(title=title, body=body),
-                    data={"channel": channel},
+                    data={**{str(k): str(v) for k, v in (data or {}).items()}, "channel": channel},
                     android=messaging.AndroidConfig(
                         priority="high",
                         notification=messaging.AndroidNotification(channel_id=channel),

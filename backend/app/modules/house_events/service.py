@@ -195,7 +195,13 @@ def _check_football(config, section, state, now, ha):
 # ── Lade-Tipp (genutzt vom PV-Überschuss-Hinweis in insight_service) ───────
 
 def ev_charge_hint(config, ha) -> str | None:
-    """Ein E-Auto, das nicht lädt und nicht voll ist → konkreter Lade-Tipp."""
+    sug = ev_charge_suggestion(config, ha)
+    return sug[0] if sug else None
+
+
+def ev_charge_suggestion(config, ha) -> tuple[str, list[dict[str, str]]] | None:
+    """Ein E-Auto, das nicht lädt und nicht voll ist → konkreter Lade-Tipp,
+    dazu ein „Laden starten“-Knopf, wenn das Profil eine Start-Taste hat."""
     from app.modules.vehicles.service import VehicleService
     if not (config.get("vehicles") or {}).get("enabled", True):
         return None
@@ -208,5 +214,10 @@ def ev_charge_hint(config, ha) -> str | None:
         battery = _num(_entity_state(ha, str(v.get("battery_entity") or "")))
         if battery is None or battery >= 90:
             continue
-        return f"Guter Moment, den {v.get('label') or 'Wagen'} zu laden ({_fmt_num(battery)} %)."
+        label = v.get('label') or 'Wagen'
+        actions = []
+        start = str(v.get("start_charging_button_entity") or "").strip()
+        if start.startswith("button."):
+            actions.append({"type": "button", "label": f"{label} laden", "entity_id": start})
+        return f"Guter Moment, den {label} zu laden ({_fmt_num(battery)} %).", actions
     return None

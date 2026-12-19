@@ -287,6 +287,13 @@ def app_robots_preview(body: dict[str, Any]) -> dict[str, Any]:
     return erika_relay.eta_preview(IntegrationConfigService().get_config(), body)
 
 
+@router.get("/app/chat/history")
+def app_chat_history(person_name: str | None = None, limit: int = 60, before: str | None = None) -> dict[str, Any]:
+    """Gemeinsamer Verlauf: eigene Gespräche + Erikas eigene Meldungen."""
+    from app.services import chat_feed_service
+    return chat_feed_service.history(person_name, limit, before)
+
+
 @router.get("/app/weather")
 def app_weather() -> dict[str, Any]:
     from app.modules.sync import erika_relay

@@ -253,7 +253,7 @@ def test_b8_push_llm_and_ha_outside_write_transaction(temp_db, monkeypatch):
         seen["llm"].append(_db_free(temp_db))
         return "Robert hängt fest."
 
-    def push(title, body, channel="reminders"):
+    def push(title, body, channel="reminders", data=None):
         seen["push"].append(_db_free(temp_db))
         # Meldung muss beim Push schon gespeichert (committet) sein
         c = sqlite3.connect(str(temp_db))
