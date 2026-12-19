@@ -138,10 +138,10 @@ class NotificationService:
         self._relay_changed()
         return cur.lastrowid
 
-    def _send_push(self, title: str, message: str) -> None:
+    def _send_push(self, title: str, message: str, channel: str = "reminders") -> None:
         try:
             from app.services.push_service import send_notification
-            send_notification(title=title, body=message, channel="reminders")
+            send_notification(title=title, body=message, channel=channel)
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="push", message=f"Push-Weiterleitung fehlgeschlagen: {type(exc).__name__}: {exc}")
@@ -398,13 +398,13 @@ class NotificationService:
         return False
 
     def create_manual_notification(self, message: str, entity_id: str | None = None, title: str = "Erika",
-                                   quiet: bool = False) -> int:
+                                   quiet: bool = False, channel: str = "reminders") -> int:
         """Für Benachrichtigungen ohne zugehörige Regel (z.B. proaktive
         Kalender-Erinnerungen, Insights) — nutzt dieselbe Zustellung
         (Glocke + TTS + Push) wie regelbasierte Benachrichtigungen."""
         with get_connection() as conn:
             notif_id = self._create_notification(conn, None, message, entity_id, title=title, quiet=quiet)
-        self._send_push(title, message)
+        self._send_push(title, message, channel=channel)
         return notif_id
 
     def _entities_with_enabled_rules(self) -> set[str]:

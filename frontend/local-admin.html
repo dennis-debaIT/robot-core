@@ -1836,6 +1836,32 @@
           <section class="module-card" style="margin-top:18px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
               <div class="section-copy">
+                <div class="section-title">Ereignis-Meldungen aufs Handy</div>
+                <p>Erika meldet sich von selbst per Push und in der Glocke (ohne Ansage im Raum). Jede Meldung braucht das zugehörige Modul (Müll, Fahrzeuge, Liga, PV).</p>
+              </div>
+              <label class="mini-check" style="margin:0;"><input type="checkbox" id="he-enabled" onchange="saveHouseEvents()"><span>Aktiv</span></label>
+            </div>
+            <div class="field-stack" style="margin-top:10px;font-size:0.8rem;gap:8px;">
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <label class="mini-check" style="margin:0;"><input type="checkbox" id="he-waste" onchange="saveHouseEvents()"><span>Müllabfuhr am Vorabend um</span></label>
+                <input class="field-input" type="time" id="he-waste-time" style="width:110px;padding:3px 6px;" onchange="saveHouseEvents()">
+              </div>
+              <label class="mini-check" style="margin:0;"><input type="checkbox" id="he-vehicle" onchange="saveHouseEvents()"><span>E-Auto fertig geladen / Laden beendet</span></label>
+              <label class="mini-check" style="margin:0;"><input type="checkbox" id="he-football" onchange="saveHouseEvents()"><span>Tore und Abpfiff des Lieblingsvereins</span></label>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <label class="mini-check" style="margin:0;"><input type="checkbox" id="he-pv" onchange="saveHouseEvents()"><span>PV-Überschuss ab</span></label>
+                <input class="field-input" type="number" id="he-pv-w" min="200" max="50000" step="100" style="width:90px;padding:3px 6px;" onchange="saveHouseEvents()"><span>W Einspeisung, länger als</span>
+                <input class="field-input" type="number" id="he-pv-min" min="1" max="120" style="width:60px;padding:3px 6px;" onchange="saveHouseEvents()"><span>Min, zwischen</span>
+                <input class="field-input" type="time" id="he-pv-start" style="width:110px;padding:3px 6px;" onchange="saveHouseEvents()"><span>und</span>
+                <input class="field-input" type="time" id="he-pv-end" style="width:110px;padding:3px 6px;" onchange="saveHouseEvents()"><span>(höchstens 1× am Tag)</span>
+              </div>
+              <span id="he-status" style="color:var(--muted);font-size:0.75rem;"></span>
+            </div>
+          </section>
+
+          <section class="module-card" style="margin-top:18px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div class="section-copy">
                 <div class="section-title">Geräte fertig melden</div>
                 <p>Erika sagt an, wenn Waschmaschine, Trockner oder Spülmaschine fertig sind — über eine smarte Steckdose (Leistung) oder einen Status-Sensor des Geräts aus Home Assistant.</p>
               </div>
@@ -7059,6 +7085,46 @@
 
     document.getElementById('notif-add-btn')?.addEventListener('click', showAddNotifForm);
     onTabOpen('tab-notifications', loadNotifRules);
+    async function loadHouseEvents() {
+      try {
+        const cfg = await fetchJson('/local-admin/integrations/config');
+        const he = (cfg.config || cfg).house_events || {};
+        const set = (id, prop, v) => { const el = document.getElementById(id); if (el) el[prop] = v; };
+        set('he-enabled', 'checked', he.enabled !== false);
+        set('he-waste', 'checked', he.waste_evening !== false);
+        set('he-waste-time', 'value', he.waste_time || '19:00');
+        set('he-vehicle', 'checked', he.vehicle_charged !== false);
+        set('he-football', 'checked', he.football_goals !== false);
+        set('he-pv', 'checked', he.pv_surplus !== false);
+        set('he-pv-w', 'value', he.pv_surplus_min_w || 1500);
+        set('he-pv-min', 'value', he.pv_surplus_minutes || 10);
+        set('he-pv-start', 'value', he.pv_window_start || '09:00');
+        set('he-pv-end', 'value', he.pv_window_end || '18:00');
+      } catch {}
+    }
+    async function saveHouseEvents() {
+      const st = document.getElementById('he-status');
+      const val = id => document.getElementById(id);
+      const body = { house_events: {
+        enabled: val('he-enabled').checked,
+        waste_evening: val('he-waste').checked,
+        waste_time: val('he-waste-time').value || '19:00',
+        vehicle_charged: val('he-vehicle').checked,
+        football_goals: val('he-football').checked,
+        pv_surplus: val('he-pv').checked,
+        pv_surplus_min_w: +val('he-pv-w').value || 1500,
+        pv_surplus_minutes: +val('he-pv-min').value || 10,
+        pv_window_start: val('he-pv-start').value || '09:00',
+        pv_window_end: val('he-pv-end').value || '18:00',
+      } };
+      try {
+        const r = await fetch('/local-admin/integrations/config', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (st) st.textContent = r.ok ? 'Gespeichert ✓' : 'Fehler beim Speichern';
+      } catch { if (st) st.textContent = 'Fehler beim Speichern'; }
+      setTimeout(() => { if (st) st.textContent = ''; }, 2500);
+      loadHouseEvents();
+    }
+    onTabOpen('tab-notifications', loadHouseEvents);
     onTabOpen('tab-notifications', loadAppliances);
     onTabOpen('tab-notifications', loadWebhooks);
 
