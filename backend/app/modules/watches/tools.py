@@ -22,7 +22,8 @@ def _create(args: dict[str, Any], ctx: ToolContext) -> str:
         return "FEHLER: Text der Erinnerung fehlt."
     cond = str(args.get("bedingung") or "").strip().lower()
     person = " ".join(str(args.get("fuer") or "").split()) or ctx.person_name
-    days = _num(args.get("tage")) or 7
+    repeat = str(args.get("wiederholen")).strip().lower() in ("true", "1", "ja", "yes")
+    days = _num(args.get("tage")) or (30 if repeat else 7)
     from app.services.integration_config_service import IntegrationConfigService
     config = IntegrationConfigService().get_config()
 
@@ -76,15 +77,28 @@ def _create(args: dict[str, Any], ctx: ToolContext) -> str:
         if ws._entity_hit(ent["state"], params):
             return f"HINWEIS: {ent['name']} ist schon jetzt so ({ent['state'].get('state')}). Sag das der Person."
         kind = "entity"
+    elif cond == "wetter":
+        what = ws._norm(args.get("wetter"))
+        what = {"nachtfrost": "frost", "glätte": "frost", "glaette": "frost", "regnet": "regen",
+                "gewitter": "regen", "wind": "sturm", "heiss": "hitze", "heiß": "hitze"}.get(what, what)
+        if what not in ws._WEATHER_LABELS:
+            return "FEHLER: wetter muss frost, regen, schnee, sturm oder hitze sein."
+        params = {"cond": what}
+        lim = _num(args.get("grenze"))
+        if lim is not None and what in ("frost", "hitze", "sturm"):
+            params["limit"] = lim
+        kind = "weather"
     else:
-        return "FEHLER: bedingung muss 'spritpreis_unter', 'geraet_fertig' oder 'zustand' sein."
+        return "FEHLER: bedingung muss 'spritpreis_unter', 'geraet_fertig', 'zustand' oder 'wetter' sein."
     try:
-        r = ws.create(kind, params, text, person, days)
+        r = ws.create(kind, params, text, person, days, repeat=repeat)
     except ValueError as exc:
         return f"FEHLER: {exc}"
     who = f" für {person}" if person else ""
-    return (f"OK: Wächter angelegt{who}: Sobald {ws.describe(kind, params)}, erinnert Erika an „{text}“ "
-            f"(läuft bis {r['expires'].astimezone():%d.%m.}).")
+    how = "Jedes Mal, wenn" if repeat else "Sobald"
+    extra = " Wetter prüft Erika jeden Nachmittag für den nächsten Tag." if kind == "weather" else ""
+    return (f"OK: Auftrag angelegt{who}: {how} {ws.describe(kind, params)}, meldet Erika sich mit „{text}“ "
+            f"(läuft bis {r['expires'].astimezone():%d.%m.}). Er steht in der App unter Aufträge.{extra}")
 
 
 def _delete(args: dict[str, Any], ctx: ToolContext) -> str:
@@ -100,25 +114,31 @@ def tools(config: dict[str, Any]) -> list[Tool]:
     return [
         Tool(
             name="erinnern_wenn", label="Erinnerungen mit Bedingung",
-            description=("Erinnert, sobald eine Bedingung eintritt statt zu einer Uhrzeit: 'sag Bescheid, wenn Diesel "
-                         "unter 1,90 fällt', 'erinnere mich, wenn die Waschmaschine fertig ist', 'wenn das "
-                         "Garagentor offen ist', 'wenn die Temperatur im Gewächshaus unter 5 Grad fällt'."),
+            description=("Auftrag: Erika meldet sich (Handy + Display), sobald eine Bedingung eintritt statt zu einer "
+                         "Uhrzeit: 'sag Bescheid, wenn Diesel unter 1,90 fällt', 'melde dich, wenn die Waschmaschine "
+                         "fertig ist', 'wenn das Garagentor offen ist', 'wenn die Temperatur im Gewächshaus unter "
+                         "5 Grad fällt', 'warn mich, wenn es nachts Frost gibt' (wetter). Bei 'immer wenn' / "
+                         "'jedes Mal' wiederholen=true."),
             parameters={"properties": {
                 "text": {"type": "string", "description": "Woran erinnert werden soll, z. B. 'tanken' oder 'Wäsche aufhängen'"},
-                "bedingung": {"type": "string", "enum": ["spritpreis_unter", "geraet_fertig", "zustand"]},
+                "bedingung": {"type": "string", "enum": ["spritpreis_unter", "geraet_fertig", "zustand", "wetter"]},
+                "wetter": {"type": "string", "enum": ["frost", "regen", "schnee", "sturm", "hitze"],
+                           "description": "Bei wetter: was in der Vorhersage für morgen auftauchen soll"},
+                "grenze": {"type": "number", "description": "Bei wetter optional: Grad (frost/hitze) oder km/h (sturm)"},
+                "wiederholen": {"type": "boolean", "description": "true = jedes Mal melden statt nur einmal"},
                 "sorte": {"type": "string", "description": "Bei spritpreis_unter: Diesel, E5 oder E10"},
                 "preis": {"type": "number", "description": "Bei spritpreis_unter: Euro pro Liter, z. B. 1.89"},
                 "geraet": {"type": "string", "description": "Bei geraet_fertig/zustand: Name wie die Person ihn nennt"},
                 "vergleich": {"type": "string", "enum": ["ist", "unter", "über"], "description": "Bei zustand"},
                 "wert": {"type": "string", "description": "Bei zustand: z. B. 'offen', 'aus', 'zuhause' oder eine Zahl"},
                 "fuer": {"type": "string", "description": "Name der Person, falls nicht die sprechende"},
-                "tage": {"type": "number", "description": "Wie lange gewartet wird, Standard 7, höchstens 30"},
+                "tage": {"type": "number", "description": "Laufzeit in Tagen: Standard 7 (wiederholend 30), höchstens 30 (wiederholend 365)"},
             }},
             required=("text", "bedingung"), run=_create,
         ),
         Tool(
             name="waechter_loeschen", label="Erinnerungen mit Bedingung löschen",
-            description="Löscht einen aktiven Wächter (Erinnerung mit Bedingung), z. B. 'tanken' oder 'alle'.",
+            description="Beendet einen laufenden Auftrag (Erinnerung mit Bedingung), z. B. 'tanken', 'Frost' oder 'alle'.",
             parameters={"properties": {"was": {"type": "string", "description": "Text oder Bedingung, oder 'alle'"}}},
             required=("was",), run=_delete,
         ),

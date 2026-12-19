@@ -358,6 +358,13 @@ def execute_command(cmd: dict[str, Any], cfg: dict[str, Any], active: set[str]) 
             str(payload.get("before") or "") or None,
         )
         return {"ok": True, **res}
+    if ctype in ("tasks_list", "task_cancel"):
+        if "chat" not in active:
+            return {"ok": False, "error": "Bereich aus"}
+        from app.modules.watches import service as ws
+        if ctype == "task_cancel":
+            return {"ok": ws.cancel_id(int(payload.get("id") or 0))}
+        return {"ok": True, "items": ws.list_for_app()}
     if ctype == "button_press":
         if "vehicles" not in active:
             return {"ok": False, "error": "Bereich aus"}

@@ -294,6 +294,19 @@ def app_chat_history(person_name: str | None = None, limit: int = 60, before: st
     return chat_feed_service.history(person_name, limit, before)
 
 
+@router.get("/app/tasks")
+def app_tasks() -> dict[str, Any]:
+    """Aufträge (Wächter): laufende + kürzlich erledigte."""
+    from app.modules.watches import service as ws
+    return {"items": ws.list_for_app()}
+
+
+@router.post("/app/tasks/{task_id}/cancel")
+def app_task_cancel(task_id: int) -> dict[str, Any]:
+    from app.modules.watches import service as ws
+    return {"ok": ws.cancel_id(task_id)}
+
+
 @router.get("/app/weather")
 def app_weather() -> dict[str, Any]:
     from app.modules.sync import erika_relay

@@ -4,8 +4,13 @@ Arten:
 * ``fuel_below``     – {fuel, max}: Spritpreis der Sorte ≤ max
 * ``appliance_done`` – {appliance_id, name}: Haushaltsgerät meldet „fertig“
 * ``entity``         – {entity_id, name, op: is|lt|gt, value}: HA-Zustand
+* ``weather``        – {cond: frost|regen|schnee|sturm|hitze, limit?}: Vorhersage
+                       für morgen, geprüft ab 16 Uhr, höchstens 1× pro Tag
 
-Ausgelöst wird einmal; daraus wird eine normale Erinnerung (Display + Handy).
+In der App heißen Wächter „Aufträge“. Ausgelöst wird einmal — oder mit
+``repeat`` jedes Mal, wenn die Bedingung neu eintritt (erst wieder scharf,
+wenn sie zwischendurch nicht mehr zutrifft). Die Meldung geht als Erika-
+Nachricht in den Chat (Push + Glocke) und als Erinnerung aufs Display.
 """
 from __future__ import annotations
 
@@ -16,6 +21,22 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 MAX_ACTIVE = 20
+MAX_DAYS = 30
+MAX_DAYS_REPEAT = 365
+WEATHER_FROM_HOUR = 16
+_WEATHER_LABELS = {
+    "frost": "Frost", "regen": "Regen", "schnee": "Schnee", "sturm": "Sturm", "hitze": "Hitze",
+}
+_SNOW_CODES = {71, 73, 75, 77, 85, 86}
+_RAIN_CODES = {51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99}
+_EXTRA_COLUMNS = {
+    "repeat": "INTEGER NOT NULL DEFAULT 0",
+    "armed": "INTEGER NOT NULL DEFAULT 1",
+    "fire_count": "INTEGER NOT NULL DEFAULT 0",
+    "last_value": "TEXT",
+    "checked_at": "TEXT",
+    "state": "TEXT",
+}
 
 _STATE_WORDS = {
     "an": {"on"}, "ein": {"on"}, "eingeschaltet": {"on"},
@@ -48,6 +69,11 @@ def _conn():
         expires_at TEXT NOT NULL,
         fired_at TEXT,
         cancelled INTEGER NOT NULL DEFAULT 0)""")
+        # neue Spalten nachrüsten (PRAGMA ist billig; pro DB-Datei, auch in Tests)
+        have = {r[1] for r in conn.execute("PRAGMA table_info(watches)").fetchall()}
+        for col, decl in _EXTRA_COLUMNS.items():
+            if col not in have:
+                conn.execute(f"ALTER TABLE watches ADD COLUMN {col} {decl}")
         yield conn
 
 
@@ -63,21 +89,40 @@ def describe(kind: str, p: dict[str, Any]) -> str:
     if kind == "entity":
         op = {"is": "ist", "lt": "unter", "gt": "über"}.get(p.get("op"), "ist")
         return f"{p.get('name')} {op} {p.get('value_label') or p.get('value')}"
+    if kind == "weather":
+        cond = p.get("cond")
+        lim = p.get("limit")
+        if cond == "frost":
+            return "für morgen Frost angesagt ist" + (f" (unter {_num_de(lim)} Grad)" if lim is not None else "")
+        if cond == "hitze":
+            return f"für morgen Hitze angesagt ist (ab {_num_de(lim if lim is not None else 30)} Grad)"
+        if cond == "sturm":
+            return f"für morgen Sturm angesagt ist (ab {_num_de(lim if lim is not None else 50)} km/h)"
+        return f"für morgen {_WEATHER_LABELS.get(cond, cond)} angesagt ist"
     return kind
 
 
-def create(kind: str, params: dict[str, Any], text: str, person: str | None, days: float = 7) -> dict[str, Any]:
+def _num_de(v: Any) -> str:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return str(v)
+    return str(int(f)) if f == int(f) else f"{f:.1f}".replace(".", ",")
+
+
+def create(kind: str, params: dict[str, Any], text: str, person: str | None, days: float = 7,
+           repeat: bool = False) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
-    days = max(0.1, min(float(days or 7), 30))
+    days = max(0.1, min(float(days or (30 if repeat else 7)), MAX_DAYS_REPEAT if repeat else MAX_DAYS))
     with _conn() as conn:
-        active = conn.execute("SELECT COUNT(*) FROM watches WHERE fired_at IS NULL AND cancelled=0 AND expires_at > ?",
-                              (now.isoformat(),)).fetchone()[0]
+        active = conn.execute("SELECT COUNT(*) FROM watches WHERE (fired_at IS NULL OR repeat=1) AND cancelled=0 "
+                              "AND expires_at > ?", (now.isoformat(),)).fetchone()[0]
         if active >= MAX_ACTIVE:
             raise ValueError(f"Es laufen schon {MAX_ACTIVE} Wächter — bitte erst einen löschen.")
         cur = conn.execute(
-            "INSERT INTO watches(kind, params, text, person_name, created_at, expires_at) VALUES (?,?,?,?,?,?)",
+            "INSERT INTO watches(kind, params, text, person_name, created_at, expires_at, repeat) VALUES (?,?,?,?,?,?,?)",
             (kind, json.dumps(params, ensure_ascii=False), text, person, now.isoformat(),
-             (now + timedelta(days=days)).isoformat()))
+             (now + timedelta(days=days)).isoformat(), 1 if repeat else 0))
         wid = cur.lastrowid
     return {"id": wid, "expires": now + timedelta(days=days)}
 
@@ -85,14 +130,49 @@ def create(kind: str, params: dict[str, Any], text: str, person: str | None, day
 def active() -> list[dict[str, Any]]:
     now = datetime.now(timezone.utc).isoformat()
     with _conn() as conn:
-        rows = conn.execute("SELECT * FROM watches WHERE fired_at IS NULL AND cancelled=0 AND expires_at > ? ORDER BY id",
-                            (now,)).fetchall()
+        rows = conn.execute("SELECT * FROM watches WHERE (fired_at IS NULL OR repeat=1) AND cancelled=0 "
+                            "AND expires_at > ? ORDER BY id", (now,)).fetchall()
+    return [_row(r) for r in rows]
+
+
+def _row(r: Any) -> dict[str, Any]:
+    d = dict(r)
+    d["params"] = json.loads(d.get("params") or "{}")
+    try:
+        d["state"] = json.loads(d.get("state") or "{}")
+    except (TypeError, ValueError):
+        d["state"] = {}
+    return d
+
+
+def list_for_app(days_done: int = 7) -> list[dict[str, Any]]:
+    """Aufträge für die App: laufende zuerst, dann kürzlich erledigte/abgelaufene."""
+    now = datetime.now(timezone.utc)
+    since = (now - timedelta(days=days_done)).isoformat()
+    with _conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM watches WHERE cancelled=0 AND ((fired_at IS NULL OR repeat=1) AND expires_at > ? "
+            "OR fired_at >= ? OR (expires_at <= ? AND expires_at >= ?)) ORDER BY id DESC",
+            (now.isoformat(), since, now.isoformat(), since)).fetchall()
     out = []
     for r in rows:
-        d = dict(r)
-        d["params"] = json.loads(d["params"] or "{}")
-        out.append(d)
+        w = _row(r)
+        running = w["expires_at"] > now.isoformat() and (not w["fired_at"] or w["repeat"])
+        status = "active" if running else ("done" if w["fired_at"] else "expired")
+        out.append({
+            "id": w["id"], "text": w["text"], "condition": describe(w["kind"], w["params"]),
+            "kind": w["kind"], "person_name": w.get("person_name"), "repeat": bool(w["repeat"]),
+            "status": status, "created_at": w["created_at"], "expires_at": w["expires_at"],
+            "fired_at": w["fired_at"], "fire_count": int(w.get("fire_count") or (1 if w["fired_at"] else 0)),
+            "last_value": w.get("last_value"), "checked_at": w.get("checked_at"),
+        })
+    out.sort(key=lambda i: (i["status"] != "active", -i["id"]))
     return out
+
+
+def cancel_id(watch_id: int) -> bool:
+    with _conn() as conn:
+        return bool(conn.execute("UPDATE watches SET cancelled=1 WHERE id=? AND cancelled=0", (int(watch_id),)).rowcount)
 
 
 def cancel(match: str) -> list[str]:
@@ -108,18 +188,45 @@ def cancel(match: str) -> list[str]:
     return gone
 
 
-def _fire(w: dict[str, Any], reason: str) -> None:
+def _fire(w: dict[str, Any], reason: str) -> bool:
     now = datetime.now(timezone.utc).isoformat()
     text = f"{w['text']} — {reason}" if reason else w["text"]
     with _conn() as conn:
-        updated = conn.execute("UPDATE watches SET fired_at=? WHERE id=? AND fired_at IS NULL", (now, w["id"])).rowcount
+        if w.get("repeat"):
+            updated = conn.execute(
+                "UPDATE watches SET fired_at=?, armed=0, fire_count=fire_count+1 WHERE id=? AND armed=1",
+                (now, w["id"])).rowcount
+        else:
+            updated = conn.execute(
+                "UPDATE watches SET fired_at=?, fire_count=fire_count+1 WHERE id=? AND fired_at IS NULL",
+                (now, w["id"])).rowcount
         if not updated:
-            return
+            return False
+        # Erinnerung fürs Display (bereits „gemeldet“ — den Push macht unten die Benachrichtigung)
         conn.execute(
-            "INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at) VALUES (?,?,?,0,0,?)",
+            "INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at) VALUES (?,?,?,1,0,?)",
             (text[:240], now, w.get("person_name"), now))
+    try:
+        from app.services.notification_service import NotificationService
+        who = f" für {w['person_name']}" if w.get("person_name") else ""
+        NotificationService().create_manual_notification(
+            text[:400], entity_id=f"watch:{w['id']}", title=f"📌 Auftrag{who}", quiet=True, channel="reminders")
+    except Exception as exc:  # noqa: BLE001 — die Erinnerung steht trotzdem
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="watches", message=f"Auftrags-Meldung fehlgeschlagen: {type(exc).__name__}: {exc}")
     from app.audit.service import AuditService
     AuditService().log_info(source="watches", message=f"Wächter ausgelöst: {text[:160]}")
+    return True
+
+
+def _note(w: dict[str, Any], value: str | None, *, rearm: bool = False, state: dict[str, Any] | None = None) -> None:
+    """Aktuellen Stand merken (für die App) und Wiederholungs-Aufträge neu scharf schalten."""
+    now = datetime.now(timezone.utc).isoformat()
+    with _conn() as conn:
+        conn.execute(
+            "UPDATE watches SET checked_at=?, last_value=COALESCE(?, last_value)"
+            + (", armed=1" if rearm else "") + (", state=?" if state is not None else "") + " WHERE id=?",
+            (now, value, *( [json.dumps(state, ensure_ascii=False)] if state is not None else [] ), w["id"]))
 
 
 # ── Prüfungen ─────────────────────────────────────────────────────────
@@ -173,8 +280,55 @@ def _entity_hit(state: dict[str, Any] | None, p: dict[str, Any]) -> str | None:
     return None
 
 
-def check_all(config: dict[str, Any] | None = None, ha: Any = None) -> int:
-    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity")]
+def _entity_value(state: dict[str, Any] | None) -> str | None:
+    if not state:
+        return None
+    raw = str(state.get("state") or "")
+    if raw in ("unavailable", "unknown", ""):
+        return None
+    unit = (state.get("attributes") or {}).get("unit_of_measurement") or ""
+    return f"{raw.replace('.', ',')} {unit}".strip()
+
+
+def weather_hit(p: dict[str, Any], day: dict[str, Any] | None) -> str | None:
+    """Trifft die Bedingung auf den Vorhersage-Tag zu? → Begründung."""
+    if not day:
+        return None
+    cond, lim = p.get("cond"), p.get("limit")
+    tmin, tmax = day.get("temp_min"), day.get("temp_max")
+    code = int(day.get("weathercode") or 0)
+    rain = float(day.get("precipitation") or 0)
+    wind = day.get("windspeed_max")
+    if cond == "frost" and tmin is not None and tmin < (float(lim) if lim is not None else 0.5):
+        return f"morgen früh bis {_num_de(tmin)} Grad"
+    if cond == "hitze" and tmax is not None and tmax >= (float(lim) if lim is not None else 30):
+        return f"morgen bis {_num_de(tmax)} Grad"
+    if cond == "sturm" and wind is not None and wind >= (float(lim) if lim is not None else 50):
+        return f"morgen Wind bis {_num_de(wind)} km/h"
+    if cond == "schnee" and code in _SNOW_CODES:
+        return f"morgen {day.get('description') or 'Schnee'}"
+    if cond == "regen" and (rain >= 1.0 or code in _RAIN_CODES) and code not in _SNOW_CODES:
+        return f"morgen {day.get('description') or 'Regen'} ({_num_de(rain)} mm)"
+    return None
+
+
+def _weather_summary(day: dict[str, Any] | None) -> str | None:
+    if not day:
+        return None
+    return (f"morgen {_num_de(day.get('temp_min'))} bis {_num_de(day.get('temp_max'))} Grad, "
+            f"{day.get('description') or ''}").strip(" ,")
+
+
+def _local_now() -> datetime:
+    try:
+        from app.brain.tools import local_tz
+        return datetime.now(local_tz())
+    except Exception:  # noqa: BLE001
+        return datetime.now().astimezone()
+
+
+def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any = None) -> int:
+    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather")]
     if not ws:
         return 0
     if config is None:
@@ -182,25 +336,48 @@ def check_all(config: dict[str, Any] | None = None, ha: Any = None) -> int:
         config = IntegrationConfigService().get_config()
     fired = 0
     prices = None
+    tomorrow: dict[str, Any] | None | bool = False   # False = noch nicht geholt
+    local = _local_now()
     for w in ws:
         p = w["params"]
+        armed = bool(w.get("armed", 1))
         try:
             if w["kind"] == "fuel_below":
                 if prices is None:
                     prices = fuel_prices(config)
                 hit = match_fuel(p.get("fuel", ""), prices)
-                if hit and hit["price"] <= float(p["max"]) + 1e-9:
+                value = f"aktuell {_euro(hit['price'])} €" if hit else None
+                met = bool(hit and hit["price"] <= float(p["max"]) + 1e-9)
+                _note(w, value, rearm=not met and not armed)
+                if met and armed:
                     where = f" bei {hit['station']}" if hit.get("station") else ""
-                    _fire(w, f"{hit['label']} kostet jetzt {_euro(hit['price'])} Euro{where}")
-                    fired += 1
-            else:
+                    fired += _fire(w, f"{hit['label']} kostet jetzt {_euro(hit['price'])} Euro{where}")
+            elif w["kind"] == "entity":
                 if ha is None:
                     from app.search.providers.homeassistant import HomeAssistantProvider
                     ha = HomeAssistantProvider()
-                reason = _entity_hit(ha.get_state(p["entity_id"]), p)
+                st = ha.get_state(p["entity_id"])
+                reason = _entity_hit(st, p)
+                _note(w, (f"aktuell {_entity_value(st)}" if _entity_value(st) else None),
+                      rearm=reason is None and not armed and _entity_value(st) is not None)
+                if reason and armed:
+                    fired += _fire(w, reason)
+            else:  # weather — ab 16 Uhr, je Auftrag höchstens einmal pro Tag
+                today = local.date().isoformat()
+                if local.hour < WEATHER_FROM_HOUR or (w.get("state") or {}).get("day") == today:
+                    continue
+                if tomorrow is False:
+                    if weather is None:
+                        from app.search.providers.weather import WeatherProvider
+                        weather = WeatherProvider()
+                    tomorrow = (weather.get_display_data() or {}).get("tomorrow")
+                if not tomorrow:
+                    continue
+                reason = weather_hit(p, tomorrow)
+                _note(w, _weather_summary(tomorrow), rearm=bool(w.get("repeat")), state={"day": today})
                 if reason:
-                    _fire(w, reason)
-                    fired += 1
+                    w = {**w, "armed": 1}
+                    fired += _fire(w, reason)
         except Exception:  # noqa: BLE001 — ein kaputter Wächter darf die anderen nicht stoppen
             continue
     return fired
@@ -211,8 +388,10 @@ def appliance_finished(appliance_id: str, name: str) -> int:
     n = 0
     for w in active():
         if w["kind"] == "appliance_done" and w["params"].get("appliance_id") == appliance_id:
-            _fire(w, f"{name} ist fertig")
-            n += 1
+            if w.get("repeat"):
+                _note(w, None, rearm=True)
+                w = {**w, "armed": 1}
+            n += _fire(w, f"{name} ist fertig")
     return n
 
 
@@ -254,5 +433,6 @@ def situation_line(config: dict[str, Any]) -> str | None:
     for w in ws[:8]:
         who = f" für {w['person_name']}" if w.get("person_name") else ""
         until = datetime.fromisoformat(w["expires_at"]).astimezone()
-        parts.append(f"wenn {describe(w['kind'], w['params'])} → „{w['text']}“{who} (bis {until:%d.%m.})")
+        rep_ = ", jedes Mal" if w.get("repeat") else ""
+        parts.append(f"wenn {describe(w['kind'], w['params'])} → „{w['text']}“{who} (bis {until:%d.%m.}{rep_})")
     return "Aktive Wächter (Erinnerung bei Bedingung): " + "; ".join(parts) + "."

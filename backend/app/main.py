@@ -175,7 +175,13 @@ async def _reminder_watcher_loop() -> None:
                     from app.services.push_service import send_notification
                     title = "Erinnerung"
                     body  = str(row["text"] or "")
-                    send_notification(title, body, channel="reminders")
+                    try:  # auch als Erika-Nachricht in den Gesprächsverlauf der App
+                        from app.services import chat_feed_service
+                        with get_connection() as conn:
+                            chat_feed_service.add(conn, body, title="⏰ Erinnerung", kind="reminder")
+                    except Exception:
+                        pass
+                    send_notification(title, body, channel="reminders", data={"open": "chat"})
                     _audit.log_info(source="reminder.push", message=f"Erinnerung ausgelöst: {body[:80]}")
                 except Exception as exc:
                     _audit.log_warn(source="reminder.push", message=f"Push-Benachrichtigung fehlgeschlagen: {exc}")
