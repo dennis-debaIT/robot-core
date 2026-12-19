@@ -443,7 +443,8 @@
       fullData = await fetchJson(`/liga/kader-full?${params}`, { cache: 'no-store', timeout: 30000 });
     } catch { _kaderLoadFailed = true; }
 
-    if (!_kaderOpen) return;
+    // Ansicht verlassen oder inzwischen anderen Kader geöffnet → verwerfen
+    if (!_kaderOpen || _kaderTeamName !== teamName) return;
 
     if (fullData) {
       _kaderTeamCrest = fullData.crest || null;
@@ -1376,7 +1377,7 @@
 
   const _STANDINGS_MAX_AGE      = 15 * 60 * 1000;
   const _STANDINGS_MAX_AGE_LIVE  = 2 * 60 * 1000;
-  const _standingsLoading = new Set();
+  const _standingsLoading = new Map(); // code -> laufender Abruf (Promise)
 
   async function _fetchStandings(code) {
     // Fehler-Sentinel zählt bewusst nicht als "schon geladen" — beim nächsten
@@ -1389,17 +1390,24 @@
       const age  = Date.now() - (_standingsAt[code] || 0);
       if (age < (live ? _STANDINGS_MAX_AGE_LIVE : _STANDINGS_MAX_AGE)) return;
     }
-    if (_standingsLoading.has(code)) return;
-    _standingsLoading.add(code);
-    try {
-      _standingsCache[code] = await fetchJson(`/liga/standings?code=${encodeURIComponent(code)}`, { cache: 'no-store', timeout: 15000 });
-      _standingsAt[code] = Date.now();
-    } catch {
-      // Beim Auffrischen alte Tabelle behalten, nur ohne Daten Fehler zeigen
-      if (!cached || cached._error) _standingsCache[code] = _widgetLoadError();
-    } finally {
-      _standingsLoading.delete(code);
-    }
+    // Läuft schon ein Abruf, auf genau diesen warten — sonst rendert der
+    // Aufrufer (z.B. Liga-Auswahl) sofort weiter und die fertige Tabelle
+    // erscheint erst beim nächsten Poll.
+    if (_standingsLoading.has(code)) return _standingsLoading.get(code);
+    const p = (async () => {
+      try {
+        _standingsCache[code] = await fetchJson(`/liga/standings?code=${encodeURIComponent(code)}`, { cache: 'no-store', timeout: 15000 });
+        _standingsAt[code] = Date.now();
+      } catch {
+        // Beim Auffrischen alte Tabelle behalten, nur ohne Daten Fehler zeigen
+        const cur = _standingsCache[code];
+        if (!cur || cur._error) _standingsCache[code] = _widgetLoadError();
+      } finally {
+        _standingsLoading.delete(code);
+      }
+    })();
+    _standingsLoading.set(code, p);
+    return p;
   }
 
   // ── Polling ────────────────────────────────────────────────────
@@ -1427,6 +1435,8 @@
       for (const l of _ligaData.leagues || []) _fetchStandings(l.code);
 
       _renderOverlay(_ligaData);
+      // Sicherheitsnetz: Liga-Ansicht ist nicht mehr aktiv → nichts mehr hineinschreiben
+      if (typeof _navMode !== 'undefined' && _navMode !== 'liga') _fullViewOpen = false;
       if (_fullViewOpen) {
         if (!_kaderOpen && !_teamViewOpen) {
           _renderLeft();
@@ -1468,6 +1478,11 @@
 
   function openFullView() {
     _fullViewOpen = true;
+    // Erneutes Öffnen startet immer beim Spieltag (offener Kader/Team-Detail
+    // blockierte sonst die Poll-Updates links/Mitte dauerhaft)
+    _kaderOpen = false;
+    _teamViewOpen = false;
+    _kaderStack = [];
     if (!_selectedCode && _ligaData?.leagues?.length) {
       _selectedCode = _ligaData.leagues[0].code;
     }
@@ -1505,12 +1520,20 @@
     if (lc) { lc.style.overflowY = ''; lc.innerHTML = ''; }
     const ll = document.getElementById('left-label');
     if (ll) ll.textContent = '';
-    if (typeof setPanel === 'function') setPanel('right', '', '');
+    // Sofort leeren statt setPanel() mit 300-ms-Fade: der verzögerte Leer-Schreiber
+    // landete sonst nach dem Wechsel in der neuen Ansicht (z.B. Start-Widgets weg).
+    const rl = document.getElementById('right-label');
+    const rc = document.getElementById('right-content');
+    if (rl) rl.textContent = '';
+    if (rc) { rc.classList.remove('fade-out'); rc.innerHTML = ''; }
   }
 
   function _selectLeague(code) {
     _selectedCode = code;
-    _standingsCache[code] = null;
+    // Tabelle nicht verwerfen (sonst bleibt bei schnellem Durchklicken
+    // "wird geladen…" stehen, wenn ein Abruf schon läuft) — nur als veraltet
+    // markieren; die vorhandene Tabelle bleibt sichtbar bis die neue da ist.
+    _standingsAt[code] = 0;
     _renderLeft();
     _renderCenter();
     _fetchStandings(code).then(() => { if (_fullViewOpen) _renderRight(); });

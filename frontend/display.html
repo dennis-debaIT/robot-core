@@ -1268,10 +1268,13 @@
     if (!labelEl || !contentEl) return;
 
     const seq = ++_panelRenderSeq[side];
+    const gen = _navGen;
+    const wseq = ++_panelWriteSeq[side];
+    const stale = () => _panelRenderSeq[side] !== seq || gen !== _navGen || wseq !== _panelWriteSeq[side];
     const dataArr = await Promise.all(slots.map(s =>
       _widgetEnabled(s.widget) ? _WIDGET_DEFS[s.widget].load() : Promise.resolve(null)
     ));
-    if (_panelRenderSeq[side] !== seq) return;
+    if (stale()) return;
     // Kurzer Aussetzer (Timeout, HA lädt neu): zuletzt angezeigten Stand behalten
     // statt „gerade nicht abrufbar" — höchstens 2 Stunden lang.
     slots.forEach((s, i) => {
@@ -1288,6 +1291,7 @@
     let printerHtml = '';
     if (side === 'right' && _enabledModules.printer) {
       const printer = await loadPrinterData();
+      if (stale()) return;
       if (printer?._error) {
         printerHtml = `<div id="right-printer" class="widget-error" style="margin-bottom:10px;"><span class="widget-error-icon">⚠</span>Drucker-Status gerade nicht abrufbar.</div>`;
       } else if (printer?.printing) {
@@ -1314,6 +1318,7 @@
       return _WIDGET_DEFS[s.widget]?.label || s.widget;
     }).join(' &middot; ');
 
+    if (stale()) return;
     if (_panelFirstRender[side]) {
       // Erstes Rendern dieses Panels (Boot) — direkt anzeigen statt 300ms zu warten,
       // es gibt noch nichts Sichtbares zum "Wegfaden".
@@ -1326,6 +1331,7 @@
 
     contentEl.classList.add('fade-out');
     setTimeout(() => {
+      if (stale()) { if (wseq === _panelWriteSeq[side]) contentEl.classList.remove('fade-out'); return; }
       labelEl.innerHTML = label || side;
       contentEl.innerHTML = printerHtml
         + `<div class="widget-grid">${gridRows}</div>`;
@@ -1632,8 +1638,9 @@
   }
 
   async function openPrinterOverlay() {
+    const gen = _navGen;
     const p = await loadPrinterData();
-    if (!p) return;
+    if (!p || gen !== _navGen) return;
     const cp = document.getElementById('center-panel');
     if (!cp) return;
     let box = document.getElementById('printer-overlay-box');
@@ -2401,6 +2408,7 @@
     content.innerHTML = '<div style="color:var(--muted);font-size:0.85rem;text-align:center;padding:40px 0;">Lade…</div>';
     try {
       const d = await fetchJson(`/ha/energy/history?view=${view}`, { cache: 'no-store', timeout: 20000 });
+      if (_energyStatsView !== view) return;  // inzwischen anderer Tab gewählt
       const sensors = d.sensors || [];
       if (!sensors.length) {
         content.innerHTML = `<div style="padding:40px 0;">${_widgetPlaceholder(false, 'Keine Sensoren konfiguriert.')}</div>`;
@@ -2408,6 +2416,7 @@
       }
       content.innerHTML = sensors.map(s => _renderEnergySensorCard(s, view)).join('');
     } catch (e) {
+      if (_energyStatsView !== view) return;
       content.innerHTML = `<div style="padding:40px 0;">${_widgetPlaceholder(true, 'Energiedaten gerade nicht abrufbar.')}</div>`;
     }
   }
@@ -2661,7 +2670,9 @@
       nc.id = 'news-center';
       cp.appendChild(nc);
     }
+    const gen = _navGen;
     const data = await loadNews();
+    if (gen !== _navGen || currentMode !== 'idle' || !_isHome() || !nc.isConnected) return;
     if (!_newsCollapseInitialized) {
       _newsCollapsed = _newsDisplaySettings(data).defaultCollapsed;
       _newsCollapseInitialized = true;
@@ -2989,7 +3000,9 @@
   async function openWeatherOverview() {
     const overlay = document.getElementById('cal-overlay');
     if (!overlay) return;
+    const gen = _navGen;
     const w = await loadWeather();
+    if (gen !== _navGen || _navMode !== 'home') return;
     weatherOverviewState = { data: w, selectedIndex: 0 };
     overlay.innerHTML = renderWeatherOverview(w, 0);
     overlay.classList.remove('vehicle-map-expanded', 'vac-map-expanded', 'cam-expanded', 'cam-detail-mode');
@@ -3008,8 +3021,10 @@
   function setPanel(side, label, html) {
     const labelEl   = document.getElementById(side + '-label');
     const contentEl = document.getElementById(side + '-content');
+    const wseq = ++_panelWriteSeq[side];
     contentEl.classList.add('fade-out');
     setTimeout(() => {
+      if (wseq !== _panelWriteSeq[side]) return;  // inzwischen neuer Inhalt angefordert
       labelEl.innerHTML = label;
       contentEl.innerHTML = html;
       contentEl.classList.remove('fade-out');
@@ -3019,6 +3034,7 @@
   async function applyMode(mode, data) {
     if (mode === currentMode) return;  // gleicher Modus → nichts tun
     currentMode = mode;
+    const gen = _navGen;
 
     clearTimeout(contextTimer);
 
@@ -3047,10 +3063,12 @@
       const team = data?.team || 'darmstadt';
       const submode = data?.submode || 'table';
       const f = await loadFootball(team);
+      if (gen !== _navGen || currentMode !== mode) return;
       const leagueName = f?.league?.name || '2. Bundesliga';
       if (submode === 'league_table') {
         const lid = data?.league_id || 'bl2';
         const lt = await loadLeagueTable(lid);
+        if (gen !== _navGen || currentMode !== mode) return;
         const ln = lt?.league?.name || leagueName;
         setPanel('left', ln, renderLeagueOverview(lt));
         setPanel('right', ln + ' · Tabelle', renderFootballTable(lt));
@@ -3066,9 +3084,12 @@
     if (mode === 'calendar') {
       const focus = data?.focus || 'today';
       const [cal, w] = await Promise.all([loadCalendar(), loadWeather()]);
+      const fuel = await loadFuel();
+      if (gen !== _navGen || currentMode !== mode) return;
       // Links: Wetter (wie idle)
+      ++_panelWriteSeq.left;
       document.getElementById('left-label').textContent = 'Wetter · ' + (w?.location || '');
-      document.getElementById('left-content').innerHTML = renderWeather(w) + renderFuelPrice(await loadFuel());
+      document.getElementById('left-content').innerHTML = renderWeather(w) + renderFuelPrice(fuel);
       // Mitte: Termin-Details (Gesicht ausgeblendet)
       showCalendarCenter(cal, focus);
       // Rechts: Kalenderübersicht
@@ -3081,6 +3102,7 @@
       const locParam = loc ? `&location=${encodeURIComponent(loc)}` : '';
       const w = await fetchJson(`/weather?_=${Date.now()}${locParam}`, { cache: 'no-store' })
         .catch(e => { if (e.status) return _lastWeatherData; throw e; });
+      if (gen !== _navGen || currentMode !== mode) return;
       // Wappen anzeigen wenn verfügbar (aus State oder Weather-Response)
       const coatUrl = data?.coat_of_arms_url || w?.coat_of_arms_url || null;
       _showCoatOfArms(coatUrl);
@@ -3096,6 +3118,7 @@
 
   // ── DISPLAY STATE POLLING ─────────────────────────────────
   let _lightsAutoReturnTimer = null;
+  let _lastStateMode = null;
   let _backendOffline = false;
 
   function _setOffline(offline) {
@@ -3112,10 +3135,17 @@
       applyAppHash(state.app_hash);
       applyModuleVisibility(state.modules, state.calendar_config);
       applyConfigVersion(state.config_version);
+      // Sprach-Modi (Notizen/Einkauf/Licht) nur beim Wechsel auslösen — der
+      // Backend-Modus bleibt eine Weile stehen; sonst holt jeder 2-s-Poll die
+      // Ansicht zurück (z.B. nach dem Auto-Rücksprung oder manuellem Wechsel).
+      const _modeChanged = state.mode !== _lastStateMode;
+      _lastStateMode = state.mode;
       if (state.mode === 'notes') {
-        if (!document.getElementById('notes-overlay')) toggleNotesOverlay();
+        if (_modeChanged && !document.getElementById('notes-overlay')) toggleNotesOverlay();
       } else if (state.mode === 'shopping') {
-        if (_navMode !== 'sync' && _enabledModules.sync) navTo('sync');
+        if (_modeChanged && _navMode !== 'sync' && _enabledModules.sync) navTo('sync');
+      } else if (state.mode === 'lights' && !_modeChanged) {
+        if (_navMode === 'lights') refreshLightsView();
       } else if (state.mode === 'lights') {
         // Sprachbefehl hat Licht gesteuert → Lichtansicht zeigen
         if (_navMode !== 'lights') {
@@ -4201,11 +4231,48 @@
     _lightsLiveInterval = null;
   }
 
+  // Zentral beim Ansichtswechsel: alles schließen, was nicht zur Zielansicht
+  // gehört (Liga läuft sonst im Hintergrund weiter und überschreibt Lichter/
+  // Roboter/…; Strom-/PV-/Drucker-Boxen liegen sonst über der neuen Ansicht),
+  // und beide Seitenleisten sofort leeren — sonst bleiben links/rechts die
+  // (noch klickbaren) Inhalte der alten Ansicht stehen, bis die neue geladen
+  // hat, bzw. dauerhaft, wenn die neue Ansicht eine Seite gar nicht befüllt.
+  function _closeForeignViews(mode) {
+    if (mode !== 'liga') window._liga?.closeFullView();
+    window._tournament?.closeKader?.();
+    try { closeEnergyStats(); } catch {}
+    try { window.closePvStats?.(); } catch {}
+    try { closePrinterOverlay(); } catch {}
+    if (mode !== 'messages') {
+      _msgSelectedContact = null;
+      _msgAllMessages = [];
+    }
+    for (const side of ['left', 'right']) {
+      const label = document.getElementById(side + '-label');
+      const content = document.getElementById(side + '-content');
+      if (label) label.textContent = '';
+      if (content) {
+        content.classList.remove('fade-out');
+        content.innerHTML = '';
+        content.style.overflowY = '';
+        content.style.display = '';
+        content.style.flexDirection = '';
+      }
+    }
+    const overlay = document.getElementById('cal-overlay');
+    if (overlay) overlay.classList.remove('weather-expanded');
+  }
+
   function navTo(mode) {
     if ((mode === 'lights' && !_enabledModules.lights) || (mode === 'vehicles' && !_enabledModules.vehicles) || (mode === 'robots' && !_enabledModules.robots) || (mode === 'cameras' && !_enabledModules.cameras) || (mode === 'chores' && !_enabledModules.chores) || (mode === 'liga' && !_enabledModules.liga) || (mode === 'messages' && !_enabledModules.messages)) {
       mode = 'home';
     }
     _navMode = mode;
+    // Verspätete Inhalte der vorigen Ansicht verwerfen (siehe _panelWriteSeq)
+    _navGen++;
+    _panelWriteSeq.left++;
+    _panelWriteSeq.right++;
+    _closeForeignViews(mode);
     clearTimeout(contextTimer);  // Kontext-Rücksprung darf neue Ansicht nicht überschreiben
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
     const btn = document.getElementById('nav-' + mode);
@@ -4646,6 +4713,7 @@
   }
 
   function _openConversation(userId) {
+    if (_navMode !== 'messages') return;
     const contact = _msgContacts.find(c => c.user_id === userId);
     if (!contact) return;
     _msgSelectedContact = contact;
@@ -5216,6 +5284,7 @@
     return _svgChargingLine(labels, min_pct, max_pct, capacityKwh, 580, 190);
   }
 
+  let _vehChartReq = null;
   async function showVehicleChargingTab(vehicleId, period, capacityKwh) {
     const wrap = document.getElementById('veh-chart-inner');
     if (!wrap) return;
@@ -5225,7 +5294,9 @@
       if (el) el.style.fontWeight = (id === 'veh-tab-' + period) ? '800' : '400';
       if (el) el.style.color = (id === 'veh-tab-' + period) ? 'var(--accent)' : 'var(--muted)';
     });
+    _vehChartReq = period;
     const histData = await loadVehicleChargingHistory(vehicleId, period);
+    if (!wrap.isConnected || _vehChartReq !== period) return;  // anderer Tab inzwischen gewählt
     wrap.innerHTML = renderVehicleChargingChart(histData, capacityKwh);
   }
 
@@ -5788,6 +5859,7 @@
       stop: stopTournamentOverlay,
       _setView: (v) => { _trnView = v; _pollTournament(); },
       _refresh: () => { _trnKaderOpen = false; _pollTournament(); },
+      closeKader: () => { _trnKaderOpen = false; },
       openKader: (teamName, teamId) => {
         if (!teamName || !window._liga) return;
         _trnKaderOpen = true;
@@ -7118,7 +7190,10 @@
       return;
     }
 
-    const isFirstRender = _robotOverlayRobot !== robot.entity_id;
+    // Auch neu aufbauen, wenn jemand anderes die Mitte überschrieben hat
+    // (sonst laufen die Teil-Updates ins Leere und der fremde Inhalt bleibt).
+    const isFirstRender = _robotOverlayRobot !== robot.entity_id
+      || !overlay.querySelector('.robot-status-badge, [id^="vac-status-"]');
 
     if (isFirstRender) {
       // Vollständig rendern — nur beim ersten Laden oder Roboterwechsel
@@ -7178,6 +7253,7 @@
   }
 
   function selectRobot(entityId) {
+    if (_navMode !== 'robots') return;  // Liste einer verlassenen Ansicht
     _selectedRobot = entityId;
     _robotOverlayRobot = null; // erzwingt Vollrender für neuen Roboter
     _vacuumMapExpandedFor = null;
@@ -7901,7 +7977,9 @@
     _selectedGroup = null;
     const leftContent = document.getElementById('left-content');
     if (leftContent) leftContent.innerHTML = renderLightGroupsList(_lightsData || [], null);
+    const t = _lightsVisitToken;
     await renderScenesOverlay();
+    if (_navMode !== 'lights' || t !== _lightsVisitToken || !_lightsShowScenes) return;
     setPanel('right', 'Szenen', '<div class="cal-placeholder">Szene wählen oder speichern</div>');
   }
 
@@ -8586,6 +8664,13 @@
     right: [{ widget: 'calendar', size: 3 }, { widget: 'pv', size: 1 }],
   };
   const _panelRenderSeq = { left: 0, right: 0 };
+  // Schreib-Token je Seitenleiste: setPanel()/showPanel() schreiben erst nach
+  // Laden bzw. 300 ms Fade — nur der zuletzt angeforderte Inhalt darf dann
+  // noch landen. navTo() erhöht die Tokens und _navGen, damit verspätete
+  // Inhalte der vorigen Ansicht (z.B. Start-Widgets) nie in eine neue Ansicht
+  // (Liga, Roboter, Lichter …) geschrieben werden.
+  const _panelWriteSeq = { left: 0, right: 0 };
+  let _navGen = 0;
   const _panelFirstRender = { left: true, right: true }; // Boot-Render braucht kein Fade — nichts Sichtbares wird "weggefadet"
   let _lastLayoutJson = '';
   function _applyLayout(d) {
@@ -8798,6 +8883,7 @@
   setInterval(async () => {
     if (!_enabledModules.printer || currentMode !== 'idle' || !_isHome()) return;
     const p = await loadPrinterData();
+    if (currentMode !== 'idle' || !_isHome()) return;
     const prEl = document.getElementById('right-printer');
     const html = renderPrinterWidget(p);
     if (prEl) {

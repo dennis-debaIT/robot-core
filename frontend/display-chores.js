@@ -23,6 +23,7 @@
   // Wird true zwischen open()/close() — verhindert, dass eine spät auflösende
   // Anfrage nach dem Wegnavigieren noch die (jetzt fremde) Ansicht überschreibt.
   let _isOpen = false;
+  let _viewSeq = 0;
 
   const PERIOD_LABEL = { week: 'Woche', month: 'Monat', year: 'Jahr' };
   const PERSON_COLORS = ['#00c8ff', '#ff6b6b', '#ffd166', '#06d6a0', '#a78bfa', '#f472b6', '#fb923c', '#94a3b8'];
@@ -274,10 +275,11 @@
   }
 
   async function _renderCenter() {
+    const seq = ++_viewSeq; // spätere Klicks/Besuche machen diese Antwort ungültig
     const overlay = document.getElementById('cal-overlay');
     if (!overlay) return;
     const banner = await _renderOverallBanner();
-    if (!_isOpen) return; // während des Ladens geschlossen/wegnavigiert
+    if (!_isOpen || seq !== _viewSeq) return; // während des Ladens geschlossen/wegnavigiert
     if (!state.selectedTaskId) {
       overlay.innerHTML = `${banner}<div class="cal-placeholder">Aufgabe auswählen, um den Verlauf zu sehen.</div>`;
       overlay.classList.add('active');
@@ -287,15 +289,16 @@
       _fetchStats(state.selectedTaskId, state.period),
       _fetchCompletions(state.selectedTaskId, state.period, state.selectedPersonId),
     ]);
-    if (!_isOpen) return; // während des Ladens geschlossen/wegnavigiert
+    if (!_isOpen || seq !== _viewSeq) return; // während des Ladens geschlossen/wegnavigiert
     overlay.innerHTML = banner + _renderTaskStats(stats, completions);
     overlay.classList.add('active');
   }
 
   async function open() {
+    const seq = ++_viewSeq; // spätere Klicks/Besuche machen diese Antwort ungültig
     _isOpen = true;
     await Promise.all([_loadTasks(), _loadPersons()]);
-    if (!_isOpen) return; // während des Ladens wieder geschlossen
+    if (!_isOpen || seq !== _viewSeq) return; // während des Ladens wieder geschlossen
     document.getElementById('left-label').textContent = 'Hausaufgaben';
     const lc = document.getElementById('left-content');
     lc.style.overflowY = 'auto';
@@ -321,6 +324,7 @@
   }
 
   async function showOverall() {
+    const seq = ++_viewSeq; // spätere Klicks/Besuche machen diese Antwort ungültig
     state.showingOverall = true;
     state.selectedTaskId = null;
     state.selectedPersonId = null;
@@ -333,7 +337,7 @@
     overlay.classList.add('active');
 
     const overall = await _fetchOverallStats();
-    if (!_isOpen) return; // während des Ladens geschlossen/wegnavigiert
+    if (!_isOpen || seq !== _viewSeq) return; // während des Ladens geschlossen/wegnavigiert
     const persons = overall?.persons || [];
 
     let rankHtml = '';
@@ -364,6 +368,7 @@
   }
 
   async function showHallOfFame() {
+    const seq = ++_viewSeq; // spätere Klicks/Besuche machen diese Antwort ungültig
     state.selectedTaskId = null;
     state.selectedPersonId = null;
     state.showingOverall = false;
@@ -375,7 +380,7 @@
     overlay.classList.add('active');
 
     const data = await _fetchHallOfFame();
-    if (!_isOpen) return; // während des Ladens geschlossen/wegnavigiert
+    if (!_isOpen || seq !== _viewSeq) return; // während des Ladens geschlossen/wegnavigiert
     state.hallOfFameCache = data;
     if (!data || !data.hall_of_fame.length) {
       overlay.innerHTML = '<div class="cal-placeholder">Noch keine abgeschlossenen Wochen — die Hall of Fame füllt sich ab nächster Woche.</div>';
@@ -401,6 +406,7 @@
   }
 
   async function showHallOfFamePerson(personId) {
+    const seq = ++_viewSeq; // spätere Klicks/Besuche machen diese Antwort ungültig
     const overlay = document.getElementById('cal-overlay');
     if (!overlay) return;
 
@@ -410,7 +416,7 @@
     if (!data) {
       overlay.innerHTML = '<div class="cal-placeholder">Lade…</div>';
       data = await _fetchHallOfFame();
-      if (!_isOpen) return; // während des Ladens geschlossen/wegnavigiert
+      if (!_isOpen || seq !== _viewSeq) return; // während des Ladens geschlossen/wegnavigiert
       state.hallOfFameCache = data;
     }
     if (!data) { overlay.innerHTML = '<div class="cal-placeholder">Fehler beim Laden.</div>'; return; }
@@ -439,13 +445,14 @@
   }
 
   async function showPersonDetail(personId) {
+    const seq = ++_viewSeq; // spätere Klicks/Besuche machen diese Antwort ungültig
     const overlay = document.getElementById('cal-overlay');
     if (!overlay) return;
     overlay.innerHTML = '<div class="cal-placeholder">Lade…</div>';
     overlay.classList.add('active');
     try {
       const d = await fetchJson(`/chores/persons/${personId}/completions?period=week`, { cache: 'no-store' });
-      if (!_isOpen) return; // während des Ladens geschlossen/wegnavigiert
+      if (!_isOpen || seq !== _viewSeq) return; // während des Ladens geschlossen/wegnavigiert
       const completions = d.completions || [];
       let rowsHtml;
       if (!completions.length) {

@@ -336,6 +336,7 @@
     try {
       if (view === 'flow') {
         const d = await fetchJson('/ha/pv/state', { cache: 'no-store' });
+        if (_pvStatsView !== view) return;  // inzwischen anderer Tab gewählt
         if (isLiveRefresh && _updatePvFlowDiagram(d.state)) return;
         content.innerHTML = _renderPvFlowDiagram(d.state);
         return;
@@ -346,6 +347,7 @@
         fetchJson(`/ha/energy/history?view=${view}`, { cache: 'no-store', timeout: 20000 })
           .catch(e => { if (e.status) return null; throw e; }),
       ]);
+      if (_pvStatsView !== view) return;
       const gd = _hasFeature('energy_costs') ? (ed?.sensors || []).find(s => s.role === 'grid') : null;
 
       const labels = d.labels || [];
