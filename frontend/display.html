@@ -8276,7 +8276,7 @@
     if (!rem.quiet) {
       _playTimerBeep();
       setTimeout(() => {
-        _playNotificationTts(`Erinnerung: ${rem.text}`);
+        _playNotificationTts(rem.person_name ? `Erinnerung für ${rem.person_name}: ${rem.text}` : `Erinnerung: ${rem.text}`);
       }, 600);
     }
 
@@ -8293,7 +8293,7 @@
       'box-shadow:0 8px 32px rgba(0,0,0,0.25);',
     ].join('');
     el.innerHTML = `
-      <div style="font-size:0.65rem;color:var(--accent);letter-spacing:0.13em;font-weight:800;">⏰ ERINNERUNG</div>
+      <div style="font-size:0.65rem;color:var(--accent);letter-spacing:0.13em;font-weight:800;">⏰ ERINNERUNG${rem.person_name ? ' FÜR ' + escapeHTML(String(rem.person_name).toUpperCase()) : ''}</div>
       <div style="font-size:1rem;font-weight:700;color:var(--text);text-align:center;">
         ${escapeHTML(rem.text)}
       </div>

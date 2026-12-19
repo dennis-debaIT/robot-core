@@ -217,7 +217,8 @@ def _fire(w: dict[str, Any], reason: str) -> bool:
         from app.services.notification_service import NotificationService
         who = f" für {w['person_name']}" if w.get("person_name") else ""
         NotificationService().create_manual_notification(
-            text[:400], entity_id=f"watch:{w['id']}", title=f"📌 Auftrag{who}", quiet=True, channel="reminders")
+            text[:400], entity_id=f"watch:{w['id']}", title=f"📌 Auftrag{who}", quiet=True, channel="reminders",
+            person=w.get("person_name"))
     except Exception as exc:  # noqa: BLE001 — die Erinnerung steht trotzdem
         from app.audit.service import AuditService
         AuditService().log_warn(source="watches", message=f"Auftrags-Meldung fehlgeschlagen: {type(exc).__name__}: {exc}")

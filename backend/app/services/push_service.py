@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+from typing import Any
 
 _app = None
 
@@ -75,8 +76,9 @@ _TOKEN_CACHE_KEY = "push_device_tokens_cache"
 _TOKEN_CACHE_MAX_AGE_S = 14 * 24 * 3600
 
 
-def _get_device_tokens() -> list[str]:
-    """Holt FCM-Tokens aller Geräte vom Sync Server.
+def _get_device_targets() -> list[dict[str, Any]]:
+    """Holt die Geräte (FCM-Token + Anzeigename des angemeldeten App-Nutzers,
+    falls bekannt) vom Sync Server.
 
     Die Liste wird lokal zwischengespeichert: Ist der Sync Server nicht
     erreichbar (er hat nur IPv4 — bei IPv4-Störungen also weg), geht der Push
@@ -90,30 +92,61 @@ def _get_device_tokens() -> list[str]:
     result = _sync_request("GET", "/devices/tokens")
     if result and isinstance(result.get("tokens"), list):
         tokens = [t for t in result["tokens"] if isinstance(t, str) and t]
+        names: dict[str, str] = {}
+        for d in result.get("devices") or []:   # ältere Sync Server liefern nur "tokens"
+            if isinstance(d, dict) and d.get("token") in tokens and d.get("name"):
+                names.setdefault(d["token"], str(d["name"]))
+        devices = [{"token": t, "name": names.get(t)} for t in tokens]
         try:
             with get_connection() as conn:
-                write_state(conn, _TOKEN_CACHE_KEY, {"tokens": tokens, "at": _time.time()})
+                write_state(conn, _TOKEN_CACHE_KEY, {"tokens": tokens, "devices": devices, "at": _time.time()})
         except Exception:
             pass
-        return tokens
+        return devices
     try:
         with get_connection() as conn:
             cached = read_state(conn, _TOKEN_CACHE_KEY, None)
         if isinstance(cached, dict) and _time.time() - float(cached.get("at") or 0) < _TOKEN_CACHE_MAX_AGE_S:
-            return list(cached.get("tokens") or [])
+            if isinstance(cached.get("devices"), list):
+                return [d for d in cached["devices"] if isinstance(d, dict) and d.get("token")]
+            return [{"token": t, "name": None} for t in cached.get("tokens") or []]
     except Exception:
         pass
     return []
 
 
+def _get_device_tokens() -> list[str]:
+    return [d["token"] for d in _get_device_targets()]
+
+
+def _first_word(name: str) -> str:
+    parts = name.casefold().split()
+    return parts[0] if parts else ""
+
+
+def tokens_for(person: str | None) -> list[str]:
+    """Handys für eine Meldung: Ist ``person`` gesetzt und hat diese Person
+    ein angemeldetes Handy (Anzeigename im App-Konto passt), nur diese —
+    sonst alle, damit keine Meldung verloren geht."""
+    devices = _get_device_targets()
+    every = [d["token"] for d in devices]
+    who = " ".join(str(person or "").split()).casefold()
+    if not who:
+        return every
+    own = [d["token"] for d in devices if d.get("name") and (
+        " ".join(str(d["name"]).split()).casefold() == who or _first_word(str(d["name"])) == _first_word(who))]
+    return own or every
+
+
 def send_notification(title: str, body: str, channel: str = "reminders",
-                      data: dict[str, str] | None = None) -> int:
-    """Sendet Push-Notification an alle registrierten Geräte.
+                      data: dict[str, str] | None = None, person: str | None = None) -> int:
+    """Sendet Push-Notification an alle registrierten Geräte — mit ``person``
+    nur an die Handys dieser Person (falls bekannt, sonst an alle).
     Gibt die Anzahl der erfolgreich gesendeten Nachrichten zurück."""
     try:
         _get_firebase_app()
         from firebase_admin import messaging
-        tokens = _get_device_tokens()
+        tokens = tokens_for(person)
         if not tokens:
             return 0
         sent = 0

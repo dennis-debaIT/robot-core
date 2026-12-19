@@ -165,7 +165,7 @@ async def _reminder_watcher_loop() -> None:
             # Normale Erinnerungen (ohne light_command): FCM senden + notified markieren
             with get_connection() as conn:
                 pending_rows = conn.execute(
-                    "SELECT id, text FROM reminders "
+                    "SELECT id, text, person_name FROM reminders "
                     "WHERE notified=0 AND dismissed=0 AND fire_at <= ? AND light_command IS NULL",
                     (now_iso,),
                 ).fetchall()
@@ -181,7 +181,9 @@ async def _reminder_watcher_loop() -> None:
                             chat_feed_service.add(conn, body, title="⏰ Erinnerung", kind="reminder")
                     except Exception:
                         pass
-                    send_notification(title, body, channel="reminders", data={"open": "chat"})
+                    # persönliche Erinnerung: nur an die Handys dieser Person (falls zugeordnet)
+                    send_notification(title, body, channel="reminders", data={"open": "chat"},
+                                      person=row["person_name"])
                     _audit.log_info(source="reminder.push", message=f"Erinnerung ausgelöst: {body[:80]}")
                 except Exception as exc:
                     _audit.log_warn(source="reminder.push", message=f"Push-Benachrichtigung fehlgeschlagen: {exc}")

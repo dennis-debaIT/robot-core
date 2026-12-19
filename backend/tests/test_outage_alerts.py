@@ -86,3 +86,21 @@ def test_push_tokens_are_cached_for_outages(temp_db, monkeypatch):
     assert push_service._get_device_tokens() == ["a", "b"]
     monkeypatch.setattr(sync_service, "_sync_request", lambda m, p: None)  # Sync Server weg
     assert push_service._get_device_tokens() == ["a", "b"]
+
+
+def test_personal_push_goes_only_to_owner_phones(temp_db, monkeypatch):
+    from app.services import push_service, sync_service
+    monkeypatch.setattr(sync_service, "get_credentials", lambda: ("https://sync", "tok"))
+    monkeypatch.setattr(sync_service, "_sync_request", lambda m, p: {
+        "tokens": ["d", "m", "lan"],
+        "devices": [{"token": "d", "name": "Dennis Baum"}, {"token": "m", "name": "Marie"},
+                    {"token": "lan", "name": None}]})
+    assert push_service.tokens_for("Dennis") == ["d"]
+    assert push_service.tokens_for("marie") == ["m"]
+    assert push_service.tokens_for(None) == ["d", "m", "lan"]
+    assert push_service.tokens_for("Oma") == ["d", "m", "lan"]   # kein Handy zugeordnet → alle
+    monkeypatch.setattr(sync_service, "_sync_request", lambda m, p: None)  # Cache behält die Namen
+    assert push_service.tokens_for("Marie") == ["m"]
+    # älterer Sync Server ohne "devices": alle
+    monkeypatch.setattr(sync_service, "_sync_request", lambda m, p: {"tokens": ["x", "y"]})
+    assert push_service.tokens_for("Marie") == ["x", "y"]

@@ -185,3 +185,18 @@ def test_fired_task_is_quiet_on_display_outside_announce_window(monkeypatch, in_
     assert ws.check_all({}) == 1
     rems = get_pending_reminders()["reminders"]
     assert [r["quiet"] for r in rems] == [quiet]
+
+
+def test_fired_task_pushes_to_owner_and_display_knows_owner(monkeypatch):
+    _clear()
+    calls = []
+    monkeypatch.setattr("app.services.push_service.send_notification",
+                        lambda *a, **k: calls.append(k.get("person")) or 1)
+    from app.api.routers.reminders import get_pending_reminders
+    prices = [{"label": "Diesel", "key": "diesel", "price": 1.7, "station": ""}]
+    monkeypatch.setattr(ws, "fuel_prices", lambda cfg: prices)
+    assert _run(text="tanken", bedingung="spritpreis_unter", sorte="Diesel", preis=1.6, fuer="Marie").startswith("OK")
+    prices[0]["price"] = 1.59
+    assert ws.check_all({}) == 1
+    assert calls == ["Marie"]
+    assert [r["person_name"] for r in get_pending_reminders()["reminders"]] == ["Marie"]

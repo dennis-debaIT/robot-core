@@ -147,11 +147,12 @@ class NotificationService:
         self._relay_changed()
         return cur.lastrowid
 
-    def _send_push(self, title: str, message: str, channel: str = "reminders") -> None:
+    def _send_push(self, title: str, message: str, channel: str = "reminders", person: str | None = None) -> None:
         try:
             from app.services.push_service import send_notification
             # Tippen auf den Push öffnet in der App den Gesprächsverlauf
-            send_notification(title=title, body=message, channel=channel, data={"open": "chat"})
+            kw = {"person": person} if person else {}
+            send_notification(title=title, body=message, channel=channel, data={"open": "chat"}, **kw)
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="push", message=f"Push-Weiterleitung fehlgeschlagen: {type(exc).__name__}: {exc}")
@@ -409,14 +410,15 @@ class NotificationService:
 
     def create_manual_notification(self, message: str, entity_id: str | None = None, title: str = "Erika",
                                    quiet: bool = False, channel: str = "reminders",
-                                   actions: Any = None) -> int:
+                                   actions: Any = None, person: str | None = None) -> int:
         """Für Benachrichtigungen ohne zugehörige Regel (z.B. proaktive
         Kalender-Erinnerungen, Insights) — nutzt dieselbe Zustellung
-        (Glocke + TTS + Push) wie regelbasierte Benachrichtigungen."""
+        (Glocke + TTS + Push) wie regelbasierte Benachrichtigungen.
+        ``person``: Push nur an deren Handys (falls zugeordnet)."""
         with get_connection() as conn:
             notif_id = self._create_notification(conn, None, message, entity_id, title=title, quiet=quiet,
                                                  actions=actions)
-        self._send_push(title, message, channel=channel)
+        self._send_push(title, message, channel=channel, person=person)
         return notif_id
 
     def _entities_with_enabled_rules(self) -> set[str]:
