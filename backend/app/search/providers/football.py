@@ -17,6 +17,33 @@ from typing import Any
 
 
 _TEAMS_CACHE_KEY = "football_teams_cache"
+# Letzter erfolgreicher OpenLigaDB-Abruf je Endpunkt — Fallback bei Ausfall/Timeout
+_LASTGOOD_PREFIX = "football_lastgood:"
+
+
+def _slim_match(m: dict) -> dict:
+    """Nur die Felder eines Spiels, die die Antworten brauchen (spart Platz im Fallback-Speicher)."""
+    return {
+        "team1": {k: (m.get("team1") or {}).get(k) for k in ("teamName", "shortName")},
+        "team2": {k: (m.get("team2") or {}).get(k) for k in ("teamName", "shortName")},
+        "matchIsFinished": m.get("matchIsFinished"),
+        "matchDateTimeUTC": m.get("matchDateTimeUTC"),
+        "matchResults": m.get("matchResults") or [],
+    }
+
+
+def stale_note(at: datetime) -> str:
+    """'Stand von 14:05 Uhr' bzw. 'Stand vom 18.12. 14:05 Uhr' (Ortszeit)."""
+    import os
+    from zoneinfo import ZoneInfo
+    try:
+        tz = ZoneInfo(os.environ.get("TZ", "Europe/Berlin"))
+    except Exception:
+        tz = timezone.utc
+    loc = at.astimezone(tz)
+    if loc.date() == datetime.now(tz).date():
+        return f"Stand von {loc:%H:%M} Uhr"
+    return f"Stand vom {loc:%d.%m.} {loc:%H:%M} Uhr"
 _TEAM_STOP_WORDS = {
     "der", "die", "das", "und", "von", "für", "aus", "bei", "dem", "den",
     "des", "ein", "eine", "rot", "blau", "wei", "spvgg",
@@ -74,7 +101,23 @@ class FootballProvider:
         """
         Gibt ein dict mit 'snippet', 'title', 'url', 'is_stable' zurück
         oder None wenn kein Treffer.
+
+        Ist OpenLigaDB gerade nicht erreichbar, antwortet der Provider mit dem
+        zuletzt abgerufenen Stand und sagt dazu, von wann der ist.
         """
+        self._stale_at = None
+        result = self._search(query)
+        if result and self._stale_at:
+            note = stale_note(self._stale_at)
+            snippet = (result.get("snippet") or "").rstrip()
+            result["snippet"] = f"{snippet} ({note}, die Fußball-Daten sind gerade nicht abrufbar.)"
+            result["stale_at"] = self._stale_at.isoformat()
+            card = result.get("card")
+            if isinstance(card, dict) and card.get("title"):
+                card["title"] = f"{card['title']} · {note}"
+        return result
+
+    def _search(self, query: str) -> dict[str, Any] | None:
         # Spieltag allgemein → dieselben Daten wie die Liga-Seite des Displays
         if (self._DAY_RESULTS_PATTERN.search(query) and not self._TABLE_PATTERN.search(query)
                 and self.detect_team_in_query(query) is None):
@@ -211,6 +254,8 @@ class FootballProvider:
                     # Längeres Keyword gewinnt (spezifischer)
                     if kw not in keywords or len(kw) > len(max(keywords, key=len, default="")):
                         keywords[kw] = info
+        if not keywords:
+            return keywords  # Ausfall: alten Cache nicht mit einem leeren überschreiben
         try:
             from app.database.db import get_connection, write_state
             with get_connection() as conn:
@@ -224,7 +269,18 @@ class FootballProvider:
         return keywords
 
     def _get_teams(self) -> dict:
-        return self._load_teams_cache() or self._refresh_teams_cache()
+        teams = self._load_teams_cache() or self._refresh_teams_cache()
+        if teams:
+            return teams
+        # Kein Abruf möglich: lieber einen älteren Vereins-Cache (auch aus der
+        # Vorsaison) nutzen, als Vereinsnamen gar nicht mehr zu erkennen.
+        try:
+            from app.database.db import get_connection, read_state
+            with get_connection() as conn:
+                raw = read_state(conn, _TEAMS_CACHE_KEY)
+            return (raw or {}).get("keywords") or {}
+        except Exception:
+            return {}
 
     def detect_team_in_query(self, query: str) -> dict | None:
         """Findet den am besten passenden Verein im Query via Team-Cache."""
@@ -304,14 +360,7 @@ class FootballProvider:
         self, team_words: list[str], league_id: str, season_year: int, league_name: str
     ) -> dict[str, Any] | None:
         """Sucht das letzte abgeschlossene Spiel des Teams."""
-        url = f"{self.BASE}/getmatchdata/{league_id}/{season_year}"
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "robot-core/0.2"})
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                matches = json.loads(resp.read().decode())
-        except Exception:
-            return None
-
+        matches = self._fetch_matchdata(league_id, season_year)
         if not isinstance(matches, list):
             return None
 
@@ -445,19 +494,7 @@ class FootballProvider:
     def _fetch_last_match(
         self, team_words: list[str], league_id: str, season_year: int
     ) -> dict[str, Any] | None:
-        url = f"{self.BASE}/getmatchdata/{league_id}/{season_year}"
-        try:
-            from app.services.health_service import mark_attempt, mark_success
-            mark_attempt("football")
-            req = urllib.request.Request(url, headers={"User-Agent": "robot-core/0.2"})
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                matches = json.loads(resp.read().decode())
-            mark_success("football")
-        except Exception as exc:
-            from app.audit.service import AuditService
-            AuditService().log_warn(source="football", message=f"openligadb.de nicht erreichbar (getmatchdata): {type(exc).__name__}: {exc}")
-            return None
-
+        matches = self._fetch_matchdata(league_id, season_year)
         if not isinstance(matches, list):
             return None
 
@@ -538,18 +575,46 @@ class FootballProvider:
         }
 
     def _fetch_table(self, league_id: str, season_year: int) -> list[dict] | None:
-        url = f"{self.BASE}/getbltable/{league_id}/{season_year}"
+        return self._get_list(f"getbltable/{league_id}/{season_year}", timeout=6)
+
+    def _fetch_matchdata(self, league_id: str, season_year: int) -> list[dict] | None:
+        return self._get_list(f"getmatchdata/{league_id}/{season_year}", timeout=8, slim=_slim_match)
+
+    def _get_list(self, path: str, timeout: float, slim=None) -> list[dict] | None:
+        """Holt eine Liste von OpenLigaDB. Erfolg → als „letzter guter Stand"
+        merken; Ausfall/Timeout → diesen Stand liefern und ``self._stale_at``
+        setzen, damit die Antwort sagt, von wann die Daten sind."""
+        key = _LASTGOOD_PREFIX + path
         try:
             from app.services.health_service import mark_attempt, mark_success
             mark_attempt("football")
-            req = urllib.request.Request(url, headers={"User-Agent": "robot-core/0.2"})
-            with urllib.request.urlopen(req, timeout=6) as resp:
+            req = urllib.request.Request(f"{self.BASE}/{path}", headers={"User-Agent": "robot-core/0.2"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode())
-            result = data if isinstance(data, list) else None
-            if result is not None:
-                mark_success("football")
-            return result
+            if not isinstance(data, list):
+                return None
+            mark_success("football")
+            if data:
+                try:
+                    from app.database.db import get_connection, write_state
+                    stored = [slim(x) for x in data if isinstance(x, dict)] if slim else data
+                    with get_connection() as conn:
+                        write_state(conn, key, {"at": datetime.now(timezone.utc).isoformat(), "data": stored})
+                except Exception:
+                    pass
+            return data
         except Exception as exc:
             from app.audit.service import AuditService
-            AuditService().log_warn(source="football", message=f"openligadb.de nicht erreichbar (getbltable): {type(exc).__name__}: {exc}")
-            return None
+            AuditService().log_warn(source="football", message=f"openligadb.de nicht erreichbar ({path.split('/')[0]}): {type(exc).__name__}: {exc}")
+        try:
+            from app.database.db import get_connection, read_state
+            with get_connection() as conn:
+                raw = read_state(conn, key)
+            if isinstance(raw, dict) and isinstance(raw.get("data"), list) and raw["data"]:
+                at = datetime.fromisoformat(raw["at"])
+                prev = getattr(self, "_stale_at", None)
+                self._stale_at = at if prev is None or at < prev else prev
+                return raw["data"]
+        except Exception:
+            pass
+        return None

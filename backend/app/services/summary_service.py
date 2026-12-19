@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -40,6 +41,17 @@ def save_config(person_id: int, config: dict[str, Any]) -> None:
 
 # Morgenbriefing: nur, was für den Start in den Tag zählt (kein PV, keine Roboter,
 # keine alten Benachrichtigungen) — plus Abfall, falls heute/morgen etwas abgeholt wird.
+
+# Trennzeichen in Termintiteln ("NDR1 NS | Hitquiz", "Team • Meeting") werden
+# sonst von App- und Browser-Sprachausgabe mitgelesen → als kurze Pause (Komma).
+_TITLE_SEPARATORS = re.compile(r"\s*(?:\||•|·|/{2,}|\\|_{2,}|={2,}|-{2,}|\*+)\s*")
+
+
+def spoken_title(title: str) -> str:
+    t = _TITLE_SEPARATORS.sub(", ", str(title or ""))
+    t = re.sub(r"\s*,(\s*,)+", ",", t)
+    return re.sub(r"\s{2,}", " ", t).strip(" ,")
+
 _BRIEFING_TYPES = ("calendar", "reminders", "weather", "waste", "vehicles")
 _BRIEFING_HOURS = (5, 11)
 
@@ -174,7 +186,7 @@ def _evening_calendar(cfg: dict, ha: Any, now: datetime, tz: Any) -> str | None:
     tomorrow = (now + timedelta(days=1)).date()
     items: list[tuple[str, str]] = []
     for ev in events:
-        summary = ev.get("summary") or ""
+        summary = spoken_title(ev.get("summary") or "")
         start = (ev.get("start") or {})
         raw = start.get("dateTime") or start.get("date") or ""
         if not summary or not raw:
@@ -312,7 +324,7 @@ def _module_calendar(mod: dict, ha: Any, int_cfg: dict, now: datetime, tz: Any) 
     today_events: list[tuple[str, str]] = []
     ongoing: list[str] = []
     for ev in all_events:
-        summary = ev.get("summary") or ""
+        summary = spoken_title(ev.get("summary") or "")
         if not summary:
             continue
         cal_name = ev.get("_calendar", "")
