@@ -44,15 +44,24 @@ class FootballProvider:
         r"|punktestand|liga\s+platz|wie\s+steht|wer\s+hat\s+gewonnen"
         r"|aufstieg|abstieg|meister|spieltag|fußball|fussball"
         r"|wie\s+hat.*gespielt|ergebnis|wie\s+(?:lief|war)\s+das\s+spiel"
-        r"|torschütze|tore|gewonnen|verloren|unentschieden)\b",
+        r"|torschütze|tore|gewonnen|verloren|unentschieden|ausgegangen|ergebnisse)\b",
         re.IGNORECASE,
     )
 
     _MATCH_RESULT_PATTERN = re.compile(
-        r"\b(wie\s+hat|wie\s+(?:lief|war)|ergebnis|letztes?\s+spiel"
-        r"|gespielt|gewonnen|verloren|unentschieden|tore|torschütze)\b",
+        r"\b(wie\s+hat|wie\s+(?:lief|war)|ergebnis|ergebnisse|letztes?\s+spiel"
+        r"|gespielt|gewonnen|verloren|unentschieden|tore|torschütze|ausgegangen)\b",
         re.IGNORECASE,
     )
+
+    # Frage nach dem Spieltag allgemein ("Wie ist Fußball heute ausgegangen?",
+    # "Ergebnisse von gestern") statt nach einem Verein oder der Tabelle.
+    _DAY_RESULTS_PATTERN = re.compile(
+        r"\b(ausgegangen|ergebnisse?|spielergebnisse|gespielt|wer\s+hat\s+gewonnen"
+        r"|wie\s+(?:lief|läuft|war|steht\s+es)|heute|gestern|gerade|live)\b",
+        re.IGNORECASE,
+    )
+    _TABLE_PATTERN = re.compile(r"\b(tabelle\w*|platz|punkte\w*|aufstieg|abstieg|meister)\b", re.IGNORECASE)
 
     def can_handle(self, query: str) -> bool:
         if self._PATTERN.search(query):
@@ -66,6 +75,13 @@ class FootballProvider:
         Gibt ein dict mit 'snippet', 'title', 'url', 'is_stable' zurück
         oder None wenn kein Treffer.
         """
+        # Spieltag allgemein → dieselben Daten wie die Liga-Seite des Displays
+        if (self._DAY_RESULTS_PATTERN.search(query) and not self._TABLE_PATTERN.search(query)
+                and self.detect_team_in_query(query) is None):
+            day = self._day_results(query)
+            if day:
+                return day
+
         season_year = self._resolve_season_year()
         team_words = self._extract_team_words(query)
 
@@ -111,12 +127,12 @@ class FootballProvider:
         table = self._fetch_table(league_id, season_year)
         if table:
             lines = [
-                f"Platz {i+1}: {e.get('teamName','?')} ({e.get('points','?')} Pkt., {e.get('wins','?')}S {e.get('draws','?')}U {e.get('losses','?')}N)"
+                f"{i+1}. {e.get('teamName','?')} {e.get('points','?')} Punkte"
                 for i, e in enumerate(table[:18])
             ]
             snippet = (
-                f"Aktuelle {league_name} Tabelle {season_year}/{season_year+1}: "
-                + " | ".join(lines)
+                f"Tabelle {league_name} {season_year}/{season_year+1}: "
+                + ", ".join(lines) + "."
             )
             return {
                 "snippet": snippet,
@@ -126,6 +142,19 @@ class FootballProvider:
             }
 
         return None
+
+    @staticmethod
+    def _day_results(query: str) -> dict[str, Any] | None:
+        try:
+            from app.modules.liga.context import results_answer
+            from app.services.integration_config_service import IntegrationConfigService
+            text = results_answer(IntegrationConfigService().get_config() or {}, query)
+        except Exception:
+            return None
+        if not text:
+            return None
+        return {"snippet": text, "title": "Fußball-Ergebnisse",
+                "url": "https://www.openligadb.de/", "is_stable": False}
 
     # ── Team-Cache ───────────────────────────────────────────────────────────
 
@@ -356,9 +385,9 @@ class FootballProvider:
                     "iconUrl": row.get("teamIconUrl", ""),
                     "points": row.get("points", 0),
                     "matches": row.get("matches", 0),
-                    "wins": row.get("wins", 0),
-                    "draws": row.get("draws", 0),
-                    "losses": row.get("losses", 0),
+                    "wins": row.get("won", row.get("wins", 0)),
+                    "draws": row.get("draw", row.get("draws", 0)),
+                    "losses": row.get("lost", row.get("losses", 0)),
                     "goals": row.get("goals", 0),
                     "opponentGoals": row.get("opponentGoals", 0),
                     "isHighlighted": i == rank,
@@ -379,9 +408,9 @@ class FootballProvider:
                     "rank": rank,
                     "points": entry.get("points", 0),
                     "matches": entry.get("matches", 0),
-                    "wins": entry.get("wins", 0),
-                    "draws": entry.get("draws", 0),
-                    "losses": entry.get("losses", 0),
+                    "wins": entry.get("won", entry.get("wins", 0)),
+                    "draws": entry.get("draw", entry.get("draws", 0)),
+                    "losses": entry.get("lost", entry.get("losses", 0)),
                     "goals": entry.get("goals", 0),
                     "opponentGoals": entry.get("opponentGoals", 0),
                     "goalDiff": entry.get("goals", 0) - entry.get("opponentGoals", 0),
