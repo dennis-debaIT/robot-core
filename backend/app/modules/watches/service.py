@@ -191,6 +191,13 @@ def cancel(match: str) -> list[str]:
 def _fire(w: dict[str, Any], reason: str) -> bool:
     now = datetime.now(timezone.utc).isoformat()
     text = f"{w['text']} — {reason}" if reason else w["text"]
+    # Aufträge lösen zu beliebiger Zeit aus: außerhalb des Ansage-Zeitfensters
+    # zeigt das Display sie still an (kein Piepen, kein Vorlesen)
+    try:
+        from app.services.notification_service import NotificationService
+        quiet = 0 if NotificationService._is_within_announce_window() else 1
+    except Exception:  # noqa: BLE001
+        quiet = 0
     with _conn() as conn:
         if w.get("repeat"):
             updated = conn.execute(
@@ -204,8 +211,8 @@ def _fire(w: dict[str, Any], reason: str) -> bool:
             return False
         # Erinnerung fürs Display (bereits „gemeldet“ — den Push macht unten die Benachrichtigung)
         conn.execute(
-            "INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at) VALUES (?,?,?,1,0,?)",
-            (text[:240], now, w.get("person_name"), now))
+            "INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at, quiet) VALUES (?,?,?,1,0,?,?)",
+            (text[:240], now, w.get("person_name"), now, quiet))
     try:
         from app.services.notification_service import NotificationService
         who = f" für {w['person_name']}" if w.get("person_name") else ""

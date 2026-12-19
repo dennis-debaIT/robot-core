@@ -458,6 +458,9 @@ def init_db() -> None:
             conn.execute("ALTER TABLE reminders ADD COLUMN light_command TEXT")
         if "sync_server_id" not in reminder_columns:
             conn.execute("ALTER TABLE reminders ADD COLUMN sync_server_id TEXT")
+        if "quiet" not in reminder_columns:
+            # 1 = Display zeigt die Erinnerung ohne Piepen/Vorlesen (Auftrag nachts ausgelöst)
+            conn.execute("ALTER TABLE reminders ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0")
 
         note_columns = {row["name"] for row in conn.execute("PRAGMA table_info(person_notes)").fetchall()}
         if "sync_server_id" not in note_columns:

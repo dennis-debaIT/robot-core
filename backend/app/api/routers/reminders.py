@@ -30,7 +30,7 @@ def create_reminder(payload: dict[str, Any]) -> dict[str, Any]:
 def get_pending_reminders() -> dict[str, Any]:
     with get_connection() as conn:
         rows = conn.execute(
-            "SELECT id, text, fire_at, person_name FROM reminders WHERE notified=1 AND dismissed=0 ORDER BY fire_at ASC"
+            "SELECT id, text, fire_at, person_name, quiet FROM reminders WHERE notified=1 AND dismissed=0 ORDER BY fire_at ASC"
         ).fetchall()
     return {"reminders": [dict(r) for r in rows]}
 

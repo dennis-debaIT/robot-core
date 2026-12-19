@@ -8272,11 +8272,13 @@
   }
 
   function _showReminderOverlay(rem) {
-    // TTS + Beep
-    _playTimerBeep();
-    setTimeout(() => {
-      _playNotificationTts(`Erinnerung: ${rem.text}`);
-    }, 600);
+    // TTS + Beep — außer bei still gemeldeten Aufträgen (nachts ausgelöst)
+    if (!rem.quiet) {
+      _playTimerBeep();
+      setTimeout(() => {
+        _playNotificationTts(`Erinnerung: ${rem.text}`);
+      }, 600);
+    }
 
     // Overlay
     const el = document.createElement('div');

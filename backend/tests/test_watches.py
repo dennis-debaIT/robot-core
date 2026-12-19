@@ -170,3 +170,18 @@ def test_app_list_cancel_and_relay(monkeypatch):
     tid = res["items"][0]["id"]
     assert execute_command({"type": "task_cancel", "payload": {"id": tid}}, {}, {"chat"})["ok"] is True
     assert ws.list_for_app() == [] and ws.active() == []
+
+
+@pytest.mark.parametrize("in_window, quiet", [(True, 0), (False, 1)])
+def test_fired_task_is_quiet_on_display_outside_announce_window(monkeypatch, in_window, quiet):
+    _clear()
+    from app.api.routers.reminders import get_pending_reminders
+    from app.services.notification_service import NotificationService
+    monkeypatch.setattr(NotificationService, "_is_within_announce_window", staticmethod(lambda: in_window))
+    prices = [{"label": "Diesel", "key": "diesel", "price": 1.7, "station": ""}]
+    monkeypatch.setattr(ws, "fuel_prices", lambda cfg: prices)
+    assert _run(text="tanken", bedingung="spritpreis_unter", sorte="Diesel", preis=1.6).startswith("OK")
+    prices[0]["price"] = 1.59
+    assert ws.check_all({}) == 1
+    rems = get_pending_reminders()["reminders"]
+    assert [r["quiet"] for r in rems] == [quiet]
