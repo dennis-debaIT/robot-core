@@ -346,7 +346,7 @@
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-voice" data-keywords="Stimme TTS Sprachausgabe Wake Word Mikrofon Lautstärke"><span class="si-icon"><svg><use href="#i-mic"/></svg></span><span>Sprechen und Hören</span></button>
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-persons" data-keywords="Gesicht Erkennung"><span class="si-icon"><svg><use href="#i-user"/></svg></span><span>Personen</span></button>
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-ha" data-keywords="HA Token Adresse Host"><span class="si-icon"><svg><use href="#i-plug"/></svg></span><span>Verbindung</span></button>
-          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-integrations" data-keywords="HACS Integration Add-on"><span class="si-icon"><svg><use href="#i-layers"/></svg></span><span>Integrationen</span><span class="si-badge">neu</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-integrations" data-keywords="HACS Marketplace Integration Add-on"><span class="si-icon"><svg><use href="#i-layers"/></svg></span><span>Integrationen</span><span class="si-badge">neu</span></button>
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-lights"><span class="si-icon"><svg><use href="#i-bulb"/></svg></span><span>Lichter</span></button>
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-robots" data-keywords="Saugroboter Dreame Mähroboter"><span class="si-icon"><svg><use href="#i-bot"/></svg></span><span>Roboter</span></button>
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-cameras" data-keywords="Ring Türklingel"><span class="si-icon"><svg><use href="#i-camera"/></svg></span><span>Kameras</span></button>
@@ -1139,10 +1139,10 @@
             <div id="ha-catalog-results" class="integration-list catalog-results"></div>
             <div class="field-hint" style="margin:10px 0 6px">Häufig genutzt:</div>
             <div class="integration-grid">
-              <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'dreame_vacuum'})"><span class="it-name">Dreame-Saugroboter</span><span class="it-soon">HACS</span></button>
+              <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'dreame_vacuum'})"><span class="it-name">Dreame-Saugroboter</span><span class="it-soon">Community</span></button>
               <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'tankerkoenig'})"><span class="it-name">Tankerkönig</span><span class="it-soon">Spritpreise</span></button>
-              <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'waste_collection_schedule'})"><span class="it-name">Abfallkalender</span><span class="it-soon">HACS</span></button>
-              <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'fusion_solar'})"><span class="it-name">Huawei FusionSolar</span><span class="it-soon">HACS</span></button>
+              <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'waste_collection_schedule'})"><span class="it-name">Abfallkalender</span><span class="it-soon">Community</span></button>
+              <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'fusion_solar'})"><span class="it-name">Huawei FusionSolar</span><span class="it-soon">Community</span></button>
               <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'renault'})"><span class="it-name">Renault / Dacia</span><span class="it-soon">Fahrzeug</span></button>
               <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'dwd_weather_warnings'})"><span class="it-name">DWD-Wetterwarnungen</span><span class="it-soon">Unwetter</span></button>
               <button type="button" class="integration-tile" onclick="startHaFlow('config', {domain: 'google'})"><span class="it-name">Google-Kalender</span><span class="it-soon">Konto</span></button>
@@ -1152,12 +1152,12 @@
 
           <section class="module-card">
             <div class="section-copy">
-              <div class="section-title">HACS – Integrationen der Community</div>
+              <div class="section-title">Integrationen der Community (Marketplace / HACS)</div>
               <p>Für Geräte, die Home Assistant nicht selbst mitbringt (z. B. Dreame, Huawei Solar, Abfallkalender). <strong>Fremder Code</strong> — vor jeder Installation fragt Erika nach.</p>
             </div>
             <div id="hacs-status" class="hacs-status">Lädt…</div>
             <div id="hacs-search-box" hidden>
-              <input id="hacs-q" class="field-input" type="search" placeholder="In HACS suchen …" autocomplete="off" oninput="hacsSearch()">
+              <input id="hacs-q" class="field-input" type="search" placeholder="In den Community-Integrationen suchen …" autocomplete="off" oninput="hacsSearch()">
               <div id="hacs-results" class="integration-list catalog-results"></div>
             </div>
           </section>
@@ -9385,17 +9385,17 @@
           const items = d.items || [];
           box.innerHTML = items.length ? items.map((it) => `
             <button type="button" class="integration-row catalog-hit" onclick="startHaFlow('config', {domain: '${_jsq(it.domain)}', label: '${_jsq(it.name)}', onDone: _offerAdoption})">
-              <span class="ir-main"><span class="ir-title">${escapeHtml(it.name)}</span><span class="ir-domain">${escapeHtml([it.brand && it.brand !== it.name ? it.brand : '', it.local === true ? 'lokal' : it.local === false ? 'über Cloud' : '', it.custom ? 'HACS' : ''].filter(Boolean).join(' · ') || it.domain)}</span></span>
+              <span class="ir-main"><span class="ir-title">${escapeHtml(it.name)}</span><span class="ir-domain">${escapeHtml([it.brand && it.brand !== it.name ? it.brand : '', it.local === true ? 'lokal' : it.local === false ? 'über Cloud' : '', it.custom ? 'Community' : ''].filter(Boolean).join(' · ') || it.domain)}</span></span>
               ${it.installed ? '<span class="ir-state">schon eingerichtet</span>' : ''}
             </button>`).join('')
-            : `<div class="integration-empty">Nichts gefunden. Vielleicht gibt es die Integration über HACS (weiter unten).</div>`;
+            : `<div class="integration-empty">Nichts gefunden. Vielleicht gibt es sie als Community-Integration (weiter unten).</div>`;
         } catch (e) {
           if (seq === _catSeq) box.innerHTML = `<div class="integration-empty">${escapeHtml(_flowErrText(e))}</div>`;
         }
       }, 300);
     }
 
-    let _hacsWarning = '';
+    let _hacsWarning = '', _hacsName = 'Marketplace';
     async function loadHacsStatus() {
       const el = document.getElementById('hacs-status');
       const search = document.getElementById('hacs-search-box');
@@ -9403,22 +9403,23 @@
       try {
         const s = await fetchJson('/ha/hacs/status', { timeout: 30000 });
         _hacsWarning = s.warning || '';
+        _hacsName = s.name || 'Marketplace';
         search.hidden = s.state !== 'ready';
         let btn = '';
         if (s.state === 'not_installed') btn = '<button type="button" class="primary btn-sm" onclick="installHacs()">HACS installieren</button>';
-        else if (s.state === 'needs_setup') btn = `<button type="button" class="primary btn-sm" onclick="startHaFlow('config', {domain: 'hacs', label: 'HACS', onDone: loadHacsStatus})">Mit GitHub verbinden</button>`;
+        else if (s.state === 'needs_setup' && s.provider === 'hacs') btn = `<button type="button" class="primary btn-sm" onclick="startHaFlow('config', {domain: 'hacs', label: 'HACS', onDone: loadHacsStatus})">Mit GitHub verbinden</button>`;
         else if (s.state === 'starting') btn = '<button type="button" class="secondary btn-sm" onclick="loadHacsStatus()">Erneut prüfen</button>';
         el.className = 'hacs-status is-' + s.state;
         el.innerHTML = `<span>${escapeHtml(s.text)}</span>${btn}`;
       } catch (e) {
-        el.textContent = 'HACS-Status nicht abrufbar: ' + _flowErrText(e);
+        el.textContent = 'Status der Community-Integrationen nicht abrufbar: ' + _flowErrText(e);
       }
     }
 
     // Warnung vor fremdem Code: nur mit Häkchen geht es weiter
     function _foreignCodeConfirm(title, what, onOk) {
       _flow.kind = ''; _flow.flowId = '';
-      _flowOpen('HACS', title);
+      _flowOpen(_hacsName, title);
       _flowEl('flow-body').innerHTML = `
         <div class="flow-result is-warn"><strong>Achtung: fremder Code.</strong> ${escapeHtml(_hacsWarning)}</div>
         <p class="flow-desc">${what}</p>

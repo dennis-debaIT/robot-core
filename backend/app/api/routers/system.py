@@ -1134,7 +1134,7 @@ def ha_hacs_download(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     from app.services import ha_setup_service as hs
     res = _flow_call(hs.hacs_download, str(payload.get("repository") or ""), payload.get("confirm") is True)
     get_core().audit.log(action="ha.hacs_download", target_type="homeassistant",
-                         summary=f"HACS-Integration „{res.get('full_name')}“ installiert (fremder Code, bestätigt).",
+                         summary=f"Community-Integration „{res.get('full_name')}“ installiert (fremder Code, bestätigt).",
                          level="warning", details={"repository": res.get("full_name"), "domain": res.get("domain")})
     return res
 

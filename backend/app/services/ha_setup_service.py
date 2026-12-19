@@ -215,10 +215,10 @@ def ignore(flow_id: str, title: str = "") -> None:
     _ws_result({"type": "config_entries/ignore_flow", "flow_id": flow_id, "title": (title or "Ignoriert")[:80]})
 
 
-# ── HACS ──────────────────────────────────────────────────────────────
+# ── Community-Integrationen: Marketplace (HA ≥ 2026.11) bzw. HACS ───────
 
 HACS_WARNING = (
-    "HACS installiert Integrationen von privaten Entwicklern direkt von GitHub. Dieser Code wird weder von "
+    "Community-Integrationen (Marketplace bzw. HACS) kommen von privaten Entwicklern direkt von GitHub. Dieser Code wird weder von "
     "Home Assistant noch von Erika geprüft und läuft in Home Assistant mit vollen Rechten: Er kann alle "
     "Geräte schalten, alle Daten lesen (auch Zugangsdaten anderer Integrationen) und ins Internet senden. "
     "Installiere nur, was du brauchst und dessen Entwickler du vertraust — viele Sterne und regelmäßige "
@@ -233,7 +233,43 @@ def _supervisor(endpoint: str, method: str = "get", data: dict | None = None, ti
     return _ws_result(cmd, "Diese Home-Assistant-Installation hat keine Add-on-Verwaltung (kein HA OS).")
 
 
+def _marketplace_info() -> dict[str, Any] | None:
+    """Ab Home Assistant 2026.11 ersetzt die eingebaute Integration „Marketplace“
+    HACS (HACS selbst läuft dort nicht mehr). None = kein Marketplace (älteres HA)."""
+    try:
+        info = _ws_result({"type": "marketplace/info"})
+    except FlowError:
+        return None
+    return info if isinstance(info, dict) else None
+
+
+def _ha_at_least(major: int, minor: int) -> bool:
+    try:
+        version = str((_request("GET", "/api/config") or {}).get("version") or "")
+        parts = [int(x) for x in re.findall(r"\d+", version)[:2]]
+        return len(parts) == 2 and tuple(parts) >= (major, minor)
+    except (FlowError, ValueError):
+        return False
+
+
 def hacs_status() -> dict[str, Any]:
+    """Status der Community-Integrationen: Marketplace (HA ≥ 2026.11) oder HACS."""
+    mp = _marketplace_info()
+    if mp is not None:
+        if mp.get("disabled_reason"):
+            state, text = "unsupported", f"Der Marketplace ist in Home Assistant abgeschaltet ({mp['disabled_reason']})."
+        elif mp.get("stage") != "running" or mp.get("startup"):
+            state, text = "starting", "Der Marketplace startet gerade — gleich noch einmal versuchen."
+        elif not mp.get("github_connected"):
+            state, text = "needs_setup", ("Der Marketplace muss noch mit GitHub verbunden werden: in Home Assistant "
+                                          "unter Einstellungen → Marketplace einmal anmelden.")
+        else:
+            state, text = "ready", "Der Marketplace von Home Assistant ist eingerichtet."
+        return {"state": state, "text": text, "warning": HACS_WARNING, "provider": "marketplace", "name": "Marketplace"}
+    if _ha_at_least(2026, 11):
+        return {"state": "needs_setup", "provider": "marketplace", "name": "Marketplace", "warning": HACS_WARNING,
+                "text": ("Ab Home Assistant 2026.11 kommen Community-Integrationen über den eingebauten Marketplace. "
+                         "Bitte in Home Assistant unter Einstellungen → Marketplace einrichten und mit GitHub verbinden.")}
     custom = {it["domain"] for it in _safe_catalog() if it.get("custom")}
     entries = _request("GET", "/api/config/config_entries/entry") or []
     configured = any(e.get("domain") == "hacs" for e in entries)
@@ -260,13 +296,16 @@ def hacs_status() -> dict[str, Any]:
     else:
         state, text = "unsupported", ("HACS ist nicht installiert, und Erika kann es hier nicht selbst einrichten "
                                       "(kein Home Assistant OS). Bitte nach hacs.xyz installieren.")
-    return {"state": state, "text": text, "warning": HACS_WARNING}
+    return {"state": state, "text": text, "warning": HACS_WARNING, "provider": "hacs", "name": "HACS"}
 
 
 def hacs_install(confirm: bool) -> dict[str, Any]:
-    """HACS selbst installieren: Add-on „Get HACS“ ausführen, danach HA neu starten."""
+    """HACS selbst installieren: Add-on „Get HACS“ ausführen, danach HA neu starten.
+    Nur für HA vor 2026.11 — danach läuft HACS nicht mehr (Marketplace ist eingebaut)."""
     if not confirm:
         raise FlowError("Bitte die Warnung zu fremdem Code bestätigen.")
+    if _marketplace_info() is not None or _ha_at_least(2026, 11):
+        raise FlowError("Dieses Home Assistant hat den eingebauten Marketplace — HACS wird nicht mehr gebraucht.")
     addons = (_supervisor("/addons") or {}).get("addons") or []
     if not any(a.get("slug") == _HACS_ADDON for a in addons):
         repos = _supervisor("/store/repositories") or []
@@ -288,9 +327,15 @@ def hacs_install(confirm: bool) -> dict[str, Any]:
 
 
 def _hacs_repos() -> list[dict[str, Any]]:
-    return _cached("hacs_repos", 600, lambda: _ws_result(
-        {"type": "hacs/repositories/list", "categories": ["integration"]},
-        "HACS ist noch nicht bereit.") or [])
+    """Integrations-Repositories aus dem Marketplace (HA ≥ 2026.11) oder HACS —
+    beide liefern dasselbe Format (id, name, full_name, stars, domain, installed …)."""
+    def load() -> list[dict[str, Any]]:
+        if _marketplace_info() is not None:
+            return _ws_result({"type": "marketplace/repositories/list", "categories": ["integration"]},
+                              "Der Marketplace ist noch nicht bereit.") or []
+        return _ws_result({"type": "hacs/repositories/list", "categories": ["integration"]},
+                          "HACS ist noch nicht bereit.") or []
+    return _cached("hacs_repos", 600, load)
 
 
 def hacs_search(q: str, limit: int = 25) -> list[dict[str, Any]]:
@@ -327,8 +372,16 @@ def hacs_download(repo_id: str, confirm: bool) -> dict[str, Any]:
         raise FlowError("Ungültiges Repository.")
     repo = next((r for r in _hacs_repos() if str(r.get("id")) == repo_id), None)
     if not repo:
-        raise FlowError("Dieses Repository kennt HACS nicht.")
-    _ws_result({"type": "hacs/repository/download", "repository": repo_id})
+        raise FlowError("Dieses Repository ist nicht bekannt.")
+    mp = _marketplace_info()
+    if mp is not None:
+        if not mp.get("warning_accepted"):
+            # Dieselbe Warnung zu fremdem Code hat der Nutzer in Erika gerade bestätigt
+            _ws_result({"type": "marketplace/warning/accept"})
+        _ws_result({"type": "marketplace/repository/install", "repository": repo_id},
+                   "Der Marketplace konnte die Integration nicht installieren.")
+    else:
+        _ws_result({"type": "hacs/repository/download", "repository": repo_id})
     _drop_cache("hacs_repos", "catalog")
     return {"ok": True, "full_name": repo.get("full_name"), "domain": repo.get("domain") or "",
             "name": repo.get("name"), "require_restart": True,

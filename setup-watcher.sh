@@ -125,6 +125,12 @@ while true; do
         sleep 30
         for i in $(seq 1 30); do
             if curl -sk "http://localhost:8123/api/" &>/dev/null; then
+                # Ab HA 2026.11 ist der Marketplace eingebaut und HACS läuft nicht mehr
+                ha_ver=$(docker exec homeassistant python3 -c "from homeassistant.const import __version__ as v; print(v)" 2>/dev/null || echo "")
+                if [ -n "$ha_ver" ] && printf '%s\n' "2026.11" "$ha_ver" | sort -V -C; then
+                    log "HA $ha_ver bereit — Community-Integrationen über den eingebauten Marketplace, kein HACS nötig"
+                    break
+                fi
                 log "HA bereit — installiere HACS"
                 docker exec homeassistant bash -c "wget -q -O - https://get.hacs.xyz | bash -" \
                     >> "$INSTALL_DIR/setup-watcher.log" 2>&1 \
