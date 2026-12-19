@@ -88,3 +88,16 @@ def test_provider_table_question_skips_day_results(monkeypatch):
         {"teamName": "Hertha BSC", "points": 42, "won": 13, "draw": 3, "lost": 1}])
     snip = fp.search("wie ist die tabelle heute in der 2. bundesliga")["snippet"]
     assert snip == "Tabelle 2. Bundesliga 2026/2027: 1. Hertha BSC 42 Punkte."
+
+
+def test_results_leave_team_questions_to_team_answer(monkeypatch):
+    _patch_state(monkeypatch, [{"name": "2. Bundesliga", "matches": [
+        {"homeTeam": {"name": "1. FC Nürnberg", "shortName": "Nürnberg"},
+         "awayTeam": {"shortName": "Osnabrück"}, "status": "FINISHED",
+         "utcDate": "2026-12-18T17:30:00Z", "score": {"fullTime": {"home": 2, "away": 2}}}]}])
+    assert liga_ctx.results_answer(CFG, "wie hat Nürnberg gespielt") is None
+
+
+def test_live_match_without_score_says_so():
+    m = _m("Duisburg", "Aachen", "IN_PLAY", "2026-12-19T13:00:00Z")
+    assert liga_ctx._match_text(m) == "Duisburg gegen Aachen läuft gerade, Spielstand noch nicht gemeldet"

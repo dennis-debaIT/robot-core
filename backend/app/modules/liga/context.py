@@ -88,12 +88,35 @@ def _match_text(m: dict[str, Any]) -> str:
         return f"{pair} steht zur Halbzeit {score}"
     if status in _LIVE and score:
         return f"{pair} steht gerade {score}"
+    if status in _LIVE:
+        return f"{pair} läuft gerade, Spielstand noch nicht gemeldet"
     when = _when(m.get("utcDate", ""))
     if status in ("SCHEDULED", "TIMED") and when:
         return f"{pair} beginnt um {when[1]:%H:%M} Uhr"
     if status in ("POSTPONED", "CANCELLED", "SUSPENDED"):
         return f"{pair} fällt aus"
     return pair
+
+
+_QUERY_STOP = {
+    "fußball", "fussball", "heute", "gestern", "ausgegangen", "ergebnis", "ergebnisse",
+    "spielergebnisse", "gespielt", "spiele", "spiel", "liga", "bundesliga", "gerade",
+    "live", "gewonnen", "läuft", "lief", "steht", "sind", "haben", "eigentlich",
+}
+
+
+def _names_team(leagues: list[dict[str, Any]], query: str) -> bool:
+    import re
+    words = [w for w in re.findall(r"[a-zäöüß]{4,}", (query or "").lower()) if w not in _QUERY_STOP]
+    if not words:
+        return False
+    names = set()
+    for lg in leagues:
+        for m in lg.get("matches") or []:
+            for side in ("homeTeam", "awayTeam"):
+                t = m.get(side) or {}
+                names.add(f"{t.get('name') or ''} {t.get('shortName') or ''}".lower())
+    return any(re.search(r"\b" + re.escape(w) + r"\b", n) for w in words for n in names)
 
 
 def results_answer(config: dict[str, Any], query: str = "") -> str | None:
@@ -109,6 +132,8 @@ def results_answer(config: dict[str, Any], query: str = "") -> str | None:
     from app.services.situation_service import local_tz, now_local
 
     leagues = LigaService(liga["api_key"]).get_state(codes) or []
+    if _names_team(leagues, query):
+        return None  # Frage nach einem Verein → Vereinsantwort, nicht der ganze Spieltag
     today = now_local().date()
     want = today - timedelta(days=1) if "gestern" in (query or "").lower() else today
 
