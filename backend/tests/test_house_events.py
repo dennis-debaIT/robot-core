@@ -98,6 +98,9 @@ def test_football_goals_and_final_whistle(temp_db, monkeypatch):
     seq = {"m": _match("TIMED", None, None)}
 
     class FakeLiga:
+        def __init__(self, api_key):  # wie LigaService: Schlüssel ist Pflicht
+            pass
+
         def get_state(self, codes):
             return [{"code": "BL2", "matches": [seq["m"]]}]
     monkeypatch.setattr("app.services.liga_service.LigaService", FakeLiga)
@@ -116,6 +119,9 @@ def test_football_goals_and_final_whistle(temp_db, monkeypatch):
 
 def test_football_restart_during_match_does_not_replay_goals(temp_db, monkeypatch):
     class FakeLiga:
+        def __init__(self, api_key):  # wie LigaService: Schlüssel ist Pflicht
+            pass
+
         def get_state(self, codes):
             return [{"code": "BL2", "matches": [_match("IN_PLAY", 2, 0)]}]
     monkeypatch.setattr("app.services.liga_service.LigaService", FakeLiga)

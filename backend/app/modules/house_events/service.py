@@ -190,7 +190,7 @@ def _check_football(config, section, state, now, ha):
     if not liga.get("enabled") or not codes or not (fav_id or fav_name):
         return []
     from app.services.liga_service import LigaService
-    leagues = LigaService().get_state(codes) or []
+    leagues = LigaService(str(liga.get("api_key") or "")).get_state(codes) or []
     fstate = state.setdefault("football", {})
     seen: set[str] = set()
     out = []
