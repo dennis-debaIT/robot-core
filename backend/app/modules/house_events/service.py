@@ -15,7 +15,6 @@ from app.database.db import get_connection, read_state, write_state
 _STATE_KEY = "house_events_state"
 _LIVE = {"IN_PLAY", "PAUSED", "LIVE"}
 _BAD = {"unavailable", "unknown", "none", ""}
-VEHICLE_COOLDOWN_S = 20 * 60
 
 Send = Callable[[str, str, str], Any]   # (titel, text, kanal)
 
@@ -67,9 +66,7 @@ def check(config: dict[str, Any], now: datetime | None = None, send: Send | None
 
     checks = (
         ("waste_evening", _check_waste),
-        ("vehicle_charged", _check_vehicles),
         ("football_goals", _check_football),
-        ("pv_surplus", _check_pv_surplus),
     )
     for key, fn in checks:
         if not section.get(key, True):
@@ -117,7 +114,7 @@ def _check_waste(config, section, state, now, ha):
     return [("🗑️ Morgen Müllabfuhr", f"Morgen {verb} {what} abgeholt — denk dran, die Tonne rauszustellen.", "waste")]
 
 
-# ── E-Auto fertig geladen ───────────────────────────────────────────────────
+# ── Hilfen ──────────────────────────────────────────────────────────────────
 
 def _entity_state(ha, entity_id: str) -> str | None:
     if not entity_id:
@@ -125,45 +122,6 @@ def _entity_state(ha, entity_id: str) -> str | None:
     st = ha.get_state(entity_id) or {}
     value = str(st.get("state") or "").strip()
     return None if value.lower() in _BAD else value
-
-
-def _check_vehicles(config, section, state, now, ha):
-    from app.modules.vehicles.service import VehicleService
-    if not (config.get("vehicles") or {}).get("enabled", True):
-        return []
-    vstate = state.setdefault("vehicles", {})
-    out = []
-    for v in (config.get("vehicles") or {}).get("items") or []:
-        if not isinstance(v, dict) or not v.get("enabled", True) or not v.get("ev_profile_enabled"):
-            continue
-        vid = str(v.get("id") or "")
-        raw = _entity_state(ha, str(v.get("charging_entity") or ""))
-        if not vid or raw is None:
-            continue  # Ladestatus gerade unbekannt (Fahrzeug-Cloud) — nichts schließen
-        charging = VehicleService._is_charging_state(raw)
-        st = vstate.setdefault(vid, {})
-        was = st.get("charging")
-        st["charging"] = charging
-        if not (was is True and charging is False):
-            continue
-        last = _num(st.get("notified_at")) or 0.0
-        if now.timestamp() - last < VEHICLE_COOLDOWN_S:
-            continue  # Ladestatus flattert — höchstens alle 20 Min eine Meldung
-        st["notified_at"] = now.timestamp()
-        label = str(v.get("label") or "Das Auto")
-        battery = _num(_entity_state(ha, str(v.get("battery_entity") or "")))
-        rng = _num(_entity_state(ha, str(v.get("range_entity") or "")))
-        bits = []
-        if battery is not None:
-            bits.append(f"Akku {_fmt_num(battery)} %")
-        if rng is not None:
-            bits.append(f"Reichweite {_fmt_num(rng)} km")
-        detail = (", ".join(bits) + ".") if bits else ""
-        if battery is not None and battery >= 98:
-            out.append((f"🔋 {label} ist voll geladen", detail or "Der Ladevorgang ist abgeschlossen.", "notifications"))
-        else:
-            out.append((f"🔌 {label}: Laden beendet", detail or "Der Ladevorgang wurde beendet.", "notifications"))
-    return out
 
 
 # ── Tore des Lieblingsvereins ───────────────────────────────────────────────
@@ -234,44 +192,9 @@ def _check_football(config, section, state, now, ha):
     return out
 
 
-# ── PV-Überschuss ───────────────────────────────────────────────────────────
+# ── Lade-Tipp (genutzt vom PV-Überschuss-Hinweis in insight_service) ───────
 
-def _check_pv_surplus(config, section, state, now, ha):
-    pv = config.get("pv") or {}
-    grid_entity = str((pv.get("sensors") or {}).get("grid") or "")
-    pst = state.setdefault("pv", {})
-    if not pv.get("enabled") or not grid_entity:
-        return []
-    cur_min = now.hour * 60 + now.minute
-    start, end = _minutes(section.get("pv_window_start", "09:00")), _minutes(section.get("pv_window_end", "18:00"))
-    if not (start <= cur_min < end):
-        pst["since"] = None
-        return []
-    st = ha.get_state(grid_entity) or {}
-    grid = _num(st.get("state"))
-    if grid is None:
-        return []  # Sensor gerade weg — Zustand nicht zurücksetzen
-    unit = str((st.get("attributes") or {}).get("unit_of_measurement") or "").strip().lower()
-    export_w = grid * (1000.0 if unit == "kw" else 1.0)   # positiv = Einspeisung
-    today = now.strftime("%Y-%m-%d")
-    if export_w < float(section.get("pv_surplus_min_w", 1500)):
-        pst["since"] = None
-        return []
-    if not pst.get("since"):
-        pst["since"] = now.timestamp()
-        return []
-    if pst.get("sent_day") == today:
-        return []
-    if now.timestamp() - float(pst["since"]) < int(section.get("pv_surplus_minutes", 10)) * 60:
-        return []
-    pst["sent_day"] = today
-    body = f"Gerade gehen {_fmt_num(export_w / 1000, 1)} kW ins Netz."
-    hint = _ev_hint(config, ha)
-    body += f" {hint}" if hint else " Guter Moment für Waschmaschine, Spülmaschine oder Trockner."
-    return [("☀️ PV-Überschuss", body, "notifications")]
-
-
-def _ev_hint(config, ha) -> str | None:
+def ev_charge_hint(config, ha) -> str | None:
     """Ein E-Auto, das nicht lädt und nicht voll ist → konkreter Lade-Tipp."""
     from app.modules.vehicles.service import VehicleService
     if not (config.get("vehicles") or {}).get("enabled", True):

@@ -51,27 +51,6 @@ DACIA = {"id": "dacia", "label": "Dacia", "enabled": True, "ev_profile_enabled":
          "range_entity": "sensor.reichweite"}
 
 
-def test_vehicle_charged_once_on_transition(temp_db):
-    cfg = _cfg(vehicles={"enabled": True, "items": [DACIA]})
-    ha = FakeHA({"binary_sensor.ladestatus": "on", "sensor.batterie": "80", "sensor.reichweite": "150"})
-    assert _run(cfg, _at(10), ha) == []
-    ha.states.update({"binary_sensor.ladestatus": "off", "sensor.batterie": "100", "sensor.reichweite": "230"})
-    sent = _run(cfg, _at(10, 1), ha)
-    assert sent == [("🔋 Dacia ist voll geladen", "Akku 100 %, Reichweite 230 km.", "notifications")]
-    assert _run(cfg, _at(10, 2), ha) == []          # nur einmal
-
-
-def test_vehicle_unknown_state_keeps_previous(temp_db):
-    cfg = _cfg(vehicles={"enabled": True, "items": [DACIA]})
-    ha = FakeHA({"binary_sensor.ladestatus": "on", "sensor.batterie": "60"})
-    _run(cfg, _at(10), ha)
-    ha.states["binary_sensor.ladestatus"] = "unavailable"
-    assert _run(cfg, _at(10, 1), ha) == []
-    ha.states["binary_sensor.ladestatus"] = "off"
-    sent = _run(cfg, _at(10, 2), ha)
-    assert sent and sent[0][0] == "🔌 Dacia: Laden beendet"
-
-
 def test_waste_evening_once_after_time(temp_db, monkeypatch):
     tomorrow = (_at(18) + timedelta(days=1)).strftime("%Y-%m-%d")
 
@@ -129,51 +108,34 @@ def test_football_restart_during_match_does_not_replay_goals(temp_db, monkeypatc
     assert _run(cfg, _at(15, 40), FakeHA()) == []
 
 
-def _pv_cfg(**sec):
-    he_cfg = normalize_config(dict(sec))
-    return _cfg(house_events=he_cfg, pv={"enabled": True, "sensors": {"grid": "sensor.netz"}},
-                vehicles={"enabled": True, "items": [DACIA]})
+def test_ev_charge_hint_only_for_idle_not_full_car():
+    cfg = _cfg(vehicles={"enabled": True, "items": [DACIA]})
+    ha = FakeHA({"binary_sensor.ladestatus": "off", "sensor.batterie": "44"})
+    assert he.ev_charge_hint(cfg, ha) == "Guter Moment, den Dacia zu laden (44 %)."
+    ha.states["binary_sensor.ladestatus"] = "on"
+    assert he.ev_charge_hint(cfg, ha) is None          # lädt schon
+    ha.states.update({"binary_sensor.ladestatus": "off", "sensor.batterie": "95"})
+    assert he.ev_charge_hint(cfg, ha) is None          # fast voll
 
 
-def test_pv_surplus_after_sustained_export_with_ev_hint(temp_db):
-    cfg = _pv_cfg()
-    ha = FakeHA({"sensor.netz": ("2300", "W"), "binary_sensor.ladestatus": "off", "sensor.batterie": "44"})
-    assert _run(cfg, _at(12, 0), ha) == []
-    assert _run(cfg, _at(12, 5), ha) == []
-    sent = _run(cfg, _at(12, 10), ha)
-    assert sent == [("☀️ PV-Überschuss",
-                     "Gerade gehen 2,3 kW ins Netz. Guter Moment, den Dacia zu laden (44 %).", "notifications")]
-    assert _run(cfg, _at(13, 30), ha) == []       # höchstens einmal am Tag
-
-
-def test_pv_surplus_resets_when_export_drops_and_respects_window(temp_db):
-    cfg = _pv_cfg()
-    ha = FakeHA({"sensor.netz": ("2.0", "kW"), "binary_sensor.ladestatus": "on", "sensor.batterie": "50"})
-    _run(cfg, _at(12, 0), ha)
-    ha.states["sensor.netz"] = ("-0.4", "kW")      # Wolke / Bezug
-    _run(cfg, _at(12, 5), ha)
-    ha.states["sensor.netz"] = ("2.0", "kW")
-    assert _run(cfg, _at(12, 10), ha) == []        # Zähler neu gestartet
-    sent = _run(cfg, _at(12, 20), ha)
-    assert sent and "Waschmaschine" in sent[0][1]  # Auto lädt schon → allgemeiner Tipp
-    cfg2 = _pv_cfg()
-    assert _run(cfg2, _at(19, 0, day=20), FakeHA({"sensor.netz": ("3000", "W")})) == []  # außerhalb Fenster
-
-
-def test_disabled_section_sends_nothing(temp_db):
-    cfg = _pv_cfg(enabled=False)
-    assert _run(cfg, _at(12), FakeHA({"sensor.netz": ("5000", "W")})) == []
+def test_disabled_section_sends_nothing(temp_db, monkeypatch):
+    class FakeWaste:
+        def get_display_data(self, cfg):
+            return {"bins": [{"label": "Restmüll", "date": "2026-12-20"}]}
+    monkeypatch.setattr("app.modules.waste.service.WasteService", FakeWaste)
+    cfg = _cfg(waste={"enabled": True}, house_events=normalize_config({"enabled": False}))
+    assert _run(cfg, _at(20), FakeHA()) == []
 
 
 def test_normalize_config_clamps():
-    c = normalize_config({"waste_time": "25:99", "pv_surplus_min_w": 5, "pv_surplus_minutes": "abc"})
-    assert c["waste_time"] == "19:00" and c["pv_surplus_min_w"] == 200 and c["pv_surplus_minutes"] == 10
+    c = normalize_config({"waste_time": "25:99", "football_goals": 0})
+    assert c["waste_time"] == "19:00" and c["football_goals"] is False and c["waste_evening"] is True
 
 
 def test_config_roundtrip_via_integration_config(temp_db):
     from app.services.integration_config_service import IntegrationConfigService
     svc = IntegrationConfigService()
     assert svc.get_config()["house_events"]["enabled"] is True        # Standard: an
-    svc.update_config({"house_events": {"pv_surplus": False, "waste_time": "18:30"}})
+    svc.update_config({"house_events": {"football_goals": False, "waste_time": "18:30"}})
     he_cfg = svc.get_config()["house_events"]
-    assert he_cfg["pv_surplus"] is False and he_cfg["waste_time"] == "18:30" and he_cfg["vehicle_charged"] is True
+    assert he_cfg["football_goals"] is False and he_cfg["waste_time"] == "18:30" and he_cfg["waste_evening"] is True

@@ -437,6 +437,14 @@ class InsightService:
         )
         fallback = f"Die PV-Anlage produziert gerade {grid_w:.0f} Watt Überschuss — guter Moment für stromintensive Aufgaben."
         message = self._llm_narrate(prompt, "pv_surplus") or fallback
+        # Konkreter Tipp, wenn ein E-Auto nicht lädt und nicht voll ist
+        try:
+            from app.modules.house_events.service import ev_charge_hint
+            hint = ev_charge_hint(config, self.ha)
+            if hint:
+                message = f"{message.rstrip()} {hint}"
+        except Exception:  # noqa: BLE001 — Tipp ist Beiwerk
+            pass
         return message
 
     # ── Wetter morgen (+ Kalender-Kombi) ─────────────────────────
@@ -682,7 +690,10 @@ class InsightService:
                 with get_connection() as conn:
                     last_charging = read_state(conn, charge_key, None)
                     write_state(conn, charge_key, is_charging)
-                if last_charging is True and not is_charging and plug_connected:
+                # Ohne Stecker-Sensor (z.B. Renault/Dacia ohne plug_entity) ist
+                # „noch eingesteckt" unbekannt — direkt nach dem Laden ist der
+                # Stecker aber fast immer noch drin → trotzdem melden.
+                if last_charging is True and not is_charging and (plug_connected or plug_state is None):
                     prompt = (
                         f"Fahrzeug-Beobachtung: {label} hat den Ladevorgang beendet und ist noch "
                         f"eingesteckt, Akku bei {battery_pct:.0f}%. Formuliere daraus einen kurzen, "

@@ -803,3 +803,23 @@ def test_severe_weather_refires_for_new_warning(monkeypatch, temp_db):
     second = svc._check_severe_weather({"severe_weather_entity_id": "sensor.warn"})
     assert second is not None
     assert second != first
+
+
+def test_vehicle_charging_finished_without_plug_sensor_fires(monkeypatch, temp_db):
+    """Renault/Dacia ohne Stecker-Sensor im Profil: Laden beendet wird trotzdem gemeldet."""
+    _patch_vehicle_service(monkeypatch, [_vehicle_entry(80, "on")])
+    svc = InsightService(notifications=FakeNotifications())
+    assert svc._check_vehicles({}, _VEHICLE_INSIGHTS_CFG) == []
+    _patch_vehicle_service(monkeypatch, [_vehicle_entry(100, "off")])
+    _fake_llm(monkeypatch, reply="Der Testauto ist fertig geladen.")
+    second = svc._check_vehicles({}, _VEHICLE_INSIGHTS_CFG)
+    assert len(second) == 1 and second[0]["kind"] == "vehicle_charged"
+
+
+def test_pv_surplus_appends_ev_charge_hint(monkeypatch, temp_db):
+    _fake_llm(monkeypatch, reply="Gerade viel PV-Strom übrig.")
+    monkeypatch.setattr("app.modules.house_events.service.ev_charge_hint",
+                        lambda config, ha: "Guter Moment, den Dacia zu laden (44 %).")
+    svc = InsightService(pv=FakePv(2000), notifications=FakeNotifications())
+    result = svc._check_pv_surplus({"pv": {"enabled": True, "sensors": {}}}, {"pv_surplus_threshold_watts": 1500})
+    assert result == "Gerade viel PV-Strom übrig. Guter Moment, den Dacia zu laden (44 %)."
