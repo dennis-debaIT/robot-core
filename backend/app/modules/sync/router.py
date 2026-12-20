@@ -294,6 +294,21 @@ def app_chat_history(person_name: str | None = None, limit: int = 60, before: st
     return chat_feed_service.history(person_name, limit, before)
 
 
+@router.post("/app/tts")
+def app_tts(body: dict[str, Any]):
+    """Antwort mit Erikas Display-Stimme vorlesen (MP3 bei Edge-TTS)."""
+    from fastapi import Response
+    from app.modules.sync import erika_relay
+    try:
+        audio, fmt = erika_relay.synthesize_for_app(str(body.get("text") or ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return Response(content=audio, media_type="audio/mpeg" if fmt == "mp3" else "audio/wav",
+                    headers={"X-TTS-Format": fmt})
+
+
 @router.get("/app/tasks")
 def app_tasks() -> dict[str, Any]:
     """Aufträge (Wächter): laufende + kürzlich erledigte."""

@@ -193,12 +193,13 @@ def test_vehicle_and_pv_lines(monkeypatch):
 
     pctx = importlib.import_module("app.modules.pv.context")
     prouter = importlib.import_module("app.modules.pv.router")
+    monkeypatch.setattr(importlib.import_module("app.modules.pv.today"), "today_energy", lambda *a, **k: None)
     monkeypatch.setattr(prouter, "get_pv_state", lambda: {"state": {
         "power": {"value": "1234"}, "daily": {"value": "3.4"}, "grid": {"value": "-300"},
         "battery": {"value": "unavailable"}, "house_consumption": {"value": "1534"},
     }})
     assert pctx.situation_line({"pv": {"enabled": True}}) == \
-        "PV-Anlage: erzeugt jetzt 1234 W, heute bisher 3,4 kWh, Hausverbrauch 1534 W, bezieht 300 W aus dem Netz."
+        "PV-Anlage: erzeugt jetzt 1234 W, heute bisher 3,4 kWh, Hausverbrauch jetzt 1534 W, bezieht 300 W aus dem Netz."
     monkeypatch.setattr(prouter, "get_pv_state", lambda: {"state": {"power": {"value": "unavailable"}}})
     assert "keine Messwerte" in pctx.situation_line({"pv": {"enabled": True}})
 

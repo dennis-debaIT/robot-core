@@ -330,6 +330,21 @@ def _allowed_buttons(cfg: dict[str, Any]) -> set[str]:
     return out
 
 
+TTS_MAX_CHARS = 1500
+
+
+def synthesize_for_app(text: str) -> tuple[bytes, str]:
+    """Erikas Stimme (gleicher Anbieter, Stimme und Tempo wie das Display) für
+    die App. Schreibt bewusst kein last_speech_text — das Display soll nicht
+    glauben, es spreche selbst (Untertitel, Mikro-Sperre)."""
+    from app.api.deps import get_core
+    text = " ".join(str(text or "").split())[:TTS_MAX_CHARS]
+    if not text:
+        raise ValueError("Kein Text")
+    result = get_core().tts.synthesize(text)
+    return result.audio_bytes, getattr(result, "audio_format", "wav")
+
+
 def execute_command(cmd: dict[str, Any], cfg: dict[str, Any], active: set[str]) -> dict[str, Any]:
     ctype = cmd.get("type")
     payload = cmd.get("payload") or {}
@@ -358,6 +373,15 @@ def execute_command(cmd: dict[str, Any], cfg: dict[str, Any], active: set[str]) 
             str(payload.get("before") or "") or None,
         )
         return {"ok": True, **res}
+    if ctype == "tts":
+        if "chat" not in active:
+            return {"ok": False, "error": "Bereich aus"}
+        import base64
+        try:
+            audio, fmt = synthesize_for_app(str(payload.get("text") or ""))
+        except Exception as exc:  # noqa: BLE001 — App liest dann selbst vor
+            return {"ok": False, "error": f"Sprachausgabe nicht möglich: {type(exc).__name__}"}
+        return {"ok": True, "format": fmt, "audio_b64": base64.b64encode(audio).decode()}
     if ctype in ("tasks_list", "task_cancel"):
         if "chat" not in active:
             return {"ok": False, "error": "Bereich aus"}

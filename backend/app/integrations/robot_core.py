@@ -3068,7 +3068,33 @@ class RobotCore:
         re.IGNORECASE,
     )
 
+    _CONSUMPTION_PATTERN = re.compile(
+        r"\b(?:verbraucht|verbrauch|(?:strom|energie|haus|tages|gesamt)verbrauch)\b", re.IGNORECASE)
+    _TODAY_PATTERN = re.compile(
+        r"\b(?:heute|bisher|tagesverbrauch|seit\s+(?:heute\s+)?(?:früh|morgen|mitternacht))\b", re.IGNORECASE)
+    _NOT_TODAY_PATTERN = re.compile(
+        r"\b(?:gestern|woche|monat|jahr|gerade|aktuell|jetzt|momentan)\b", re.IGNORECASE)
+
+    def _try_consumption_today(self, captured: str) -> str | None:
+        """„Wie viel Strom haben wir heute verbraucht?" → kWh seit Mitternacht."""
+        if not (self._CONSUMPTION_PATTERN.search(captured) and self._TODAY_PATTERN.search(captured)) \
+                or self._NOT_TODAY_PATTERN.search(captured) \
+                or not re.search(r"strom|energie|kwh|kilowatt|\bhaus|\b(?:wir|ich|ihr)\b|tagesverbrauch",
+                                 captured, re.IGNORECASE):
+            return None
+        try:
+            from app.modules.pv.today import consumption_reply, today_energy
+            from app.services.integration_config_service import IntegrationConfigService
+            energy = today_energy(IntegrationConfigService().get_config())
+            return consumption_reply(energy) if energy else None
+        except Exception as exc:  # noqa: BLE001
+            self.audit.log_warn(source="ha", message=f"Tagesverbrauch fehlgeschlagen: {type(exc).__name__}: {exc}")
+            return None
+
     def _try_pv_query(self, captured: str) -> str | None:
+        consumption = self._try_consumption_today(captured)
+        if consumption:
+            return consumption
         if not self._PV_QUERY_PATTERN.search(captured):
             return None
         try:

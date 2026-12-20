@@ -317,3 +317,30 @@ def test_weather_pushed_with_notifications_at_most_every_15_min(relay, monkeypat
     weather = [c for c in calls if c[1] == "/erika/snapshot/weather"]
     assert len(weather) == 1 and n["c"] == 1 and weather[0][2]["data"]["location"] == "Husum"
 
+
+
+def test_tts_command_returns_display_voice_audio(relay, monkeypatch):
+    import base64
+    from types import SimpleNamespace
+    from app.api import deps
+    from app.database.db import get_connection, read_state
+    erika_relay, _, _ = relay
+    spoken = []
+
+    def synth(text):
+        spoken.append(text)
+        return SimpleNamespace(audio_bytes=b"ID3mp3", audio_format="mp3")
+
+    monkeypatch.setattr(deps, "get_core", lambda: SimpleNamespace(tts=SimpleNamespace(synthesize=synth)))
+    cmd = {"type": "tts", "payload": {"text": "  Heute  habt ihr\n40 kWh verbraucht. " + "x" * 3000}}
+    res = erika_relay.execute_command(cmd, _cfg(chat=True), {"chat"})
+    assert res["ok"] and res["format"] == "mp3" and base64.b64decode(res["audio_b64"]) == b"ID3mp3"
+    assert spoken[0].startswith("Heute habt ihr 40 kWh") and len(spoken[0]) == erika_relay.TTS_MAX_CHARS
+    with get_connection() as conn:   # das Display soll nicht glauben, es spreche selbst
+        assert read_state(conn, "last_speech_text") is None
+    assert erika_relay.execute_command(cmd, _cfg(), set())["ok"] is False
+
+    def broken(text):
+        raise RuntimeError("Edge TTS Fehler")
+    monkeypatch.setattr(deps, "get_core", lambda: SimpleNamespace(tts=SimpleNamespace(synthesize=broken)))
+    assert erika_relay.execute_command(cmd, _cfg(chat=True), {"chat"})["ok"] is False
