@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from app.api.deps import get_core
 from app.api.schemas import ChatRequest
 from app.database.db import get_connection
+from app.services.app_keys import bound_person
 
 
 router = APIRouter()
@@ -34,7 +35,7 @@ def log_message(payload: LogMessageRequest) -> dict[str, object]:
 
 @router.post("/chat")
 def chat(payload: ChatRequest) -> dict[str, object]:
-    return get_core().chat(payload.message, payload.person_name)
+    return get_core().chat(payload.message, bound_person(payload.person_name))
 
 
 @router.post("/chat/preview")
@@ -45,7 +46,7 @@ def preview_chat(payload: ChatRequest) -> dict[str, object]:
 @router.post("/chat/stream")
 def stream_chat(payload: ChatRequest) -> StreamingResponse:
     return StreamingResponse(
-        get_core().stream_chat(payload.message, payload.person_name),
+        get_core().stream_chat(payload.message, bound_person(payload.person_name)),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

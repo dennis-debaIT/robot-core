@@ -2450,6 +2450,20 @@
               <span id="sync-result" style="font-size:.85rem;opacity:.7;"></span>
             </div>
           </section>
+          <section class="panel-section" style="margin-top:18px;">
+            <h3 style="margin:0 0 4px;">Handys im Heimnetz</h3>
+            <p style="font-size:.85rem;color:var(--muted);margin:0 0 10px;">Die App koppelt sich automatisch über ihre Anmeldung und weist sich im WLAN mit einem eigenen Schlüssel aus. Verlorene Handys hier sperren.</p>
+            <div id="appdev-list" style="display:flex;flex-direction:column;gap:6px;">Lädt…</div>
+            <div id="appdev-unkeyed" style="font-size:.85rem;margin:10px 0;color:var(--muted);"></div>
+            <label class="switch-row">
+              <input id="appdev-enforce" type="checkbox" onchange="_setAppDevMode(this.checked)">
+              <span class="switch-slider" aria-hidden="true"></span>
+              <span class="switch-copy">
+                <span class="switch-title">Anmeldung im Heimnetz verlangen</span>
+                <span class="switch-text">Erst einschalten, wenn oben keine Zugriffe ohne Schlüssel mehr auftauchen — ältere App-Versionen kommen dann im WLAN nicht mehr an persönliche Daten.</span>
+              </span>
+            </label>
+          </section>
         </article>
 
         <!-- ── Familie und App → Mitglieder ─────────────────────────────────── -->
@@ -5821,6 +5835,50 @@
     onTabOpen('tab-waste', _loadWasteConfig);
     onTabOpen('tab-chores', _loadChoresConfig);
     onTabOpen('tab-sync', _loadSyncConfig);
+    onTabOpen('tab-sync', _loadAppDevices);
+
+    async function _loadAppDevices() {
+      const box = document.getElementById('appdev-list');
+      const un = document.getElementById('appdev-unkeyed');
+      const sw = document.getElementById('appdev-enforce');
+      if (!box) return;
+      try {
+        const d = await fetchJson('/sync/app-devices');
+        const fmt = v => v ? new Date(v).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+        const devs = (d.devices || []).slice().reverse();
+        box.innerHTML = devs.length ? devs.map(x => `
+          <div style="display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;${x.revoked_at ? 'opacity:.5;' : ''}">
+            <div style="flex:1;">
+              <div style="font-weight:600;">${escapeHtml(x.label || 'Handy')} · ${escapeHtml(x.person || 'ohne Person')}</div>
+              <div style="font-size:.8rem;color:var(--muted);">gekoppelt ${fmt(x.created_at)} · zuletzt ${fmt(x.last_seen)}${x.revoked_at ? ' · gesperrt ' + fmt(x.revoked_at) : ''}</div>
+            </div>
+            ${x.revoked_at ? '' : `<button type="button" class="btn btn-secondary" onclick="_revokeAppDevice(${Number(x.id)})">Sperren</button>`}
+          </div>`).join('') : '<span style="color:var(--muted);">Noch kein Handy gekoppelt — das passiert beim nächsten Start der aktuellen App.</span>';
+        const ips = Object.entries(d.unkeyed || {});
+        un.textContent = ips.length
+          ? 'Zugriffe ohne Schlüssel (7 Tage): ' + ips.map(([ip, at]) => `${ip} (${fmt(at)})`).join(', ')
+          : 'Keine Zugriffe ohne Schlüssel in den letzten 7 Tagen.';
+        if (sw) sw.checked = d.mode === 'enforce';
+      } catch (e) {
+        box.textContent = 'Konnte die Liste nicht laden.';
+      }
+    }
+
+    async function _revokeAppDevice(id) {
+      if (!confirm('Dieses Handy sperren? Es kommt im Heimnetz dann nicht mehr an persönliche Daten, bis es sich neu koppelt.')) return;
+      try { await fetchJson(`/sync/app-devices/${id}/revoke`, { method: 'POST' }); } catch (e) {}
+      _loadAppDevices();
+    }
+
+    async function _setAppDevMode(on) {
+      if (on && !confirm('Anmeldung im Heimnetz verlangen? Ältere App-Versionen bekommen im WLAN dann keine persönlichen Daten mehr.')) {
+        document.getElementById('appdev-enforce').checked = false; return;
+      }
+      try {
+        await fetchJson('/sync/app-devices/mode', { method: 'POST', body: JSON.stringify({ mode: on ? 'enforce' : 'log' }) });
+      } catch (e) { alert('Hat nicht geklappt.'); }
+      _loadAppDevices();
+    }
     document.getElementById('sync-enabled')?.addEventListener('change', saveSyncConfig);
     document.getElementById('sync-module-shopping')?.addEventListener('change', saveSyncConfig);
     document.getElementById('sync-module-notes')?.addEventListener('change', saveSyncConfig);

@@ -549,6 +549,10 @@ if _cors_origins:
         allow_headers=["*"],
     )
 
+# Companion-App im Heimnetz: Geräteschlüssel prüfen, Person daraus ableiten
+from app.services.app_keys import AppKeyMiddleware
+app.add_middleware(AppKeyMiddleware)
+
 # Statische Assets (z.B. Mülltonnen-Bilder unter /assets/waste/*.png)
 app.mount("/assets", StaticFiles(directory=str(BASE_DIR / "frontend" / "assets")), name="assets")
 

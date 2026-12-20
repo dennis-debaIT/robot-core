@@ -269,6 +269,29 @@ def get_sync_account() -> dict[str, Any]:
         return {"connected": False, "error": str(exc)}
 
 
+# ── Companion-App im Heimnetz: Geräteschlüssel (Verwaltung) ─────────────────
+
+@router.get("/sync/app-devices", dependencies=[Depends(require_admin)])
+def app_devices() -> dict[str, Any]:
+    from app.services import app_keys
+    return {"mode": app_keys.mode(), "devices": app_keys.list_devices(), "unkeyed": app_keys.unkeyed_clients()}
+
+
+@router.post("/sync/app-devices/{device_id}/revoke", dependencies=[Depends(require_admin)])
+def app_device_revoke(device_id: int) -> dict[str, Any]:
+    from app.services import app_keys
+    return {"ok": app_keys.revoke(device_id)}
+
+
+@router.post("/sync/app-devices/mode", dependencies=[Depends(require_admin)])
+def app_devices_mode(body: dict[str, Any]) -> dict[str, Any]:
+    from app.services import app_keys
+    try:
+        return {"ok": True, "mode": app_keys.set_mode(str(body.get("mode") or ""))}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 # ── Companion-App im Heimnetz: Roboter wie am Display ─────────────────────────
 # Gleiche Daten wie der Cloud-Snapshot des Erika-Relays, damit die App beide Wege
 # gleich behandeln kann (siehe modules/sync/erika_relay.py).
@@ -291,7 +314,8 @@ def app_robots_preview(body: dict[str, Any]) -> dict[str, Any]:
 def app_chat_history(person_name: str | None = None, limit: int = 60, before: str | None = None) -> dict[str, Any]:
     """Gemeinsamer Verlauf: eigene Gespräche + Erikas eigene Meldungen."""
     from app.services import chat_feed_service
-    return chat_feed_service.history(person_name, limit, before)
+    from app.services.app_keys import bound_person
+    return chat_feed_service.history(bound_person(person_name), limit, before)
 
 
 @router.get("/app/info/{view}")
@@ -299,7 +323,8 @@ def app_info_view(view: str, person_name: str | None = None, vehicle_id: str | N
     """Tagesüberblick, Timer, Spritpreise, Kalender, Kameras, Fahrzeug-Details."""
     from app.services import app_info
     try:
-        return app_info.view(view, person_name, {"vehicle_id": vehicle_id or ""})
+        from app.services.app_keys import bound_person
+        return app_info.view(view, bound_person(person_name), {"vehicle_id": vehicle_id or ""})
     except app_info.AppInfoError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -308,16 +333,18 @@ def app_info_view(view: str, person_name: str | None = None, vehicle_id: str | N
 def app_info_action(body: dict[str, Any]) -> dict[str, Any]:
     from app.services import app_info
     try:
-        return app_info.action(str(body.get("action") or ""), body.get("person_name"), body.get("args") or {})
+        from app.services.app_keys import bound_person
+        return app_info.action(str(body.get("action") or ""), bound_person(body.get("person_name")), body.get("args") or {})
     except app_info.AppInfoError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/app/memory")
-def app_memory(person_name: str) -> dict[str, Any]:
+def app_memory(person_name: str | None = None) -> dict[str, Any]:
     """„Erika merkt sich“: Steckbrief, Gemerktes, Vorschläge, offene Fäden."""
     from app.services import person_memory_view as pmv
-    data = pmv.view(person_name)
+    from app.services.app_keys import bound_person
+    data = pmv.view(bound_person(person_name))
     if data is None:
         raise HTTPException(status_code=404, detail="Person unbekannt")
     return data
@@ -330,7 +357,8 @@ def app_memory_action(body: dict[str, Any]) -> dict[str, Any]:
         item = int(body.get("id") or 0)
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="id ungültig")
-    return {"ok": pmv.act(str(body.get("person_name") or ""), str(body.get("action") or ""), item)}
+    from app.services.app_keys import bound_person
+    return {"ok": pmv.act(str(bound_person(body.get("person_name")) or ""), str(body.get("action") or ""), item)}
 
 
 @router.post("/app/tts")

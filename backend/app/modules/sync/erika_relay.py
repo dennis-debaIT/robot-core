@@ -373,6 +373,16 @@ def execute_command(cmd: dict[str, Any], cfg: dict[str, Any], active: set[str]) 
             str(payload.get("before") or "") or None,
         )
         return {"ok": True, **res}
+    if ctype == "lan_key":
+        # Handy koppelt sich fürs Heimnetz: nur der Hash kommt hier an, Person aus dem Konto
+        from app.services import app_keys
+        from app.services.person_resolve import person_for_sync_user
+        try:
+            res = app_keys.register(str(payload.get("key_hash") or ""), person_for_sync_user(cmd.get("user_id")),
+                                    str(payload.get("label") or ""))
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, **res}
     if ctype in ("app_info", "app_action"):
         if "chat" not in active:
             return {"ok": False, "error": "Bereich aus"}
