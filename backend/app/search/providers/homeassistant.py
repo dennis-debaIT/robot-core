@@ -758,6 +758,26 @@ class HomeAssistantProvider:
                 except Exception:
                     continue
 
+            # Vorbei? Nicht mehr zeigen. HA liefert alles, was in den Abfragezeitraum
+            # hineinreicht — z.B. eine Feier Sa 10:30 bis So 00:30 noch den ganzen Sonntag.
+            # Läuft ein Termin von früher noch, steht er unter „Heute".
+            end_raw0 = ev.get("end") or {}
+            try:
+                if is_allday:
+                    end_day = datetime.strptime(str(end_raw0.get("date") or "")[:10], "%Y-%m-%d").date()
+                    if end_day <= today:          # Ende ist exklusiv
+                        continue
+                elif end_raw0.get("dateTime"):
+                    end_dt0 = datetime.fromisoformat(end_raw0["dateTime"][:19])
+                    if end_dt0 <= now_local:
+                        continue
+                    if ev_date < today:
+                        start_str = f"bis {end_dt0:%H:%M}" if end_dt0.date() == today else "läuft"
+            except (ValueError, TypeError):
+                pass
+            if ev_date < today:
+                ev_date = today
+
             date_key = ev_date.isoformat()
             if date_key not in days_dict:
                 if ev_date == today:
