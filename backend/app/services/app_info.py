@@ -1,0 +1,214 @@
+"""Infos und kleine Aktionen für die Companion-App — ein Weg für LAN und Cloud.
+
+Ansichten (``view``): today, timers, fuel, calendars, cameras, vehicle_details.
+Aktionen (``action``): timer_set, timer_cancel, calendar_create.
+
+Die LAN-Endpunkte ``/app/info/{view}`` / ``/app/action`` und die Cloud-Befehle
+``app_info`` / ``app_action`` rufen beide hierher, damit die App überall das
+Gleiche sieht. Kameras nur im Heimnetz (``CLOUD_VIEWS`` ohne cameras).
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from typing import Any
+
+VIEWS = ("today", "timers", "fuel", "calendars", "cameras", "vehicle_details")
+CLOUD_VIEWS = ("today", "timers", "fuel", "calendars", "vehicle_details")
+ACTIONS = ("timer_set", "timer_cancel", "calendar_create")
+_SKIP_CALENDARS = ("feiertag", "holiday", "germany", "deutschland", "waste", "abfall", "müll", "mull", "geburtstag")
+_SKIP_DETAIL_DOMAINS = ("button.", "device_tracker.", "camera.", "image.", "update.")
+
+
+class AppInfoError(ValueError):
+    pass
+
+
+def _cfg() -> dict[str, Any]:
+    from app.services.integration_config_service import IntegrationConfigService
+    return IntegrationConfigService().get_config()
+
+
+def _person_row(name: str | None) -> dict[str, Any] | None:
+    if not name:
+        return None
+    from app.database.db import get_connection
+    from app.services.person_resolve import resolve_person_name
+    with get_connection() as conn:
+        row = conn.execute("SELECT id, name FROM persons WHERE lower(name)=lower(?)",
+                           (resolve_person_name(name),)).fetchone()
+    return {"id": int(row["id"]), "name": row["name"]} if row else None
+
+
+# ── Ansichten ───────────────────────────────────────────────────────────────
+
+def _today(person: str | None) -> dict[str, Any]:
+    from app.services.summary_service import build_summary
+    p = _person_row(person)
+    if not p:
+        raise AppInfoError("In der App ist noch nicht hinterlegt, wer du bist.")
+    return {"person": p["name"], "text": build_summary(p["id"], p["name"])}
+
+
+def _timers() -> dict[str, Any]:
+    from app.api.routers.timer import get_timer_status
+    return {"timers": get_timer_status().get("timers") or []}
+
+
+def _fuel() -> dict[str, Any]:
+    from app.modules.fuel.service import FuelService
+    from app.services import last_good
+    data = FuelService().get_display_data(_cfg()) or last_good.recall("fuel", max_age_s=6 * 3600)
+    if not data:
+        raise AppInfoError("Spritpreise sind gerade nicht verfügbar.")
+    cards = []
+    for c in data.get("cards") or []:
+        def _entry(e: dict[str, Any]) -> dict[str, Any]:
+            return {"station": e.get("_station_name") or e.get("name"), "price": e.get("price"),
+                    "unit": e.get("unit") or "€/L", "updated_at": e.get("last_changed")}
+        prim = c.get("primary") or {}
+        cards.append({"label": c.get("label"), **_entry(prim),
+                      "alternatives": [_entry(a) for a in (c.get("alternatives") or [])][:5]})
+    return {"station": data.get("station_name"), "updated_at": data.get("updated_at"), "cards": cards}
+
+
+def _calendars(person: str | None) -> dict[str, Any]:
+    from app.modules.calendar.service import CalendarWriteService
+    items = [c for c in CalendarWriteService.list_calendar_entities()
+             if not any(k in f"{c['entity_id']} {c['name']}".lower() for k in _SKIP_CALENDARS)]
+    p = _person_row(person)
+    default = CalendarWriteService().resolve_entity(p["name"] if p else None)
+    names = {}
+    try:   # Personen statt Mailadressen anzeigen, wo der Kalender zugeordnet ist
+        from app.modules.threads.calendar_followup import person_calendars
+        names = person_calendars()[0]
+    except Exception:  # noqa: BLE001
+        pass
+    out = [{"entity_id": c["entity_id"],
+            "name": f"{names[c['entity_id']]} ({c['name']})" if c["entity_id"] in names else c["name"]}
+           for c in items]
+    out.sort(key=lambda c: (c["entity_id"] != default, c["name"].lower()))
+    return {"calendars": out, "default": default if any(c["entity_id"] == default for c in out) else None}
+
+
+def _cameras() -> dict[str, Any]:
+    from app.modules.cameras.router import get_ha_cameras
+    cams = []
+    for c in get_ha_cameras().get("cameras") or []:
+        eid = str(c.get("entity_id") or "")
+        name = str(c.get("name") or c.get("friendly_name") or eid)
+        # kein entity_picture: enthält einen HA-Zugangsschlüssel
+        cams.append({"entity_id": eid, "name": name, "has_live_stream": bool(c.get("has_live_stream"))})
+    return {"cameras": cams}
+
+
+def _vehicle_details(vehicle_id: str) -> dict[str, Any]:
+    from app.modules.vehicles.router import get_vehicle_charging_history
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    item = next((v for v in (_cfg().get("vehicles") or {}).get("items") or []
+                 if str(v.get("id") or "") == vehicle_id), None)
+    if not item:
+        raise AppInfoError("Fahrzeug unbekannt.")
+    history = get_vehicle_charging_history(vehicle_id, "7days")
+    cap = float(item.get("battery_capacity_kwh") or 0)
+    if cap and history.get("charged_pct"):
+        history["charged_kwh"] = [round(cap * float(p or 0) / 100, 1) for p in history["charged_pct"]]
+    values: list[dict[str, Any]] = []
+    anchor = str(item.get("battery_entity") or "").strip()
+    if anchor:
+        p = HomeAssistantProvider()
+        try:
+            raw = p._post("/template", {"template": "{{ device_entities(device_id('%s')) | list | tojson }}"
+                                                    % anchor.replace("'", "")})
+            ents = json.loads(raw) if isinstance(raw, str) else (raw or [])
+        except Exception:  # noqa: BLE001
+            ents = []
+        shown = {str(v.get("entity_id")) for k, v in item.items() if k.endswith("_entity") and v}
+        for eid in ents[:40]:
+            if eid.startswith(_SKIP_DETAIL_DOMAINS) or eid in shown:
+                continue
+            st = p.get_state(eid) or {}
+            state = str(st.get("state") or "")
+            if state.lower() in ("", "unknown", "unavailable", "none"):
+                continue
+            attrs = st.get("attributes") or {}
+            values.append({"entity_id": eid, "name": attrs.get("friendly_name") or eid, "state": state,
+                           "unit": attrs.get("unit_of_measurement") or "",
+                           "device_class": attrs.get("device_class") or "",
+                           "kind": eid.split(".", 1)[0]})
+    return {"vehicle_id": vehicle_id, "charging_history": history, "values": values}
+
+
+def view(name: str, person: str | None = None, args: dict[str, Any] | None = None, cloud: bool = False) -> dict[str, Any]:
+    args = args or {}
+    if name not in (CLOUD_VIEWS if cloud else VIEWS):
+        raise AppInfoError("Ansicht unbekannt.")
+    if name == "today":
+        return _today(person)
+    if name == "timers":
+        return _timers()
+    if name == "fuel":
+        return _fuel()
+    if name == "calendars":
+        return _calendars(person)
+    if name == "cameras":
+        return _cameras()
+    return _vehicle_details(str(args.get("vehicle_id") or ""))
+
+
+# ── Aktionen ────────────────────────────────────────────────────────────────
+
+def action(name: str, person: str | None, args: dict[str, Any]) -> dict[str, Any]:
+    if name == "timer_set":
+        from app.api.routers.timer import set_timer
+        try:
+            secs = int(float(args.get("duration_seconds") or 0))
+        except (TypeError, ValueError):
+            secs = 0
+        label = " ".join(str(args.get("label") or "").split())[:40]
+        res = set_timer({"duration_seconds": secs, "label": label})
+        if not res.get("ok"):
+            raise AppInfoError(res.get("error") or "Timer ging nicht.")
+        return {"ok": True, "id": res["id"]}
+    if name == "timer_cancel":
+        from app.api.routers.timer import cancel_timer_by_id
+        try:
+            tid = int(args.get("id"))
+        except (TypeError, ValueError):
+            raise AppInfoError("id fehlt.")
+        return cancel_timer_by_id(tid)
+    if name == "calendar_create":
+        return _calendar_create(person, args)
+    raise AppInfoError("Aktion unbekannt.")
+
+
+def _calendar_create(person: str | None, args: dict[str, Any]) -> dict[str, Any]:
+    from fastapi import HTTPException
+    from app.modules.calendar.router import create_calendar_event
+    summary = " ".join(str(args.get("summary") or "").split())[:120]
+    start = str(args.get("start") or "").strip()
+    if not summary or not start:
+        raise AppInfoError("Titel und Beginn fehlen.")
+    try:
+        datetime.fromisoformat(start)
+    except ValueError:
+        raise AppInfoError("Beginn ist kein gültiges Datum.")
+    allowed = {c["entity_id"] for c in _calendars(person)["calendars"]}
+    entity = str(args.get("entity_id") or "").strip() or _calendars(person)["default"] or ""
+    if entity not in allowed:
+        raise AppInfoError("Diesen Kalender gibt es hier nicht.")
+    try:
+        dur = max(5, min(int(args.get("duration_min") or 60), 24 * 60))
+    except (TypeError, ValueError):
+        dur = 60
+    try:
+        res = create_calendar_event({"entity_id": entity, "summary": summary, "start_datetime": start,
+                                     "duration_min": dur, "description": str(args.get("description") or "")[:500]})
+    except HTTPException as exc:
+        raise AppInfoError(str(exc.detail))
+    try:
+        from app.audit.service import AuditService
+        AuditService().log_info(source="app", message=f"Termin aus der App ({person or '?'}): {summary} {start}")
+    except Exception:  # noqa: BLE001
+        pass
+    return res

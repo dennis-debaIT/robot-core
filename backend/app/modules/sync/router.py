@@ -294,6 +294,25 @@ def app_chat_history(person_name: str | None = None, limit: int = 60, before: st
     return chat_feed_service.history(person_name, limit, before)
 
 
+@router.get("/app/info/{view}")
+def app_info_view(view: str, person_name: str | None = None, vehicle_id: str | None = None) -> dict[str, Any]:
+    """Tagesüberblick, Timer, Spritpreise, Kalender, Kameras, Fahrzeug-Details."""
+    from app.services import app_info
+    try:
+        return app_info.view(view, person_name, {"vehicle_id": vehicle_id or ""})
+    except app_info.AppInfoError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/app/action")
+def app_info_action(body: dict[str, Any]) -> dict[str, Any]:
+    from app.services import app_info
+    try:
+        return app_info.action(str(body.get("action") or ""), body.get("person_name"), body.get("args") or {})
+    except app_info.AppInfoError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @router.get("/app/memory")
 def app_memory(person_name: str) -> dict[str, Any]:
     """„Erika merkt sich“: Steckbrief, Gemerktes, Vorschläge, offene Fäden."""
