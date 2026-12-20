@@ -111,7 +111,8 @@ def _fuel_history(entity_id: str, days: Any, now: datetime | None = None) -> dic
     from app.services.situation_service import local_tz
     tz = local_tz()
     by_hour: dict[int, list[float]] = {}
-    i, t = 0, pts[0][0].replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    # zur halben Stunde abtasten: steht für die ganze Stunde (Preissprünge kommen oft kurz nach voll)
+    i, t = 0, pts[0][0].replace(minute=30, second=0, microsecond=0) + timedelta(hours=1)
     while t <= now:
         while i + 1 < len(pts) and pts[i + 1][0] <= t:
             i += 1
