@@ -81,3 +81,13 @@ def test_register_validates_and_relay(temp_db, monkeypatch):
     assert res["ok"] and res["person"] == "Dennis"
     assert ak.verify(t)["person"] == "Dennis"
     assert erika_relay.execute_command({"type": "lan_key", "payload": {"key_hash": "x"}}, {}, set())["ok"] is False
+
+
+def test_register_replaces_same_device(temp_db):
+    ak._cache["data"] = None
+    a = ak.register("a" * 64, "Dennis", "Xiaomi X")
+    b = ak.register("b" * 64, "Dennis", "Xiaomi X")
+    c = ak.register("c" * 64, "Nela", "Xiaomi X")
+    ids = [d["id"] for d in ak.list_devices()]
+    assert a["id"] not in ids and b["id"] in ids and c["id"] in ids
+    assert ak.verify("x") is None

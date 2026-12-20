@@ -35,6 +35,7 @@ class PersonProfileService:
         "eye_color",
         "favorite_color",
         "age",
+        "birthday",
         "occupation",
         "hometown",
         "residence",

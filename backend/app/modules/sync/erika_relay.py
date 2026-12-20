@@ -382,7 +382,7 @@ def execute_command(cmd: dict[str, Any], cfg: dict[str, Any], active: set[str]) 
                                     str(payload.get("label") or ""))
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
-        return {"ok": True, **res}
+        return {"ok": True, **res, "lan": app_keys.lan_info()}
     if ctype in ("app_info", "app_action"):
         if "chat" not in active:
             return {"ok": False, "error": "Bereich aus"}

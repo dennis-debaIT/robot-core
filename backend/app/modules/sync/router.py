@@ -319,12 +319,14 @@ def app_chat_history(person_name: str | None = None, limit: int = 60, before: st
 
 
 @router.get("/app/info/{view}")
-def app_info_view(view: str, person_name: str | None = None, vehicle_id: str | None = None) -> dict[str, Any]:
+def app_info_view(view: str, person_name: str | None = None, vehicle_id: str | None = None,
+                  entity_id: str | None = None, days: int | None = None) -> dict[str, Any]:
     """Tagesüberblick, Timer, Spritpreise, Kalender, Kameras, Fahrzeug-Details."""
     from app.services import app_info
     try:
         from app.services.app_keys import bound_person
-        return app_info.view(view, bound_person(person_name), {"vehicle_id": vehicle_id or ""})
+        return app_info.view(view, bound_person(person_name),
+                             {"vehicle_id": vehicle_id or "", "entity_id": entity_id or "", "days": days or 7})
     except app_info.AppInfoError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

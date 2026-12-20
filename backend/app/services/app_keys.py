@@ -86,10 +86,28 @@ def register(key_hash: str, person: str | None, label: str = "") -> dict[str, An
         item = {"id": data["next_id"], "hash": key_hash, "person": person, "label": label,
                 "created_at": _now(), "last_seen": None, "revoked_at": None}
         data["next_id"] += 1
+        # Dasselbe Handy (Person + Gerätename) koppelt neu → alten Schlüssel ersetzen,
+        # statt das Gerät mehrfach aufzulisten. Gesperrte Einträge bleiben stehen.
+        data["items"] = [i for i in data["items"]
+                         if i.get("revoked_at") or not (i.get("person") == person and i.get("label") == label)]
         data["items"].append(item)
         _save(data)
     _audit("info", f"App-Gerät gekoppelt: {label} ({person or 'ohne Person'})")
     return {"id": item["id"], "person": person}
+
+
+def lan_info() -> dict[str, Any] | None:
+    """Adresse und Zertifikats-Fingerabdruck dieser Erika — damit sich die App, über
+    den angemeldeten Cloud-Weg bestätigt, im WLAN selbst verbinden kann."""
+    import ssl
+    from pathlib import Path
+    try:
+        ip = Path("/host-ip.txt").read_text().strip().split()[0]
+        der = ssl.PEM_cert_to_DER_cert(Path("/ssl/cert.pem").read_text())
+    except (OSError, IndexError, ValueError):
+        return None
+    fp = ":".join(f"{b:02X}" for b in hashlib.sha256(der).digest())
+    return {"address": f"{ip}:8000", "cert_sha256": fp}
 
 
 def verify(token: str) -> dict[str, Any] | None:

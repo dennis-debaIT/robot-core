@@ -187,11 +187,20 @@ class RobotCore:
         if not person:
             return []
         lines = []
-        for fact in (person.get("facts") or []):
+        facts = person.get("facts") or []
+        has_birthday = any(f.get("trait_type") == "birthday" for f in facts)
+        for fact in facts:
             tt = fact.get("trait_type", "")
             v = str(fact.get("value", "")).strip()
             if not v:
                 continue
+            if tt == "birthday":
+                line = self._birthday_line(v, you=True)
+                if line:
+                    lines.append(line)
+                continue
+            if tt == "age" and has_birthday:
+                continue                  # Alter ergibt sich aus dem Geburtsdatum
             template = self._FACT_LABELS.get(tt)
             if template:
                 lines.append(template.format(v=v))
@@ -201,6 +210,15 @@ class RobotCore:
                             "write_calendar_entity"}:
                 lines.append(f"{tt.replace('_', ' ').capitalize()}: {v}.")
         return lines
+
+    @staticmethod
+    def _birthday_line(value: str, *, you: bool, name: str = "") -> str | None:
+        import importlib
+        try:
+            bd = importlib.import_module("app.skills.018_birthday")
+            return bd.describe(value, bd._today(), you=you, name=name)
+        except Exception:  # noqa: BLE001
+            return None
 
     def _person_gender_line(self, person_name: str | None) -> str:
         if not person_name:
@@ -1405,10 +1423,13 @@ class RobotCore:
             return query
         return user_message.strip()
 
-    def _record_direct_chat_input(self, captured: str, person_name: str | None) -> None:
-        self._log_event("speech_input", {"text": captured, "person_name": person_name})
-        self._log_message("user", captured, person_name)
-        self.conversation.record_user_topics(person_name, captured)
+    def _record_direct_chat_input(self, captured: str, person_name: str | None, *, logged: bool = False) -> None:
+        # logged=True: _prepare_chat hat Eingabe und Themen schon festgehalten (Vorlagen-Antwort
+        # nach dem LLM-Vorlauf) — sonst stünde die Nachricht doppelt im Verlauf
+        if not logged:
+            self._log_event("speech_input", {"text": captured, "person_name": person_name})
+            self._log_message("user", captured, person_name)
+            self.conversation.record_user_topics(person_name, captured)
         with get_connection() as conn:
             write_state(conn, "display_status", "listening")
             if person_name is not None:
@@ -1467,6 +1488,11 @@ class RobotCore:
                 trait = fact["trait_type"]
                 value = fact["value"]
                 if trait == "person_profile":
+                    continue
+                if trait == "birthday":
+                    line = self._birthday_line(value, you=False, name=person_name)
+                    if line:
+                        profile_facts.append(line)
                     continue
                 if trait == "preference":
                     profile_facts.append(f"{person_name} mag {value}.")
@@ -1740,8 +1766,7 @@ class RobotCore:
         reason = "template" if template_text else "llm"
 
         if template_text:
-            self._record_direct_chat_input(captured, person_name)
-            self._learn_from_interaction(person_name, captured)
+            self._record_direct_chat_input(captured, person_name, logged=True)
 
             def template_generate() -> Any:
                 text = self._sanitize_reply_text(template_text)
@@ -3412,6 +3437,9 @@ class RobotCore:
                 return None
             raw = re.sub(r"^[\s,:;\-–]*(?:dass\s+)?", "", m.group(1), flags=re.IGNORECASE)
             raw = raw.strip().rstrip(".,!?")
+            if re.fullmatch(r"(?:(?:das|dies|es|bitte|mal|doch|auch|noch|jetzt|gut|einfach|für\s+mich|alles)\s*)+",
+                            raw, re.IGNORECASE):
+                return None
             # Titel: erstes Wort / Phrase bis zum Doppelpunkt oder erstem Satzzeichen
             # Inhalt: der Rest (oder alles wenn kein klarer Split)
             if ":" in raw:

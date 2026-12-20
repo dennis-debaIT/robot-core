@@ -432,6 +432,16 @@ class WeatherProvider:
         "magst", "schau", "schau mal", "sag", "zeig", "zeige",
         "du", "ich", "er", "sie", "es", "wir", "ihr",
         "bitte", "mal", "doch", "noch", "schon", "auch",
+        # Verben/Wörter aus typischen Wetterfragen („wie soll das Wetter morgen werden?“
+        # — „Werden“ ist auch ein Essener Stadtteil)
+        "werden", "soll", "sollte", "wirds", "aussehen", "aus", "sieht", "geben", "gibts", "bleibt",
+        "bleiben", "regnet", "regnen", "schneit", "schneien", "brauche", "brauch", "braucht",
+        "kalt", "warm", "heiß", "kühl", "sonnig", "draußen", "drausen", "später", "nachher",
+        "abend", "morgens", "mittags", "abends", "nachts", "vormittag", "nachmittag", "nacht",
+        "woche", "tag", "tage", "jacke", "schirm", "regenschirm", "mütze", "handschuhe",
+        "vorhersage", "aussichten", "prognose", "grad", "luftfeuchtigkeit", "sonne", "gewitter",
+        "hier", "bei", "uns", "zuhause", "daheim", "nächste", "nächsten", "kommende", "kommenden",
+        "eigentlich", "ungefähr", "etwa", "denn", "was", "wann", "welches", "welche",
     ])
 
     def _extract_location(self, query: str) -> str | None:
@@ -446,10 +456,8 @@ class WeatherProvider:
         for word in reversed(words):
             if len(word) >= 3 and word[0].isupper() and word.lower() not in self._LOCATION_STOPWORDS:
                 return word
-        # 3. Fallback: letztes Wort ≥ 3 Zeichen das kein Stopwort ist
-        for word in reversed(words):
-            if len(word) >= 3 and word.lower() not in self._LOCATION_STOPWORDS:
-                return word.capitalize()
+        # Kein dritter Versuch mit beliebigen kleingeschriebenen Wörtern mehr: der hat
+        # aus Verben Orte gemacht. Ohne erkennbaren Ort gilt der eigene Standort.
         return None
 
     def _geocode(self, location: str) -> tuple[float, float, str] | None:

@@ -14,8 +14,8 @@ import re
 from datetime import datetime
 from typing import Any
 
-VIEWS = ("today", "timers", "fuel", "calendars", "cameras", "vehicle_details")
-CLOUD_VIEWS = ("today", "timers", "fuel", "calendars", "vehicle_details")
+VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "cameras", "vehicle_details")
+CLOUD_VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "vehicle_details")
 ACTIONS = ("timer_set", "timer_cancel", "calendar_create")
 _SKIP_CALENDARS = ("feiertag", "holiday", "germany", "deutschland", "waste", "abfall", "müll", "mull", "geburtstag")
 _SKIP_DETAIL_DOMAINS = ("button.", "device_tracker.", "camera.", "image.", "update.")
@@ -65,12 +65,74 @@ def _fuel() -> dict[str, Any]:
     cards = []
     for c in data.get("cards") or []:
         def _entry(e: dict[str, Any]) -> dict[str, Any]:
-            return {"station": e.get("_station_name") or e.get("name"), "price": e.get("price"),
+            return {"entity_id": e.get("entity_id"), "station": e.get("_station_name") or e.get("name"),
+                    "price": e.get("price"),
                     "unit": e.get("unit") or "€/L", "updated_at": e.get("last_changed")}
         prim = c.get("primary") or {}
         cards.append({"label": c.get("label"), **_entry(prim),
                       "alternatives": [_entry(a) for a in (c.get("alternatives") or [])][:5]})
     return {"station": data.get("station_name"), "updated_at": data.get("updated_at"), "cards": cards}
+
+
+def _fuel_history(entity_id: str, days: Any, now: datetime | None = None) -> dict[str, Any]:
+    """Preisverlauf eines Tankstellen-Sensors: Änderungen, Min/Max, günstigste Tageszeit."""
+    from datetime import timedelta, timezone
+    from app.modules.fuel.service import FuelService
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    data = FuelService().get_display_data(_cfg()) or {}
+    allowed = {str(e.get("entity_id")) for c in data.get("cards") or []
+               for e in [c.get("primary") or {}, *(c.get("alternatives") or [])] if e.get("entity_id")}
+    if entity_id not in allowed:
+        raise AppInfoError("Diese Tankstelle ist hier nicht eingerichtet.")
+    try:
+        days = max(1, min(int(float(days or 7)), 30))
+    except (TypeError, ValueError):
+        days = 7
+    now = now or datetime.now(timezone.utc)
+    start = now - timedelta(days=days)
+    raw = HomeAssistantProvider().get_history(entity_id, start, now, chunk_hours=48)
+    pts: list[tuple[datetime, float]] = []
+    for st in raw:
+        try:
+            v = float(str(st.get("state")).replace(",", "."))
+            t = datetime.fromisoformat(str(st.get("last_changed") or st.get("last_updated")).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            continue
+        if not 0.3 < v < 5:
+            continue
+        t = max(t, start)
+        if pts and pts[-1][1] == v:
+            continue
+        pts.append((t, v))
+    pts.sort(key=lambda p: p[0])
+    if not pts:
+        return {"entity_id": entity_id, "days": days, "points": []}
+    # Stufenfunktion stündlich abtasten → günstigste Tageszeit
+    from app.services.situation_service import local_tz
+    tz = local_tz()
+    by_hour: dict[int, list[float]] = {}
+    i, t = 0, pts[0][0].replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    while t <= now:
+        while i + 1 < len(pts) and pts[i + 1][0] <= t:
+            i += 1
+        by_hour.setdefault(t.astimezone(tz).hour, []).append(pts[i][1])
+        t += timedelta(hours=1)
+    avg_hour = {h: sum(v) / len(v) for h, v in by_hour.items() if len(v) >= max(1, days // 2)}
+    lo = min(pts, key=lambda p: p[1])
+    hi = max(pts, key=lambda p: p[1])
+    out: dict[str, Any] = {
+        "entity_id": entity_id, "days": days,
+        "points": [{"t": p[0].isoformat(), "price": p[1]} for p in pts][-500:],
+        "min": {"t": lo[0].isoformat(), "price": lo[1]}, "max": {"t": hi[0].isoformat(), "price": hi[1]},
+        "current": pts[-1][1],
+    }
+    if len(avg_hour) >= 12:
+        best = min(avg_hour, key=avg_hour.get)
+        worst = max(avg_hour, key=avg_hour.get)
+        out["cheapest_hour"] = best
+        out["priciest_hour"] = worst
+        out["hour_spread"] = round(avg_hour[worst] - avg_hour[best], 3)
+    return out
 
 
 def _calendars(person: str | None) -> dict[str, Any]:
@@ -163,6 +225,8 @@ def view(name: str, person: str | None = None, args: dict[str, Any] | None = Non
         return _timers()
     if name == "fuel":
         return _fuel()
+    if name == "fuel_history":
+        return _fuel_history(str(args.get("entity_id") or ""), args.get("days"))
     if name == "calendars":
         return _calendars(person)
     if name == "cameras":

@@ -82,3 +82,30 @@ def test_vehicle_details_string_config(temp_db, monkeypatch):
     d = ai.view("vehicle_details", args={"vehicle_id": "d"})
     assert d["charging_history"]["charged_kwh"] == [13.4, 0.0]
     assert [(v["name"], v["state"]) for v in d["values"]] == [("Kilometerstand", "18986")]
+
+
+def test_fuel_history(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.modules.fuel import service as fs
+    from app.search.providers import homeassistant as hap
+    monkeypatch.setattr(fs.FuelService, "__init__", lambda self, *a, **k: None)
+    monkeypatch.setattr(fs.FuelService, "get_display_data", lambda self, cfg: {"cards": [
+        {"primary": {"entity_id": "sensor.diesel"}, "alternatives": [{"entity_id": "sensor.diesel2"}]}]})
+    monkeypatch.setattr(ai, "_cfg", lambda: {})
+    now = datetime(2026, 12, 20, 22, 0, tzinfo=timezone.utc)
+    hist = []
+    for d in range(7, 0, -1):          # jeden Tag: morgens teuer, abends billig
+        day = now - timedelta(days=d)
+        hist += [{"state": "1.959", "last_changed": day.replace(hour=5).isoformat()},
+                 {"state": "1.899", "last_changed": day.replace(hour=17).isoformat()},
+                 {"state": "unavailable", "last_changed": day.replace(hour=18).isoformat()}]
+    monkeypatch.setattr(hap.HomeAssistantProvider, "__init__", lambda self, *a, **k: None)
+    monkeypatch.setattr(hap.HomeAssistantProvider, "get_history", lambda self, e, s, en, chunk_hours=2: hist)
+    out = ai._fuel_history("sensor.diesel", 7, now)
+    assert out["min"]["price"] == 1.899 and out["max"]["price"] == 1.959 and out["current"] == 1.899
+    assert len(out["points"]) == 14
+    assert 18 <= out["cheapest_hour"] <= 23 or out["cheapest_hour"] <= 5
+    assert 6 <= out["priciest_hour"] <= 18
+    import pytest
+    with pytest.raises(ai.AppInfoError):
+        ai._fuel_history("sensor.fremd", 7, now)
