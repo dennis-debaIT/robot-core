@@ -6,6 +6,12 @@ Arten:
 * ``entity``         – {entity_id, name, op: is|lt|gt, value}: HA-Zustand
 * ``weather``        – {cond: frost|regen|schnee|sturm|hitze, limit?}: Vorhersage
                        für morgen, geprüft ab 16 Uhr, höchstens 1× pro Tag
+* ``time``           – {at: ISO-Zeit}: zu einer Uhrzeit
+
+Optional ``params.action`` = {type: "button", entity_id, label}: beim Auslösen
+drückt Erika diese Taste (nur Fahrzeug-Tasten aus der Konfiguration) — so
+wird aus „beende das Laden, wenn der Akku 60 % hat“ ein Auftrag, den Erika
+selbst abarbeitet.
 
 In der App heißen Wächter „Aufträge“. Ausgelöst wird einmal — oder mit
 ``repeat`` jedes Mal, wenn die Bedingung neu eintritt (erst wieder scharf,
@@ -86,8 +92,14 @@ def describe(kind: str, p: dict[str, Any]) -> str:
         return f"{p.get('fuel_label') or p.get('fuel')} kostet höchstens {_euro(float(p['max']))} Euro"
     if kind == "appliance_done":
         return f"{p.get('name')} ist fertig"
+    if kind == "time":
+        try:
+            at = datetime.fromisoformat(p["at"]).astimezone(_local_now().tzinfo)
+            return f"es {at:%H:%M} Uhr ist ({at:%d.%m.})"
+        except (KeyError, TypeError, ValueError):
+            return "die Uhrzeit erreicht ist"
     if kind == "entity":
-        op = {"is": "ist", "lt": "unter", "gt": "über"}.get(p.get("op"), "ist")
+        op = {"is": "ist", "lt": "unter", "gt": "über", "ge": "mindestens", "le": "höchstens"}.get(p.get("op"), "ist")
         return f"{p.get('name')} {op} {p.get('value_label') or p.get('value')}"
     if kind == "weather":
         cond = p.get("cond")
@@ -188,9 +200,35 @@ def cancel(match: str) -> list[str]:
     return gone
 
 
+def allowed_buttons(config: dict[str, Any] | None = None) -> set[str]:
+    """Tasten, die ein Auftrag drücken darf: nur die Fahrzeug-Tasten aus der Konfiguration."""
+    if config is None:
+        from app.services.integration_config_service import IntegrationConfigService
+        config = IntegrationConfigService().get_config()
+    out: set[str] = set()
+    for item in (config.get("vehicles") or {}).get("items") or []:
+        for key in ("climate_button_entity", "stop_charging_button_entity", "start_charging_button_entity"):
+            ent = str((item or {}).get(key) or "").strip()
+            if ent.startswith("button."):
+                out.add(ent)
+    return out
+
+
+def _run_action(action: dict[str, Any]) -> str:
+    """Führt die hinterlegte Aktion aus → kurzer Ergebnissatz für die Meldung."""
+    label = str(action.get("label") or "Aktion")
+    entity = str(action.get("entity_id") or "")
+    if action.get("type") != "button" or entity not in allowed_buttons():
+        return f"{label}: nicht ausgeführt (Taste nicht freigegeben)"
+    from app.modules.lights.service import LightService
+    ok = bool(LightService().press_button(entity).get("ok"))
+    return f"{label}: erledigt" if ok else f"{label}: hat nicht geklappt, bitte selbst prüfen"
+
+
 def _fire(w: dict[str, Any], reason: str) -> bool:
     now = datetime.now(timezone.utc).isoformat()
     text = f"{w['text']} — {reason}" if reason else w["text"]
+    action = (w.get("params") or {}).get("action")
     # Aufträge lösen zu beliebiger Zeit aus: außerhalb des Ansage-Zeitfensters
     # zeigt das Display sie still an (kein Piepen, kein Vorlesen)
     try:
@@ -209,6 +247,17 @@ def _fire(w: dict[str, Any], reason: str) -> bool:
                 (now, w["id"])).rowcount
         if not updated:
             return False
+    if isinstance(action, dict):
+        # Erst nach dem Markieren ausführen: so wird nie doppelt gedrückt
+        try:
+            result = _run_action(action)
+        except Exception as exc:  # noqa: BLE001
+            result = f"{action.get('label') or 'Aktion'}: Fehler ({type(exc).__name__})"
+        text = f"{text}. {result}"
+        from app.audit.service import AuditService
+        AuditService().log_info(source="watches", message=f"Auftrag {w['id']} Aktion: {result}",
+                                details={"entity_id": action.get("entity_id")})
+    with _conn() as conn:
         # Erinnerung fürs Display (bereits „gemeldet“ — den Push macht unten die Benachrichtigung)
         conn.execute(
             "INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at, quiet) VALUES (?,?,?,1,0,?,?)",
@@ -273,12 +322,13 @@ def _entity_hit(state: dict[str, Any] | None, p: dict[str, Any]) -> str | None:
     if raw in ("unavailable", "unknown", ""):
         return None
     op = p.get("op")
-    if op in ("lt", "gt"):
+    if op in ("lt", "gt", "le", "ge"):
         try:
             v, limit = float(raw), float(p["value"])
         except (TypeError, ValueError):
             return None
-        if (op == "lt" and v < limit) or (op == "gt" and v > limit):
+        if ((op == "lt" and v < limit) or (op == "gt" and v > limit)
+                or (op == "le" and v <= limit) or (op == "ge" and v >= limit)):
             unit = (state.get("attributes") or {}).get("unit_of_measurement") or ""
             return f"{p.get('name')} steht jetzt bei {raw.replace('.', ',')} {unit}".strip()
         return None
@@ -336,7 +386,7 @@ def _local_now() -> datetime:
 
 
 def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any = None) -> int:
-    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather")]
+    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time")]
     if not ws:
         return 0
     if config is None:
@@ -360,6 +410,10 @@ def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any
                 if met and armed:
                     where = f" bei {hit['station']}" if hit.get("station") else ""
                     fired += _fire(w, f"{hit['label']} kostet jetzt {_euro(hit['price'])} Euro{where}")
+            elif w["kind"] == "time":
+                at = datetime.fromisoformat(p["at"])
+                if datetime.now(timezone.utc) >= at and armed:
+                    fired += _fire(w, f"es ist {at.astimezone(local.tzinfo):%H:%M} Uhr")
             elif w["kind"] == "entity":
                 if ha is None:
                     from app.search.providers.homeassistant import HomeAssistantProvider

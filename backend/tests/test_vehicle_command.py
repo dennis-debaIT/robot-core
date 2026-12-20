@@ -11,6 +11,7 @@ CFG = {"vehicles": {"enabled": True, "items": [{
     "start_charging_button_entity": "button.ladevorgang_starten",
     "stop_charging_button_entity": "button.ladevorgang_stoppen",
     "climate_button_entity": "button.klimaanlage_einschalten",
+    "battery_entity": "sensor.batterie",
 }]}}
 IDLE = {"id": "dacia_spring", "label": "Dacia", "battery": {"state": "44"}, "range": {"state": "66"},
         "charging": {"state": "off"}, "remaining_charge_time": {"state": "125"}}
@@ -112,3 +113,91 @@ def test_status_without_plug_sensor_does_not_claim_plugged(core):
     e = cards.vehicle_entry(IDLE)
     assert e["charging"] is False and "plugged" not in e
     assert cards.vehicle_entry({**IDLE, "plug": {"state": "unplugged"}})["plugged"] is False
+
+
+# ── Befehle mit Bedingung → Auftrag, den Erika selbst abarbeitet ──────────────
+
+def _watches():
+    from app.modules.watches import service as ws
+    return ws.active()
+
+
+class _HA:
+    def __init__(self, value):
+        self.value = value
+
+    def get_state(self, entity_id):
+        return {"state": str(self.value), "attributes": {"unit_of_measurement": "%"}}
+
+
+def test_stop_at_percentage_becomes_task_not_immediate(core):
+    from app.modules.watches import service as ws
+    reply = core._try_vehicle_command("beende das Laden vom Dacia wenn der Akkustand 60% ist", "Dennis")
+    assert core._vc_state["pressed"] == []                       # NICHT sofort gestoppt
+    assert reply.startswith("Okay, beim Dacia beende ich das Laden, sobald der Akku 60 Prozent erreicht hat")
+    [w] = _watches()
+    assert w["kind"] == "entity" and w["person_name"] == "Dennis"
+    assert w["params"]["op"] == "ge" and w["params"]["value"] == 60
+    assert w["params"]["action"]["entity_id"] == "button.ladevorgang_stoppen"
+    assert ws.check_all(core._vc_state["cfg"], ha=_HA(59)) == 0 and core._vc_state["pressed"] == []
+    assert ws.check_all(core._vc_state["cfg"], ha=_HA(60)) == 1
+    assert core._vc_state["pressed"] == ["button.ladevorgang_stoppen"]
+    assert ws.check_all(core._vc_state["cfg"], ha=_HA(61)) == 0       # nur einmal
+    from app.database.db import get_connection
+    with get_connection() as conn:
+        text = conn.execute("SELECT text FROM reminders").fetchone()["text"]
+    assert "Laden stoppen: erledigt" in text
+
+
+def test_charge_until_percentage_starts_now_and_stops_later(core):
+    reply = core._try_vehicle_command("lade das Auto bis 80 Prozent")
+    assert core._vc_state["pressed"] == ["button.ladevorgang_starten"]
+    assert "stoppe bei 80 Prozent" in reply
+    [w] = _watches()
+    assert w["params"]["action"]["entity_id"] == "button.ladevorgang_stoppen" and w["params"]["value"] == 80
+
+
+def test_condition_already_met_acts_now(core):
+    reply = core._try_vehicle_command("stoppe das Laden bei 40 Prozent")
+    assert core._vc_state["pressed"] == ["button.ladevorgang_stoppen"] and "schon bei 44 Prozent" in reply
+    assert _watches() == []
+
+
+def test_start_when_below(core):
+    core._try_vehicle_command("lade den Dacia wenn der Akku unter 20 Prozent fällt")
+    [w] = _watches()
+    assert w["params"]["op"] == "le" and w["params"]["action"]["entity_id"] == "button.ladevorgang_starten"
+    assert core._vc_state["pressed"] == []
+
+
+def test_time_condition_becomes_time_task(core):
+    from datetime import datetime, timedelta, timezone
+    from app.modules.watches import service as ws
+    reply = core._try_vehicle_command("heiz das Auto um 7 Uhr vor")
+    assert core._vc_state["pressed"] == [] and "07:00 Uhr schalte ich im Dacia die Klimaanlage ein" in reply
+    [w] = _watches()
+    assert w["kind"] == "time" and w["params"]["action"]["entity_id"] == "button.klimaanlage_einschalten"
+    assert "es 07:00 Uhr ist" in ws.describe("time", w["params"])
+    assert ws.check_all(core._vc_state["cfg"]) == 0
+    from app.database.db import get_connection
+    with get_connection() as conn:
+        conn.execute("UPDATE watches SET params=json_set(params, '$.at', ?)",
+                     ((datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),))
+    assert ws.check_all(core._vc_state["cfg"]) == 1
+    assert core._vc_state["pressed"] == ["button.klimaanlage_einschalten"]
+    core._try_vehicle_command("starte das Laden in 30 Minuten")
+    assert any(w["kind"] == "time" for w in _watches())
+
+
+def test_unknown_condition_does_nothing(core):
+    reply = core._try_vehicle_command("lade das Auto wenn die Sonne scheint")
+    assert core._vc_state["pressed"] == [] and _watches() == []
+    assert "nichts gedrückt" in reply
+
+
+def test_task_action_only_presses_configured_buttons(core):
+    from app.modules.watches import service as ws
+    ws.create("time", {"at": "2000-01-01T00:00:00+00:00",
+                       "action": {"type": "button", "entity_id": "button.garagentor", "label": "Tor"}}, "x", None)
+    assert ws.check_all(core._vc_state["cfg"]) == 1
+    assert core._vc_state["pressed"] == []

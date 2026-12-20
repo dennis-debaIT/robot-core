@@ -4,7 +4,7 @@ import json
 import random
 import re
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.brain.decision_engine import CandidateKind, DecisionEngine
@@ -2699,7 +2699,7 @@ class RobotCore:
     )
     _VEHICLE_CLIMATE_PATTERN = re.compile(
         r"\b" + _CAR_WORDS + r"\b.{0,40}\b(?:vor(?:heizen|klimatisieren|kühlen|wärmen)|klima(?:anlage)?\s+(?:an|ein|einschalten|anschalten|starten|anmachen))\b"
-        r"|\b(?:heiz|heize|kühl|kühle|wärm|wärme)\w*\s+(?:das|den|mein\w*)\s+" + _CAR_WORDS + r"\s+vor\b"
+        r"|\b(?:heiz|heize|kühl|kühle|wärm|wärme)\w*\s+(?:das|den|mein\w*)\s+" + _CAR_WORDS + r"\b.{0,30}\bvor\b"
         r"|\bklima(?:anlage)?\b.{0,30}\b" + _CAR_WORDS + r"\b.{0,20}\b(?:an|ein|einschalten|anschalten|starten|anmachen)\b"
         r"|\b(?:schalte?|mach|starte?)\b.{0,10}\bklima(?:anlage)?\b.{0,20}\b(?:im|vom|beim)\s+" + _CAR_WORDS + r"\b",
         re.IGNORECASE,
@@ -2707,7 +2707,128 @@ class RobotCore:
     _VEHICLE_ADVICE_PATTERN = re.compile(
         r"\b(?:soll|sollte|muss|müsste|lohnt|wann|wie\s+lange|wie\s+viel|wieviel|was\s+kostet)\b", re.IGNORECASE)
 
-    def _try_vehicle_command(self, captured: str) -> str | None:
+    _VEHICLE_COND_PATTERN = re.compile(
+        r"\b(?:wenn|sobald|falls|bis|ab|bei|um|morgen|später|nachher|heute\s+(?:abend|nacht))\b"
+        r"|\bin\s+(?:\d+|einer|eine|einem|zwei|drei)\b", re.IGNORECASE)
+    _NUM_WORDS = {"einer": 1, "eine": 1, "einem": 1, "zwei": 2, "drei": 3}
+
+    @classmethod
+    def _parse_vehicle_condition(cls, q: str, action: str) -> dict[str, Any] | None:
+        """Bedingung im Fahrzeugbefehl → {pct, op, until} | {at} | {unknown}; None = sofort."""
+        pm = re.search(r"(\d{1,3})\s*(?:%|prozent)", q)
+        if pm:
+            pct = int(pm.group(1))
+            if action == "climate" or not 1 <= pct <= 100:
+                return {"unknown": True}
+            until = action == "start" and bool(re.search(r"\b(?:bis|auf)\s+(?:\w+\s+){0,3}?\d{1,3}\s*(?:%|prozent)", q))
+            if until:
+                return {"pct": pct, "op": "ge", "until": True}
+            if re.search(r"\bunter\b|weniger|fällt|sinkt|runter", q):
+                op = "le"
+            elif re.search(r"\büber\b|mehr\s+als|mindestens|erreicht", q):
+                op = "ge"
+            else:
+                op = "ge" if action == "stop" else "le"
+            return {"pct": pct, "op": op}
+        if not cls._VEHICLE_COND_PATTERN.search(q):
+            return None
+        from app.brain.tools import local_tz
+        now = datetime.now(local_tz())
+        tm = re.search(r"\b(?:um|ab|gegen)\s+(\d{1,2})(?:[:.](\d{2}))?\s*(?:uhr)?\b", q)
+        if tm and int(tm.group(1)) < 24 and int(tm.group(2) or 0) < 60:
+            at = now.replace(hour=int(tm.group(1)), minute=int(tm.group(2) or 0), second=0, microsecond=0)
+            if "übermorgen" in q:
+                at += timedelta(days=2)
+            elif re.search(r"\bmorgen\b", q) and not re.search(r"\bheute\s+morgen\b", q):
+                at += timedelta(days=1)
+            elif at <= now:
+                at += timedelta(days=1)
+            return {"at": at}
+        rm = re.search(r"\bin\s+(\d+|einer|eine|einem|zwei|drei)\s+(halben\s+)?(minuten?|min|stunden?|std)\b", q)
+        if rm:
+            n = int(rm.group(1)) if rm.group(1).isdigit() else cls._NUM_WORDS[rm.group(1)]
+            minutes = n * (60 if rm.group(3).startswith(("stunde", "std")) else 1)
+            if rm.group(2):
+                minutes //= 2
+            if 1 <= minutes <= 48 * 60:
+                return {"at": now + timedelta(minutes=minutes)}
+        return {"unknown": True}
+
+    def _vehicle_conditional(self, cond: dict[str, Any], action: str, v: dict[str, Any], label: str,
+                             entity: str, state: dict[str, Any] | None, person_name: str | None) -> str:
+        """Bedingten Fahrzeugbefehl als Auftrag anlegen — Erika drückt die Taste,
+        sobald die Bedingung eintritt (watches-Modul)."""
+        from app.modules.watches import service as ws
+        names = {"start": "Laden starten", "stop": "Laden stoppen", "climate": "Klima einschalten"}
+        hint = ("Ich kann das abhängig vom Akkustand (z. B. „beende das Laden bei 80 Prozent“) "
+                "oder zu einer Uhrzeit („heiz das Auto um 7 Uhr vor“).")
+        if cond.get("unknown"):
+            return f"Mit dieser Bedingung kann ich das noch nicht selbst erledigen, deshalb habe ich nichts gedrückt. {hint}"
+        battery = None
+        try:
+            battery = float(((state or {}).get("battery") or {}).get("state"))
+        except (TypeError, ValueError):
+            pass
+        charging = str(((state or {}).get("charging") or {}).get("state") or "").lower() in (
+            "on", "charging", "in_charge", "charge_in_progress", "true", "1")
+        try:
+            if "at" in cond:
+                at = cond["at"]
+                ws.create("time", {"at": at.astimezone(timezone.utc).isoformat(),
+                                   "action": {"type": "button", "entity_id": entity, "label": names[action]}},
+                          f"{label}: {names[action]}", person_name,
+                          days=(at - datetime.now(at.tzinfo)).total_seconds() / 86400 + 0.05)
+                day = "" if at.date() == datetime.now(at.tzinfo).date() else (
+                    " morgen" if at.date() == (datetime.now(at.tzinfo) + timedelta(days=1)).date() else f" am {at:%d.%m.}")
+                verb = {"start": "starte ich beim {l} das Laden", "stop": "stoppe ich beim {l} das Laden",
+                        "climate": "schalte ich im {l} die Klimaanlage ein"}[action].format(l=label)
+                return f"Okay,{day} um {at:%H:%M} Uhr {verb}. Du findest das unter Aufträge."
+            pct, op = int(cond["pct"]), cond["op"]
+            bat_entity = str(v.get("battery_entity") or "").strip()
+            if not bat_entity:
+                return f"Beim {label} kenne ich den Akkustand nicht, deshalb kann ich das nicht abhängig davon erledigen."
+            now_txt = f" (gerade {round(battery)} Prozent)" if battery is not None else ""
+            if cond.get("until"):
+                stop = str(v.get("stop_charging_button_entity") or "").strip()
+                if not stop.startswith("button."):
+                    return f"Beim {label} ist keine Taste zum Stoppen hinterlegt, deshalb kann ich nicht bei {pct} Prozent aufhören."
+                if battery is not None and battery >= pct:
+                    return f"Der Akku vom {label} steht schon bei {round(battery)} Prozent, ich habe nichts gestartet."
+                params = {"entity_id": bat_entity, "name": f"Akku vom {label}", "op": "ge", "value": pct,
+                          "value_label": f"{pct} %", "action": {"type": "button", "entity_id": stop, "label": "Laden stoppen"}}
+                ws.create("entity", params, f"{label}: Laden stoppen", person_name, days=2)
+                if charging:
+                    return f"Der {label} lädt schon. Ich stoppe das Laden, sobald der Akku {pct} Prozent erreicht hat{now_txt}."
+                ok = self._press_vehicle_button(entity, "start", label)
+                if not ok:
+                    return (f"Das Laden beim {label} ließ sich nicht starten — Home Assistant hat den Befehl nicht angenommen. "
+                            f"Den Stopp bei {pct} Prozent habe ich trotzdem als Auftrag angelegt.")
+                return (f"Okay, ich lade den {label} jetzt und stoppe bei {pct} Prozent{now_txt}. "
+                        f"Das Auto muss dafür angesteckt sein.")
+            met = battery is not None and (battery >= pct if op == "ge" else battery <= pct)
+            if met:
+                ok = self._press_vehicle_button(entity, action, label)
+                done = "gestoppt" if action == "stop" else "gestartet"
+                return (f"Der Akku vom {label} steht schon bei {round(battery)} Prozent — ich habe das Laden gleich {done}."
+                        if ok else f"Der Akku steht schon bei {round(battery)} Prozent, aber Home Assistant hat den Befehl nicht angenommen.")
+            params = {"entity_id": bat_entity, "name": f"Akku vom {label}", "op": op, "value": pct,
+                      "value_label": f"{pct} %", "action": {"type": "button", "entity_id": entity, "label": names[action]}}
+            ws.create("entity", params, f"{label}: {names[action]}", person_name, days=2)
+            what = "beende ich das Laden" if action == "stop" else "starte ich das Laden"
+            when = f"der Akku {pct} Prozent erreicht hat" if op == "ge" else f"der Akku auf {pct} Prozent gefallen ist"
+            return f"Okay, beim {label} {what}, sobald {when}{now_txt}. Du findest das unter Aufträge."
+        except ValueError as exc:
+            return str(exc)
+
+    def _press_vehicle_button(self, entity: str, action: str, label: str) -> bool:
+        from app.modules.lights.service import LightService
+        ok = bool(LightService().press_button(entity).get("ok"))
+        self.audit.log_info(source="vehicles",
+                            message=f"Sprachbefehl {action} für {label}: {'gesendet' if ok else 'fehlgeschlagen'}",
+                            details={"entity_id": entity, "action": action, "ok": ok})
+        return ok
+
+    def _try_vehicle_command(self, captured: str, person_name: str | None = None) -> str | None:
         """Laden starten/stoppen und Klima über die in der Fahrzeug-Konfiguration
         hinterlegten HA-Tasten — dieselben, die Display und App schon drücken."""
         q = (captured or "").strip().lower()
@@ -2756,14 +2877,18 @@ class RobotCore:
             v = with_button[0]
             label = str(v.get("label") or v.get("id") or "Auto")
             entity = str(v.get(key)).strip()
-
-            if action == "start":
+            cond = self._parse_vehicle_condition(q, action)
+            state = None
+            if action == "start" or cond:
                 from app.modules.vehicles.service import VehicleService
-                state = None
                 for cur in (VehicleService().list_vehicles(cfg).get("vehicles") or []):
                     if cur.get("id") == v.get("id"):
                         state = cur
                         break
+            if cond:
+                return self._vehicle_conditional(cond, action, v, label, entity, state, person_name)
+
+            if action == "start":
                 if state:
                     charge_state = str((state.get("charging") or {}).get("state") or "").lower()
                     if charge_state in ("on", "charging", "in_charge", "charge_in_progress", "true", "1"):
@@ -2775,11 +2900,7 @@ class RobotCore:
                     if battery is not None and battery >= 100:
                         return f"Der {label} ist schon voll geladen."
 
-            from app.modules.lights.service import LightService
-            ok = bool(LightService().press_button(entity).get("ok"))
-            self.audit.log_info(source="vehicles",
-                                message=f"Sprachbefehl {action} für {label}: {'gesendet' if ok else 'fehlgeschlagen'}",
-                                details={"entity_id": entity, "action": action, "ok": ok})
+            ok = self._press_vehicle_button(entity, action, label)
             if not ok:
                 return (f"Das hat nicht geklappt — Home Assistant hat den Befehl für den {label} nicht angenommen. "
                         f"Versuch es gleich noch einmal.")
