@@ -25,7 +25,8 @@ def _remember(args: dict[str, Any], ctx: ToolContext) -> str:
     if not text:
         return "FEHLER: text fehlt."
     kind = str(args.get("art") or "vorhaben").strip().lower()
-    r = ts.create(person, text, question=args.get("frage"), kind=kind, days=_num(args.get("in_tagen")))
+    r = ts.create(person, text, question=args.get("frage"), kind=kind, days=_num(args.get("in_tagen")),
+                  ask_on=args.get("nachfragen_am"))
     at = r["ask_at"].astimezone(ts._tz())
     if not r["created"]:
         return f"HINWEIS: Das ist schon gemerkt (nachfragen ab {at:%d.%m.}). Nicht erwähnen."
@@ -78,7 +79,8 @@ def tools(config: dict[str, Any]) -> list[Tool]:
                 "text": {"type": "string", "description": "Kurz, was offen ist, z. B. 'Reifen wechseln'"},
                 "frage": {"type": "string", "description": "Die spätere Nachfrage, natürlich und kurz, in Du-Form, z. B. 'Hast du die Reifen inzwischen gewechselt?'"},
                 "art": {"type": "string", "enum": list(ts.KINDS)},
-                "in_tagen": {"type": "number", "description": "Wann nachfragen: Termin am Tag danach (1 bzw. 0.3 für heute Abend), Vorhaben ~7, Befinden 1"},
+                "nachfragen_am": {"type": "string", "description": "Bei Terminen: Datum JJJJ-MM-TT, an dem Erika ab 18 Uhr fragt — der Tag des Termins, wenn er bis 17 Uhr vorbei ist, sonst der Tag danach"},
+                "in_tagen": {"type": "number", "description": "Ohne Datum: in wie vielen Tagen nachfragen (Vorhaben ~7, Befinden 1)"},
             }},
             required=("text", "frage"), run=_remember,
         ),

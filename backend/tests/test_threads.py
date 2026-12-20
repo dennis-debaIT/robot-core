@@ -181,3 +181,14 @@ def test_greeting_appends_due_question(monkeypatch):
     _due(ts.create("Dennis", "Reifen wechseln", "Hast du die Reifen gewechselt?")["id"])
     g = people.get_greeting(pid)
     assert g["text"] == "Hallo Dennis! Hast du die Reifen gewechselt?" and g["thread_id"]
+
+
+def test_appointment_asked_from_18_on_given_day():
+    tz = ts._tz()
+    day = (datetime.now(tz) + timedelta(days=1)).date()
+    out = _tool("faden_merken").run({"text": "Zahnarzt", "frage": "Wie war der Zahnarzt?", "art": "termin",
+                                     "nachfragen_am": day.isoformat()}, ToolContext(person_name="Dennis"))
+    assert out.startswith("OK")
+    at = datetime.fromisoformat(ts.open_for("Dennis")[0]["next_ask_at"]).astimezone(tz)
+    assert (at.date(), at.hour) == (day, 18)
+    assert ts.parse_ask_on("1999-01-01") is None and ts.parse_ask_on("quatsch") is None

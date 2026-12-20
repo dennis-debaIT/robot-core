@@ -29,6 +29,7 @@ DAILY_CAP = 2
 GAP_HOURS = 3
 REASK_DAYS = 2
 APP_FROM_HOUR = 19
+ASK_ON_HOUR = 18         # mit Datum (nachfragen_am): ab 18 Uhr an diesem Tag
 SIMILAR = 0.9   # „Mama anrufen“ ≠ „Papa anrufen“ (0,83)
 
 _SCHEMA = """
@@ -146,10 +147,23 @@ def default_question(text: str, kind: str) -> str:
     return f"Was ist eigentlich aus „{text}“ geworden?"
 
 
+def parse_ask_on(value: Any) -> datetime | None:
+    """'2026-12-21' → 18 Uhr Ortszeit an diesem Tag (UTC); nur heute bis +60 Tage."""
+    try:
+        day = datetime.strptime(str(value or "").strip()[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+    today = _now().astimezone(_tz()).date()
+    if not today <= day <= today + timedelta(days=MAX_DAYS):
+        return None
+    return datetime(day.year, day.month, day.day, ASK_ON_HOUR, tzinfo=_tz()).astimezone(timezone.utc)
+
+
 def create(person: str, text: str, question: str | None = None, kind: str = "vorhaben",
-           days: float | None = None, source: str = "tool") -> dict[str, Any]:
+           days: float | None = None, source: str = "tool", ask_on: Any = None) -> dict[str, Any]:
     """Legt einen Faden an. Gibt {"id", "created": bool, "ask_at"} zurück —
-    created=False, wenn schon ein ähnlicher offener Faden existiert."""
+    created=False, wenn schon ein ähnlicher offener Faden existiert.
+    ``ask_on`` (Datum) hat Vorrang vor ``days``."""
     person = " ".join(str(person or "").split())
     text = " ".join(str(text or "").split())[:200]
     if not person or not text:
@@ -160,7 +174,7 @@ def create(person: str, text: str, question: str | None = None, kind: str = "vor
     days = max(0.0, min(float(days), MAX_DAYS))
     question = " ".join(str(question or "").split())[:240] or default_question(text, kind)
     now = _now()
-    ask_at = now + timedelta(days=days)
+    ask_at = parse_ask_on(ask_on) or now + timedelta(days=days)
     current = open_for(person)
     for t in current:
         if _similar(t["text"], text):

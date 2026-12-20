@@ -67,14 +67,16 @@ def extract_for(person: str, *, force: bool = False) -> dict[str, int] | None:
     local = now.astimezone(ts._tz())
     weekdays = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
     transcript = "\n".join(
-        f"{'Person' if r['role'] == 'user' else 'Erika'} ({datetime.fromisoformat(r['created_at']).astimezone(ts._tz()):%a %H:%M}): "
+        f"{'Person' if r['role'] == 'user' else 'Erika'} ({datetime.fromisoformat(r['created_at']).astimezone(ts._tz()):%d.%m. %H:%M}): "
         f"{' '.join(str(r['message']).split())[:300]}" for r in rows)
     known = "\n".join(f"#{t['id']} {t['text']}" for t in open_threads) or "(keine)"
     prompt = (
         f"Heute ist {weekdays[local.weekday()]}, {local:%d.%m.%Y}, {local:%H:%M} Uhr. Person: {person}.\n\n"
         f"Bereits gemerkte offene Fäden:\n{known}\n\nGespräche seit dem letzten Mal:\n{transcript}\n\n"
         "Gib JSON zurück: {\"neu\": [{\"text\": \"kurz, was offen ist\", \"art\": \"vorhaben|termin|befinden\", "
-        "\"in_tagen\": Zahl (wann nachfragen; Termin: Tag danach, Vorhaben: ~7, Befinden: 1), "
+        "\"nachfragen_am\": \"JJJJ-MM-TT\" (nur bei Terminen: Erika fragt ab 18 Uhr an diesem Tag — der Tag des "
+        "Termins, wenn er bis 17 Uhr vorbei ist, sonst der Tag danach; 'morgen' bezieht sich auf den Tag der Nachricht), "
+        "\"in_tagen\": Zahl (sonst: wann nachfragen; Vorhaben ~7, Befinden 1), "
         "\"frage\": \"natürliche, kurze Nachfrage in Du-Form\"}], \"erledigt\": [Nummern der gemerkten Fäden, "
         f"die laut Gespräch erledigt sind]}}. Höchstens {MAX_NEW} neue, keine, die schon gemerkt sind."
     )
@@ -104,7 +106,8 @@ def extract_for(person: str, *, force: bool = False) -> dict[str, int] | None:
         except (TypeError, ValueError):
             days = None
         r = ts.create(person, str(item["text"]), question=item.get("frage"),
-                      kind=str(item.get("art") or "vorhaben").lower(), days=days, source="auto")
+                      kind=str(item.get("art") or "vorhaben").lower(), days=days, source="auto",
+                      ask_on=item.get("nachfragen_am"))
         new += int(r["created"])
     ids = {t["id"] for t in open_threads}
     closed = 0
