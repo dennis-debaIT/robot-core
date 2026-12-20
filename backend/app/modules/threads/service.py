@@ -335,4 +335,5 @@ def context_for(person: str | None) -> str | None:
         asked = f", schon {t['asked_count']}× gefragt" if t["asked_count"] else ""
         lines.append(f"- #{t['id']} {t['text']} ({t['kind']}, nachfragen ab {at:%d.%m.}{asked})")
     return ("Offene Fäden (Erika fragt später von selbst nach; erzählt die Person, dass etwas erledigt ist, "
-            "sich erledigt hat oder sie nicht mehr gefragt werden will → faden_aendern):\n" + "\n".join(lines))
+            "sich erledigt hat oder sie nicht mehr gefragt werden will → faden_aendern; das Wort 'Faden' nie zur "
+            "Person sagen):\n" + "\n".join(lines))

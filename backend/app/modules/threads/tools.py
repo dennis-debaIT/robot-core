@@ -74,7 +74,8 @@ def tools(config: dict[str, Any]) -> list[Tool]:
                          "selbst nachfragt: ein Vorhaben ('ich muss noch die Reifen wechseln'), ein bevorstehendes "
                          "Ereignis ('morgen habe ich das Vorstellungsgespräch'), Befinden ('mir geht's heute nicht "
                          "gut'). Nur für wirklich Persönliches und Offenes, nicht für Smalltalk, nicht für "
-                         "Erinnerungen zu einer Uhrzeit und nicht für Bedingungen (erinnern_wenn)."),
+                         "Erinnerungen zu einer Uhrzeit und nicht für Bedingungen (erinnern_wenn). Still nutzen: "
+                         "gegenüber der Person nie von 'Fäden' sprechen."),
             parameters={"properties": {
                 "text": {"type": "string", "description": "Kurz, was offen ist, z. B. 'Reifen wechseln'"},
                 "frage": {"type": "string", "description": "Die spätere Nachfrage, natürlich und kurz, in Du-Form, z. B. 'Hast du die Reifen inzwischen gewechselt?'"},
@@ -88,7 +89,8 @@ def tools(config: dict[str, Any]) -> list[Tool]:
             name="faden_aendern", label="Offene Fäden erledigen",
             description=("Ändert einen offenen Faden der sprechenden Person: erledigt ('hab die Reifen gewechselt'), "
                          "verschieben ('frag mich nächste Woche nochmal'), nicht_mehr_fragen ('frag mich dazu nicht "
-                         "mehr'); nachfragen_aus/nachfragen_an schaltet alle Nachfragen der Person ab bzw. an."),
+                         "mehr'); nachfragen_aus/nachfragen_an schaltet alle Nachfragen der Person ab bzw. an. Nur für "
+                         "Fäden, die im Kontext unter 'Offene Fäden' stehen; das Wort 'Faden' nie zur Person sagen."),
             parameters={"properties": {
                 "was": {"type": "string", "description": "Nummer (#12) oder Text des Fadens, oder 'alle'"},
                 "aktion": {"type": "string", "enum": ["erledigt", "verschieben", "nicht_mehr_fragen",
