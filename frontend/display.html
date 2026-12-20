@@ -8158,12 +8158,15 @@
     backdrop.addEventListener('click', e => { if (e.target === backdrop) _closeNotifOverlay(); });
     document.body.appendChild(backdrop);
 
-    // Panel — zentriert
+    // Panel — zentriert. Der body ist auf 1280×800 skaliert (applyScale) und
+    // damit Bezugsrahmen für position:fixed: in diesen Maßen rechnen, nicht in
+    // %/vh des echten Fensters (sonst rutscht die Kopfzeile mit „Alle löschen“
+    // aus dem Bild und die Liste lässt sich nicht scrollen).
     const panel = document.createElement('div');
     panel.id = 'notif-overlay';
     panel.style.cssText = [
-      'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);',
-      'width:520px;max-width:calc(100vw - 40px);max-height:70vh;',
+      'position:fixed;left:640px;top:400px;transform:translate(-50%,-50%);',
+      'width:520px;max-width:1240px;max-height:600px;',
       'background:var(--surface);border:1px solid var(--border);border-radius:18px;',
       'z-index:500;display:flex;flex-direction:column;overflow:hidden;',
       'box-shadow:0 8px 40px rgba(0,0,0,0.6);',
@@ -8217,7 +8220,7 @@
                    color:var(--muted);font-size:0.9rem;padding:3px 10px;cursor:pointer;">✕</button>
         </div>
       </div>
-      <div style="overflow-y:auto;padding:0 20px 16px;flex:1;">
+      <div style="overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;min-height:0;padding:0 20px 16px;flex:1;">
         ${items}
       </div>`;
   }
