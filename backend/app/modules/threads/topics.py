@@ -36,11 +36,12 @@ def topic_words(topic: str) -> list[str]:
 
 
 def matches(item: dict[str, Any], words: list[str]) -> bool:
-    """Alle Suchwörter kommen in Schlagzeile/Teaser vor (als Wortanfang)."""
+    """Alle Suchwörter kommen als ganzes Wort in Schlagzeile/Teaser vor — Endungen
+    wie Plural/Genitiv erlaubt, aber „Wetter“ ≠ „wettert“, „Bahn“ ≠ „Bahnverkehr“."""
     if not words:
         return False
     text = _fold(f"{item.get('title') or ''} {item.get('description') or ''}")
-    return all(re.search(rf"\b{re.escape(w)}", text) for w in words)
+    return all(re.search(rf"\b{re.escape(w)}(?:s|es|n|en|e|er|ern)?\b", text) for w in words)
 
 
 def _load() -> dict[str, Any]:

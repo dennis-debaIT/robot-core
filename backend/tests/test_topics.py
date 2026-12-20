@@ -33,6 +33,10 @@ def test_matches_folds_and_needs_all_words():
     assert tp.matches({"title": "Großer Streik bei der Bahn", "description": "Bahnstreik ab Montag"},
                       tp.topic_words("Bahnstreik"))
     assert tp.matches({"title": "Ärger in Köln"}, tp.topic_words("arger koln"))
+    assert not tp.matches({"title": "Sportminister wettert gegen EU"}, tp.topic_words("Wetter"))
+    assert not tp.matches({"title": "Der Bahnverkehr kam zum Stillstand"}, tp.topic_words("Bahn"))
+    assert tp.matches({"title": "Streik bei der Bahn"}, tp.topic_words("Bahn"))
+    assert tp.matches({"title": "Neue Drohnen über Flughäfen"}, tp.topic_words("Drohne"))
 
 
 def test_tick_once_per_day_only_new_items(temp_db):
