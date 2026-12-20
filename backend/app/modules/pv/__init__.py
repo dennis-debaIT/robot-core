@@ -50,6 +50,13 @@ def normalize_config(pv: dict[str, Any]) -> dict[str, Any]:
     return pv
 
 
+def _tools(config: dict[str, Any]) -> list:
+    if not (config.get("pv") or {}).get("enabled"):
+        return []
+    from app.brain.history_tools import ENERGY_TOOL
+    return [ENERGY_TOOL]
+
+
 MODULE = ModuleSpec(
     id="pv",
     name="PV",
@@ -74,4 +81,5 @@ MODULE = ModuleSpec(
     normalize_config=normalize_config,
     display_enabled=lambda cfg: bool((cfg.get("pv") or {}).get("enabled", False)),
     context=situation_line,
+    tools=_tools,
 )

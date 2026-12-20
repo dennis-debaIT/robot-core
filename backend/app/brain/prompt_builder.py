@@ -182,6 +182,8 @@ class PromptBuilder:
                     "Frühere Antworten im Gesprächsverlauf zu solchen Daten sind veraltet — nie einfach "
                     "wiederholen, immer die aktuellen Daten nehmen. "
                     "Rechne relative Angaben (morgen, Samstag, in zwei Stunden) anhand von Datum und Uhrzeit aus. "
+                    "Fragen nach der Vergangenheit (gestern, letzte Nacht, letzte Woche, wann zuletzt) beantwortest du "
+                    "mit 'verlauf_abfragen' bzw. 'strombilanz', falls vorhanden — nie mit 'habe ich nicht im System'. "
                 )
             else:
                 lage = (

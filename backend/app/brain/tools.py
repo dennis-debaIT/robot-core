@@ -266,6 +266,11 @@ def all_tools(config: dict[str, Any] | None = None) -> list[Tool]:
     except Exception as exc:  # noqa: BLE001
         _audit("warn", f"Werkzeug nachschlagen nicht ladbar: {type(exc).__name__}: {exc}")
     tools += list(CORE_TOOLS)
+    try:
+        from app.brain.history_tools import SENSOR_HISTORY_TOOL
+        tools.append(SENSOR_HISTORY_TOOL)
+    except Exception as exc:  # noqa: BLE001
+        _audit("warn", f"Werkzeug Verlauf nicht ladbar: {type(exc).__name__}: {exc}")
     for m in all_modules():
         provider = getattr(m, "tools", None)
         if provider is None:
@@ -353,7 +358,9 @@ def followup_messages(messages: list[dict[str, Any]], content: str | None,
 
 
 def only_lookups(results: list[tuple[dict[str, Any], str]]) -> bool:
-    return bool(results) and all(((c.get("function") or {}).get("name") == LOOKUP) for c, _ in results)
+    """Nur gelesen (nachschlagen, Verlauf, Strombilanz) → Antwort ohne weitere Werkzeuge."""
+    return bool(results) and all(((c.get("function") or {}).get("name") == LOOKUP) or str(r).startswith("DATEN:")
+                                 for c, r in results)
 
 
 def all_ok(results: list[tuple[dict[str, Any], str]]) -> bool:

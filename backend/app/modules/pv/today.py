@@ -16,7 +16,7 @@ from __future__ import annotations
 import os
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -89,29 +89,53 @@ def find_counters(states: list[dict], sensors: dict[str, str]) -> dict[str, str]
     return found
 
 
-def _counter_today(ha: Any, entity_id: str, midnight: datetime, now: datetime, current: float) -> float | None:
-    """Zuwachs eines Gesamtzählers seit Mitternacht."""
-    start = None
-    for window in (timedelta(minutes=15), now - midnight):
-        rows = ha.get_history(entity_id, midnight, min(now, midnight + window), chunk_hours=24) or []
-        for r in rows:
-            v = _f(r.get("state"))
-            if v is not None:
-                start = v
-                break
-        if start is not None:
-            break
-    if start is None:
+def _first_numeric(rows: list[dict]) -> float | None:
+    for r in rows or []:
+        v = _f(r.get("state"))
+        if v is not None:
+            return v
+    return None
+
+
+def _counter_delta(ha: Any, entity_id: str, start: datetime, end: datetime, now: datetime,
+                   current: float | None) -> float | None:
+    """Zuwachs eines Gesamtzählers zwischen start und end (end ≥ now → aktueller Stand)."""
+    first = _first_numeric(ha.get_history(entity_id, start, min(now, start + timedelta(minutes=15)), chunk_hours=24))
+    rows = None
+    if first is None:
+        rows = ha.get_history(entity_id, start, min(now, end), chunk_hours=24) or []
+        first = _first_numeric(rows)
+    if first is None:
         return None
-    return round(current - start, 2) if current >= start else round(current, 2)
+    if end >= now:
+        last = current
+    else:
+        last = _first_numeric(ha.get_history(entity_id, end, min(now, end + timedelta(minutes=15)), chunk_hours=24))
+        if last is None:
+            rows = rows if rows is not None else (ha.get_history(entity_id, start, end, chunk_hours=24) or [])
+            nums = [v for v in (_f(r.get("state")) for r in rows) if v is not None]
+            last = nums[-1] if nums else None
+    if last is None:
+        return None
+    return round(last - first, 2) if last >= first else round(last, 2)
 
 
-def _integrate_signed(ha: Any, entity_id: str, midnight: datetime, now: datetime) -> tuple[float, float]:
-    """Leistungssensor (W, kW) über heute integrieren → (negativ_kwh, positiv_kwh)."""
+def _daily_max(ha: Any, entity_id: str, start: datetime, end: datetime, now: datetime,
+               current: float | None) -> float | None:
+    """Tageszähler, der um Mitternacht zurückspringt: Höchststand des Tages."""
+    if end >= now and start <= now:
+        return current
+    rows = ha.get_history(entity_id, start, end, chunk_hours=24) or []
+    nums = [v for v in (_f(r.get("state")) for r in rows) if v is not None]
+    return round(max(nums), 2) if nums else None
+
+
+def _integrate_signed(ha: Any, entity_id: str, start: datetime, end: datetime) -> tuple[float, float]:
+    """Leistungssensor (W, kW) integrieren → (negativ_kwh, positiv_kwh)."""
     unit = str(((ha.get_state(entity_id) or {}).get("attributes") or {}).get("unit_of_measurement") or "W")
     scale = 1000.0 if unit.lower() == "kw" else 1.0
     pts = []
-    for r in ha.get_history(entity_id, midnight, now, chunk_hours=24) or []:
+    for r in ha.get_history(entity_id, start, end, chunk_hours=24) or []:
         v = _f(r.get("state"))
         ts = r.get("last_changed") or r.get("last_updated")
         if v is None or not ts:
@@ -133,59 +157,63 @@ def _integrate_signed(ha: Any, entity_id: str, midnight: datetime, now: datetime
     return round(neg, 2), round(pos, 2)
 
 
-def today_energy(config: dict[str, Any], ha: Any = None, now: datetime | None = None,
-                 use_cache: bool = True) -> dict[str, Any] | None:
-    """{house_kwh, pv_kwh, import_kwh, export_kwh, battery_charge_kwh,
-    battery_discharge_kwh, estimated} oder None, wenn nichts Belastbares da ist."""
+def day_bounds(day: date) -> tuple[datetime, datetime]:
+    start = datetime(day.year, day.month, day.day, tzinfo=_TZ)
+    return start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc)
+
+
+def energy_for_day(config: dict[str, Any], day: date, ha: Any = None, now: datetime | None = None,
+                   states: list[dict] | None = None) -> dict[str, Any] | None:
+    """Strombilanz eines Kalendertags (lokal). Heute: bis jetzt."""
     pv_cfg = config.get("pv") or {}
     if not pv_cfg.get("enabled"):
         return None
     sensors = pv_cfg.get("sensors") or {}
     now = now or datetime.now(timezone.utc)
-    day = now.astimezone(_TZ).strftime("%Y-%m-%d") + repr(sorted(sensors.items()))
-    if use_cache and _cache["day"] == day and time.monotonic() - _cache["at"] < _CACHE_S:
-        return _cache["value"]
     if ha is None:
         from app.services.homeassistant_service import HomeAssistantService
         ha = HomeAssistantService().provider
-    midnight = now.astimezone(_TZ).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
-    states = ha._get("/states") or []
+    start, end = day_bounds(day)
+    if start >= now:
+        return None
+    is_today = end > now
+    if states is None:
+        states = ha._get("/states") or []
     by_id = {s.get("entity_id"): s for s in states if isinstance(s, dict)}
-    result: dict[str, Any] = {"estimated": False}
+    result: dict[str, Any] = {"day": day.isoformat(), "partial_day": is_today, "estimated": False}
 
-    # Fester Tagesverbrauch-Sensor hat Vorrang
-    own = _kwh(by_id.get(sensors.get("daily_consumption") or ""))
-    if own is not None:
-        result["house_kwh"] = round(own, 2)
+    own_id = sensors.get("daily_consumption") or ""
+    if own_id:
+        own = _daily_max(ha, own_id, start, end, now, _kwh(by_id.get(own_id)))
+        if own is not None:
+            result["house_kwh"] = round(own, 2)
 
-    pv = _kwh(by_id.get(sensors.get("daily") or ""))
+    daily_id = sensors.get("daily") or ""
+    pv = _daily_max(ha, daily_id, start, end, now, _kwh(by_id.get(daily_id))) if daily_id else None
     if pv is None and sensors.get("power"):
-        pv = _integrate_signed(ha, sensors["power"], midnight, now)[1]
+        pv = _integrate_signed(ha, sensors["power"], start, min(end, now))[1]
         result["estimated"] = True
     result["pv_kwh"] = pv
 
     counters = find_counters(states, sensors)
-    imp = exp = None
-    for key in ("import", "export"):
+    vals: dict[str, float | None] = {"import": None, "export": None}
+    for key in vals:
         eid = counters.get(key)
-        cur = _kwh(by_id.get(eid)) if eid else None
-        if cur is not None:
-            val = _counter_today(ha, eid, midnight, now, cur)
-            if key == "import":
-                imp = val
-            else:
-                exp = val
+        if eid:
+            vals[key] = _counter_delta(ha, eid, start, end, now, _kwh(by_id.get(eid)))
+    imp, exp = vals["import"], vals["export"]
     if (imp is None or exp is None) and sensors.get("grid"):
-        neg, pos = _integrate_signed(ha, sensors["grid"], midnight, now)   # negativ = Bezug
+        neg, pos = _integrate_signed(ha, sensors["grid"], start, min(end, now))   # negativ = Bezug
         imp = neg if imp is None else imp
         exp = pos if exp is None else exp
         result["estimated"] = True
     result["import_kwh"], result["export_kwh"] = imp, exp
 
-    charge = _kwh(by_id.get(counters.get("battery_charge", "")))
-    discharge = _kwh(by_id.get(counters.get("battery_discharge", "")))
+    cid, did = counters.get("battery_charge"), counters.get("battery_discharge")
+    charge = _daily_max(ha, cid, start, end, now, _kwh(by_id.get(cid))) if cid else None
+    discharge = _daily_max(ha, did, start, end, now, _kwh(by_id.get(did))) if did else None
     if (charge is None or discharge is None) and sensors.get("battery_power"):
-        neg, pos = _integrate_signed(ha, sensors["battery_power"], midnight, now)   # positiv = laden
+        neg, pos = _integrate_signed(ha, sensors["battery_power"], start, min(end, now))   # positiv = laden
         charge = pos if charge is None else charge
         discharge = neg if discharge is None else discharge
         result["estimated"] = True
@@ -194,19 +222,38 @@ def today_energy(config: dict[str, Any], ha: Any = None, now: datetime | None = 
     if "house_kwh" not in result and imp is not None:
         house = (pv or 0.0) + imp - (exp or 0.0) - ((charge or 0.0) - (discharge or 0.0))
         result["house_kwh"] = round(max(0.0, house), 2)
-    value = result if result.get("house_kwh") is not None else None
-    _cache.update(at=time.monotonic(), day=day, value=value)
+    return result if result.get("house_kwh") is not None else None
+
+
+def today_energy(config: dict[str, Any], ha: Any = None, now: datetime | None = None,
+                 use_cache: bool = True) -> dict[str, Any] | None:
+    """{house_kwh, pv_kwh, import_kwh, export_kwh, battery_charge_kwh,
+    battery_discharge_kwh, estimated} für heute oder None (5 Min. Cache)."""
+    if not (config.get("pv") or {}).get("enabled"):
+        return None
+    sensors = (config.get("pv") or {}).get("sensors") or {}
+    now = now or datetime.now(timezone.utc)
+    today = now.astimezone(_TZ).date()
+    key = today.isoformat() + repr(sorted(sensors.items()))
+    if use_cache and _cache["day"] == key and time.monotonic() - _cache["at"] < _CACHE_S:
+        return _cache["value"]
+    value = energy_for_day(config, today, ha, now)
+    _cache.update(at=time.monotonic(), day=key, value=value)
     return value
+
+
+_WD = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
 
 
 def _n(x: float) -> str:
     return f"{x:.1f}".replace(".", ",")
 
 
-def consumption_reply(e: dict[str, Any]) -> str:
-    """Gesprochene Antwort auf "Wie viel Strom habe ich heute verbraucht?"."""
+def consumption_reply(e: dict[str, Any], when: str = "Heute") -> str:
+    """Gesprochene Antwort auf "Wie viel Strom habe ich heute/gestern verbraucht?"."""
     house = e["house_kwh"]
-    text = f"Heute habt ihr bisher etwa {_n(house)} Kilowattstunden Strom verbraucht."
+    so_far = " bisher" if e.get("partial_day", when == "Heute") else ""
+    text = f"{when} habt ihr{so_far} etwa {_n(house)} Kilowattstunden Strom verbraucht."
     imp = e.get("import_kwh")
     if imp is not None and house > 0:
         own = max(0.0, house - imp)
@@ -216,5 +263,39 @@ def consumption_reply(e: dict[str, Any]) -> str:
             text += " Alles davon kam aus dem Netz."
     exp = e.get("export_kwh")
     if exp and exp >= 0.05:
-        text += f" Eingespeist hast du {_n(exp)} Kilowattstunden."
+        text += f" Eingespeist {'hast du' if so_far or when == 'Heute' else 'wurden'} {_n(exp)} Kilowattstunden."
     return text
+
+
+def energy_summary(config: dict[str, Any], first: date, last: date, ha: Any = None,
+                   now: datetime | None = None) -> str:
+    """Für das Werkzeug: Bilanz je Tag und Summe (höchstens 31 Tage)."""
+    now = now or datetime.now(timezone.utc)
+    today = now.astimezone(_TZ).date()
+    last = min(last, today)
+    if first > last:
+        return "Keine Daten: der Zeitraum liegt in der Zukunft."
+    if (last - first).days > 30:
+        first = last - timedelta(days=30)
+    if ha is None:
+        from app.services.homeassistant_service import HomeAssistantService
+        ha = HomeAssistantService().provider
+    states = ha._get("/states") or []
+    rows, total = [], {"house_kwh": 0.0, "pv_kwh": 0.0, "import_kwh": 0.0, "export_kwh": 0.0}
+    day = first
+    while day <= last:
+        e = energy_for_day(config, day, ha, now, states)
+        if e:
+            rows.append(f"{_WD[day.weekday()]} {day:%d.%m.%Y}{' (bis jetzt)' if e.get('partial_day') else ''}: "
+                        f"Verbrauch {_n(e['house_kwh'])} kWh, PV {_n(e.get('pv_kwh') or 0)} kWh, "
+                        f"Netzbezug {_n(e.get('import_kwh') or 0)} kWh, Einspeisung {_n(e.get('export_kwh') or 0)} kWh"
+                        + (" (teils geschätzt)" if e.get("estimated") else ""))
+            for k in total:
+                total[k] += float(e.get(k) or 0)
+        else:
+            rows.append(f"{day:%d.%m.%Y}: keine Daten")
+        day += timedelta(days=1)
+    if len(rows) > 1:
+        rows.append(f"Summe: Verbrauch {_n(total['house_kwh'])} kWh, PV {_n(total['pv_kwh'])} kWh, "
+                    f"Netzbezug {_n(total['import_kwh'])} kWh, Einspeisung {_n(total['export_kwh'])} kWh")
+    return "\n".join(rows)

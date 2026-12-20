@@ -3071,9 +3071,9 @@ class RobotCore:
     _CONSUMPTION_PATTERN = re.compile(
         r"\b(?:verbraucht|verbrauch|(?:strom|energie|haus|tages|gesamt)verbrauch)\b", re.IGNORECASE)
     _TODAY_PATTERN = re.compile(
-        r"\b(?:heute|bisher|tagesverbrauch|seit\s+(?:heute\s+)?(?:früh|morgen|mitternacht))\b", re.IGNORECASE)
+        r"\b(?:heute|gestern|bisher|tagesverbrauch|seit\s+(?:heute\s+)?(?:früh|morgen|mitternacht))\b", re.IGNORECASE)
     _NOT_TODAY_PATTERN = re.compile(
-        r"\b(?:gestern|woche|monat|jahr|gerade|aktuell|jetzt|momentan)\b", re.IGNORECASE)
+        r"\b(?:vorgestern|woche|monat|jahr|gerade|aktuell|jetzt|momentan)\b", re.IGNORECASE)
 
     def _try_consumption_today(self, captured: str) -> str | None:
         """„Wie viel Strom haben wir heute verbraucht?" → kWh seit Mitternacht."""
@@ -3083,9 +3083,14 @@ class RobotCore:
                                  captured, re.IGNORECASE):
             return None
         try:
-            from app.modules.pv.today import consumption_reply, today_energy
+            from app.modules.pv.today import consumption_reply, energy_for_day, today_energy
             from app.services.integration_config_service import IntegrationConfigService
-            energy = today_energy(IntegrationConfigService().get_config())
+            cfg = IntegrationConfigService().get_config()
+            if re.search(r"\bgestern\b", captured, re.IGNORECASE):
+                from app.services.situation_service import now_local
+                energy = energy_for_day(cfg, now_local().date() - timedelta(days=1))
+                return consumption_reply(energy, "Gestern") if energy else None
+            energy = today_energy(cfg)
             return consumption_reply(energy) if energy else None
         except Exception as exc:  # noqa: BLE001
             self.audit.log_warn(source="ha", message=f"Tagesverbrauch fehlgeschlagen: {type(exc).__name__}: {exc}")

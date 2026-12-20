@@ -94,7 +94,7 @@ def test_disabled_or_nothing_known():
     ("was haben wir heute bisher an Strom verbraucht", True),
     ("wie ist unser Tagesverbrauch", True),
     ("wie viel verbraucht das Haus gerade", False),
-    ("wie viel Strom haben wir gestern verbraucht", False),
+    ("wie viel Strom haben wir letzte Woche verbraucht", False),
     ("wie viel hat die PV-Anlage heute erzeugt", False),
 ])
 def test_consumption_question_routing(temp_db, monkeypatch, q, hit):
@@ -106,3 +106,35 @@ def test_consumption_question_routing(temp_db, monkeypatch, q, hit):
     assert (out is not None) == hit
     if hit:
         assert "40,6 Kilowattstunden" in out
+
+
+def test_yesterday_consumption(temp_db, monkeypatch):
+    from app.integrations.robot_core import RobotCore
+    seen = {}
+    def fake_day(cfg, day):
+        seen["day"] = day
+        return {"house_kwh": 31.0, "import_kwh": 30.0, "export_kwh": 0.0, "partial_day": False}
+    monkeypatch.setattr(T, "energy_for_day", fake_day)
+    core = RobotCore.__new__(RobotCore)
+    core.audit = type("A", (), {"log_warn": lambda self, **k: print(k)})()
+    out = core._try_consumption_today("wie viel Strom haben wir gestern verbraucht")
+    assert out.startswith("Gestern habt ihr etwa 31,0 Kilowattstunden") and "bisher" not in out
+    from app.services.situation_service import now_local
+    assert (now_local().date() - seen["day"]).days == 1
+
+
+def test_energy_for_past_day_uses_counter_at_both_midnights():
+    from datetime import date
+    ha = huawei()
+    ha.history = {"sensor.stromzahler_verbrauch": [{"state": "15800"}], "sensor.wechselrichter_tagesertrag": [
+        {"state": "0"}, {"state": "3.1"}, {"state": "0.2"}]}
+    calls = []
+    orig = ha.get_history
+    def hist(eid, start, end, chunk_hours=2):
+        calls.append((eid, start, end))
+        if eid == "sensor.stromzahler_verbrauch":
+            return [{"state": "15800" if start.hour == 23 and start.day == 18 else "15830"}]
+        return orig(eid, start, end, chunk_hours)
+    ha.get_history = hist
+    e = T.energy_for_day(CFG, date(2026, 12, 19), ha, NOW)
+    assert e["import_kwh"] == 30.0 and e["pv_kwh"] == 3.1 and not e["partial_day"]
