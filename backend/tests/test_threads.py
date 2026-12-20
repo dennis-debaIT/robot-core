@@ -58,7 +58,7 @@ def test_impulse_display_caps_and_sensitive_kinds():
     assert _conv("Dennis") == ["Wie lief das Vorstellungsgespräch?"]
     assert ts.take_impulse("Dennis", channel="app") is None    # Mindestabstand 3 Stunden
     with get_connection() as conn:
-        conn.execute("UPDATE threads SET last_asked_at=?",
+        conn.execute("UPDATE threads SET last_asked_at=? WHERE last_asked_at IS NOT NULL",
                      ((datetime.now(timezone.utc) - timedelta(hours=4)).isoformat(),))
     assert ts.take_impulse("Dennis", channel="display") is None   # Befinden nie am Display
     assert ts.take_impulse("Dennis", channel="app")["question"] == "Geht es dir besser?"

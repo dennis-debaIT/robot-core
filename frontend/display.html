@@ -968,7 +968,9 @@
     const _EV_PLUGGED = ['on','plugged_in','connected','true','1','charging','in_charge','plugged','charge error','charge_error'];
     const isCharging = ['an','true','1','charging','ja','yes','on','in_charge','charge_in_progress'].includes(chargingRaw);
     const isPlugged = _EV_PLUGGED.includes(plugRaw) || (!vehicle.plug && ['charging','in_charge','plugged_in'].includes(chargingRaw));
-    const canStart = isEv && isPlugged && _EV_NOT_CHARGING.includes(chargingRaw) && vehicle.start_charging_button_entity;
+    // Ohne verlässlichen Stecker-Sensor (Renault/Dacia meldet "unknown") trotzdem anbieten
+    const plugUnknown = !vehicle.plug || ['', 'unknown', 'unavailable'].includes(plugRaw);
+    const canStart = isEv && (isPlugged || plugUnknown) && _EV_NOT_CHARGING.includes(chargingRaw) && vehicle.start_charging_button_entity;
     const chargeTime = isCharging ? formatChargeTime(vehicle.remaining_charge_time?.state) : '';
     const levelHtml = level != null ? `
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
@@ -4928,9 +4930,12 @@
     const isPlugged = _PLUGGED_STATES.includes(plugState)
                    || (!vehicle.plug && ['charging','in_charge','plugged_in'].includes(chargingState));
     // Lädt wirklich = Stecker drin UND Ladezustand ist KEIN explizites "nicht laden"
-    const isActuallyCharging = isPlugged && !_NOT_CHARGING.includes(chargingState);
+    const isActuallyCharging = ['true','1','on','charging','in_charge','charge_in_progress'].includes(chargingState)
+                            || (isPlugged && !_NOT_CHARGING.includes(chargingState));
     // Stecker drin aber nicht am Laden → "Laden starten" anzeigen
-    const canStartCharging = isPlugged && _NOT_CHARGING.includes(chargingState);
+    // Ohne verlässlichen Stecker-Sensor (Renault/Dacia meldet "unknown") trotzdem anbieten
+    const plugUnknownDet = !vehicle.plug || ['', 'unknown', 'unavailable'].includes(plugState);
+    const canStartCharging = (isPlugged || plugUnknownDet) && _NOT_CHARGING.includes(chargingState);
     const capacityKwh = vehicle.battery_capacity_kwh || null;
     const capArg = capacityKwh ? capacityKwh : 'null';
 

@@ -193,6 +193,7 @@ _CHARGING_STATES = {"on", "charging", "in_charge", "charge_in_progress", "plugge
 _NOT_CHARGING_STATES = {"not_charging", "not charging", "charge_error", "charge error", "stopped", "stop",
                         "error", "off", "false", "0", "nicht am laden", "nicht_am_laden", "no_charging"}
 _PLUGGED_STATES = _CHARGING_STATES | {"plugged", "plug_in", "angeschlossen"}
+_UNPLUGGED_STATES = {"off", "unplugged", "disconnected", "not_connected", "false", "0"}
 _PLACE_STATES = {"home": "Zuhause", "not_home": "Unterwegs"}
 
 
@@ -224,7 +225,9 @@ def vehicle_entry(v: dict[str, Any]) -> dict[str, Any]:
     explicitly_not = charge_state in _NOT_CHARGING_STATES
     charging = battery is not None and (
         charge_state in _CHARGING_STATES or plug_state in _CHARGING_STATES or (rct > 0 and not explicitly_not))
-    plugged = charging or plug_state in _PLUGGED_STATES
+    # None = unbekannt (kein/stummer Stecker-Sensor) → Karte sagt nur "Lädt nicht"
+    plugged: bool | None = True if (charging or plug_state in _PLUGGED_STATES) else (
+        False if plug_state in _UNPLUGGED_STATES else None)
     rng = v.get("range") or {}
     entry: dict[str, Any] = {
         "name": str(v.get("label") or v.get("id") or "Fahrzeug"),
@@ -234,7 +237,8 @@ def vehicle_entry(v: dict[str, Any]) -> dict[str, Any]:
     }
     if battery is not None:
         entry["charging"] = charging
-        entry["plugged"] = plugged
+        if plugged is not None:
+            entry["plugged"] = plugged
         if charging and rct > 0:
             entry["remaining_min"] = rct
     loc = v.get("location") if isinstance(v.get("location"), dict) else None

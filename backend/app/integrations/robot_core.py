@@ -2680,6 +2680,119 @@ class RobotCore:
             self.audit.log_warn(source="ha", message=f"Lichtszene fehlgeschlagen: {type(exc).__name__}: {exc}")
             return None
 
+    # ── Fahrzeug-Befehle (Laden starten/stoppen, Klima) ─────────────────────
+    _CAR_WORDS = r"(?:auto|dacia|spring|wagen|fahrzeug|e-?auto|elektroauto)"
+    _VEHICLE_START_PATTERN = re.compile(
+        r"\blade?\s+(?:mal\s+|bitte\s+|jetzt\s+)*(?:das|den|die|mein(?:en)?|unser(?:en)?)?\s*" + _CAR_WORDS + r"\b"
+        r"|\b(?:kannst|könntest|würdest|magst)\s+du\b.{0,40}\b" + _CAR_WORDS + r"\b.{0,25}\b(?:auf)?laden\b"
+        r"|\b(?:starte?|beginne?)\b.{0,30}\b(?:laden|ladevorgang|ladung|aufladen)\b"
+        r"|^\s*(?:bitte\s+)?(?:das\s+|den\s+)?" + _CAR_WORDS + r"\s+(?:bitte\s+|mal\s+|jetzt\s+)*(?:auf)?laden\b",
+        re.IGNORECASE,
+    )
+    _VEHICLE_STOP_PATTERN = re.compile(
+        r"\b(?:stopp?e?|beende|unterbrich|brich)\b.{0,30}\b(?:laden|ladevorgang|ladung)\b"
+        r"|\b(?:hör|höre)\s+(?:mit\s+dem\s+laden\s+)?auf\b.{0,30}\b(?:laden|zu\s+laden)\b"
+        r"|\bhör\w*\s+auf\s+(?:das\s+)?" + _CAR_WORDS + r"\s+zu\s+laden\b"
+        r"|\b(?:laden|ladevorgang)\s+(?:stoppen|beenden|abbrechen|unterbrechen)\b"
+        r"|\b" + _CAR_WORDS + r"\b.{0,20}\bnicht\s+(?:mehr\s+)?(?:weiter\s+)?laden\b",
+        re.IGNORECASE,
+    )
+    _VEHICLE_CLIMATE_PATTERN = re.compile(
+        r"\b" + _CAR_WORDS + r"\b.{0,40}\b(?:vor(?:heizen|klimatisieren|kühlen|wärmen)|klima(?:anlage)?\s+(?:an|ein|einschalten|anschalten|starten|anmachen))\b"
+        r"|\b(?:heiz|heize|kühl|kühle|wärm|wärme)\w*\s+(?:das|den|mein\w*)\s+" + _CAR_WORDS + r"\s+vor\b"
+        r"|\bklima(?:anlage)?\b.{0,30}\b" + _CAR_WORDS + r"\b.{0,20}\b(?:an|ein|einschalten|anschalten|starten|anmachen)\b"
+        r"|\b(?:schalte?|mach|starte?)\b.{0,10}\bklima(?:anlage)?\b.{0,20}\b(?:im|vom|beim)\s+" + _CAR_WORDS + r"\b",
+        re.IGNORECASE,
+    )
+    _VEHICLE_ADVICE_PATTERN = re.compile(
+        r"\b(?:soll|sollte|muss|müsste|lohnt|wann|wie\s+lange|wie\s+viel|wieviel|was\s+kostet)\b", re.IGNORECASE)
+
+    def _try_vehicle_command(self, captured: str) -> str | None:
+        """Laden starten/stoppen und Klima über die in der Fahrzeug-Konfiguration
+        hinterlegten HA-Tasten — dieselben, die Display und App schon drücken."""
+        q = (captured or "").strip().lower()
+        if not q or not re.search(r"lad|klima|heiz|kühl|wärm", q):
+            return None
+        try:
+            from app.services.integration_config_service import IntegrationConfigService
+            cfg = IntegrationConfigService().get_config()
+        except Exception:
+            return None
+        vcfg = cfg.get("vehicles") or {}
+        items = [v for v in (vcfg.get("items") or []) if isinstance(v, dict) and v.get("enabled", True)]
+        if not vcfg.get("enabled", True) or not items:
+            return None
+        # Eigene Fahrzeugnamen ("die Zoe") wie "Auto" behandeln
+        label_words = {w for v in items for w in str(v.get("label") or v.get("id") or "").lower().split() if len(w) >= 3}
+        m = q
+        for w in label_words:
+            m = re.sub(r"\b" + re.escape(w) + r"\b", "auto", m)
+        if self._VEHICLE_STOP_PATTERN.search(m):
+            action = "stop"
+        elif self._VEHICLE_CLIMATE_PATTERN.search(m):
+            action = "climate"
+        elif self._VEHICLE_START_PATTERN.search(m):
+            if re.search(r"\bnicht\b", q) or self._VEHICLE_ADVICE_PATTERN.search(q):
+                return None  # Frage/Ratschlag ("soll ich das Auto laden?") → Statusantwort
+            action = "start"
+        else:
+            return None
+        key = {"start": "start_charging_button_entity", "stop": "stop_charging_button_entity",
+               "climate": "climate_button_entity"}[action]
+        try:
+            named = [v for v in items
+                     if any(w and len(w) >= 3 and re.search(r"\b" + re.escape(w) + r"\b", q)
+                            for w in str(v.get("label") or v.get("id") or "").lower().split())]
+            pool = named or items
+            with_button = [v for v in pool if str(v.get(key) or "").strip().startswith("button.")]
+            what = {"start": "das Laden starten", "stop": "das Laden stoppen", "climate": "die Klimaanlage einschalten"}[action]
+            if not with_button:
+                label = (pool[0].get("label") or "Auto") if len(pool) == 1 else "dein Auto"
+                return (f"Beim {label} kann ich {what} leider nicht — dafür ist in den Einstellungen "
+                        f"unter Fahrzeuge keine passende Taste aus Home Assistant hinterlegt.")
+            if len(with_button) > 1:
+                names = " oder ".join(str(v.get("label") or v.get("id")) for v in with_button)
+                return f"Bei welchem Auto soll ich {what}: {names}?"
+            v = with_button[0]
+            label = str(v.get("label") or v.get("id") or "Auto")
+            entity = str(v.get(key)).strip()
+
+            if action == "start":
+                from app.modules.vehicles.service import VehicleService
+                state = None
+                for cur in (VehicleService().list_vehicles(cfg).get("vehicles") or []):
+                    if cur.get("id") == v.get("id"):
+                        state = cur
+                        break
+                if state:
+                    charge_state = str((state.get("charging") or {}).get("state") or "").lower()
+                    if charge_state in ("on", "charging", "in_charge", "charge_in_progress", "true", "1"):
+                        return f"Der {label} lädt schon."
+                    try:
+                        battery = float((state.get("battery") or {}).get("state"))
+                    except (TypeError, ValueError):
+                        battery = None
+                    if battery is not None and battery >= 100:
+                        return f"Der {label} ist schon voll geladen."
+
+            from app.modules.lights.service import LightService
+            ok = bool(LightService().press_button(entity).get("ok"))
+            self.audit.log_info(source="vehicles",
+                                message=f"Sprachbefehl {action} für {label}: {'gesendet' if ok else 'fehlgeschlagen'}",
+                                details={"entity_id": entity, "action": action, "ok": ok})
+            if not ok:
+                return (f"Das hat nicht geklappt — Home Assistant hat den Befehl für den {label} nicht angenommen. "
+                        f"Versuch es gleich noch einmal.")
+            if action == "start":
+                return (f"Okay, ich habe beim {label} das Laden gestartet. Das Auto muss dafür angesteckt sein; "
+                        f"bis es sich zurückmeldet, kann es ein paar Minuten dauern.")
+            if action == "stop":
+                return f"Okay, ich habe beim {label} das Laden gestoppt."
+            return f"Okay, die Klimaanlage im {label} läuft an."
+        except Exception as exc:
+            self.audit.log_warn(source="vehicles", message=f"Fahrzeugbefehl fehlgeschlagen: {type(exc).__name__}: {exc}")
+            return None
+
     _VEHICLE_QUERY_PATTERN = re.compile(
         r"\b(?:"
         # Zustandsfragen mit Fahrzeugnamen
@@ -2874,10 +2987,14 @@ class RobotCore:
                     parts.append(f"Das Auto lädt gerade — {self._fmt_minutes(rct_mins)}.")
                 else:
                     parts.append("Das Auto lädt gerade.")
-            elif plug_state in _PLUGGED_STATES or explicitly_not_charging:
+            elif plug_state in _PLUGGED_STATES:
                 parts.append("Das Auto ist angesteckt, aber nicht am Laden.")
-            else:
+            elif plug_state in ("off", "unplugged", "disconnected", "not_connected", "false", "0"):
                 parts.append("Das Auto ist aktuell nicht angesteckt.")
+            else:
+                # Kein (oder kein gemeldeter) Stecker-Sensor — z.B. Dacia Spring
+                # über die Renault-Cloud: ob er steckt, wissen wir nicht.
+                parts.append("Das Auto lädt gerade nicht.")
 
         # ── Verbrenner ────────────────────────────────────────
         fuel = v.get("fuel_level")
