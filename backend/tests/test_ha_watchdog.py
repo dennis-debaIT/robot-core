@@ -101,3 +101,74 @@ def test_silent_rule_ignores_idle_robot_and_short_silence():
 def test_silent_rule_needs_progress_sensor():
     states = [s for s in _silent_states() if not s["entity_id"].endswith("_cleaning_time")]
     assert W.find_problems([], states, {}, NOW)[0] == []
+
+
+HUAWEI = {"entry_id": "hw", "domain": "huawei_solar", "title": "SUN2000", "state": "loaded"}
+
+
+def _huawei_states(dead_minutes=65, dongle_minutes=1, n_dead=4):
+    states = [{"entity_id": f"sensor.wechselrichter_{i}", "state": "unavailable", "last_changed": iso(dead_minutes),
+               "last_updated": iso(dead_minutes), "attributes": {}} for i in range(n_dead)]
+    states.append({"entity_id": "sensor.sdongle_netzleistung", "state": "1.7", "last_changed": iso(dongle_minutes),
+                   "last_updated": iso(dongle_minutes), "attributes": {}})
+    states.append({"entity_id": "sensor.zigbee_tot", "state": "unavailable", "last_changed": iso(900),
+                   "attributes": {}})
+    return states
+
+
+def _huawei_map(states):
+    return {s["entity_id"]: "hw" for s in states if s["entity_id"] != "sensor.zigbee_tot"}
+
+
+def test_partly_dead_integration_is_detected():
+    st = _huawei_states()
+    problems, _ = W.find_problems([HUAWEI], st, {}, NOW, _huawei_map(st))
+    assert [p["service_data"] for p in problems] == [{"entry_id": "hw"}]
+    assert problems[0]["renew"] and "4 Werte" in problems[0]["reason"]
+
+
+def test_partly_dead_rule_ignores_normal_gaps_and_full_outage():
+    # kurze Aussetzer (bis ~45 Min) kommen von selbst zurück
+    st = _huawei_states(dead_minutes=45)
+    assert W.find_problems([HUAWEI], st, {}, NOW, _huawei_map(st))[0] == []
+    # alles still (Gerät/Netz weg) → kein Hänger dieser Art
+    st = _huawei_states(dongle_minutes=60)
+    assert W.find_problems([HUAWEI], st, {}, NOW, _huawei_map(st))[0] == []
+    # einzelne tote Werte sind kein Hänger
+    st = _huawei_states(n_dead=2)
+    assert W.find_problems([HUAWEI], st, {}, NOW, _huawei_map(st))[0] == []
+    # andere Integrationen (Zigbee & Co.) nicht
+    other = dict(HUAWEI, domain="zha")
+    st = _huawei_states()
+    assert W.find_problems([other], st, {}, NOW, _huawei_map(st))[0] == []
+
+
+class TemplateProvider:
+    def __init__(self, mapping):
+        self.mapping, self.templates = mapping, []
+
+    def _get(self, path):
+        return [HUAWEI]
+
+    def _post(self, path, payload):
+        self.templates.append(payload["template"])
+        return [[k, v] for k, v in self.mapping.items()] + [None]
+
+
+def test_partly_dead_reloads_again_after_new_dropout(temp_db, monkeypatch):
+    monkeypatch.setattr(W.WatchdogService, "_notify", lambda self, text: None)
+    st = _huawei_states()
+    ha = FakeHA(st)
+    prov = TemplateProvider(_huawei_map(st))
+    svc = W.WatchdogService(provider=prov, ha=ha)
+    assert svc.check(NOW)[0]["result"] == "neu geladen"
+    assert "integration_entities(d)" in prov.templates[0] and "huawei_solar" in prov.templates[0]
+    # hängt weiter (gleicher Ausfall) → einmal melden, nicht nochmal laden
+    assert svc.check(NOW + timedelta(minutes=5))[0]["result"] == "hilft nicht, gemeldet"
+    # Neuladen hatte geholfen, 2 h später erneut weg → wieder neu laden trotz Sperrzeit
+    later = NOW + timedelta(hours=2)
+    ha.states = [dict(s, last_changed=(later - timedelta(minutes=65)).isoformat()) if s["state"] == "unavailable"
+                 and s["entity_id"] != "sensor.zigbee_tot" else dict(s, last_updated=later.isoformat())
+                 for s in st]
+    assert svc.check(later)[0]["result"] == "neu geladen"
+    assert [c[2] for c in ha.calls] == [{"entry_id": "hw"}, {"entry_id": "hw"}]
