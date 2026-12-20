@@ -218,6 +218,18 @@ def _run_action(action: dict[str, Any]) -> str:
     """Führt die hinterlegte Aktion aus → kurzer Ergebnissatz für die Meldung."""
     label = str(action.get("label") or "Aktion")
     entity = str(action.get("entity_id") or "")
+    if action.get("type") == "robot_clean":
+        from app.services.integration_config_service import IntegrationConfigService
+        vc = ((IntegrationConfigService().get_config().get("robots") or {}).get("vacuum_configs") or {}).get(entity) or {}
+        known = {x.get("id") for x in vc.get("rooms") or []}
+        segments = list(action.get("segments") or [])
+        if not segments or any(s not in known for s in segments):
+            return f"{label}: nicht ausgeführt (Roboter oder Raum nicht mehr eingerichtet)"
+        body = {k: action[k] for k in ("entity_id", "segments", "cleaning_mode_option", "cleaning_times",
+                                        "suction_level", "water_volume") if k in action}
+        from app.services.robot_service import RobotService
+        res = RobotService().clean_segments(body) or {}
+        return f"{label}: losgefahren" if res.get("ok") else f"{label}: Start hat nicht geklappt, bitte selbst prüfen"
     if action.get("type") != "button" or entity not in allowed_buttons():
         return f"{label}: nicht ausgeführt (Taste nicht freigegeben)"
     from app.modules.lights.service import LightService

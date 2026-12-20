@@ -2302,7 +2302,7 @@ class RobotCore:
     )
 
     ROBOT_COMMAND_PATTERN = re.compile(
-        r"\b(?:schick(?:e)?|send[e]?|lass|fahr(?:e)?|starte?|reinig(?:e)?|saug(?:e)?|wisch(?:e)?|putz(?:e)?|schick\s+los"
+        r"\b(?:schick(?:e)?|send[e]?|lass|fahr(?:e)?|starte?|reinig(?:e|en|t)?|saug(?:e|en|t)?|wisch(?:e|en|t)?|putz(?:e|en|t)?|säubern?|säubere|schick\s+los"
         r"|mäh(?:en|e)?|mow|leg\s+los|soll\s+(?:mähen|saugen|wischen|reinigen|starten|loslegen|nach\s+hause|pausieren)"
         r"|schick\s+\w+\s+nach\s+hause|fahr\s+\w+\s+(?:nach\s+hause|zur\s+basis))\b",
         re.IGNORECASE,
@@ -2372,7 +2372,120 @@ class RobotCore:
             self.audit.log_warn(source="ha", message=f"Roboter-Statusabfrage fehlgeschlagen: {type(exc).__name__}: {exc}")
             return None
 
-    def _try_robot_command(self, query: str) -> str | None:
+    _VACUUM_TIMES = re.compile(
+        r"\b(?:(doppelt|zweimal|zwei\s*mal|2\s*(?:x|mal)|dreimal|drei\s*mal|dreifach|3\s*(?:x|mal))\b"
+        r"|(zwei|drei|2|3)\s+(?:durchg(?:a|ä)nge?n?|zyklen|runden|durchläufe?n?))", re.IGNORECASE)
+    _ROBOT_COND_PATTERN = re.compile(
+        r"\b(?:wenn|sobald|falls|morgen|übermorgen|später|nachher|heute\s+(?:abend|nacht|nachmittag|mittag))\b"
+        r"|\b(?:um|ab|gegen)\s+\d{1,2}\b"
+        r"|\bin\s+(?:\d+|einer|eine|einem|zwei|drei)\s+(?:halben\s+)?(?:minuten?|min|stunden?|std)\b",
+        re.IGNORECASE)
+    _ROBOT_QUESTION_START = re.compile(
+        r"^\W*(?:wann|wurde|wurden|warum|wieso|weshalb|hat|haben|ist|war|wie|welche[rsn]?|was)\b", re.IGNORECASE)
+
+    @staticmethod
+    def _room_in_text(name: str, q: str) -> bool:
+        n = re.escape(name.lower().strip())
+        # "Bad" passt auch zu "Badezimmer", "Küche" zu "Küchen…"
+        return bool(n) and re.search(r"\b" + n + r"(?:\w*)?\b", q) is not None
+
+    def _vacuum_command(self, q: str, vacuums: list[dict[str, Any]], vacuum_configs: dict[str, Any],
+                        svc: Any, person_name: str | None) -> str | None:
+        """Räume → passender Roboter (auch ohne Namen), Reinigungsart und Durchgänge
+        aus dem Satz; mit Uhrzeit-Bedingung wird ein Auftrag daraus."""
+        if self._ROBOT_QUESTION_START.search(q):
+            return None   # "Wurde die Küche gesaugt?" ist keine Aufforderung
+        named = [r for r in vacuums
+                 if any(w in q for w in re.split(r"\s+", str(r.get("name", "")).lower()) if len(w) > 2)]
+        alle = bool(re.search(r"\ball(?:e|en)?\s*r[äa]ume?\b|\bganze[ns]?\s+(?:haus|wohnung)\b|\büberall\b", q))
+        plans: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+        for r in (named or vacuums):
+            rooms = (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or []
+            hit = rooms if (alle and (named or len(vacuums) == 1)) else [x for x in rooms if self._room_in_text(str(x.get("name") or ""), q)]
+            if hit:
+                plans.append((r, hit))
+        if not plans:
+            if alle and not named and len(vacuums) > 1:
+                return "Welcher Roboter soll alle Räume reinigen: " + " oder ".join(r["name"] for r in vacuums) + "?"
+            return None
+        if not named and len(plans) > 1:
+            # Derselbe Raumname bei mehreren Robotern (z.B. "Flur" oben und unten) → nachfragen
+            per_room: dict[str, list[str]] = {}
+            for r, hit in plans:
+                for x in hit:
+                    per_room.setdefault(str(x["name"]).lower(), []).append(r["name"])
+            doppelt = {k: v for k, v in per_room.items() if len(v) > 1}
+            if doppelt:
+                room, who = next(iter(doppelt.items()))
+                return f"Den Raum „{room.capitalize()}“ kennen {' und '.join(who)} — welcher soll fahren?"
+
+        # Reinigungsart: "saugen" → nur saugen, "wischen" → nur wischen,
+        # "reinigen/putzen" oder beides → saugen und wischen
+        saug = re.search(r"\bsaug", q) is not None
+        wisch = re.search(r"\bwisch", q) is not None
+        if saug and not wisch:
+            wanted = ["sweeping"]
+        elif wisch and not saug:
+            wanted = ["mopping"]
+        elif saug and wisch and re.search(r"\b(?:dann|danach|anschließend|nach\s+dem)\b", q):
+            wanted = ["sweeping_then_mopping", "mopping_after_sweeping", "sweeping_and_mopping"]
+        else:
+            wanted = ["sweeping_and_mopping", "sweeping_then_mopping", "mopping_after_sweeping"]
+        tm = self._VACUUM_TIMES.search(q)
+        word = (tm.group(1) or tm.group(2) or "").lower() if tm else ""
+        cycles = 3 if word.startswith(("drei", "3")) else (2 if tm else 1)
+
+        cond = None
+        if self._ROBOT_COND_PATTERN.search(q):
+            cond = self._parse_vehicle_condition(q, "start")
+            if not cond or "at" not in cond:
+                return ("Mit dieser Bedingung kann ich das noch nicht selbst erledigen, deshalb ist kein Roboter "
+                        "losgefahren. Zu einer Uhrzeit geht es, z. B. „sauge das Wohnzimmer um 14 Uhr“.")
+
+        replies = []
+        for r, hit in plans:
+            vc = vacuum_configs.get(r["entity_id"]) or {}
+            modes = vc.get("modes") or []
+            mode = next((m for k in wanted for m in modes if m.get("key") == k), None)
+            if mode is None and not modes:
+                mode = {"key": wanted[0], "cleaning_mode_option": wanted[0]}
+            if mode is None:
+                replies.append(f"{r['name']} kann das so nicht — für ihn ist keine passende Reinigungsart eingerichtet.")
+                continue
+            body: dict[str, Any] = {"entity_id": r["entity_id"], "segments": [x["id"] for x in hit],
+                                    "cleaning_mode_option": mode.get("cleaning_mode_option") or mode["key"],
+                                    "cleaning_times": cycles}
+            for k in ("suction_level", "water_volume"):
+                if mode.get(k) is not None:
+                    body[k] = mode[k]
+            what = {"sweeping": "saugen", "mopping": "wischen"}.get(mode["key"], "saugen und wischen")
+            room_str = " und ".join(str(x["name"]) for x in hit)
+            times = {1: "", 2: " in zwei Durchgängen", 3: " in drei Durchgängen"}[cycles]
+            if cond:
+                from app.modules.watches import service as ws
+                at = cond["at"]
+                try:
+                    ws.create("time", {"at": at.astimezone(timezone.utc).isoformat(),
+                                       "action": {"type": "robot_clean", "label": f"{r['name']} {what}", **body}},
+                              f"{r['name']}: {room_str} {what}", person_name,
+                              days=(at - datetime.now(at.tzinfo)).total_seconds() / 86400 + 0.05)
+                except ValueError as exc:
+                    replies.append(str(exc))
+                    continue
+                today = datetime.now(at.tzinfo).date()
+                day = "" if at.date() == today else (" morgen" if at.date() == today + timedelta(days=1) else f" am {at:%d.%m.}")
+                replies.append(f"Okay,{day} um {at:%H:%M} Uhr fährt {r['name']} los und wird {room_str}{times} {what}.")
+                continue
+            res = svc.clean_segments(body)
+            if not (res or {}).get("ok"):
+                replies.append(_robot_start_failure_speech(r["name"], (res or {}).get("error_kind", "")))
+                continue
+            replies.append(f"{r['name']} fährt jetzt los und wird {room_str}{times} {what}.")
+        if cond and replies and all(x.startswith("Okay,") for x in replies):
+            replies.append("Du findest das unter Aufträge.")
+        return " ".join(replies)
+
+    def _try_robot_command(self, query: str, person_name: str | None = None) -> str | None:
         """Erkennt Roboter-Befehle und führt sie direkt aus."""
         if not self.ROBOT_COMMAND_PATTERN.search(query):
             return None
@@ -2430,54 +2543,7 @@ class RobotCore:
             vacuums = [r for r in all_robots if r.get("domain") == "vacuum"]
             if not vacuums:
                 return None
-
-            robot = None
-            for r in vacuums:
-                name_words = [w for w in re.split(r"\s+", r.get("name", "").lower()) if len(w) > 2]
-                if any(w in q for w in name_words):
-                    robot = r
-                    break
-            if not robot and len(vacuums) == 1:
-                robot = vacuums[0]
-            if not robot:
-                return None
-
-            eid = robot["entity_id"]
-            vcfg = vacuum_configs.get(eid) or {}
-            rooms = vcfg.get("rooms") or []
-
-            # Modus erkennen
-            if re.search(r"\bwisch(?:en|e)?\b", q) and re.search(r"\bsaug(?:en|e)?\b", q):
-                mode_option, mode_label = "sweeping_and_mopping", "Saugen und Wischen"
-            elif re.search(r"\bwisch(?:en|e)?\b", q):
-                mode_option, mode_label = "mopping", "Wischen"
-            else:
-                mode_option, mode_label = "sweeping", "Saugen"
-
-            # Räume erkennen
-            selected = []
-            if re.search(r"\ball(?:e|en)?\s*r[äa]ume?\b|\ball(?:e|en)?\b", q):
-                selected = [r["id"] for r in rooms]
-            else:
-                for room in rooms:
-                    if room["name"].lower() in q:
-                        selected.append(room["id"])
-
-            if not selected:
-                return None
-
-            res = svc.clean_segments({
-                "entity_id": eid,
-                "segments": selected,
-                "cleaning_mode_option": mode_option,
-                "cleaning_times": 1,
-            })
-            if not (res or {}).get("ok"):
-                return _robot_start_failure_speech(robot["name"], (res or {}).get("error_kind", ""))
-
-            room_names = [r["name"] for r in rooms if r["id"] in selected]
-            room_str = " und ".join(room_names)
-            return f"{robot['name']} fährt jetzt zum {mode_label} in: {room_str}."
+            return self._vacuum_command(q, vacuums, vacuum_configs, svc, person_name)
         except Exception as exc:
             self.audit.log_warn(source="ha", message=f"Roboter-Befehl fehlgeschlagen: {type(exc).__name__}: {exc}")
             return None

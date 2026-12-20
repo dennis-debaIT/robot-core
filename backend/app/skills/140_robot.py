@@ -66,7 +66,7 @@ def _handle(ctx: SkillContext):
         eta = _eta_reply(ctx.captured)
     except Exception:  # noqa: BLE001 — dann normale Roboter-Antwort
         eta = None
-    reply = eta or ctx.core._try_robot_query(ctx.captured) or ctx.core._try_robot_command(ctx.captured)
+    reply = eta or ctx.core._try_robot_query(ctx.captured) or ctx.core._try_robot_command(ctx.captured, ctx.person_name)
     return reply, None
 
 

@@ -16,7 +16,7 @@ class FakeCore:
         self.query_calls += 1
         return self._query_reply
 
-    def _try_robot_command(self, captured):
+    def _try_robot_command(self, captured, person_name=None):
         self.command_calls += 1
         return self._command_reply
 
