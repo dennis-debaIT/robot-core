@@ -1,0 +1,98 @@
+"""Werkzeuge: offenen Faden merken bzw. erledigen/verschieben/abbestellen."""
+from __future__ import annotations
+
+from typing import Any
+
+from app.brain.tools import Tool, ToolContext
+
+from . import service as ts
+
+
+def _num(v: Any) -> float | None:
+    try:
+        return float(str(v).replace(",", ".").strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _remember(args: dict[str, Any], ctx: ToolContext) -> str:
+    person = ctx.person_name
+    if not person:
+        return "FEHLER: Ich weiß nicht, wer spricht — offene Fäden gehören immer zu einer Person."
+    if not ts.person_enabled(person):
+        return "HINWEIS: Die Person hat Nachfragen ausgeschaltet. Nichts gemerkt."
+    text = str(args.get("text") or "").strip()
+    if not text:
+        return "FEHLER: text fehlt."
+    kind = str(args.get("art") or "vorhaben").strip().lower()
+    r = ts.create(person, text, question=args.get("frage"), kind=kind, days=_num(args.get("in_tagen")))
+    at = r["ask_at"].astimezone(ts._tz())
+    if not r["created"]:
+        return f"HINWEIS: Das ist schon gemerkt (nachfragen ab {at:%d.%m.}). Nicht erwähnen."
+    return (f"OK: Gemerkt, Erika fragt ab {at:%d.%m.} nach. Erwähne das höchstens in einem kurzen Halbsatz, "
+            "außer die Person hat ausdrücklich darum gebeten.")
+
+
+def _change(args: dict[str, Any], ctx: ToolContext) -> str:
+    person = ctx.person_name
+    if not person:
+        return "FEHLER: Ich weiß nicht, wer spricht."
+    action = str(args.get("aktion") or "").strip().lower()
+    if action in ("alle_aus", "nachfragen_aus"):
+        ts.set_person_enabled(person, False)
+        return "OK: Erika fragt bei dieser Person nicht mehr von selbst nach."
+    if action in ("alle_an", "nachfragen_an"):
+        ts.set_person_enabled(person, True)
+        return "OK: Nachfragen sind wieder an."
+    hits = ts.find(person, str(args.get("was") or ""))
+    if not hits:
+        return "FEHLER: Kein offener Faden passt dazu."
+    if len(hits) > 1 and str(args.get("was") or "").strip().lower() not in ("alle", "alles"):
+        return "FEHLER: Mehrere passen — welcher? " + "; ".join(f"#{t['id']} {t['text']}" for t in hits[:6])
+    done = []
+    for t in hits:
+        if action == "verschieben":
+            ts.postpone(t["id"], _num(args.get("tage")) or 3)
+        elif action == "nicht_mehr_fragen":
+            ts.close(t["id"], "dropped")
+        else:
+            ts.close(t["id"], "done")
+        done.append(t["text"])
+    word = {"verschieben": "verschoben", "nicht_mehr_fragen": "wird nicht mehr nachgefragt"}.get(action, "erledigt")
+    ts._audit("info", f"Faden {word} ({person}): {', '.join(done)[:160]}")
+    return f"OK: {word}: " + ", ".join(f"„{d}“" for d in done)
+
+
+def tools(config: dict[str, Any]) -> list[Tool]:
+    if not ts.enabled(config):
+        return []
+    return [
+        Tool(
+            name="faden_merken", label="Offene Fäden merken",
+            description=("Merkt sich etwas, das bei der sprechenden Person noch offen ist, damit Erika später von "
+                         "selbst nachfragt: ein Vorhaben ('ich muss noch die Reifen wechseln'), ein bevorstehendes "
+                         "Ereignis ('morgen habe ich das Vorstellungsgespräch'), Befinden ('mir geht's heute nicht "
+                         "gut'). Nur für wirklich Persönliches und Offenes, nicht für Smalltalk, nicht für "
+                         "Erinnerungen zu einer Uhrzeit und nicht für Bedingungen (erinnern_wenn)."),
+            parameters={"properties": {
+                "text": {"type": "string", "description": "Kurz, was offen ist, z. B. 'Reifen wechseln'"},
+                "frage": {"type": "string", "description": "Die spätere Nachfrage, natürlich und kurz, in Du-Form, z. B. 'Hast du die Reifen inzwischen gewechselt?'"},
+                "art": {"type": "string", "enum": list(ts.KINDS)},
+                "in_tagen": {"type": "number", "description": "Wann nachfragen: Termin am Tag danach (1 bzw. 0.3 für heute Abend), Vorhaben ~7, Befinden 1"},
+            }},
+            required=("text", "frage"), run=_remember,
+        ),
+        Tool(
+            name="faden_aendern", label="Offene Fäden erledigen",
+            description=("Ändert einen offenen Faden der sprechenden Person: erledigt ('hab die Reifen gewechselt'), "
+                         "verschieben ('frag mich nächste Woche nochmal'), nicht_mehr_fragen ('frag mich dazu nicht "
+                         "mehr'); nachfragen_aus/nachfragen_an schaltet alle Nachfragen der Person ab bzw. an."),
+            parameters={"properties": {
+                "was": {"type": "string", "description": "Nummer (#12) oder Text des Fadens, oder 'alle'"},
+                "aktion": {"type": "string", "enum": ["erledigt", "verschieben", "nicht_mehr_fragen",
+                                                      "nachfragen_aus", "nachfragen_an"]},
+                "tage": {"type": "number", "description": "Bei verschieben: in wie vielen Tagen"},
+            }},
+            required=("aktion",), run=_change,
+        ),
+    ]

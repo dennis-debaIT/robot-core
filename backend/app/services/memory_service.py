@@ -66,6 +66,15 @@ class MemoryService:
                 lines = [f"- {r['week_start']}: {r['summary']}" for r in week_rows]
                 parts.append("Wochengedächtnis:\n" + "\n".join(lines))
 
+        try:
+            from app.modules.threads.service import context_for
+            threads = context_for(person_name)
+            if threads:
+                parts.append(threads)
+        except Exception as exc:  # noqa: BLE001 — Gedächtnis darf daran nicht scheitern
+            from app.audit.service import AuditService
+            AuditService().log_warn(source="threads", message=f"Fäden nicht im Kontext: {type(exc).__name__}: {exc}")
+
         return "\n\n".join(parts) if parts else None
 
     def ensure_todays_daily_summary(self, person_name: str) -> None:

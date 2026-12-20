@@ -147,23 +147,39 @@ def set_active_person(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
 @router.get("/profiles/{person_id}/greeting")
 def get_greeting(person_id: int) -> dict[str, Any]:
     """Gibt eine kontextuelle Begrüßung zurück basierend auf Beziehungsstatus und Gesprächspause.
-    Morgens bei der ersten Erkennung des Tages stattdessen das Morgenbriefing."""
+    Morgens bei der ersten Erkennung des Tages stattdessen das Morgenbriefing,
+    abends der Rückblick. Ist bei der Person ein offener Faden fällig, hängt
+    Erika die Nachfrage an („Wie lief das Vorstellungsgespräch?“)."""
+    person = None
+    result: dict[str, Any] | None = None
     try:
         from app.services.summary_service import maybe_morning_briefing
         person = get_core().profile.get_person_by_id(person_id)
         if person:
             briefing = maybe_morning_briefing(person_id, person.get("name") or "")
             if briefing:
-                return {"text": briefing, "skip": False, "kind": "morning_briefing"}
-            from app.services.summary_service import maybe_evening_review
-            review = maybe_evening_review(person_id, person.get("name") or "")
-            if review:
-                return {"text": review, "skip": False, "kind": "evening_review"}
+                result = {"text": briefing, "skip": False, "kind": "morning_briefing"}
+            else:
+                from app.services.summary_service import maybe_evening_review
+                review = maybe_evening_review(person_id, person.get("name") or "")
+                if review:
+                    result = {"text": review, "skip": False, "kind": "evening_review"}
     except Exception as exc:
         from app.audit.service import AuditService
         AuditService().log_warn(source="summary", message=f"Morgenbriefing fehlgeschlagen: {type(exc).__name__}: {exc}")
-    result = get_core().generate_greeting(person_id)
-    return result or {"text": None, "skip": True}
+    if result is None:
+        result = get_core().generate_greeting(person_id) or {"text": None, "skip": True}
+    if person and not (result.get("skip") and result.get("reason") == "too_recent"):
+        try:
+            from app.modules.threads.service import take_impulse
+            imp = take_impulse(person.get("name"), channel="display")
+            if imp:
+                result = {**result, "text": " ".join(x for x in (result.get("text"), imp["question"]) if x),
+                          "skip": False, "thread_id": imp["id"]}
+        except Exception as exc:  # noqa: BLE001
+            from app.audit.service import AuditService
+            AuditService().log_warn(source="threads", message=f"Nachfrage bei Begrüßung fehlgeschlagen: {type(exc).__name__}: {exc}")
+    return result
 
 
 # ── Tageszusammenfassung ──────────────────────────────────────────────────────

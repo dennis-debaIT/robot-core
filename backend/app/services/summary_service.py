@@ -119,6 +119,16 @@ def build_evening_review(person_name: str, now: datetime | None = None) -> str |
             seg = None
         if seg:
             target.append(seg)
+    try:
+        from app.modules.threads.service import done_today
+        done = done_today(person_name)
+        if done:
+            items = list(done[:3])
+            joined = items[0] if len(items) == 1 else ", ".join(items[:-1]) + " und " + items[-1]
+            today_parts.insert(0, f"Heute erledigt: {joined}.")
+    except Exception as exc:  # noqa: BLE001
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="threads", message=f"Abendrückblick ohne Fäden: {type(exc).__name__}: {exc}")
     if not today_parts and not tomorrow_parts:
         return None
     return " ".join([f"Guten Abend {person_name}."] + today_parts + tomorrow_parts)
