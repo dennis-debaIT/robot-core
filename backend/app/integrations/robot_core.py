@@ -35,6 +35,25 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+_ROOM_DEN = ("flur", "gang", "keller", "raum", "boden", "garten", "balkon", "bereich", "eingang", "korridor", "speicher")
+_ROOM_DAS = ("zimmer", "bad", "büro", "buero", "wc", "atelier", "studio", "foyer", "lager")
+_ROOM_DIE = ("küche", "kueche", "diele", "garage", "kammer", "toilette", "treppe", "terrasse", "galerie", "loggia",
+             "stube", "werkstatt", "halle", "ecke", "waschküche")
+
+
+def _room_accusative(name: str) -> str:
+    """„Flur“ → „den Flur“, „Küche“ → „die Küche“, „Wohnzimmer“ → „das Wohnzimmer“.
+    Mehrwortnamen („Nelas Zimmer“) und Unbekanntes bleiben wie sie sind."""
+    n = " ".join(name.split())
+    low = n.lower()
+    if not n or " " in n or low.startswith(("den ", "die ", "das ")):
+        return n
+    for art, ends in (("das", _ROOM_DAS), ("die", _ROOM_DIE), ("den", _ROOM_DEN)):
+        if low.endswith(ends):
+            return f"{art} {n}"
+    return n
+
+
 def _robot_start_failure_speech(name: str, kind: str) -> str:
     """Gesprochene Fehlermeldung beim Roboterstart — ohne technische Details
     (die stehen in der Anzeige und im Protokoll), aber mit dem richtigen Grund."""
@@ -2463,7 +2482,7 @@ class RobotCore:
                 if mode.get(k) is not None:
                     body[k] = mode[k]
             what = {"sweeping": "saugen", "mopping": "wischen"}.get(mode["key"], "saugen und wischen")
-            room_str = " und ".join(str(x["name"]) for x in hit)
+            room_str = " und ".join(_room_accusative(str(x["name"])) for x in hit)
             times = {1: "", 2: " in zwei Durchgängen", 3: " in drei Durchgängen"}[cycles]
             if cond:
                 from app.modules.watches import service as ws

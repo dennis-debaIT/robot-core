@@ -48,7 +48,7 @@ def _one(core):
 def test_clean_kitchen_twice_picks_robot_by_room_and_mops(core):
     reply = core._try_robot_command("reinige die Küche doppelt")
     assert _one(core) == ("vacuum.krumel_knecht", [7], "sweeping_and_mopping", 2)
-    assert reply == "Krümel Knecht fährt jetzt los und wird Küche in zwei Durchgängen saugen und wischen."
+    assert reply == "Krümel Knecht fährt jetzt los und wird die Küche in zwei Durchgängen saugen und wischen."
     assert core._calls[0]["water_volume"] == 3
 
 
@@ -170,3 +170,9 @@ def test_chat_reaches_robot_skill(core, monkeypatch, text, entity):
     result = core.chat(text)
     assert "fährt jetzt los" in result["reply"]
     assert [b["entity_id"] for b in core._calls] == [entity]
+
+
+def test_room_accusative():
+    from app.integrations.robot_core import _room_accusative as acc
+    assert [acc(x) for x in ("Flur", "Küche", "Wohnzimmer", "Bad", "Hauswirtschaftsraum", "Nelas Zimmer", "Lilo")] == \
+        ["den Flur", "die Küche", "das Wohnzimmer", "das Bad", "den Hauswirtschaftsraum", "Nelas Zimmer", "Lilo"]

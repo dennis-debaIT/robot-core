@@ -373,6 +373,23 @@ def execute_command(cmd: dict[str, Any], cfg: dict[str, Any], active: set[str]) 
             str(payload.get("before") or "") or None,
         )
         return {"ok": True, **res}
+    if ctype in ("memory_view", "memory_action"):
+        if "chat" not in active:
+            return {"ok": False, "error": "Bereich aus"}
+        # Nur das eigene Gedächtnis: Person aus dem Konto, nie aus dem Befehl
+        from app.services.person_resolve import person_for_sync_user
+        person = person_for_sync_user(cmd.get("user_id"))
+        if not person:
+            return {"ok": False, "error": "Dein Konto ist auf Erika noch keiner Person zugeordnet."}
+        from app.services import person_memory_view as pmv
+        if ctype == "memory_view":
+            data = pmv.view(person)
+            return {"ok": True, **data} if data else {"ok": False, "error": "Person unbekannt"}
+        try:
+            item = int(payload.get("id") or 0)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "id ungültig"}
+        return {"ok": pmv.act(person, str(payload.get("action") or ""), item)}
     if ctype == "tts":
         if "chat" not in active:
             return {"ok": False, "error": "Bereich aus"}

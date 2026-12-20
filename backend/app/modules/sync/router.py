@@ -294,6 +294,26 @@ def app_chat_history(person_name: str | None = None, limit: int = 60, before: st
     return chat_feed_service.history(person_name, limit, before)
 
 
+@router.get("/app/memory")
+def app_memory(person_name: str) -> dict[str, Any]:
+    """„Erika merkt sich“: Steckbrief, Gemerktes, Vorschläge, offene Fäden."""
+    from app.services import person_memory_view as pmv
+    data = pmv.view(person_name)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Person unbekannt")
+    return data
+
+
+@router.post("/app/memory/action")
+def app_memory_action(body: dict[str, Any]) -> dict[str, Any]:
+    from app.services import person_memory_view as pmv
+    try:
+        item = int(body.get("id") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="id ungültig")
+    return {"ok": pmv.act(str(body.get("person_name") or ""), str(body.get("action") or ""), item)}
+
+
 @router.post("/app/tts")
 def app_tts(body: dict[str, Any]):
     """Antwort mit Erikas Display-Stimme vorlesen (MP3 bei Edge-TTS)."""

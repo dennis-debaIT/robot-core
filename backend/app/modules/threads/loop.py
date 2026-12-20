@@ -19,6 +19,16 @@ async def threads_loop() -> None:
             except Exception as exc:  # noqa: BLE001
                 audit.log_error(source="threads_loop", message=f"{name}: {type(exc).__name__}: {exc}")
         try:
+            from .topics import tick as topics_tick
+            topics_tick()
+        except Exception as exc:  # noqa: BLE001
+            audit.log_error(source="threads_loop", message=f"Themen: {type(exc).__name__}: {exc}")
+        try:
+            from .calendar_followup import tick as calendar_tick
+            calendar_tick()
+        except Exception as exc:  # noqa: BLE001
+            audit.log_error(source="threads_loop", message=f"Kalender-Nachfragen: {type(exc).__name__}: {exc}")
+        try:
             from .extract import extract_all
             extract_all()
         except Exception as exc:  # noqa: BLE001

@@ -64,6 +64,28 @@ def _change(args: dict[str, Any], ctx: ToolContext) -> str:
     return f"OK: {word}: " + ", ".join(f"„{d}“" for d in done)
 
 
+def _topic(args: dict[str, Any], ctx: ToolContext) -> str:
+    from . import topics as tp
+    person = ctx.person_name
+    if not person:
+        return "FEHLER: Ich weiß nicht, wer spricht — Themen gehören immer zu einer Person."
+    action = str(args.get("aktion") or "verfolgen").strip().lower()
+    if action == "liste":
+        mine = tp.list_for(person)
+        return ("DATEN: Verfolgte Themen: " + "; ".join(f"#{t['id']} {t['topic']}" for t in mine)) if mine \
+            else "DATEN: Die Person verfolgt gerade kein Thema."
+    if action == "abbestellen":
+        gone = tp.unfollow(person, args.get("thema") or "")
+        return ("OK: Abbestellt: " + ", ".join(gone)) if gone else "FEHLER: Kein verfolgtes Thema passt dazu."
+    r = tp.follow(person, str(args.get("thema") or ""))
+    if not r["ok"]:
+        return "FEHLER: " + r["error"]
+    if not r["created"]:
+        return "HINWEIS: Das Thema wird schon verfolgt."
+    return ("OK: Erika schaut ab heute einmal am Abend in die Nachrichten und meldet sich in der App, wenn es "
+            "etwas Neues dazu gibt. Sag das kurz so.")
+
+
 def tools(config: dict[str, Any]) -> list[Tool]:
     if not ts.enabled(config):
         return []
@@ -98,5 +120,17 @@ def tools(config: dict[str, Any]) -> list[Tool]:
                 "tage": {"type": "number", "description": "Bei verschieben: in wie vielen Tagen"},
             }},
             required=("aktion",), run=_change,
+        ),
+        Tool(
+            name="thema_verfolgen", label="Themen verfolgen",
+            description=("Für 'halte mich zu … auf dem Laufenden', 'sag mir, wenn es Neues zu … gibt': Erika "
+                         "schaut einmal am Abend in die Nachrichten und schickt der sprechenden Person neue "
+                         "Meldungen zum Thema in die App. Auch abbestellen ('ich brauche nichts mehr zu …') "
+                         "und auflisten ('welche Themen verfolgst du für mich?')."),
+            parameters={"properties": {
+                "thema": {"type": "string", "description": "Kurz und suchbar, z. B. 'Darmstadt 98', 'Bahnstreik', 'Bitcoin'"},
+                "aktion": {"type": "string", "enum": ["verfolgen", "abbestellen", "liste"]},
+            }},
+            required=("aktion",), run=_topic,
         ),
     ]
