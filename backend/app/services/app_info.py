@@ -10,6 +10,7 @@ Gleiche sieht. Kameras nur im Heimnetz (``CLOUD_VIEWS`` ohne cameras).
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from typing import Any
 
@@ -91,14 +92,27 @@ def _calendars(person: str | None) -> dict[str, Any]:
     return {"calendars": out, "default": default if any(c["entity_id"] == default for c in out) else None}
 
 
+def _camera_ids() -> set[str]:
+    try:
+        from app.search.providers.homeassistant import HomeAssistantProvider
+        return {str(c.get("entity_id")) for c in HomeAssistantProvider().get_cameras()}
+    except Exception:  # noqa: BLE001
+        return set()
+
+
 def _cameras() -> dict[str, Any]:
     from app.modules.cameras.router import get_ha_cameras
+    all_ids = _camera_ids()
     cams = []
     for c in get_ha_cameras().get("cameras") or []:
         eid = str(c.get("entity_id") or "")
         name = str(c.get("name") or c.get("friendly_name") or eid)
+        # Ring: das „Live-Ansicht“-Bild weckt die Kamera — fürs Standbild die Snapshot-Kamera nehmen
+        snap = re.sub(r"_live_ansicht$|_live_view$|_live$", "_snapshot", eid)
+        name = re.sub(r"\s*(Live-Ansicht|Live View|Live)$", "", name, flags=re.IGNORECASE) or name
         # kein entity_picture: enthält einen HA-Zugangsschlüssel
-        cams.append({"entity_id": eid, "name": name, "has_live_stream": bool(c.get("has_live_stream"))})
+        cams.append({"entity_id": eid, "image_entity": snap if snap != eid and snap in all_ids else eid,
+                     "name": name, "has_live_stream": bool(c.get("has_live_stream"))})
     return {"cameras": cams}
 
 
@@ -123,7 +137,7 @@ def _vehicle_details(vehicle_id: str) -> dict[str, Any]:
             ents = json.loads(raw) if isinstance(raw, str) else (raw or [])
         except Exception:  # noqa: BLE001
             ents = []
-        shown = {str(v.get("entity_id")) for k, v in item.items() if k.endswith("_entity") and v}
+        shown = {str(v).strip() for k, v in item.items() if k.endswith("_entity") and isinstance(v, str) and v}
         for eid in ents[:40]:
             if eid.startswith(_SKIP_DETAIL_DOMAINS) or eid in shown:
                 continue
