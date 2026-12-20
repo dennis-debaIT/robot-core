@@ -27,8 +27,16 @@ def core(temp_db, monkeypatch):
     monkeypatch.setattr(IntegrationConfigService, "get_config", lambda self: CFG)
     monkeypatch.setattr(RobotService, "list_robots_with_config", lambda self, cfg: ROBOTS)
     monkeypatch.setattr(RobotService, "clean_segments", lambda self, body: calls.append(body) or {"ok": True})
+    from app.services.homeassistant_service import HomeAssistantService
+    ha_state = {"vacuum.krumel_knecht": "docked", "vacuum.carsten_carsten": "docked"}
+    monkeypatch.setattr(HomeAssistantService, "get_state", lambda self, e: {"state": ha_state.get(e, "docked")})
+    started = {"v": True}
+    monkeypatch.setattr(RobotService, "_robot_started", lambda self, e: started["v"])
+    monkeypatch.setattr("time.sleep", lambda s: None)
     c = RobotCore()
     c._calls = calls
+    c._ha_state = ha_state
+    c._started = started
     return c
 
 
@@ -98,6 +106,52 @@ def test_time_becomes_task_and_runs_later(core):
                      ((datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),))
     assert ws.check_all(CFG) == 1
     assert _one(core) == ("vacuum.krumel_knecht", [6], "sweeping", 1)
+
+
+def test_unreachable_robot_is_not_sent(core, monkeypatch):
+    import sys
+    monkeypatch.setattr(sys.modules[__name__], "ROBOTS", [{**ROBOTS[0], "state": "unavailable"}, ROBOTS[1]])
+    from datetime import datetime, timedelta, timezone
+    from app.database.db import get_connection
+    from app.modules.watches import service as ws
+    reply = core._try_robot_command("sauge das Wohnzimmer", "Dennis")
+    assert core._calls == [] and "nicht erreichbar" in reply and "sobald er wieder da ist" in reply
+    [w] = ws.active()
+    assert w["kind"] == "device_online" and "Krümel Knecht wieder erreichbar ist" in ws.describe(w["kind"], w["params"])
+
+    def tick():
+        with get_connection() as conn:   # Prüfabstand überspringen
+            conn.execute("UPDATE watches SET checked_at=?", ((datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat(),))
+        return ws.check_all(CFG)
+
+    core._ha_state["vacuum.krumel_knecht"] = "unavailable"
+    assert tick() == 0 and core._calls == []                 # noch offline
+    core._ha_state["vacuum.krumel_knecht"] = "docked"
+    core._started["v"] = False
+    assert tick() == 0 and len(core._calls) == 1             # gesendet, aber nicht losgefahren → nochmal
+    core._started["v"] = True
+    assert tick() == 1 and len(core._calls) == 2             # jetzt gestartet → erledigt + Meldung
+    assert ws.active() == []
+    with get_connection() as conn:
+        text = conn.execute("SELECT text FROM reminders").fetchone()["text"]
+    assert "wieder erreichbar" in text and "losgefahren" in text
+
+
+def test_offline_gives_up_after_three_tries(core):
+    from datetime import datetime, timedelta, timezone
+    from app.database.db import get_connection
+    from app.modules.watches import service as ws
+    ws.defer_until_online({"type": "robot_clean", "label": "Krümel Knecht saugen", "name": "Krümel Knecht",
+                           "entity_id": "vacuum.krumel_knecht", "segments": [6]}, "Krümel Knecht", None, "x")
+    core._started["v"] = False
+    fired = 0
+    for _ in range(3):
+        with get_connection() as conn:
+            conn.execute("UPDATE watches SET checked_at=?", ((datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat(),))
+        fired += ws.check_all(CFG)
+    assert fired == 1 and len(core._calls) == 3 and ws.active() == []
+    with get_connection() as conn:
+        assert "nach 3 Versuchen" in conn.execute("SELECT text FROM reminders").fetchone()["text"]
 
 
 def test_unknown_condition_does_not_start(core):

@@ -1556,6 +1556,8 @@ class RobotCore:
         return query or None
 
     def chat(self, message: str, person_name: str | None = None) -> dict[str, Any]:
+        from app.services.person_resolve import resolve_person_name
+        person_name = resolve_person_name(person_name)   # App-Konto „Dennis Baum“ → Person „Dennis“
         captured = self.microphone.capture_text(message)
         self._save_evening_recap_response(captured, person_name)
         ctx = SkillContext(message=message, captured=captured, person_name=person_name, core=self)
@@ -1666,6 +1668,8 @@ class RobotCore:
         return result
 
     def stream_chat(self, message: str, person_name: str | None = None) -> Any:
+        from app.services.person_resolve import resolve_person_name
+        person_name = resolve_person_name(person_name)   # App-Konto „Dennis Baum“ → Person „Dennis“
         settings = self.settings.get_effective()
         captured = self.microphone.capture_text(message)
         self._save_evening_recap_response(captured, person_name)
@@ -2466,7 +2470,8 @@ class RobotCore:
                 at = cond["at"]
                 try:
                     ws.create("time", {"at": at.astimezone(timezone.utc).isoformat(),
-                                       "action": {"type": "robot_clean", "label": f"{r['name']} {what}", **body}},
+                                       "action": {"type": "robot_clean", "label": f"{r['name']} {what}",
+                                                  "name": r["name"], **body}},
                               f"{r['name']}: {room_str} {what}", person_name,
                               days=(at - datetime.now(at.tzinfo)).total_seconds() / 86400 + 0.05)
                 except ValueError as exc:
@@ -2475,6 +2480,18 @@ class RobotCore:
                 today = datetime.now(at.tzinfo).date()
                 day = "" if at.date() == today else (" morgen" if at.date() == today + timedelta(days=1) else f" am {at:%d.%m.}")
                 replies.append(f"Okay,{day} um {at:%H:%M} Uhr fährt {r['name']} los und wird {room_str}{times} {what}.")
+                continue
+            if str(r.get("state") or "").lower() in ("unavailable", "unknown"):
+                # HA nimmt den Befehl trotzdem an (20.12.: Dreame-Cloud fand Krümel nicht) —
+                # nicht ins Leere schicken, sondern merken und losschicken, sobald er wieder da ist
+                from app.modules.watches import service as ws
+                try:
+                    ws.defer_until_online({"type": "robot_clean", "label": f"{r['name']} {what}", "name": r["name"], **body},
+                                          r["name"], person_name, f"{r['name']}: {room_str} {what}")
+                    replies.append(f"{r['name']} ist gerade nicht erreichbar. Ich merke mir den Auftrag, schaue alle paar "
+                                   f"Minuten nach und schicke ihn los, sobald er wieder da ist.")
+                except ValueError as exc:
+                    replies.append(str(exc))
                 continue
             res = svc.clean_segments(body)
             if not (res or {}).get("ok"):

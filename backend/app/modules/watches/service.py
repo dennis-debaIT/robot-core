@@ -7,6 +7,9 @@ Arten:
 * ``weather``        – {cond: frost|regen|schnee|sturm|hitze, limit?}: Vorhersage
                        für morgen, geprüft ab 16 Uhr, höchstens 1× pro Tag
 * ``time``           – {at: ISO-Zeit}: zu einer Uhrzeit
+* ``device_online``  – {entity_id, name, action}: Gerät war offline; alle
+                       ONLINE_CHECK_S prüfen, dann die Aktion ausführen und
+                       kontrollieren, ob es wirklich startet (bis zu 3 Versuche)
 
 Optional ``params.action`` = {type: "button", entity_id, label}: beim Auslösen
 drückt Erika diese Taste (nur Fahrzeug-Tasten aus der Konfiguration) — so
@@ -27,6 +30,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 MAX_ACTIVE = 20
+ONLINE_CHECK_S = 180
+ONLINE_TRIES = 3
+START_VERIFY_S = 45
+_OFFLINE = ("", "unavailable", "unknown")
 MAX_DAYS = 30
 MAX_DAYS_REPEAT = 365
 WEATHER_FROM_HOUR = 16
@@ -92,6 +99,8 @@ def describe(kind: str, p: dict[str, Any]) -> str:
         return f"{p.get('fuel_label') or p.get('fuel')} kostet höchstens {_euro(float(p['max']))} Euro"
     if kind == "appliance_done":
         return f"{p.get('name')} ist fertig"
+    if kind == "device_online":
+        return f"{p.get('name') or 'das Gerät'} wieder erreichbar ist"
     if kind == "time":
         try:
             at = datetime.fromisoformat(p["at"]).astimezone(_local_now().tzinfo)
@@ -214,6 +223,51 @@ def allowed_buttons(config: dict[str, Any] | None = None) -> set[str]:
     return out
 
 
+def _robot_offline(entity: str) -> bool:
+    from app.services.homeassistant_service import HomeAssistantService
+    return str((HomeAssistantService().get_state(entity) or {}).get("state") or "").lower() in _OFFLINE
+
+
+def defer_until_online(action: dict[str, Any], name: str, person: str | None, text: str) -> dict[str, Any]:
+    """Gerät offline → Auftrag merken; check_all schickt ihn los, sobald es wieder da ist."""
+    return create("device_online", {"entity_id": action["entity_id"], "name": name, "action": action},
+                  text, person, days=1)
+
+
+def run_robot_clean(action: dict[str, Any], *, defer_if_offline: bool = False,
+                    person: str | None = None, sleep: Any = None) -> tuple[str, bool]:
+    """Reinigung starten und nachsehen, ob der Roboter wirklich losfährt.
+    → (Ergebnissatz, gestartet). HA nimmt Befehle auch an, wenn die Dreame-Cloud
+    den Roboter gar nicht findet (20.12.) — darum die Kontrolle."""
+    import time as _time
+    sleep = sleep or _time.sleep
+    label = str(action.get("label") or "Reinigung")
+    entity = str(action.get("entity_id") or "")
+    name = str(action.get("name") or label)
+    if _robot_offline(entity):
+        if defer_if_offline:
+            defer_until_online(action, name, person, label)
+            return f"{label}: {name} ist gerade nicht erreichbar, ich schicke ihn los, sobald er wieder da ist", False
+        return f"{label}: {name} ist nicht erreichbar", False
+    body = {k: action[k] for k in ("entity_id", "segments", "cleaning_mode_option", "cleaning_times",
+                                    "suction_level", "water_volume") if k in action}
+    from app.services.robot_service import RobotService
+    svc = RobotService()
+    res = svc.clean_segments(body) or {}
+    if not res.get("ok"):
+        return f"{label}: Start hat nicht geklappt", False
+    waited = 0.0
+    while waited < START_VERIFY_S:
+        sleep(5)
+        waited += 5
+        try:
+            if svc._robot_started(entity):
+                return f"{label}: losgefahren", True
+        except Exception:  # noqa: BLE001
+            pass
+    return f"{label}: Befehl angenommen, aber {name} ist nicht losgefahren", False
+
+
 def _run_action(action: dict[str, Any]) -> str:
     """Führt die hinterlegte Aktion aus → kurzer Ergebnissatz für die Meldung."""
     label = str(action.get("label") or "Aktion")
@@ -227,9 +281,8 @@ def _run_action(action: dict[str, Any]) -> str:
             return f"{label}: nicht ausgeführt (Roboter oder Raum nicht mehr eingerichtet)"
         body = {k: action[k] for k in ("entity_id", "segments", "cleaning_mode_option", "cleaning_times",
                                         "suction_level", "water_volume") if k in action}
-        from app.services.robot_service import RobotService
-        res = RobotService().clean_segments(body) or {}
-        return f"{label}: losgefahren" if res.get("ok") else f"{label}: Start hat nicht geklappt, bitte selbst prüfen"
+        text, _started = run_robot_clean(action, defer_if_offline=True)
+        return text
     if action.get("type") != "button" or entity not in allowed_buttons():
         return f"{label}: nicht ausgeführt (Taste nicht freigegeben)"
     from app.modules.lights.service import LightService
@@ -398,7 +451,7 @@ def _local_now() -> datetime:
 
 
 def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any = None) -> int:
-    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time")]
+    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time", "device_online")]
     if not ws:
         return 0
     if config is None:
@@ -422,6 +475,22 @@ def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any
                 if met and armed:
                     where = f" bei {hit['station']}" if hit.get("station") else ""
                     fired += _fire(w, f"{hit['label']} kostet jetzt {_euro(hit['price'])} Euro{where}")
+            elif w["kind"] == "device_online":
+                st = w.get("state") or {}
+                last = w.get("checked_at")
+                if last and (datetime.now(timezone.utc) - datetime.fromisoformat(last)).total_seconds() < ONLINE_CHECK_S - 5:
+                    continue
+                if _robot_offline(p["entity_id"]):
+                    _note(w, "noch nicht erreichbar", state=st)
+                    continue
+                tries = int(st.get("tries") or 0) + 1
+                text, started = run_robot_clean(p["action"]) if p["action"].get("type") == "robot_clean" else (_run_action(p["action"]), True)
+                if started or tries >= ONLINE_TRIES:
+                    plain = {**w, "params": {k: v for k, v in p.items() if k != "action"}}
+                    fired += _fire(plain, f"{p.get('name')} ist wieder erreichbar. {text}"
+                                   + ("" if started else f" (nach {tries} Versuchen)"))
+                else:
+                    _note(w, f"Versuch {tries}: {text}", state={**st, "tries": tries})
             elif w["kind"] == "time":
                 at = datetime.fromisoformat(p["at"])
                 if datetime.now(timezone.utc) >= at and armed:

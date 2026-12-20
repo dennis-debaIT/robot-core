@@ -87,8 +87,11 @@ def history(person_name: str | None, limit: int = 60, before: str | None = None)
     params: list[Any] = []
     where = []
     if person_name:
-        where.append("lower(coalesce(person_name, '')) = lower(?)")
-        params.append(person_name.strip())
+        # App-Konto „Dennis Baum“ und Erika-Person „Dennis“: beide Schreibweisen zeigen
+        from app.services.person_resolve import resolve_person_name
+        names = sorted({person_name.strip().lower(), (resolve_person_name(person_name) or "").strip().lower()} - {""})
+        where.append(f"lower(coalesce(person_name, '')) IN ({','.join('?' * len(names))})")
+        params.extend(names)
     else:
         where.append("coalesce(person_name, '') = ''")
     if before:
