@@ -123,7 +123,10 @@ services:
       - ./models/llm:/models:ro
     command: ["--models-dir", "/models", "--models-max", "1", "--host", "0.0.0.0", "--port", "8080",
               "-c", "4096", "-np", "1", "-t", "4", "--reasoning", "off", "--no-mmproj",
-              "--sleep-idle-seconds", "900"]
+              "--sleep-idle-seconds", "900",
+              # Gesprächs-Zwischenspeicher aus: darf ab Werk bis 8 GB wachsen und trieb den
+              # Dienst nach ~50 Anfragen ins Speicherlimit (30-mal langsamer, dann OOM)
+              "--cache-ram", "0", "--ctx-checkpoints", "2"]
     # Erika-Geräte haben 4 GB. Das 2B-Modell braucht geladen ~1,4 GB. Wird es knapp,
     # trifft es nur diesen Dienst (Erika antwortet dann über das externe Modell),
     # nie robot-core oder Home Assistant.
