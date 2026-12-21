@@ -124,6 +124,12 @@ services:
     command: ["--models-dir", "/models", "--models-max", "1", "--host", "0.0.0.0", "--port", "8080",
               "-c", "4096", "-np", "1", "-t", "4", "--reasoning", "off", "--no-mmproj",
               "--sleep-idle-seconds", "900"]
+    # Erika-Geräte haben 4 GB. Das 2B-Modell braucht geladen ~1,4 GB. Wird es knapp,
+    # trifft es nur diesen Dienst (Erika antwortet dann über das externe Modell),
+    # nie robot-core oder Home Assistant.
+    mem_limit: 2g
+    memswap_limit: 2g
+    oom_score_adj: 500
     restart: unless-stopped
     profiles: ["local-llm"]
 
