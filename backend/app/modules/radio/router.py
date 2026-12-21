@@ -70,6 +70,15 @@ def radio_play(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     return {"ok": True}
 
 
+@router.post("/radio/volume")   # Regler im Display (nur der laufende HA-Lautsprecher)
+def radio_volume(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    try:
+        level = float(payload.get("level"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Ungültige Lautstärke.") from None
+    return {"ok": service.set_volume(level)}
+
+
 @router.post("/radio/stop")   # auch vom Display (Aus-Knopf) — Radio ausschalten ist harmlos
 def radio_stop() -> dict[str, Any]:
     return {"ok": service.stop()}

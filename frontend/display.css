@@ -1951,6 +1951,28 @@
       color: var(--text); font-size: 0.9rem; font-weight: 600; cursor: pointer;
     }
     .radio-off:active { background: rgba(255,90,106,0.25); }
+    /* Lautstärke: senkrechter Regler rechts */
+    .radio-vol { flex: 0 0 54px; height: 260px; display: flex; flex-direction: column; align-items: center;
+                 justify-content: space-between; gap: 8px; }
+    .radio-vol-icon { font-size: 1.1rem; opacity: .8; }
+    .radio-vol-val { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .radio-vol-track { position: relative; flex: 1; width: 44px; }
+    .radio-vol-track input {
+      position: absolute; left: 50%; top: 50%; width: 190px; height: 44px; margin: 0;
+      transform: translate(-50%, -50%) rotate(-90deg); background: transparent; cursor: pointer;
+      -webkit-appearance: none; appearance: none; touch-action: none;
+    }
+    .radio-vol-track input::-webkit-slider-runnable-track {
+      height: 8px; border-radius: 4px; background: rgba(255,255,255,0.14);
+    }
+    .radio-vol-track input::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 26px; height: 26px; margin-top: -9px; border-radius: 50%;
+      background: var(--accent); box-shadow: 0 0 0 4px rgba(0,200,255,0.18);
+    }
+    .radio-vol-track input::-moz-range-track { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.14); }
+    .radio-vol-track input::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--accent); }
+    .center-panel.news-mode .radio-vol { height: 200px; }
+    .center-panel.news-mode .radio-vol-track input { width: 140px; }
     .center-panel.news-mode .radio-art { flex-basis: 200px; width: 200px; height: 200px; }
     /* face-wrap + speech-text ausblenden wenn Turnier-Overlay aktiv */
     #tournament-overlay.active ~ .face-wrap { display: none; }

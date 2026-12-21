@@ -188,3 +188,12 @@ def test_bare_stop_only_while_radio_runs(ha):
     for word in ("stop", "Stopp bitte", "aus", "mach aus", "hör auf", "Ruhe"):
         _say("Spiel hr3")
         assert _say(word) == "Radio ist aus.", word
+
+
+def test_speaker_volume(ha):
+    assert ha.service.set_volume(0.5) is False                 # nichts läuft
+    _say("Spiel hr3")
+    ha.state["attributes"] = {"volume_level": 0.3, "media_content_id": "https://hr3.example/live"}
+    assert ha.service.now_playing()["volume"] == 0.3
+    assert ha.service.set_volume(1.7) is True
+    assert ha.calls[-1] == ("media_player", "volume_set", {"entity_id": "media_player.wohnzimmer", "volume_level": 1.0})

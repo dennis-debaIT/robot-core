@@ -190,6 +190,19 @@ def stop() -> bool:
     return ok
 
 
+def set_volume(level: float) -> bool:
+    """Lautstärke des HA-Lautsprechers, auf dem Erika gerade Radio spielt (0…1)."""
+    from app.services.homeassistant_service import HomeAssistantService
+    now = _read_now()
+    if not now or not now["player"].startswith("media_player."):
+        return False
+    level = min(1.0, max(0.0, float(level)))
+    ok, _, _ = HomeAssistantService().call_service_detail(
+        "media_player", "volume_set", {"entity_id": now["player"], "volume_level": round(level, 2)})
+    _cache.clear()
+    return ok
+
+
 def _read_now() -> dict[str, Any] | None:
     from app.database.db import get_connection, read_state
     with get_connection() as conn:
@@ -250,8 +263,10 @@ def now_playing() -> dict[str, Any]:
     artist, title = split_title(str(attrs.get("media_title") or ""), str(attrs.get("media_artist") or ""),
                                 now["station"])
     picture = str(attrs.get("entity_picture") or "")
-    out = {"active": True, "station": now["station"], "artist": artist, "title": title,
+    vol = attrs.get("volume_level")
+    out = {"active": True, "mode": "speaker", "station": now["station"], "artist": artist, "title": title,
            "paused": state == "paused",
+           "volume": round(float(vol), 2) if isinstance(vol, (int, float)) else None,
            # Cover vom Lautsprecher, wenn er eins meldet — sonst Senderlogo
            "image": "/radio/image?kind=cover&v=" + urllib.parse.quote(picture[-40:]) if picture
            else ("/radio/image?kind=logo" if now.get("logo") else "")}

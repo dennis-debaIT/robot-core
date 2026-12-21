@@ -144,6 +144,11 @@
         <div class="radio-tap" id="radio-tap">Zum Abspielen tippen</div>
         <button type="button" class="radio-off" id="radio-off">■ Radio aus</button>
       </div>
+      <div class="radio-vol" title="Lautstärke">
+        <span class="radio-vol-icon">🔊</span>
+        <div class="radio-vol-track"><input type="range" id="radio-vol" min="0" max="100" step="1" value="80"></div>
+        <span class="radio-vol-val" id="radio-vol-val">80</span>
+      </div>
       <audio id="radio-audio" preload="none"></audio>
     </div>
     <!-- Tor-Flash: Vollbild-Animation bei Torereignis -->
@@ -8807,15 +8812,41 @@
     const ov = document.getElementById('radio-overlay');
     a.play().then(() => ov.classList.remove('needs-tap')).catch(() => ov.classList.add('needs-tap'));
   }
-  // Leiser, solange Erika spricht oder zuhört
+  // Lautstärke: Regler rechts (gemerkt pro Display); nur während Erika spricht leiser,
+  // danach weich zurück. (Früher hing das an „Gespräch aktiv“ — das blieb durch die
+  // Wake-Word-Erkennung praktisch immer an, das Radio blieb leise bis zum Neuladen.)
+  let _radioVol = (() => { try { const v = parseInt(localStorage.getItem('radio_volume'), 10); return isNaN(v) ? 80 : v; } catch { return 80; } })();
+  let _radioMode = '';
+  let _radioVolTimer = null;
+  (() => {
+    const r = document.getElementById('radio-vol');
+    const lbl = document.getElementById('radio-vol-val');
+    if (!r) return;
+    r.value = _radioVol; lbl.textContent = _radioVol;
+    r.addEventListener('click', e => e.stopPropagation());
+    r.addEventListener('input', e => {
+      e.stopPropagation();
+      _radioVol = parseInt(r.value, 10) || 0;
+      lbl.textContent = _radioVol;
+      try { localStorage.setItem('radio_volume', String(_radioVol)); } catch {}
+      if (_radioMode && _radioMode !== 'browser') {      // HA-Lautsprecher: dort einstellen
+        clearTimeout(_radioVolTimer);
+        _radioVolTimer = setTimeout(() => fetch('/radio/volume', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ level: _radioVol / 100 }) }).catch(() => {}), 250);
+      }
+    });
+  })();
   setInterval(() => {
     const a = document.getElementById('radio-audio');
     if (!a || !_radioStream) return;
-    const duck = document.body.classList.contains('erika-speaking') || _replyActive();
-    const vol = duck ? 0.15 : 1;
-    if (Math.abs(a.volume - vol) > 0.01) a.volume = vol;
-  }, 400);
+    const target = (_radioVol / 100) * (document.body.classList.contains('erika-speaking') ? 0.15 : 1);
+    const diff = target - a.volume;
+    if (Math.abs(diff) < 0.01) { if (a.volume !== target) a.volume = target; return; }
+    // runter schnell (Erika soll sofort verständlich sein), hoch weich
+    a.volume = Math.min(1, Math.max(0, diff < 0 ? target : a.volume + Math.min(diff, 0.08)));
+  }, 100);
   document.getElementById('radio-overlay')?.addEventListener('click', e => {
+    if (e.target.closest('.radio-vol')) return;
     if (e.target.closest('#radio-off')) {
       _radioAudioStop();
       document.getElementById('radio-overlay').classList.remove('active');
@@ -8828,11 +8859,18 @@
     const ov = document.getElementById('radio-overlay');
     if (!ov) return;
     const mine = d && d.active && (d.mode !== 'browser' || !d.client || d.client === _clientId);
-    if (!mine) { ov.classList.remove('active'); _radioImgSrc = ''; _radioAudioStop(); return; }
+    if (!mine) { ov.classList.remove('active'); _radioImgSrc = ''; _radioMode = ''; _radioAudioStop(); return; }
     ov.classList.add('active');
+    if (d.mode !== 'browser' && _radioMode !== d.mode && typeof d.volume === 'number') {
+      _radioVol = Math.round(d.volume * 100);          // HA-Lautsprecher: dessen Stand zeigen
+      const r = document.getElementById('radio-vol');
+      if (r) { r.value = _radioVol; document.getElementById('radio-vol-val').textContent = _radioVol; }
+    }
+    _radioMode = d.mode || 'speaker';
     if (d.mode === 'browser' && d.stream !== _radioStream) {
       const a = document.getElementById('radio-audio');
       _radioStream = d.stream;
+      a.volume = _radioVol / 100;
       a.src = d.stream;
       _radioAudioPlay();
     } else if (d.mode !== 'browser' && _radioStream) {
