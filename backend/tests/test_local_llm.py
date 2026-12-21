@@ -99,3 +99,47 @@ def test_local_only_skips_web_search(temp_db):
     assert RobotCore._local_only() is False
     local_llm.save("only", "Qwen3.5-0.8B-Q4_K_M")
     assert RobotCore._local_only() is True
+
+
+def _chat_payload():
+    from app.brain.prompt_builder import PromptBuilder
+    pers = {k: 0.6 for k in ("friendliness", "humor", "curiosity", "talkativeness", "caution", "directness",
+                             "sarcasm", "patience")}
+    history = [{"role": "user", "content": "Wie ist das Wetter in Oslo?"},
+               {"role": "assistant", "content": "In Oslo sind es gerade minus 3 Grad und es schneit leicht."},
+               {"role": "user", "content": "Ich reise am Freitag dorthin."},
+               {"role": "assistant", "content": "Wie schön, dann pack warme Sachen ein!"}]
+    return PromptBuilder().build_chat_payload(
+        message="Was kann ich dort machen?", person_name="Dennis", personality=pers, approved_memories=[],
+        recent_messages=history, runtime_facts={"battery_level": 90, "display_status": "on", "device_state": "ok"},
+        response_style="kurz", explain_only_on_request=True, has_tools=True, has_lookup=True,
+        session_memory="Offene Fäden:\n#3 Reise nach Oslo am Freitag\n#4 Zahnarzt nächste Woche",
+        situation="Jetzt: Montag, 21. Dezember 2026, 11:50 Uhr.\nWetter: jetzt 4 °C, bewölkt.") | {"tools": [{}]}
+
+
+def test_compact_prompt_keeps_followups():
+    payload = _chat_payload()
+    msgs = local_llm.without_tools(payload)["messages"]
+    system = msgs[0]["content"]
+    assert len(system) < 1200 < len(payload["messages"][0]["content"])
+    assert "SUCHE" not in system and "Werkzeug" not in system and "Zahnarzt" not in system
+    assert "Jetzt: Montag" in system and "Dennis" in system
+    assert any("Oslo" in m["content"] for m in msgs[1:-1])     # Verlauf für „dort“
+    assert msgs[-1]["content"] == "Was kann ich dort machen?"
+    assert "tools" not in local_llm.without_tools(payload)
+
+
+def test_compact_prompt_picks_matching_memory():
+    payload = _chat_payload()
+    payload["messages"][-1]["content"] = "Was soll ich für Oslo einpacken?"
+    system = local_llm.without_tools(payload)["messages"][0]["content"]
+    assert "Reise nach Oslo" in system and "Zahnarzt" not in system
+
+
+def test_extraction_goes_external_in_first_mode(calls):
+    local_llm.save("first", "Qwen3.5-0.8B-Q4_K_M")
+    LLMRouter().generate({"messages": [], "llm_task": "extract"})
+    assert [c[0] for c in calls] == ["external"]
+    local_llm.save("only", "Qwen3.5-0.8B-Q4_K_M")
+    LLMRouter().generate({"messages": [], "llm_task": "extract"})
+    assert [c[0] for c in calls] == ["external", "local"]

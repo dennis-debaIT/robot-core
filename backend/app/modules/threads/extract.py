@@ -84,7 +84,7 @@ def extract_for(person: str, *, force: bool = False) -> dict[str, int] | None:
     try:
         result = LLMRouter().generate(
             {"messages": [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": prompt}],
-             "llm_max_tokens": 500, "temperature": 0.2},
+             "llm_max_tokens": 500, "temperature": 0.2, "llm_task": "extract"},
             timeout_seconds=25)
     except Exception as exc:  # noqa: BLE001
         ts._audit("warn", f"Faden-Erkennung für {person} fehlgeschlagen: {type(exc).__name__}: {exc}")

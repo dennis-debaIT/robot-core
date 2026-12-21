@@ -107,7 +107,76 @@ def client(force: bool = False) -> Any:
 
 
 def without_tools(payload: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in payload.items() if k not in ("tools", "tool_choice")}
+    """Payload fürs lokale Modell: keine Werkzeuge; Gesprächs-Payloads bekommen den kurzen Prompt."""
+    out = {k: v for k, v in payload.items() if k not in ("tools", "tool_choice")}
+    if isinstance(payload.get("context"), dict) and payload.get("messages"):
+        out["messages"] = compact_messages(payload)
+    return out
+
+
+def use_for(payload: dict[str, Any]) -> bool:
+    """Strukturierte Auswertungen (JSON aus Gesprächen, Kalender) kann ein sehr kleines Modell
+    nicht zuverlässig — bei „zuerst lokal“ gehen sie direkt ans externe Modell.
+    Bei „nur lokal“ trotzdem lokal (nichts darf raus)."""
+    return not (payload.get("llm_task") == "extract" and mode() == "first")
+
+
+# ── Kurzer Prompt fürs lokale Modell ──────────────────────────────────────
+# Der lange Prompt (prompt_builder.py) ist für das große externe Modell mit Werkzeugen
+# geschrieben — Werkzeug-Regeln, SUCHE:, offene Fäden, Tagesrückblick. Ein Modell mit
+# 1–2 Mrd. Parametern verliert darin den Faden (Wiederholungsschleifen, erfundene
+# Aktionen). Hier: Rolle, Ton, Lage, Gesprächsverlauf — mehr nicht. Die Hauptaufgabe
+# des Modells ist das Formulieren; Fakten kommen aus Erikas eigenen Daten.
+HISTORY_MESSAGES = 6
+HISTORY_CHARS = 300
+
+
+def _words(text: str) -> set[str]:
+    import re
+    return {w for w in re.findall(r"[a-zäöüß]{5,}", (text or "").lower())}
+
+
+def compact_system_prompt(context: dict[str, Any], hint_text: str = "") -> str:
+    import re
+    person = context.get("known_person") or "unbekannt"
+    humor = 0.5
+    for line in context.get("personality_lines") or []:
+        m = re.match(r"-\s*humor:\s*([\d.]+)", line)
+        if m:
+            humor = float(m.group(1))
+    parts = [
+        "Du bist Erika, ein freundlicher Haushaltsroboter.",
+        (f"Du sprichst mit {person}. " if person != "unbekannt" else "") + (context.get("person_gender_line") or ""),
+        "Antworte auf Deutsch in 1 bis 3 kurzen Sätzen, im Du, ohne Markdown, Listen und Emojis"
+        + (", gern mit etwas Humor." if humor >= 0.5 else "."),
+        "Du schaltest und erledigst hier nichts selbst — behaupte nie, etwas getan zu haben.",
+        "Erfinde keine Fakten. Weißt du etwas nicht sicher, sag das ehrlich in einem Satz.",
+        "Knüpft die Frage an das bisherige Gespräch an (dort, das, dann), beziehe dich darauf.",
+    ]
+    # Aus dem Gesprächsgedächtnis nur Zeilen, die zur Frage passen (z. B. eine geplante Reise)
+    words = _words(hint_text)
+    memory = [ln.strip() for ln in str(context.get("session_memory") or "").splitlines() if ln.strip()]
+    relevant = [ln[:200] for ln in memory if words and (_words(ln) & words) and not ln.endswith(":")][:3]
+    if relevant:
+        parts.append("Dazu weißt du: " + " | ".join(relevant))
+    text = " ".join(p.strip() for p in parts if p.strip())
+    situation = str(context.get("situation") or "").strip()
+    if situation:
+        text += "\nAktuelle Lage (nur nutzen, wenn es passt):\n" + situation
+    return text
+
+
+def compact_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    context = payload.get("context") or {}
+    msgs = payload["messages"]
+    last = dict(msgs[-1])
+    if isinstance(last.get("content"), str):
+        last["content"] = last["content"][:1500]
+    history = [m for m in (context.get("recent_messages") or msgs[1:-1])
+               if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)][-HISTORY_MESSAGES:]
+    history = [{"role": m["role"], "content": m["content"][:HISTORY_CHARS]} for m in history]
+    hint = " ".join([str(last.get("content") or "")] + [m["content"] for m in history[-2:]])
+    return [{"role": "system", "content": compact_system_prompt(context, hint)}, *history, last]
 
 
 def request_install(models: list[str]) -> None:

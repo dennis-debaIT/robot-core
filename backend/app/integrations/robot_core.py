@@ -2849,6 +2849,7 @@ class RobotCore:
                     {"role": "system", "content": "Du extrahierst strukturierte Kalendereinträge aus natürlicher Sprache. Antworte nur mit JSON."},
                     {"role": "user", "content": extraction_prompt},
                 ],
+                "llm_task": "extract",
             }, timeout_seconds=10)
             reply_text = (result.get("reply") or "").strip()
 

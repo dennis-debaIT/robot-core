@@ -215,6 +215,9 @@ class ExternalLLMClient:
                 # verstehen dieses Feld, llama.cpp liest chat_template_kwargs.
                 body["enable_thinking"] = False
                 body["chat_template_kwargs"] = {"enable_thinking": False}
+                if self.local:
+                    # sehr kleine Modelle neigen zu Wiederholungsschleifen
+                    body["repeat_penalty"] = 1.1
             else:
                 # Externe OpenAI-kompatible Provider (z.B. Groq) kennen enable_thinking
                 # nicht — dort läuft die Denkkette sonst ungefiltert in "content" statt
@@ -570,7 +573,7 @@ class LLMRouter:
 
     def generate(self, payload: dict[str, Any], timeout_seconds: int = 15) -> dict[str, Any]:
         from app.brain import local_llm
-        local = local_llm.client()
+        local = local_llm.client() if local_llm.use_for(payload) else None
         if local is not None:
             try:
                 result = local.generate(local_llm.without_tools(payload),
@@ -658,7 +661,7 @@ class LLMRouter:
 
     def stream_generate(self, payload: dict[str, Any], timeout_seconds: int = 15) -> tuple[str, Any, bool]:
         from app.brain import local_llm
-        local = local_llm.client()
+        local = local_llm.client() if local_llm.use_for(payload) else None
         if local is not None:
             try:
                 primed = self._prime(local.stream_generate(
