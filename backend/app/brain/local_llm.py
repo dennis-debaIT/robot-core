@@ -111,7 +111,21 @@ def without_tools(payload: dict[str, Any]) -> dict[str, Any]:
     out = {k: v for k, v in payload.items() if k not in ("tools", "tool_choice")}
     if isinstance(payload.get("context"), dict) and payload.get("messages"):
         out["messages"] = compact_messages(payload)
+    elif payload.get("llm_task") == "narration" and payload.get("messages"):
+        out["messages"] = [{"role": "system", "content": NARRATION_SYSTEM}, *payload["messages"][1:]]
     return out
+
+
+# Ansagen (Gerät fertig, Roboter-Problem, Hinweise): die langen Regel-Listen der
+# Aufrufer sind fürs große Modell; das kleine verheddert sich darin („Huh? Neun,
+# das ist ein Fehler!“ statt „Krümel Knecht ist fertig“). Die Angaben, die
+# Bedeutung und die Stil-Beispiele stehen ohnehin in der Nutzer-Nachricht.
+NARRATION_SYSTEM = (
+    "Du bist Erika, ein Haushaltsassistent mit freundlichem, leicht trocken-humorvollem Ton. "
+    "Formuliere die Meldung aus den Angaben neu, in genau einem kurzen Satz auf Deutsch. "
+    "Die Bedeutung bleibt exakt gleich: nichts hinzuerfinden, keine Fragen, keine Anrede, "
+    "keine Emojis. Geräte sind Maschinen. Namen und Zahlen genau übernehmen."
+)
 
 
 def use_for(payload: dict[str, Any]) -> bool:

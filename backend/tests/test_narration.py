@@ -115,3 +115,16 @@ def test_failed_retry_keeps_first_draft(monkeypatch):
 
     monkeypatch.setattr("app.brain.llm_client.LLMRouter", Flaky)
     assert narration.generate("SYS", "x", avoid=prev).startswith("Der Krümel Knecht hat soeben")
+
+
+def test_invented_numbers_are_rejected(monkeypatch):
+    captured = []
+    monkeypatch.setattr("app.brain.llm_client.LLMRouter",
+                        _router(["Die Waschmaschine lief 35 Minuten.", "Die Waschmaschine ist nach 1 Std. 42 fertig."],
+                                captured))
+    text = narration.generate("SYS", "Waschmaschine fertig, Laufzeit 1 Std. 42 Min.", with_time=False)
+    assert text == "Die Waschmaschine ist nach 1 Std. 42 fertig."
+    assert len(captured) == 2
+    monkeypatch.setattr("app.brain.llm_client.LLMRouter", _router(["Lief 35 Minuten.", "Lief 50 Minuten."], []))
+    assert narration.generate("SYS", "Waschmaschine fertig, Laufzeit 1 Std. 42 Min.", with_time=False) is None
+    assert not narration.invented_numbers("Die Wäsche ist fertig.", "Laufzeit 42")

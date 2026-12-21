@@ -142,6 +142,12 @@ def _clean(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
+def invented_numbers(text: str, source: str) -> bool:
+    """True, wenn die Ansage eine Zahl enthält, die in den Angaben nicht steht."""
+    allowed = {int(n) for n in re.findall(r"\d+", source or "")}   # „07:00“ erlaubt „7“
+    return any(int(n) not in allowed for n in re.findall(r"\d+", text or ""))
+
+
 def generate(
     system: str,
     prompt: str,
@@ -184,6 +190,7 @@ def generate(
                 ],
                 "llm_max_tokens": max_tokens,
                 "temperature": temperature,
+                "llm_task": "narration",
             },
             timeout_seconds=timeout_seconds,
         )
@@ -195,6 +202,15 @@ def generate(
         text = _ask()
     except Exception:
         return None
+    if text and invented_numbers(text, user):
+        # Zahl, die in den Angaben nicht vorkommt („eine halbe Stunde“ ist ok, „35 Minuten“
+        # bei 1 Std. 42 nicht) — einmal neu, sonst fester Text
+        try:
+            text = _ask("\n\nÜbernimm Zahlen exakt aus den Angaben und füge keine eigenen hinzu.")
+        except Exception:
+            text = ""
+        if text and invented_numbers(text, user):
+            return None
     if text and avoid and too_similar(text, avoid):
         try:
             retry = _ask(

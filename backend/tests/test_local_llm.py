@@ -143,3 +143,11 @@ def test_extraction_goes_external_in_first_mode(calls):
     local_llm.save("only", "Qwen3.5-0.8B-Q4_K_M")
     LLMRouter().generate({"messages": [], "llm_task": "extract"})
     assert [c[0] for c in calls] == ["external", "local"]
+
+
+def test_narration_gets_short_system_prompt():
+    p = {"messages": [{"role": "system", "content": "Lange Regeln " * 100},
+                      {"role": "user", "content": "Bedeutung: Krümel Knecht ist fertig."}],
+         "llm_task": "narration"}
+    msgs = local_llm.without_tools(p)["messages"]
+    assert msgs[0]["content"] == local_llm.NARRATION_SYSTEM and msgs[1]["content"].endswith("ist fertig.")
