@@ -34,6 +34,11 @@ def _parts() -> dict[str, Callable[[], Any]]:
     except ImportError:
         pass
     try:
+        from app.modules.radio.service import now_playing
+        parts["radio"] = now_playing                  # /radio/now
+    except ImportError:
+        pass
+    try:
         from app.modules.pv.router import get_pv_state
         parts["pv"] = get_pv_state                    # /ha/pv/state
     except ImportError:

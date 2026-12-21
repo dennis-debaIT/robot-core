@@ -1,0 +1,225 @@
+"""Radio: Sender suchen (radio-browser.info), über einen HA-Lautsprecher abspielen,
+„Was läuft?“ fürs Display.
+
+An radio-browser.info geht nur der gesuchte Sendername. Gespielt wird über
+media_player.play_media in Home Assistant; was gerade läuft (Interpret/Titel/
+Cover), meldet der Lautsprecher selbst.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+import urllib.parse
+from datetime import datetime, timezone
+from typing import Any
+
+from app.services import http_pool
+
+STATE_KEY = "radio_now"
+API = "https://de1.api.radio-browser.info/json/stations/search"
+UA = {"User-Agent": "robot-core/radio"}
+_ACTIVE = {"playing", "buffering", "paused", "on"}
+MAX_FAVORITES = 30
+
+
+def config() -> dict[str, Any]:
+    from app.services.integration_config_service import IntegrationConfigService
+    return IntegrationConfigService().get_config().get("radio") or {}
+
+
+def _norm(s: str) -> str:
+    s = s.lower().replace("ß", "ss")
+    s = re.sub(r"[^a-z0-9äöü ]+", " ", s)
+    return " ".join(s.split())
+
+
+# ── Sender ─────────────────────────────────────────────────────────────
+
+def search(name: str, limit: int = 8) -> list[dict[str, Any]]:
+    """Sender bei radio-browser.info suchen (beliebteste zuerst)."""
+    name = " ".join(str(name or "").split())[:60]
+    if len(name) < 2:
+        return []
+    q = urllib.parse.urlencode({"name": name, "limit": limit, "hidebroken": "true",
+                                "order": "clickcount", "reverse": "true"})
+    _, _, raw = http_pool.request("GET", f"{API}?{q}", None, UA, timeout=8)
+    out = []
+    for s in json.loads(raw.decode() or "[]"):
+        url = str(s.get("url_resolved") or s.get("url") or "").strip()
+        if not url.startswith(("http://", "https://")):
+            continue
+        out.append({"name": str(s.get("name") or "").strip()[:80], "url": url[:500],
+                    "logo": str(s.get("favicon") or "").strip()[:500],
+                    "country": str(s.get("countrycode") or ""), "id": str(s.get("stationuuid") or "")})
+    return out
+
+
+def find_station(name: str) -> dict[str, Any] | None:
+    """Lieblingssender zuerst (auch Teilname: „Bob“ → „Radio Bob“), sonst Suche."""
+    want = _norm(name)
+    favs = config().get("favorites") or []
+    if not want:
+        return favs[0] if favs else None
+    for exact in (True, False):
+        for f in favs:
+            n = _norm(f.get("name", ""))
+            if (n == want) if exact else (want in n or n in want):
+                return f
+    try:
+        found = search(name, limit=5)
+    except Exception:  # noqa: BLE001
+        return None
+    return found[0] if found else None
+
+
+# ── Lautsprecher ───────────────────────────────────────────────────────
+
+def players() -> list[dict[str, str]]:
+    from app.services.homeassistant_service import HomeAssistantService
+    out = []
+    for s in HomeAssistantService().get_states():
+        eid = str(s.get("entity_id") or "")
+        if eid.startswith("media_player."):
+            out.append({"entity_id": eid,
+                        "name": str((s.get("attributes") or {}).get("friendly_name") or eid)})
+    return sorted(out, key=lambda p: p["name"].lower())
+
+
+def find_player(room: str) -> str | None:
+    """„in der Küche“ → media_player, dessen Name das Wort enthält."""
+    want = _norm(room)
+    if not want:
+        return None
+    for p in players():
+        if want in _norm(p["name"]) or want in _norm(p["entity_id"].replace("_", " ")):
+            return p["entity_id"]
+    return None
+
+
+def play(station: dict[str, Any], player: str | None = None) -> tuple[bool, str]:
+    from app.services.homeassistant_service import HomeAssistantService
+    player = player or config().get("player") or ""
+    if not player:
+        return False, "Für das Radio ist noch kein Lautsprecher eingestellt (Admin → Radio)."
+    data = {"entity_id": player, "media_content_id": station["url"], "media_content_type": "music",
+            "extra": {"title": station.get("name") or "Radio"}}
+    if station.get("logo"):
+        data["extra"]["thumb"] = station["logo"]
+    ok, _, _ = HomeAssistantService().call_service_detail("media_player", "play_media", data)
+    if not ok:
+        return False, "Der Lautsprecher hat das Radio nicht angenommen."
+    _write_now({"station": station.get("name") or "Radio", "logo": station.get("logo") or "",
+                "url": station["url"], "player": player,
+                "started_at": datetime.now(timezone.utc).isoformat()})
+    return True, ""
+
+
+def stop() -> bool:
+    from app.services.homeassistant_service import HomeAssistantService
+    now = _read_now()
+    player = (now or {}).get("player") or config().get("player")
+    _write_now(None)
+    if not player:
+        return False
+    ok, _, _ = HomeAssistantService().call_service_detail("media_player", "media_stop", {"entity_id": player})
+    return ok
+
+
+def _read_now() -> dict[str, Any] | None:
+    from app.database.db import get_connection, read_state
+    with get_connection() as conn:
+        v = read_state(conn, STATE_KEY)
+    return v if isinstance(v, dict) and v.get("player") else None
+
+
+def _write_now(value: dict[str, Any] | None) -> None:
+    from app.database.db import get_connection, write_state
+    with get_connection() as conn:
+        write_state(conn, STATE_KEY, value or {})
+    _cache.clear()
+
+
+# ── Was läuft? ─────────────────────────────────────────────────────────
+
+_cache: dict[str, Any] = {}
+
+
+def split_title(title: str, artist: str, station: str) -> tuple[str, str]:
+    """Streams melden oft „Interpret - Titel“ im Titel; der Sendername selbst ist kein Titel."""
+    title, artist = (title or "").strip(), (artist or "").strip()
+    if not artist and " - " in title:
+        a, t = title.split(" - ", 1)
+        artist, title = a.strip(), t.strip()
+    if _norm(title) == _norm(station):
+        title = ""
+    return artist, title
+
+
+def now_playing() -> dict[str, Any]:
+    """Für das Display (alle 2 s): nur wenn Erika selbst Radio gestartet hat."""
+    now = _read_now()
+    if not now:
+        return {"active": False}
+    hit = _cache.get("now")
+    if hit and time.monotonic() - hit[0] < 1.5:
+        return hit[1]
+    from app.services.homeassistant_service import HomeAssistantService
+    try:
+        st = HomeAssistantService().get_state(now["player"]) or {}
+    except Exception:  # noqa: BLE001
+        st = {}
+    attrs = st.get("attributes") or {}
+    state = str(st.get("state") or "")
+    content = str(attrs.get("media_content_id") or "")
+    started = datetime.fromisoformat(now["started_at"])
+    fresh = (datetime.now(timezone.utc) - started).total_seconds() < 30   # Puffern beim Start
+    ours = not content or content == now["url"]
+    if not fresh and (state not in _ACTIVE or not ours):
+        _write_now(None)          # jemand hat ausgeschaltet oder etwas anderes gestartet
+        return {"active": False}
+    artist, title = split_title(str(attrs.get("media_title") or ""), str(attrs.get("media_artist") or ""),
+                                now["station"])
+    picture = str(attrs.get("entity_picture") or "")
+    out = {"active": True, "station": now["station"], "artist": artist, "title": title,
+           "paused": state == "paused",
+           # Cover vom Lautsprecher, wenn er eins meldet — sonst Senderlogo
+           "image": "/radio/image?kind=cover&v=" + urllib.parse.quote(picture[-40:]) if picture
+           else ("/radio/image?kind=logo" if now.get("logo") else "")}
+    _cache["now"] = (time.monotonic(), out)
+    return out
+
+
+_img_cache: dict[str, tuple[float, str, bytes]] = {}
+
+
+def image(kind: str) -> tuple[str, bytes] | None:
+    """Cover (über HA, braucht den Token) oder Senderlogo — über Erika geladen, damit das
+    Display weder den HA-Token noch fremde http-Adressen braucht."""
+    now = _read_now()
+    if not now:
+        return None
+    if kind == "logo":
+        url, headers = now.get("logo") or "", UA
+    else:
+        from app.services.homeassistant_service import HomeAssistantService
+        p = HomeAssistantService().provider
+        st = HomeAssistantService().get_state(now["player"]) or {}
+        pic = str((st.get("attributes") or {}).get("entity_picture") or "")
+        if not pic:
+            return None
+        url = pic if pic.startswith("http") else p._base_url.rstrip("/").removesuffix("/api") + pic
+        headers = {"Authorization": f"Bearer {p._token}"}
+    if not url.startswith(("http://", "https://")):
+        return None
+    hit = _img_cache.get(url)
+    if hit and time.monotonic() - hit[0] < 600:
+        return hit[1], hit[2]
+    _, hdrs, raw = http_pool.request("GET", url, None, headers, timeout=6)
+    ctype = (hdrs.get("Content-Type") or "image/png").split(";")[0].strip()
+    if not ctype.startswith("image/") or len(raw) > 2_000_000:
+        return None
+    if len(_img_cache) > 20:
+        _img_cache.clear()
+    _img_cache[url] = (time.monotonic(), ctype, raw)
+    return ctype, raw

@@ -1,0 +1,115 @@
+"""Radio-Modul + Sprach-Skill (ohne echten Lautsprecher, ohne Internet)."""
+from __future__ import annotations
+
+import importlib
+from types import SimpleNamespace
+
+import pytest
+
+skill = importlib.import_module("app.skills.035_radio")
+
+FAVS = [{"name": "RADIO BOB!", "url": "https://bob.example/stream", "logo": "https://bob.example/logo.png"},
+        {"name": "hr3", "url": "https://hr3.example/live", "logo": ""}]
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("Spiel Radio Bob", ("play", "radio bob", "")),
+    ("spiel bitte radio bob in der Küche", ("play", "radio bob", "in der küche")),
+    ("Mach das Radio an", ("play", "", "")),
+    ("spiele den Sender SWR3 im Wohnzimmer", ("play", "swr3", "im wohnzimmer")),
+    ("Radio aus", ("stop", "", "")),
+    ("mach das Radio aus!", ("stop", "", "")),
+    ("stopp die Musik", ("stop", "", "")),
+    ("was läuft gerade im Radio?", ("now", "", "")),
+    ("spiel hr3", ("play_fav", "hr3", "")),
+    ("schalte den Fernseher an", None),
+    ("was läuft heute im Fernsehen", None),
+])
+def test_parse(text, expected):
+    assert skill.parse(text) == expected
+
+
+@pytest.fixture()
+def ha(temp_db, monkeypatch):
+    from app.modules.radio import service
+    calls, state = [], {"state": "playing", "attributes": {}}
+
+    class FakeHA:
+        provider = SimpleNamespace(_base_url="http://ha:8123", _token="t")
+
+        def call_service_detail(self, domain, svc, data):
+            calls.append((domain, svc, data))
+            return True, "", ""
+
+        def get_state(self, eid):
+            return state
+
+        def get_states(self):
+            return [{"entity_id": "media_player.kuche", "attributes": {"friendly_name": "Küche Lautsprecher"}},
+                    {"entity_id": "media_player.wohnzimmer", "attributes": {"friendly_name": "Wohnzimmer"}},
+                    {"entity_id": "light.x", "attributes": {}}]
+    monkeypatch.setattr("app.services.homeassistant_service.HomeAssistantService", FakeHA)
+    monkeypatch.setattr(service, "config", lambda: {"enabled": True, "player": "media_player.wohnzimmer",
+                                                    "favorites": FAVS})
+    monkeypatch.setattr(service, "search", lambda name, limit=8: [])
+    return SimpleNamespace(calls=calls, state=state, service=service)
+
+
+def _say(text):
+    return skill._handle(SimpleNamespace(message=text, captured=text.lower(), person_name="Dennis", core=None))[0]
+
+
+def test_play_favorite_in_room_and_now_playing(ha):
+    assert _say("Spiel Radio Bob in der Küche") == "Ich spiele RADIO BOB! in der Küche."
+    domain, svc, data = ha.calls[-1]
+    assert (domain, svc, data["entity_id"], data["media_content_id"]) == \
+        ("media_player", "play_media", "media_player.kuche", "https://bob.example/stream")
+    assert data["extra"]["thumb"] == "https://bob.example/logo.png"
+
+    ha.state["attributes"] = {"media_title": "AC/DC - Thunderstruck", "media_content_id": "https://bob.example/stream"}
+    now = ha.service.now_playing()
+    assert now["active"] and now["artist"] == "AC/DC" and now["title"] == "Thunderstruck"
+    assert now["image"] == "/radio/image?kind=logo"
+    ha.service._cache.clear()
+    assert _say("Was läuft gerade?") == "Auf RADIO BOB! läuft gerade AC/DC mit „Thunderstruck“."
+
+    ha.state["attributes"]["entity_picture"] = "/api/media_player_proxy/media_player.kuche?token=x&cache=1"
+    ha.service._cache.clear()
+    assert ha.service.now_playing()["image"].startswith("/radio/image?kind=cover")
+
+
+def test_radio_on_uses_first_favorite_and_stop(ha):
+    assert _say("Mach das Radio an") == "Ich spiele RADIO BOB!."
+    assert ha.calls[-1][2]["entity_id"] == "media_player.wohnzimmer"
+    assert _say("Radio aus") == "Radio ist aus."
+    assert ha.calls[-1][1] == "media_stop"
+    assert ha.service.now_playing() == {"active": False}
+
+
+def test_unrelated_and_unknown(ha):
+    assert _say("spiel was anderes") is None          # kein Lieblingssender → anderer Skill
+    assert _say("mach das Licht an") is None
+    assert _say("Spiel Radio Xyz") == "Einen Sender „radio xyz“ habe ich nicht gefunden."
+    assert _say("Spiel Radio Bob im Keller") == "Einen Lautsprecher „keller“ kenne ich nicht."
+    assert _say("was läuft gerade?") is None           # kein Radio aktiv
+
+
+def test_overlay_ends_when_speaker_stops(ha, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    _say("Spiel hr3")
+    now = ha.service._read_now()
+    now["started_at"] = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    ha.service._write_now(now)
+    ha.state["state"] = "idle"
+    assert ha.service.now_playing() == {"active": False}
+    assert ha.service._read_now() is None
+
+
+def test_split_title_and_config():
+    from app.modules.radio import normalize_config, service
+    assert service.split_title("Radio Bob", "", "RADIO BOB") == ("", "")
+    assert service.split_title("Song", "Band", "X") == ("Band", "Song")
+    cfg = normalize_config({"player": "light.x", "favorites": [
+        {"name": " A  B ", "url": "https://a", "logo": "javascript:x"}, {"name": "", "url": "https://b"},
+        {"name": "C", "url": "ftp://c"}, "kaputt"]})
+    assert cfg["player"] == "" and cfg["favorites"] == [{"name": "A B", "url": "https://a", "logo": ""}]

@@ -1,0 +1,102 @@
+"""Radio per Sprache: „spiel Radio Bob“, „mach das Radio in der Küche an“, „Radio aus“,
+„was läuft gerade?“. Sender und Lautsprecher: Modul app/modules/radio."""
+from __future__ import annotations
+
+import re
+
+from app.skills.base import Skill, SkillContext
+
+_LEAD = r"^(?:erika[,!]?\s+)?(?:bitte\s+)?(?:kannst du\s+|könntest du\s+)?(?:mal\s+)?"
+_STOP = re.compile(
+    r"\b(?:radio|musik)\b.{0,25}\b(?:aus|stopp\w*|stop|beende\w*|ausmachen|ausschalten)\b"
+    r"|" + _LEAD + r"(?:stopp\w*|stop|beende\w*)\s+(?:das\s+|die\s+)?(?:radio|musik)\b")
+_PLAY = re.compile(
+    _LEAD + r"(?:spiel\w*|mach\w*|schalt\w*|start\w*)\s+(?:mal\s+|bitte\s+|mir\s+|uns\s+)*"
+    r"(?:(?:das|den)\s+)?(?P<kw>radio|radiosender|sender)\b(?P<rest>.*)$")
+_PLAY_FAV = re.compile(_LEAD + r"(?:spiel\w*|mach\w*)\s+(?:mal\s+|bitte\s+|mir\s+|uns\s+)*(?P<rest>.+)$")
+_ROOM = re.compile(r"\s+(?P<room>(?:in|im|auf)\s+(?:der\s+|dem\s+|den\s+)?[\wäöüß][\wäöüß ]*)$")
+_PREP = re.compile(r"^(?:in|im|auf)\s+(?:der\s+|dem\s+|den\s+)?")
+_TAIL = re.compile(r"(?:\s+(?:an|ein|ab|bitte|mal))+$")
+_NOW = re.compile(r"\b(?:was|welch\w*\s+(?:lied|titel|song)|wer)\b.{0,30}\b(?:läuft|spielt|singt|ist das|kommt)\b")
+
+
+def _clean(text: str) -> str:
+    return " ".join(re.sub(r"[.!?]+$", "", text.strip().lower()).split())
+
+
+def _enabled() -> bool:
+    from app.modules.radio import service
+    return service.config().get("enabled", True) is not False
+
+
+def parse(text: str) -> tuple[str, str, str] | None:
+    """→ (aktion, sender, raum) oder None. aktion: play | stop | now"""
+    t = _clean(text)
+    if _STOP.search(t):
+        return "stop", "", ""
+    m = _PLAY.match(t)
+    fav_only = False
+    if not m:
+        m = _PLAY_FAV.match(t)
+        fav_only = True
+    if m:
+        rest = _TAIL.sub("", " " + m.group("rest")).strip()
+        room = ""
+        rm = _ROOM.search(" " + rest)
+        if rm:
+            room = rm.group("room").strip()
+            rest = (" " + rest)[: rm.start()].strip()
+        rest = _TAIL.sub("", " " + rest).strip()
+        if fav_only and not rest:
+            return None
+        if not fav_only and rest and m.group("kw") == "radio":
+            rest = "radio " + rest          # „Radio Bob“ ist der Sendername
+        return ("play_fav" if fav_only else "play"), rest, room
+    if _NOW.search(t) and ("radio" in t or "gerade" in t or "da" in t.split()):
+        return "now", "", ""
+    return None
+
+
+def _handle(ctx: SkillContext):
+    from app.modules.radio import service
+    if not _enabled():
+        return None, None
+    p = parse(ctx.message)
+    if not p:
+        return None, None
+    action, name, room = p
+    if action == "stop":
+        if not service._read_now() and "radio" not in ctx.message.lower():
+            return None, None
+        service.stop()
+        return "Radio ist aus.", None
+    if action == "now":
+        now = service.now_playing()
+        if not now.get("active"):
+            return None, None
+        if now.get("title"):
+            who = f"{now['artist']} mit „{now['title']}“" if now.get("artist") else f"„{now['title']}“"
+            return f"Auf {now['station']} läuft gerade {who}.", None
+        return f"Gerade läuft {now['station']} — welches Lied, meldet der Sender nicht.", None
+    if action == "play_fav":
+        favs = service.config().get("favorites") or []
+        want = service._norm(name)
+        if len(want) < 3 or not any(want in service._norm(f.get("name", "")) for f in favs):
+            return None, None          # „spiel was anderes“ & Co. gehören nicht zum Radio
+    station = service.find_station(name)
+    if not station:
+        if name:
+            return f"Einen Sender „{name}“ habe ich nicht gefunden.", None
+        return "Sag mir, welchen Sender ich spielen soll — oder leg im Admin Lieblingssender an.", None
+    word = _PREP.sub("", room)
+    player = service.find_player(word) if room else None
+    if room and not player:
+        return f"Einen Lautsprecher „{word}“ kenne ich nicht.", None
+    ok, err = service.play(station, player)
+    if not ok:
+        return err, None
+    where = f" {room[: len(room) - len(word)]}{word.title()}" if room else ""
+    return f"Ich spiele {station['name']}{where}.", None
+
+
+SKILL = Skill(name="radio", reason="core_direct_answer", can_handle=lambda ctx: True, handle=_handle)

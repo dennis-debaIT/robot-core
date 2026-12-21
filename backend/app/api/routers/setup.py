@@ -143,6 +143,57 @@ def setup_timezone(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "timezone": tz}
 
 
+@router.get("/setup/geocode", dependencies=[Depends(require_admin_or_setup_pending)])
+def setup_geocode(q: str = "") -> dict[str, Any]:
+    """Ortssuche für den Standort (Wetter, Sonnenauf-/untergang). Schickt nur den
+    eingetippten Ortsnamen an den Geocoding-Dienst, den auch das Wetter nutzt."""
+    import urllib.parse
+    import urllib.request
+    from app.search.providers.weather import WeatherProvider
+    q = q.strip()[:80]
+    if len(q) < 2:
+        return {"items": []}
+    url = WeatherProvider.GEO_URL + "?" + urllib.parse.urlencode(
+        {"name": q, "count": 6, "language": "de", "format": "json"})
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "robot-core/0.2"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode())
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, "Ortssuche gerade nicht erreichbar — bitte später erneut versuchen.") from exc
+    items = []
+    for r in data.get("results") or []:
+        try:
+            items.append({
+                "name": str(r.get("name") or ""),
+                "detail": ", ".join(x for x in (r.get("postcodes", [None])[0] if r.get("postcodes") else None,
+                                                 r.get("admin1"), r.get("country")) if x),
+                "latitude": round(float(r["latitude"]), 5), "longitude": round(float(r["longitude"]), 5),
+            })
+        except (KeyError, TypeError, ValueError):
+            continue
+    return {"items": items}
+
+
+@router.post("/setup/location", dependencies=[Depends(require_admin_or_setup_pending)])
+def setup_location(payload: dict[str, Any]) -> dict[str, Any]:
+    from app.services.integration_config_service import IntegrationConfigService
+    name = str(payload.get("location") or "").strip()[:80]
+    try:
+        lat, lon = float(payload.get("latitude")), float(payload.get("longitude"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Bitte einen Ort aus der Liste wählen.") from None
+    if not name or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise HTTPException(400, "Bitte einen Ort aus der Liste wählen.")
+    IntegrationConfigService().update_config(
+        {"system": {"site": {"location": name, "latitude": lat, "longitude": lon}}})
+    state = _get_setup_state()
+    state["location"] = name
+    state["location_done"] = True
+    _save_setup_state(state)
+    return {"ok": True, "location": name}
+
+
 @router.post("/setup/ha", dependencies=[Depends(require_admin_or_setup_pending)])
 def setup_ha(payload: dict[str, Any]) -> dict[str, Any]:
     mode    = str(payload.get("mode") or "existing")  # "existing" | "install"

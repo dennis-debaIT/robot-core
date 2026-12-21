@@ -128,7 +128,7 @@
 <div class="progress-bar" id="progress-bar" style="display:none;">
   <div class="steps" id="steps">
     <div class="step-dot active" data-step="1"><div class="step-circle">1</div><div class="step-label">Netzwerk</div></div>
-    <div class="step-dot" data-step="2"><div class="step-circle">2</div><div class="step-label">Zeitzone</div></div>
+    <div class="step-dot" data-step="2"><div class="step-circle">2</div><div class="step-label">Zeitzone &amp; Ort</div></div>
     <div class="step-dot" data-step="3"><div class="step-circle">3</div><div class="step-label">Home Assistant</div></div>
     <div class="step-dot" data-step="4"><div class="step-circle">4</div><div class="step-label">Komponenten</div></div>
     <div class="step-dot" data-step="5"><div class="step-circle">5</div><div class="step-label">Fertig</div></div>
@@ -262,12 +262,17 @@
 
 <!-- ── STEP 2: ZEITZONE ── -->
 <div class="card" id="step-2" style="display:none;">
-  <div class="card-title">Zeitzone</div>
-  <div class="card-sub">Wähle die Zeitzone des Geräts. Die Zeit wird direkt übernommen.</div>
+  <div class="card-title">Zeitzone &amp; Standort</div>
+  <div class="card-sub">Wähle die Zeitzone des Geräts und den Ort, an dem Erika steht — der Ort wird für Wetter und Sonnenzeiten gebraucht.</div>
   <div class="field">
-    <label>Suchen</label>
+    <label>Zeitzone suchen</label>
     <input class="has-vkb" id="tz-search" type="text" placeholder="z.B. Berlin, Paris, UTC …" autocomplete="off">
     <div class="tz-list" id="tz-list"></div>
+  </div>
+  <div class="field">
+    <label>Wohnort oder PLZ</label>
+    <input class="has-vkb" id="loc-search" type="text" placeholder="z.B. Darmstadt oder 64283" autocomplete="off">
+    <div class="tz-list" id="loc-list" style="max-height:200px;"><div class="tz-empty">Ort eingeben — passende Orte erscheinen hier.</div></div>
   </div>
   <div class="btn-row">
     <button class="btn-secondary" onclick="goStep(1)">← Zurück</button>
@@ -526,6 +531,56 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
+// ── STANDORT ──────────────────────────────────────────────
+let _selectedLoc = null;
+let _locItems = [];
+let _locTimer = null;
+let _locSeq = 0;
+
+function _escLoc(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function renderLocList(msg) {
+  const list = document.getElementById('loc-list');
+  if (msg) { list.innerHTML = `<div class="tz-empty">${_escLoc(msg)}</div>`; return; }
+  list.innerHTML = _locItems.map((it, i) => {
+    const sel = _selectedLoc && _selectedLoc.latitude === it.latitude && _selectedLoc.longitude === it.longitude;
+    return `<div class="tz-item${sel ? ' selected' : ''}" onclick="selectLoc(${i})">${_escLoc(it.name)}`
+      + (it.detail ? ` <span style="opacity:.6;font-weight:400;">· ${_escLoc(it.detail)}</span>` : '') + '</div>';
+  }).join('');
+}
+
+async function searchLoc(q) {
+  const seq = ++_locSeq;
+  if (q.trim().length < 2) { _locItems = []; renderLocList('Ort eingeben — passende Orte erscheinen hier.'); return; }
+  renderLocList('Suche …');
+  try {
+    const r = await fetch('/setup/geocode?q=' + encodeURIComponent(q.trim()));
+    const d = await r.json();
+    if (seq !== _locSeq) return;
+    if (!r.ok) { renderLocList(d.detail || 'Ortssuche nicht erreichbar'); return; }
+    _locItems = d.items || [];
+    if (!_locItems.length) { renderLocList('Kein Ort gefunden'); return; }
+    if (_locItems.length === 1) _selectedLoc = _locItems[0];
+    renderLocList();
+  } catch {
+    if (seq === _locSeq) renderLocList('Ortssuche nicht erreichbar — Internet prüfen');
+  }
+}
+
+function selectLoc(i) {
+  _selectedLoc = _locItems[i] || null;
+  renderLocList();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('loc-search')?.addEventListener('input', e => {
+    clearTimeout(_locTimer);
+    _locTimer = setTimeout(() => searchLoc(e.target.value), 450);
+  });
+});
+
 function selectTz(tz) {
   _selectedTz = tz;
   renderTzList(document.getElementById('tz-search').value);
@@ -617,6 +672,12 @@ async function step1Next() {
 
 async function step2Next() {
   if (!_selectedTz) { alert('Bitte eine Zeitzone wählen'); return; }
+  if (!_selectedLoc) { alert('Bitte einen Ort aus der Liste wählen (für Wetter und Sonnenzeiten)'); return; }
+  const lr = await fetch('/setup/location', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ location: _selectedLoc.name, latitude: _selectedLoc.latitude, longitude: _selectedLoc.longitude }),
+  });
+  if (!lr.ok) { alert('Standort konnte nicht gespeichert werden'); return; }
   await fetch('/setup/timezone', {
     method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify({ timezone: _selectedTz }),

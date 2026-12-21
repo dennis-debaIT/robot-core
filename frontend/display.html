@@ -133,6 +133,16 @@
     </div>
     <!-- Turnier-Overlay (WM/EM): überlagert das Gesicht wenn aktiv -->
     <div id="tournament-overlay"></div>
+    <!-- Radio: ersetzt das Gesicht, solange Erika Radio spielt (Modul radio) -->
+    <div id="radio-overlay">
+      <div class="radio-art"><img id="radio-img" alt=""><div class="radio-art-fallback">📻</div></div>
+      <div class="radio-info">
+        <div class="radio-station" id="radio-station"></div>
+        <div class="radio-title" id="radio-title"></div>
+        <div class="radio-artist" id="radio-artist"></div>
+        <div class="radio-live" id="radio-live"><span class="radio-dot"></span><span id="radio-live-text">LIVE</span></div>
+      </div>
+    </div>
     <!-- Tor-Flash: Vollbild-Animation bei Torereignis -->
     <div id="wm-goal-flash">
       <div class="goal-ball">⚽</div>
@@ -8770,6 +8780,36 @@
   // jede Sekunde, was fällig ist. Takte liegen auf einem 2-s-Raster (Klingel 3→2 s,
   // Erinnerungen/Status 5→4 s), damit fällige Teile in DIESELBE Anfrage fallen. Schlägt die Sammelabfrage fehl, laufen die
   // fälligen Teile einzeln wie früher (setzt u.a. den Offline-Zustand).
+  // ── Radio-Ansicht ──────────────────────────────────────────
+  let _radioImgSrc = '';
+  function _applyRadio(d) {
+    const ov = document.getElementById('radio-overlay');
+    if (!ov) return;
+    if (!d || !d.active) { ov.classList.remove('active'); _radioImgSrc = ''; return; }
+    ov.classList.add('active');
+    const set = (id, txt) => { const el = document.getElementById(id); if (el && el.textContent !== txt) el.textContent = txt; };
+    set('radio-station', d.station || 'Radio');
+    set('radio-title', d.title || d.station || '');
+    set('radio-artist', d.title ? (d.artist || '') : 'Live-Radio');
+    set('radio-live-text', d.paused ? 'PAUSE' : 'LIVE');
+    ov.classList.toggle('paused', !!d.paused);
+    const img = document.getElementById('radio-img');
+    const src = d.image || '';
+    if (src !== _radioImgSrc) {
+      _radioImgSrc = src;
+      ov.classList.toggle('no-img', !src);
+      if (src) {
+        img.onerror = () => {
+          // Cover nicht ladbar → Senderlogo, sonst Symbol
+          if (img.src.includes('kind=cover')) img.src = '/radio/image?kind=logo';
+          else ov.classList.add('no-img');
+        };
+        img.onload = () => ov.classList.remove('no-img');
+        img.src = src;
+      }
+    }
+  }
+
   const _BUNDLE_PARTS = {
     state:     { every: 2000,  apply: d => pollDisplayState(d) },
     // Klingel in JEDER Ansicht/jedem Modus abfragen (Overlay legt sich bei Bedarf über alles)
@@ -8779,6 +8819,8 @@
     // Untertitel nur im Leerlauf gebündelt (2 s); während eines Gesprächs
     // fragt _replyPollLoop weiter einzeln alle 400 ms ab.
     reply:     { every: 2000,  apply: d => pollReplyText(d), when: () => !_replyActive() },
+    radio:     { every: 2000,  apply: d => _applyRadio(d), when: () => _enabledModules.radio !== false,
+                 single: async () => _applyRadio(await fetchJson('/radio/now', { cache: 'no-store' }).catch(() => null)) },
     pv:        { every: 4000,  apply: d => _applyPvSlot(d), when: () => _enabledModules.pv && currentMode === 'idle' && _isHome(),
                  single: async () => _applyPvSlot(await loadPvData()) },
     layout:    { every: 10000, apply: d => _applyLayout(d),
