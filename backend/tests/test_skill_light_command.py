@@ -65,3 +65,64 @@ def test_light_tool_refuses_when_user_negated(monkeypatch):
     out = lt._switch({"aktion": "aus", "lichter": ["Küche"]}, ctx)
     assert out.startswith("FEHLER: Die Person hat das Schalten verneint")
     assert last_user_text([{"role": "user", "content": "[nicht] Meine Frage: Licht Küche aus"}]) == "Licht Küche aus"
+
+
+_LIGHTS = [{"entity_id": f"light.{n.lower()}", "name": n, "is_group": True, "supports_brightness": True,
+            "supports_color": False} for n in ("Arbeitszimmer", "Esszimmer", "Flur", "Wohnzimmer")] + [
+           {"entity_id": "switch.tresenlicht", "name": "Tresenlicht", "is_group": True},
+           {"entity_id": "light.flur1", "name": "Flur1", "is_group": False}]
+
+
+def _ha(monkeypatch):
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    calls = []
+    monkeypatch.setattr(HomeAssistantProvider, "__init__", lambda self, *a, **k: None)
+    monkeypatch.setattr(HomeAssistantProvider, "get_lights", lambda self: _LIGHTS)
+    monkeypatch.setattr(HomeAssistantProvider, "call_service",
+                        lambda self, d, svc, data: calls.append((svc, data["entity_id"])) or True)
+    return HomeAssistantProvider(), calls
+
+
+def test_light_several_targets_in_one_part(monkeypatch):
+    ha, calls = _ha(monkeypatch)
+    ha.execute_light_command("das Licht im Flur bitte immer ausschalten tresenlicht auch aus und Esszimmer "
+                             "auch bitte aus und Wohnzimmer auf 10%")
+    assert ("turn_off", "light.flur") in calls and ("turn_off", "switch.tresenlicht") in calls
+    assert ("turn_off", "light.esszimmer") in calls and ("turn_on", "light.wohnzimmer") in calls
+    assert not any(e == "light.arbeitszimmer" for _, e in calls)
+
+
+def test_all_lights_off_except(monkeypatch):
+    ha, calls = _ha(monkeypatch)
+    reply = ha.execute_light_command("schalte alle Lichter aus und lass Arbeitszimmer eingeschaltet")
+    assert reply == "Alle Lichter aus, außer Arbeitszimmer."
+    assert ("turn_off", "light.flur") in calls and not any(e == "light.arbeitszimmer" for _, e in calls)
+    calls.clear()
+    assert ha.execute_light_command("alle Lichter aus außer dem Dingsbums") is None and calls == []
+
+
+def test_person_knowledge_only_for_people(temp_db):
+    from app.integrations.robot_core import RobotCore
+    core = RobotCore()
+    assert core._try_answer_person_knowledge_question("Was weißt du über Trade Republic?", "Dennis") is None
+    assert core._try_answer_person_knowledge_question("Was weißt du über meinen Verein?", "Dennis") is None
+
+
+@pytest.mark.parametrize("text,expected", [("Wohnzimmer ausschalten", "Licht Wohnzimmer ausschalten"),
+                                           ("Flur aus.", "Licht Flur aus"), ("Arbeitszimmer aus.", "Licht Arbeitszimmer aus"),
+                                           ("Wohnzimmer 11%", "Licht Wohnzimmer 11%")])
+def test_bare_light_command(temp_db, monkeypatch, text, expected):
+    from app.integrations.robot_core import RobotCore
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    monkeypatch.setattr(HomeAssistantProvider, "__init__", lambda self, *a, **k: None)
+    monkeypatch.setattr(HomeAssistantProvider, "get_lights", lambda self: _LIGHTS)
+    assert RobotCore()._bare_light_command(text) == expected
+
+
+@pytest.mark.parametrize("text", ["Arbeitszimmer aufräumen", "Fernseher aus", "Rückfrage aus", "Ich bin aus"])
+def test_bare_light_command_needs_known_light(temp_db, monkeypatch, text):
+    from app.integrations.robot_core import RobotCore
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    monkeypatch.setattr(HomeAssistantProvider, "__init__", lambda self, *a, **k: None)
+    monkeypatch.setattr(HomeAssistantProvider, "get_lights", lambda self: _LIGHTS)
+    assert RobotCore()._bare_light_command(text) is None

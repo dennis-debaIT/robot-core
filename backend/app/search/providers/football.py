@@ -47,6 +47,8 @@ def stale_note(at: datetime) -> str:
 _TEAM_STOP_WORDS = {
     "der", "die", "das", "und", "von", "für", "aus", "bei", "dem", "den",
     "des", "ein", "eine", "rot", "blau", "wei", "spvgg",
+    # Alltagswörter, die auch Vereinsnamen sind („Essen Katzen Mäuse?“, Probelauf 21.12.)
+    "essen", "weiss", "weiß", "union", "sport", "verein", "kickers", "fortuna", "viktoria", "jahn",
 }
 
 
@@ -67,7 +69,7 @@ class FootballProvider:
     # Erkennungsmuster für Fußball-Anfragen
     _PATTERN = re.compile(
         r"\b(tabellenplatz|tabellenstand|tabelle|bundesliga|2\.\s*bundesliga"
-        r"|3\.\s*liga|spielergebnis|letztes\s+spiel|nächstes\s+spiel"
+        r"|3\.\s*liga|spielergebnis|letztes\s+spiel|nächstes\s+spiel|auf\s+welche[mn]\s+platz"
         r"|punktestand|liga\s+platz|wie\s+steht|wer\s+hat\s+gewonnen"
         r"|aufstieg|abstieg|meister|spieltag|fußball|fussball"
         r"|wie\s+hat.*gespielt|ergebnis|wie\s+(?:lief|war)\s+das\s+spiel"
@@ -90,9 +92,18 @@ class FootballProvider:
     )
     _TABLE_PATTERN = re.compile(r"\b(tabelle\w*|platz|punkte\w*|aufstieg|abstieg|meister)\b", re.IGNORECASE)
 
+    _NOT_FOOTBALL = re.compile(r"\b(?:ich|wir|du)\b.{0,30}\bfu(?:ß|ss)ball\s+(?:spielen|gespielt|trainieren)\b",
+                               re.IGNORECASE)
+    _NEXT_MATCH_PATTERN = re.compile(r"\b(?:gegen\s+wen|wann\s+spiel\w*|nächste[sn]?\s+spiel\w*|anpfiff|spielt\s+\w+\s+als\s+nächstes)\b",
+                                     re.IGNORECASE)
+
     def can_handle(self, query: str) -> bool:
+        if self._NOT_FOOTBALL.search(query):
+            return False
         if self._PATTERN.search(query):
             return True
+        if self._NEXT_MATCH_PATTERN.search(query):
+            return self.detect_team_in_query(query) is not None
         # Auch handeln wenn ein bekannter Vereinsname im Query vorkommt
         team = self.detect_team_in_query(query)
         return team is not None
@@ -127,6 +138,14 @@ class FootballProvider:
 
         season_year = self._resolve_season_year()
         team_words = self._extract_team_words(query)
+
+        # „Gegen wen / wann spielt Darmstadt?“ → nächstes Spiel
+        if self._NEXT_MATCH_PATTERN.search(query):
+            for league_id, league_name in self.LEAGUES:
+                result = self._next_match(team_words, league_id, season_year, league_name)
+                if result:
+                    return result
+            return None
 
         # Spielergebnis-Anfragen zuerst versuchen
         if self._MATCH_RESULT_PATTERN.search(query):
@@ -233,17 +252,21 @@ class FootballProvider:
                 raw = read_state(conn, _TEAMS_CACHE_KEY)
             if not raw or raw.get("season") != self._resolve_season_year():
                 return None
-            age = (datetime.now(timezone.utc) - datetime.fromisoformat(raw["cached_at"])).days
-            return raw.get("keywords") if age <= 7 else None
+            age = datetime.now(timezone.utc) - datetime.fromisoformat(raw["cached_at"])
+            if raw.get("partial") and age.total_seconds() > 3600:
+                return None
+            return raw.get("keywords") if age.days <= 7 else None
         except Exception:
             return None
 
     def _refresh_teams_cache(self) -> dict:
         season = self._resolve_season_year()
         keywords: dict[str, dict] = {}
+        missing: set[str] = set()
         for league_id, league_name in self.LEAGUES:
             table = self._fetch_table(league_id, season)
             if not table:
+                missing.add(league_id)
                 continue
             for entry in table:
                 name = (entry.get("teamName") or "").strip()
@@ -257,12 +280,20 @@ class FootballProvider:
         if not keywords:
             return keywords  # Ausfall: alten Cache nicht mit einem leeren überschreiben
         try:
-            from app.database.db import get_connection, write_state
+            from app.database.db import get_connection, read_state, write_state
             with get_connection() as conn:
+                if missing:
+                    # Liga gerade nicht abrufbar (16.12.: nur 3. Liga im Cache, eine Woche lang
+                    # kein Darmstadt/Bayern) → alte Einträge behalten, in einer Stunde neu versuchen
+                    old = (read_state(conn, _TEAMS_CACHE_KEY) or {}).get("keywords") or {}
+                    for kw, info in old.items():
+                        if (info or {}).get("league_id") in missing:
+                            keywords.setdefault(kw, info)
                 write_state(conn, _TEAMS_CACHE_KEY, {
                     "season": season,
                     "cached_at": datetime.now(timezone.utc).isoformat(),
                     "keywords": keywords,
+                    "partial": bool(missing),
                 })
         except Exception:
             pass
@@ -328,6 +359,8 @@ class FootballProvider:
             "haben", "steht", "stehen", "der", "die", "das", "den", "dem",
             "aktuell", "aktuelle", "aktueller", "gerade", "derzeit", "platz",
             "tabellenplatz", "liga", "bundesliga", "tabelle", "spieltag",
+            "gegen", "wen", "spielt", "spielen", "spiel", "nächste", "nächstes", "nächsten", "anpfiff",
+            "als", "welchem", "welchen", "zuletzt", "letzte", "letztes", "gespielt",
         }
         words = re.findall(r"[A-Za-zÄÖÜäöüß0-9]{2,}", query)
         return [w.lower() for w in words if w.lower() not in stopwords and len(w) >= 3]
@@ -355,6 +388,38 @@ class FootballProvider:
         if "3. liga" in q or "dritte liga" in q:
             return "bl3", "3. Liga"
         return "bl2", "2. Bundesliga"
+
+    def _next_match(self, team_words: list[str], league_id: str, season_year: int,
+                    league_name: str) -> dict[str, Any] | None:
+        """Nächstes noch nicht beendetes Spiel des Vereins."""
+        matches = self._fetch_matchdata(league_id, season_year)
+        if not isinstance(matches, list):
+            return None
+        now = datetime.now(timezone.utc).isoformat()[:19]
+
+        def has_team(m: dict) -> bool:
+            return any(self._match_team([{"teamName": (m.get(k) or {}).get("teamName", ""),
+                                          "shortName": (m.get(k) or {}).get("shortName", "")}], team_words)
+                       for k in ("team1", "team2"))
+        upcoming = sorted((m for m in matches if not m.get("matchIsFinished") and has_team(m)
+                           and str(m.get("matchDateTimeUTC") or "")[:19] >= now[:10]),
+                          key=lambda m: m.get("matchDateTimeUTC") or "")
+        if not upcoming:
+            return None
+        m = upcoming[0]
+        t1, t2 = (m.get("team1") or {}).get("teamName", "?"), (m.get("team2") or {}).get("teamName", "?")
+        when = ""
+        try:
+            from zoneinfo import ZoneInfo
+            import os
+            dt = datetime.fromisoformat(str(m["matchDateTimeUTC"]).replace("Z", "+00:00"))
+            dt = dt.astimezone(ZoneInfo(os.environ.get("TZ") or "Europe/Berlin"))
+            wd = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"][dt.weekday()]
+            when = f" am {wd}, {dt:%d.%m.}, um {dt:%H:%M} Uhr"
+        except Exception:  # noqa: BLE001
+            pass
+        return {"snippet": f"Nächstes Spiel: {t1} gegen {t2}{when} ({league_name}).",
+                "title": f"{t1} vs {t2} — {league_name}", "url": "https://www.openligadb.de/", "is_stable": False}
 
     def _last_match_result(
         self, team_words: list[str], league_id: str, season_year: int, league_name: str

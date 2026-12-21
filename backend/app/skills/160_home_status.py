@@ -1,0 +1,234 @@
+"""Kurze Hausfragen ohne Sprachmodell (Probelauf 21.12.: liefen bisher alle zum LLM).
+
+- Uhrzeit/Datum: „Wie spät ist es?“, „Welches Datum ist heute?“
+- Rechnen: „Was ist 12 mal 12?“, „Was ist 21 geteilt durch drei?“, „Wurzel aus 9“
+- Spritpreis: „Wie teuer ist der Diesel?“, „Lohnt es sich jetzt zu tanken?“
+- Müllabfuhr: „Wann kommt der Müll?“, „Wann wird Papiermüll abgeholt?“
+- Fahrzeug: „Was macht der Dacia?“, „Wo steht der Dacia?“
+- Roboter beim Namen: „Was macht Robert?“
+- Licht-Stand: „Welche Lichter sind an?“
+
+Steht ganz hinten: alles Speziellere (Licht schalten, Roboter schicken, …) hat Vorrang.
+Passt etwas nicht eindeutig, antwortet der Skill nicht.
+"""
+from __future__ import annotations
+
+import ast
+import operator
+import re
+from typing import Any
+
+from app.skills.base import Skill, SkillContext
+
+_WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+_MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
+           "November", "Dezember"]
+
+_TIME = re.compile(r"\b(?:wie\s+sp(?:ä|ae|a)t\s+(?:ist\s+es|haben\s+wir)|wie\s*viel\s+uhr\s+(?:ist\s+es|haben\s+wir))\b", re.I)
+_DATE = re.compile(r"\b(?:welche[sr]?\s+(?:datum|tag|wochentag)\s+(?:ist|haben\s+wir)(?:\s+heute)?"
+                   r"|der\s+wievielte\s+ist\s+heute|welches\s+datum\s+haben\s+wir)\b", re.I)
+
+
+# ── Rechnen ───────────────────────────────────────────────────────────────
+_NUM_WORDS = {"null": 0, "eins": 1, "ein": 1, "eine": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6,
+              "sieben": 7, "acht": 8, "neun": 9, "zehn": 10, "elf": 11, "zwölf": 12, "zwanzig": 20, "hundert": 100}
+_MATH_START = re.compile(r"^\s*(?:(?:und\s+)?was\s+(?:ist|sind|ergibt|macht|gibt)|wie\s*viel\s+(?:ist|sind|ergibt|macht)"
+                         r"|rechne(?:\s+mal)?|berechne)\s+(?P<expr>.+?)\s*[?.!]*\s*$", re.I)
+_BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+           ast.Pow: operator.pow}
+
+
+def _to_expr(text: str) -> str | None:
+    t = text.lower().replace(",", ".")
+    t = re.sub(r"\b(?:denn|eigentlich|nochmal|mal\s+eben|bitte|genau)\b", " ", t)
+    t = re.sub(r"(?:die\s+)?(?:quadrat)?wurzel\s+(?:aus|von)\s+(\d+(?:\.\d+)?)", r" W\1 ", t)
+    for word, sym in ((r"geteilt\s+durch|durch", "/"), (r"\bmal\b|\bx\b|×|\*", "*"), (r"plus|\+", "+"),
+                      (r"minus|−|-", "-"), (r"\bhoch\b", "^"), (r"÷|:", "/")):
+        t = re.sub(rf"\s*(?:{word})\s*", f" {sym} ", t)
+    t = t.replace("^", "**")
+    t = re.sub(r"W(\d+(?:\.\d+)?)", r"(\1)**0.5", t)
+    t = re.sub(r"\b(" + "|".join(_NUM_WORDS) + r")\b", lambda m: str(_NUM_WORDS[m.group(1)]), t)
+    t = " ".join(t.split())
+    if not re.fullmatch(r"[\d.\s+\-*/()]+", t) or not re.search(r"\d\s*(?:\*\*|[+\-*/])\s*[\d(]|\*\*\s*0\.5", t):
+        return None
+    return t
+
+
+def _eval(node: Any) -> float:
+    if isinstance(node, ast.Expression):
+        return _eval(node.body)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return float(node.value)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        return -_eval(node.operand)
+    if isinstance(node, ast.BinOp) and type(node.op) in _BINOPS:
+        left, right = _eval(node.left), _eval(node.right)
+        if isinstance(node.op, ast.Pow) and (abs(right) > 10 or abs(left) > 1e6):
+            raise ValueError("zu groß")
+        return _BINOPS[type(node.op)](left, right)
+    raise ValueError("nicht erlaubt")
+
+
+def _fmt(v: float) -> str:
+    if abs(v - round(v)) < 1e-9:
+        return f"{int(round(v)):,}".replace(",", ".")
+    return f"{v:,.4f}".rstrip("0").rstrip(".").replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def math_answer(text: str) -> str | None:
+    m = _MATH_START.search(text)
+    if not m:
+        return None
+    expr = _to_expr(m.group("expr"))
+    if not expr:
+        return None
+    try:
+        value = _eval(ast.parse(expr, mode="eval"))
+    except ZeroDivisionError:
+        return "Durch null kann man nicht teilen."
+    except (SyntaxError, ValueError, TypeError, OverflowError):
+        return None
+    return f"Das ergibt {_fmt(value)}."
+
+
+# ── Sprit, Müll ───────────────────────────────────────────────────────────
+_FUEL = re.compile(r"\b(?:diesel|benzin|super|e\s?5|e\s?10|sprit\w*|tanken|tankstelle)\b", re.I)
+_FUEL_ASK = re.compile(r"\b(?:wie\s+teuer|was\s+kostet|kostet|preis\w*|lohnt|sollte\s+ich|wann|günstig\w*|billig\w*)\b", re.I)
+_WASTE = re.compile(r"\b(?:müll\w*|\w*müll|\w*tonne|abfall\w*|gelbe[rn]?\s+sack|papier)\b", re.I)
+_WASTE_ASK = re.compile(r"\b(?:wann|abgeholt|abholung|kommt|geleert|rausstellen|raus)\b", re.I)
+_WASTE_KIND = {"papier": ("papier", "blau", "grün"), "bio": ("bio", "braun"), "rest": ("rest", "grau", "schwarz"),
+               "gelb": ("gelb", "wertstoff", "plastik"), "glas": ("glas",)}
+
+
+def fuel_answer(text: str) -> str | None:
+    if not (_FUEL.search(text) and _FUEL_ASK.search(text)):
+        return None
+    from app.modules.fuel.context import situation_line
+    from app.services.integration_config_service import IntegrationConfigService
+    line = situation_line(IntegrationConfigService().get_config() or {})
+    return line
+
+
+def waste_answer(text: str) -> str | None:
+    if not (_WASTE.search(text) and _WASTE_ASK.search(text)) or re.search(r"\b(?:erledigt|rausgebracht|habe|hab)\b", text, re.I):
+        return None
+    from datetime import date
+    from app.modules.waste.service import WasteService
+    from app.services.integration_config_service import IntegrationConfigService
+    from app.services.situation_service import now_local, relative_day
+    config = IntegrationConfigService().get_config() or {}
+    if not (config.get("waste") or {}).get("enabled", False):
+        return None
+    bins = (WasteService().get_display_data(config) or {}).get("bins") or []
+    low = text.lower()
+    kind = next((k for k, words in _WASTE_KIND.items() if any(w in low for w in words[:1])), None)
+    if kind:
+        bins = [b for b in bins if any(w in str(b.get("label") or "").lower() for w in _WASTE_KIND[kind])]
+    today = now_local().date()
+    parts = []
+    for b in bins[:4]:
+        try:
+            d = date.fromisoformat(str(b.get("date"))[:10])
+        except (TypeError, ValueError):
+            continue
+        parts.append(f"{b.get('label') or 'Tonne'} {relative_day(d, today)}")
+    if not parts:
+        return "Dazu finde ich im Abfallkalender keinen Termin in den nächsten Wochen."
+    return "Müllabfuhr: " + ", ".join(parts) + "."
+
+
+# ── Fahrzeug, Roboter, Licht ─────────────────────────────────────────────
+_STATUS_ASK = re.compile(r"\b(?:was\s+mach(?:t|en)|wie\s+geht\s+es|(?:der\s+)?stand\s+(?:beim|vom|von)|status)\b", re.I)
+_WHERE_ASK = re.compile(r"\b(?:wo\s+(?:ist|steht|befindet\s+sich|parkt|steckt)|wo\s+(?:\w+\s+){0,2}gerade)\b", re.I)
+
+
+def vehicle_answer(text: str, core: Any) -> str | None:
+    status, where = _STATUS_ASK.search(text), _WHERE_ASK.search(text)
+    if not (status or where):
+        return None
+    from app.modules.vehicles.service import VehicleService
+    from app.services.integration_config_service import IntegrationConfigService
+    config = IntegrationConfigService().get_config() or {}
+    svc = VehicleService()
+    items = svc._vehicle_configs(config)
+    low = text.lower()
+    hit = [v for v in items if any(len(w) > 2 and re.search(rf"\b{re.escape(w)}\b", low)
+                                   for w in str(v.get("label") or "").lower().split())]
+    if not hit and re.search(r"\b(?:mein\w*|das|unser\w*)\s+(?:auto|fahrzeug|wagen)\b", low) and len(items) == 1:
+        hit = items
+    if len(hit) != 1:
+        return None
+    cfg = hit[0]
+    label = cfg.get("label") or "Das Auto"
+    if where:
+        loc = svc._read_location(cfg)
+        if not loc:
+            return f"Wo der {label} gerade ist, weiß ich nicht — es ist kein Standort-Sensor eingerichtet."
+        state = str(loc.get("state") or "").lower()
+        if state == "home":
+            return f"Der {label} steht zu Hause."
+        if state and state not in ("not_home", "unknown", "unavailable"):
+            return f"Der {label} ist gerade bei {loc['state']}."
+        speed = loc.get("speed")
+        moving = " und fährt gerade" if speed and speed > 3 else ""
+        return f"Der {label} ist nicht zu Hause{moving}. Den genauen Ort siehst du in der App unter Fahrzeuge."
+    v = next((x for x in (svc.list_vehicles(config).get("vehicles") or []) if x.get("id") == cfg.get("id")), None)
+    return core._format_vehicle_reply(v) if v else None
+
+
+def robot_answer(text: str, core: Any) -> str | None:
+    if not _STATUS_ASK.search(text) and not _WHERE_ASK.search(text):
+        return None
+    from app.services.integration_config_service import IntegrationConfigService
+    from app.services.robot_service import RobotService
+    robots = RobotService().list_robots_with_config(IntegrationConfigService().get_config() or {})
+    named = core._robots_named(text, robots)
+    if len(named) != 1:
+        return None
+    return core._try_robot_query(f"was macht der roboter {named[0]['name']}")
+
+
+_LIGHTS_ON_ASK = re.compile(r"\b(?:welche\s+(?:lichter|lampen)\s+(?:sind|brennen)(?:\s+\w+)?\s*(?:an|eingeschaltet|aus)?"
+                            r"|(?:brennt|ist)\s+(?:noch\s+)?(?:irgendwo\s+)?licht\s+an)\b", re.I)
+
+
+def lights_answer(text: str) -> str | None:
+    if not _LIGHTS_ON_ASK.search(text):
+        return None
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    lights = HomeAssistantProvider().get_lights()
+    groups = [l for l in lights if l.get("is_group")] or lights
+    on = [l["name"] for l in groups if str(l.get("state")).lower() == "on"]
+    if not on:
+        return "Gerade sind alle Lichter aus."
+    return ("Eingeschaltet: " if len(on) > 1 else "Eingeschaltet ist ") + ", ".join(on) + "."
+
+
+def answer(text: str, core: Any) -> str | None:
+    from app.services.situation_service import now_local
+    if _TIME.search(text):
+        return f"Es ist {now_local():%H:%M} Uhr."
+    if _DATE.search(text):
+        n = now_local()
+        return f"Heute ist {_WEEKDAYS[n.weekday()]}, der {n.day}. {_MONTHS[n.month - 1]} {n.year}."
+    for fn in (math_answer, lights_answer, fuel_answer, waste_answer):
+        reply = fn(text)
+        if reply:
+            return reply
+    for fn in (vehicle_answer, robot_answer):
+        reply = fn(text, core)
+        if reply:
+            return reply
+    return None
+
+
+def _handle(ctx: SkillContext):
+    try:
+        return answer(ctx.captured or ctx.message or "", ctx.core), None
+    except Exception as exc:  # noqa: BLE001 — lieber zum Sprachmodell als abstürzen
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="skills.home_status", message=f"{type(exc).__name__}: {exc}")
+        return None, None
+
+
+SKILL = Skill(name="home_status", reason="core_direct_answer", can_handle=lambda ctx: True, handle=_handle)

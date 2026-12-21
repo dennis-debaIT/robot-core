@@ -22,6 +22,11 @@ _PARTICLES = ("zusammen", "heraus", "herein", "staub", "rein", "raus", "weg", "a
 _DONE_CUE = re.compile(
     r"\b(erledigt|gemacht|fertig|abgehakt|abhaken|eintragen|trag\w*\b.*\bein|"
     r"hab|habe|haben|hat|habt|hast|ist)\b")
+# Erledigt-Form nötig: „Ich habe eine Katze“ / „Problem mit dem Gartenschlauch“ sind keine
+# Erledigungen (Probelauf 21.12. — haben Katzenklo bzw. Gartenarbeit eingetragen)
+_PARTICIPLE = re.compile(r"\b(?:\w*ge\w{2,}(?:t|en)|\w{3,}iert)\b")
+_NOT_PARTICIPLE = {"gegen", "gestern", "gerne", "genau", "gerade", "geben", "gehen", "gelegen", "gesehen",
+                   "getan", "gewesen", "gehabt", "gesagt", "gefragt", "gedacht", "geht", "gefällt", "gelten"}
 _QUESTION_START = re.compile(r"^\s*(wer|wann|wie|was|welche\w*|hat|hast|habt|ist|wurde|soll|muss)\b")
 _NEGATION = re.compile(r"\b(nicht|noch nicht|kein|keine|muss noch|müssen noch|sollte?|vergessen)\b")
 _CHORE_WORD = re.compile(r"hausaufgab|haushaltsaufgab|\bämtli")
@@ -29,6 +34,12 @@ _RANKING = re.compile(r"\b(wer|stand|punkte\w*|rangliste|führt|vorne|gewinnt|li
 _LIST = re.compile(r"\b(welche|was für|liste|zeig|nenn)\w*\b")
 _DUE = re.compile(r"\b(fällig\w*|überfällig\w*|ansteh\w*|zu tun|dran)\b")
 _POINTS_PERSON = re.compile(r"wie\s*viele?\s+punkte\s+(hat|habe|haben)\s+(\w+)")
+
+
+def _done_said(low: str) -> bool:
+    if re.search(r"\b(erledigt|gemacht|fertig|abgehakt|abhaken|eintragen|trag\w*\b.*\bein)\b", low):
+        return True
+    return any(w not in _NOT_PARTICIPLE for w in _PARTICIPLE.findall(low))
 
 
 def _words(text: str) -> list[str]:
@@ -51,7 +62,8 @@ def _word_match(task_word: str, said: list[set[str]]) -> bool:
     n = 4 if len(task_word) <= 7 else 5  # putzen~geputzt, rausbringen~rausgebracht
     if len(task_word) <= 4:
         return any(task_word in vs for vs in said)
-    return any(v[:n] == task_word[:n] for vs in said for v in vs if len(v) >= n)
+    # kurzes Wort passt nicht auf ein langes zusammengesetztes („Katze“ ≠ „Katzenklo“)
+    return any(v[:n] == task_word[:n] for vs in said for v in vs if len(v) >= max(n, len(task_word) - 3))
 
 
 def _clean_name(name: str) -> str:
@@ -224,7 +236,7 @@ def handle_text(text: str, speaker: str | None) -> str | None:
     # ── Erledigung eintragen ─────────────────────────────────
     if _QUESTION_START.search(low) or text.strip().endswith("?") or _NEGATION.search(low):
         return None
-    if not _DONE_CUE.search(low):
+    if not _DONE_CUE.search(low) or not _done_said(low):
         return None
     tasks = svc.list_tasks()
     task = match_task(low, tasks)

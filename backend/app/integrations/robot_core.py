@@ -93,7 +93,9 @@ class RobotCore:
     )
 
     BATTERY_QUESTION_PATTERN = re.compile(
-        r"\b(akku|batterie|ladestand)\b.*\b(wie viel|wieviel|wie hoch|prozent|stand)\b"
+        r"\bdein(?:en?)?\s+(?:akku|batterie|ladestand|akkustand)"
+        r"|\b(?:akku|batterie|ladestand)\b.{0,30}\bhast\s+du\b"
+        r"|\b(akku|batterie|ladestand)\b.*\b(wie viel|wieviel|wie hoch|prozent|stand)\b"
         r"|\b(wie viel|wieviel|wie hoch)\b.*\b(akku|batterie|ladestand)\b",
         re.IGNORECASE,
     )
@@ -1468,10 +1470,7 @@ class RobotCore:
         if self.UPDATE_QUESTION_PATTERN.search(message):
             update_status = status["device"]["update_status"]
             if update_status == "idle":
-                return (
-                    "Nein, aktuell läuft alles normal.\n"
-                    f"Battery: {status['battery_level']}% | Display: {status['display_status']} | Gerät: {status['device']['effective_state']}"
-                )
+                return f"Nein, es steht kein Update an. Mein Akku ist bei {status['battery_level']} %."
             if update_status == "available":
                 return "Ja, es gibt ein ausstehendes Update. Es wurde noch nicht gestartet."
             if update_status == "failed":
@@ -1482,20 +1481,26 @@ class RobotCore:
         if self.DEVICE_STATE_QUESTION_PATTERN.search(message) and any(
             token in message.casefold() for token in ("gerät", "geraet", "erika", "lage", "status")
         ):
-            return (
-                f"Gerade bin ich im Zustand {status['device']['effective_state']}."
-                f" Akku: {status['battery_level']} %. Display: {status['display_status']}."
-            )
+            state = {"ready": "bereit", "busy": "beschäftigt", "error": "gestört", "updating": "beim Update",
+                     "offline": "offline"}.get(str(status['device']['effective_state']), status['device']['effective_state'])
+            display = {"responding": "läuft", "offline": "ist nicht erreichbar"}.get(
+                str(status['display_status']), status['display_status'])
+            return f"Alles gut: Ich bin {state}, mein Akku ist bei {status['battery_level']} % und das Display {display}."
         return None
 
-    def _try_answer_person_knowledge_question(self, message: str) -> str | None:
+    def _try_answer_person_knowledge_question(self, message: str, speaker: str | None = None) -> str | None:
         match = self.KNOWLEDGE_QUESTION_PATTERN.search(message)
         if not match:
             return None
 
         person_name = match.group(1).strip()
+        if person_name.lower() in ("mich", "mir") and speaker:
+            person_name = speaker
         profile = self.profile.get_person(person_name)
         approved_memories = self.memory.list_approved_for_subject(person_name)
+        if not profile and not approved_memories:
+            # „Was weißt du über Trade Republic / meinen Verein / den Lauf …“ — keine Person
+            return None
 
         profile_facts = []
         if profile:
@@ -1551,8 +1556,7 @@ class RobotCore:
                         profile_facts.append(f"{other_person} ist {self._possessive_form(person_name)} {relation}.")
                     else:
                         profile_facts.append(f"{person_name}: {value}")
-                else:
-                    profile_facts.append(f"{trait}: {value}")
+                # andere Merkmale (z. B. Einstellungen wie write_calendar_entity) nicht vorlesen
 
         memory_only_items = [
             item["content"]
@@ -2478,7 +2482,8 @@ class RobotCore:
             return None
 
     _VACUUM_TIMES = re.compile(
-        r"\b(?:(doppelt|zweimal|zwei\s*mal|2\s*(?:x|mal)|dreimal|drei\s*mal|dreifach|3\s*(?:x|mal))\b"
+        r"\b(?:(doppelt(?:e[nmrs]?)?|zweifach(?:e[nmrs]?)?|zweimal|zwei\s*mal|2\s*(?:x|mal)|dreimal|drei\s*mal"
+        r"|dreifach(?:e[nmrs]?)?|3\s*(?:x|mal))\b"
         r"|(zwei|drei|2|3)\s+(?:durchg(?:a|ä)nge?n?|zyklen|runden|durchläufe?n?))", re.IGNORECASE)
     _ROBOT_COND_PATTERN = re.compile(
         r"\b(?:wenn|sobald|falls|morgen|übermorgen|später|nachher|heute\s+(?:abend|nacht|nachmittag|mittag))\b"
@@ -2811,10 +2816,15 @@ class RobotCore:
             if not entity_id:
                 return "Kein Kalender konfiguriert. Bitte im Admin unter Personen oder Kalender einen Schreibkalender festlegen."
 
-            # LLM für strukturierte Extraktion von Datum/Zeit/Titel
             from datetime import datetime, timezone
-            from app.brain.llm_client import LLMRouter
             today = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d")
+            local = self._calendar_local_parse(captured)
+            if local:
+                title, date_str, time_str, duration_m = local
+                return self._calendar_create(svc, entity_id, title, date_str, time_str, duration_m)
+
+            # LLM für strukturierte Extraktion von Datum/Zeit/Titel (nur wenn lokal nichts Eindeutiges)
+            from app.brain.llm_client import LLMRouter
             weekday_de = ["Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"]
             today_label = weekday_de[datetime.now().weekday()] + ", " + today
             extraction_prompt = (
@@ -2862,6 +2872,43 @@ class RobotCore:
         except Exception as exc:
             self.audit.log_warn(source="ha", message=f"Kalendereintrag konnte nicht angelegt werden: {type(exc).__name__}: {exc}")
             return None
+
+    _CAL_TITLE = re.compile(r"\b(?:mit\s+(?:dem\s+)?(?:namen|titel|eintrag|text|betreff)|namens|titel)\s*:?\s+[„\"']?(?P<t>.+?)[“\"']?\s*[.!?]*$",
+                            re.IGNORECASE)
+    _CAL_FILLER = re.compile(
+        r"\b(?:trag(?:e|t)?|eintragen|erstell(?:e|en)?|leg(?:e)?|anlegen|an|notier(?:e|en)?|füg(?:e)?|hinzu|ein|bitte|"
+        r"einen|eine|neuen|neue|den|dem|der|die|das|in|im|meinen|meinem|unseren|unserem|kalender|terminkalender|"
+        r"kalendereintrag|eintrag|termin|für|am|um|kannst|du|mir|mal|uhr|merk(?:e)?|dir|vor|speicher(?:e)?|mit)\b",
+        re.IGNORECASE)
+
+    def _calendar_local_parse(self, captured: str) -> tuple[str, str, str, int] | None:
+        """Titel und Zeitpunkt ohne Sprachmodell: „Trag Zahnarzt morgen um halb acht ein“,
+        „Kalendereintrag für morgen 14 Uhr mit dem Namen Test 1“. Unklar → None."""
+        when = time_parse_de.parse_when(captured)
+        if when.unsupported or when.at is None:
+            return None
+        m = self._CAL_TITLE.search(captured)
+        if m:
+            title = time_parse_de.strip_time_expressions(m.group("t")).strip(" ,.!?")
+        else:
+            rest = time_parse_de.strip_time_expressions(captured)
+            rest = self._CAL_FILLER.sub(" ", rest)
+            title = " ".join(re.findall(r"[\wäöüÄÖÜß\-]+", rest))
+        words = title.split()
+        if not words or len(words) > 6 or not re.search(r"[a-zäöüß]", title, re.IGNORECASE):
+            return None
+        title = title[:1].upper() + title[1:]
+        return title, when.at.strftime("%Y-%m-%d"), when.at.strftime("%H:%M"), 60
+
+    def _calendar_create(self, svc: Any, entity_id: str, title: str, date_str: str, time_str: str,
+                         duration_m: int) -> str:
+        from datetime import datetime, timedelta
+        start_dt = datetime.fromisoformat(f"{date_str}T{time_str}:00")
+        if not svc.create_event(entity_id, title, start_dt, start_dt + timedelta(minutes=duration_m)):
+            return "Fehler beim Anlegen des Termins in Home Assistant."
+        weekday = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"][start_dt.weekday()]
+        return (f"Termin '{title}' wurde für {weekday}, {start_dt.strftime('%d.%m.%Y')} um "
+                f"{start_dt.strftime('%H:%M')} Uhr eingetragen.")
 
     def _try_scene_command(self, captured: str) -> str | None:
         import re, json
@@ -3180,6 +3227,9 @@ class RobotCore:
     def _try_vehicle_query(self, captured: str) -> str | None:
         if not self._VEHICLE_QUERY_PATTERN.search(captured):
             return None
+        if re.search(r"\b(?:dein\w*|hast\s+du)\b", captured, re.IGNORECASE) \
+                and not self._VEHICLE_CONTEXT_PATTERN.search(captured):
+            return None   # „Wie ist dein Akkustand?“ meint Erika, nicht das Auto
         try:
             from app.modules.vehicles.service import VehicleService
             from app.services.integration_config_service import IntegrationConfigService
@@ -3647,7 +3697,7 @@ class RobotCore:
 
             # Erinnerungstext: alles nach "an", "daran," oder "dass" bis zum Satzende
             text_match = re.search(
-                r'\b(?:erinner[e]?\s+mich|erinnerung)\b.{0,60}?\b(?:daran|an|dass)\b\s*,?\s*(?:dass\s+)?(.+?)\s*(?:[.!?](?=\s|$)|$)',
+                r'\b(?:erinner[e]?\s+mich|erinnerung)\b.{0,60}?\b(?:daran|ans|an|dass)\b\s*,?\s*(?:dass\s+)?(.+?)\s*(?:[.!?](?=\s|$)|$)',
                 captured, re.IGNORECASE
             )
             reminder_text = text_match.group(1).strip() if text_match else ""
@@ -3967,7 +4017,10 @@ class RobotCore:
     def _try_light_command(self, captured: str, person_name: str | None = None) -> str | None:
         """Führt Lichtbefehl via HA aus und gibt Bestätigungstext zurück oder None."""
         if not self.LIGHT_COMMAND_PATTERN.search(captured):
-            return None
+            bare = self._bare_light_command(captured)
+            if not bare:
+                return None
+            captured = bare
         # Verneinung („nicht aus“, „auf keinen Fall“) → nichts schalten. Lieber einmal
         # zu vorsichtig als ein Licht gegen den ausdrücklichen Wunsch zu ändern.
         if self._LIGHT_NEGATION.search(captured):
@@ -3977,6 +4030,27 @@ class RobotCore:
             return self._light_on_condition(captured, person_name)
         from app.search.providers.homeassistant import HomeAssistantProvider
         return HomeAssistantProvider().execute_light_command(captured)
+
+    _BARE_LIGHT = re.compile(
+        r"^\s*(?:schalte?\s+|mach\w*\s+)?(?:bitte\s+)?(?:das\s+|im\s+|in\s+der\s+)?(?P<name>[a-zäöüß]+(?:\s+[a-zäöüß]+)?)"
+        r"\s+(?:bitte\s+)?(?P<act>aus|an|ein|ausschalten|einschalten|anschalten|ausmachen|anmachen|auf\s+\d{1,3}\s*(?:%|prozent)"
+        r"|\d{1,3}\s*(?:%|prozent))\s*(?:bitte)?\s*[.!]?\s*$", re.IGNORECASE)
+
+    def _bare_light_command(self, captured: str) -> str | None:
+        """„Wohnzimmer ausschalten“, „Flur aus.“ — ohne das Wort Licht. Nur wenn der Name
+        genau eine Lampe/Gruppe ist (sonst wäre „Arbeitszimmer aufräumen“ ein Lichtbefehl)."""
+        m = self._BARE_LIGHT.search(captured or "")
+        if not m:
+            return None
+        name = m.group("name").strip().lower()
+        try:
+            from app.search.providers.homeassistant import HomeAssistantProvider
+            lights = HomeAssistantProvider().get_lights()
+        except Exception:  # noqa: BLE001
+            return None
+        if not any(str(l.get("name") or "").strip().lower() == name for l in lights):
+            return None
+        return f"Licht {m.group('name')} {m.group('act')}"
 
     _LIGHT_CONDITION = re.compile(r"\b(?:wenn|sobald|falls|nachdem)\b", re.IGNORECASE)
     _ROBOT_DONE = re.compile(r"\b(?:fertig|durch|zurück|zurueck|beendet|an\s+der\s+(?:station|basis)|geladen)\b",

@@ -79,6 +79,8 @@ def parse_save(text: str) -> tuple[str, str, str] | None:
             place = re.sub(r"^ins\b", "im", place, flags=re.I)
         if not _key(item) or len(_key(item)) > 40 or _NOT_A_THING.search(item + " " + place):
             return None
+        if re.search(r"\b(?:nie|niemals|nicht|kein\w*|noch\s+nie)\b", item, re.IGNORECASE):
+            return None   # „ich habe noch nie Pizza auf den Grill gepackt“ ist kein Ablageort
         return item, verb, place
     return None
 

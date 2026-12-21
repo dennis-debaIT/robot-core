@@ -63,3 +63,36 @@ def test_topics_skip_verbs_and_time_words():
     c = ConversationService.__new__(ConversationService)
     assert c.extract_topics("ich fahre vom 22.12 - 24.12 dort hin. Am Samstag zum Flughafen") == ["flughafen"]
     assert "fahre" in c.extract_topics("ich fahre gern rad")       # alles klein (Sprache) → wie bisher
+
+
+def test_template_false_positives(monkeypatch):
+    from app.search.providers.football import FootballProvider
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    from app.search.providers.weather import WeatherProvider
+    teams = {"essen": None, "darmstadt": {"name": "SV Darmstadt 98"}, "wolfsburg": {"name": "VfL Wolfsburg"}}
+    teams = {k: v for k, v in teams.items() if v}
+    monkeypatch.setattr(FootballProvider, "_get_teams", lambda self: teams)
+    f = FootballProvider()
+    assert not f.can_handle("Essen Katzen Mäuse?")
+    assert not f.can_handle("ich möchte heute fußball spielen.")
+    assert f.can_handle("Auf welchem Platz ist Darmstadt 98?")
+    assert f.can_handle("gegen wen spielt Wolfsburg")
+    assert not f.can_handle("gegen wen spielt mein Bruder")
+    monkeypatch.setattr(HomeAssistantProvider, "__init__", lambda self, *a, **k: None)
+    h = HomeAssistantProvider()
+    for q in ("Wann hat Jürgen Klopp Geburtstag?", "erstelle einen Termin für morgen 10 Uhr",
+              "lösche den Eintrag Test 3 aus meinem Kalender", "Kalendereintrag für morgen 13 Uhr mit dem Namen Test",
+              "Such im Internet wer am 16.6 Geburtstag hat"):
+        assert not h.can_handle(q), q
+    assert h.can_handle("Welche Termine habe ich am Samstag?") and h.can_handle("was steht morgen an?")
+    assert not WeatherProvider().can_handle("nicht das wetter. einfach so.")
+
+
+def test_calendar_weekday_answer(temp_db, monkeypatch):
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    days = [{"label": "Heute", "weekday": "Montag", "events": [{"title": "A", "time": "08:00"}]},
+            {"label": "Samstag", "weekday": "Samstag", "events": [{"title": "Kino", "time": "20:00"}]}]
+    monkeypatch.setattr(HomeAssistantProvider, "get_display_data", lambda self, **k: {"days": days, "date": "x"})
+    h = HomeAssistantProvider()
+    assert h.search("Welche Termine habe ich am Samstag?")["snippet"] == "Am Samstag: 20:00 Kino."
+    assert h.search("Was ist am Freitag?")["snippet"] == "Am Freitag sind keine Termine eingetragen."

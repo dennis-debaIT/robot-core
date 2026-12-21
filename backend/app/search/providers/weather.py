@@ -127,6 +127,8 @@ class WeatherProvider:
     )
 
     def can_handle(self, query: str) -> bool:
+        if re.search(r"\b(?:nicht|kein)\w*\s+(?:das|nach\s+dem|übers?)\s+wetter", query, re.IGNORECASE):
+            return False   # „nicht das Wetter, einfach so“
         return bool(self._PATTERN.search(query))
 
     def get_display_data(self, location: str | None = None) -> dict[str, Any] | None:

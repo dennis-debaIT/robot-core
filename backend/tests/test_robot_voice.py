@@ -266,3 +266,13 @@ def test_light_watch_waits_until_robot_worked(core, monkeypatch):
     ha.state = "docked"
     ws.check_all(config={}, ha=ha)
     assert switched == ["Licht im Flur aus"]
+
+
+def test_doppelten_reinigung_means_two_cycles(core):
+    core._try_robot_command("schicke Carsten bitte ins Bad zur doppelten Reinigung", "Dennis")
+    assert _one(core)[3] == 2
+
+
+def test_own_battery_is_not_the_car(core):
+    assert core._try_vehicle_query("Wie ist dein Akkustand?") is None
+    assert core.BATTERY_QUESTION_PATTERN.search("Wie ist dein Akkustand?")

@@ -280,7 +280,7 @@ def test_chat_answers_update_question_from_core(temp_db):
         assert response.status_code == 200
         data = response.json()
         assert data["llm_provider"] == "core"
-        assert "Nein, aktuell läuft alles normal." in data["reply"]
+        assert "Nein, es steht kein Update an." in data["reply"]
 
 
 def test_status_marks_active_known_person_for_chat_context(temp_db):

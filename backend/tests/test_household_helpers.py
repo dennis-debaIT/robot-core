@@ -136,3 +136,10 @@ def test_departure_message():
                      {"travel_min": 25, "frost": True})
     assert text == ("Zahnarzt um 14:30 Uhr (Praxis Dr. Müller): ca. 25 Min Fahrt, also spätestens um 13:50 Uhr los. "
                     "Draußen friert es, plant ein paar Minuten zum Scheibenkratzen ein.")
+
+
+def test_places_ignores_negated_statement():
+    import importlib
+    places = importlib.import_module("app.skills.015_places")
+    assert places.parse_save("ich habe noch nie Pizza auf den Grill drauf gepackt") is None
+    assert places.parse_save("ich habe den Ersatzschlüssel in die Dose im Flur gelegt") is not None

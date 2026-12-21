@@ -213,8 +213,10 @@ ROWS = [
     ("Trage einen Termin Friseur am Montag um 15 Uhr in den Kalender ein", ("calendar", "um 15:00 Uhr eingetragen")),
     ("Ich trage heute ein rotes Kleid.", None),
 
+    # ── Kurze Hausfragen ohne Sprachmodell (Probelauf 21.12.) ──
+    ("Wie spät ist es?", ("home_status", "Es ist ")),
+
     # ── Sonstiges / Fragen → Sprachmodell ──
-    ("Wie spät ist es?", None),
     ("Was ist die Hauptstadt von Frankreich?", None),
     ("Wie wird das Wetter morgen um 8?", None),
     ("Um wie viel Uhr fährt der Zug morgen?", None),
@@ -411,3 +413,14 @@ def test_tools_share_duration_formatter():
     assert tools.format_duration_de is tp.format_duration_de
     assert tp.format_duration_de(5400) == "1 Stunde und 30 Minuten"
     assert tp.format_duration_de(61) == "1 Minute und 1 Sekunde"
+
+
+@pytest.mark.parametrize("text,title,hm", [
+    ("Trag Zahnarzt morgen um halb acht ein.", "Zahnarzt", "07:30"),
+    ("erstelle einen Kalendereintrag für morgen 14 Uhr mit dem Namen Test 1", "Test 1", "14:00"),
+    ("Kalendereintrag für morgen 13 Uhr mit dem Namen Test", "Test", "13:00"),
+    ("Trage einen Termin Friseur am Montag um 15 Uhr in den Kalender ein", "Friseur", "15:00"),
+])
+def test_calendar_title_without_llm(core, text, title, hm):
+    parsed = core._calendar_local_parse(text)
+    assert parsed is not None and parsed[0] == title and parsed[2] == hm

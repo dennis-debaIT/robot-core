@@ -178,7 +178,37 @@ class HomeAssistantProvider:
         "licht", "lichter", "lampe", "lampen", "ein", "an", "aus",
         "prozent", "hell", "heller", "dunkler", "alle", "alles", "gesamt",
         "und", "sowie", "außerdem",
+        "ausschalten", "einschalten", "anschalten", "anmachen", "ausmachen", "abschalten",
+        "eingeschaltet", "ausgeschaltet", "immer", "wieder", "gerade", "jetzt", "noch", "lass", "lasse",
+        "kannst", "du", "dir", "mir", "uns", "gerne", "super", "wäre", "das", "dort", "hier",
     })
+
+    @staticmethod
+    def _word_hits_name(word: str, name: str) -> bool:
+        """Wort passt auf ein Namenswort (ganz oder als Anfang) — nicht irgendwo mittendrin:
+        „immer“ darf nicht „Arbeitszimmer“ treffen (Probelauf 21.12.)."""
+        for tok in re.findall(r"[a-zäöüß0-9]+", (name or "").lower()):
+            if word == tok or (len(word) >= 4 and (tok.startswith(word) or (len(tok) >= 4 and word.startswith(tok)))):
+                return True
+        return False
+
+    def _find_lights(self, seg: str, lights: list) -> list[dict]:
+        """Alle in einem Satzteil genannten Lampen/Gruppen („Flur … Tresenlicht auch aus“).
+        Je Wort die passende Gruppe, sonst Einzellampe."""
+        words = [w for w in re.findall(r"[A-Za-zÄÖÜäöüß]{3,}", seg.lower())
+                 if w not in self._LIGHT_STOP and w not in self._COLOR_MAP]
+        out: list[dict] = []
+        for w in words:
+            for pool in ([l for l in lights if l["is_group"]], [l for l in lights if not l["is_group"]]):
+                hits = [l for l in pool if self._word_hits_name(w, l["name"])]
+                if hits:
+                    best = min(hits, key=lambda l: len(l["name"] or ""))   # „Flur“ vor „Flur1“
+                    if best not in out:
+                        out.append(best)
+                    break
+        return out
+
+    _LIGHT_EXCEPT = re.compile(r"\b(?:außer|ausser|bis\s+auf|aber|ohne|lass|lasse|lassen)\b(?P<rest>.*)$")
 
     def _extract_light_settings(self, seg: str) -> dict:
         """Extrahiert Helligkeit, Farbe und Aktion aus einem Segment."""
@@ -232,27 +262,6 @@ class HomeAssistantProvider:
             label = "an"
         return service, data, label
 
-    def _find_light(self, seg: str, lights: list) -> dict | None:
-        """Findet die beste Lampe/Gruppe für ein Segment."""
-        words = [w for w in re.findall(r"[A-Za-zÄÖÜäöüß]{3,}", seg.lower())
-                 if w not in self._LIGHT_STOP and w not in self._COLOR_MAP]
-        if not words:
-            return None
-        groups  = [l for l in lights if l["is_group"]]
-        singles = [l for l in lights if not l["is_group"]]
-        def score(candidates: list) -> tuple:
-            best, best_s = None, 0
-            for c in candidates:
-                nl = (c["name"] or "").lower()
-                s = sum(1 for w in words if w in nl)
-                if s > best_s:
-                    best_s, best = s, c
-            return best, best_s
-        t, s = score(groups)
-        if not t or s == 0:
-            t, s = score(singles)
-        return t if s > 0 else None
-
     def execute_light_command(self, query: str) -> str | None:
         """
         Lichtsteuerung per Sprache.
@@ -271,12 +280,21 @@ class HomeAssistantProvider:
             if not s["is_on"] and not s["is_off"]:
                 return None
             targets = [l for l in lights if l["is_group"]] or lights
+            exc = self._LIGHT_EXCEPT.search(q)
+            keep = self._find_lights(exc.group("rest"), lights) if exc else []
+            if exc and not keep:
+                return None   # Ausnahme nicht verstanden → lieber nicht alles schalten
+            keep_names = [str(k["name"]).lower() for k in keep]
+            targets = [t for t in targets if t not in keep
+                       and not any(self._word_hits_name(n, t["name"]) for n in keep_names)]
             service, data, label = self._build_svc_data(s, targets[0] if targets else {})
             for t in targets:
                 domain = t["entity_id"].split(".")[0]
                 sd = {"entity_id": t["entity_id"]}
                 sd.update(data)
                 self.call_service(domain, service, sd)
+            if keep:
+                return f"Alle Lichter {label}, außer " + " und ".join(k["name"] for k in keep) + "."
             return f"Alle Lichter {label}."
 
         # Multi-Target: Komma oder "und" zwischen Räumen
@@ -296,14 +314,12 @@ class HomeAssistantProvider:
                 s["is_on"]  = global_is_on
             if not s["is_on"] and not s["is_off"]:
                 continue
-            target = self._find_light(seg, lights)
-            if not target:
-                continue
-            service, data, label = self._build_svc_data(s, target)
-            sd = {"entity_id": target["entity_id"]}
-            sd.update(data)
-            self.call_service(target["entity_id"].split(".")[0], service, sd)
-            results.append(f"{target['name']} {label}")
+            for target in self._find_lights(seg, lights):
+                service, data, label = self._build_svc_data(s, target)
+                sd = {"entity_id": target["entity_id"]}
+                sd.update(data)
+                self.call_service(target["entity_id"].split(".")[0], service, sd)
+                results.append(f"{target['name']} {label}")
 
         if not results:
             return None
@@ -428,14 +444,25 @@ class HomeAssistantProvider:
         r"|(?:\w+\s+){0,3}(?:heute|morgen)\s+(?:\w+\s+){0,3}an\b"
         r"|anstehende?\s+termine?"
         r"|(?:meine\s+)?termine?(?:\s+(?:heute|morgen|diese\s+woche))?"
-        r"|kalender|verabredung|geburtstag"
+        r"|kalender|verabredung|geburtstag(?=\s+(?:heute|morgen|diese\s+woche))"
         r"|was\s+(?:gibt\s+es|gibt'?s|kommt)\s+(?:heute|morgen|diese\s+woche|als\s+nächstes)"
         r"|nächste[rn]?\s+termin"
         r"|hab(?:e)?\s+ich\s+(?:heute|morgen|diese\s+woche)\s+(?:etwas|was|einen?\s+termin))\b",
         re.IGNORECASE,
     )
 
+    # Eintragen/Löschen kann die Vorlage nicht — das macht das Sprachmodell mit Werkzeug,
+    # statt nur die Terminliste vorzulesen (Probelauf 21.12.)
+    _CALENDAR_WRITE = re.compile(r"\b(?:erstell\w*|anleg\w*|leg\w*\s+(?:\w+\s+){0,4}an|trag\w*\s+(?:\w+\s+){0,6}ein"
+                                 r"|\w*eintrag\w*|lösch\w*|entfern\w*|verschieb\w*|änder\w*|neue[nr]?\s+termin)\b",
+                                 re.IGNORECASE)
+    _CALENDAR_NOT_ME = re.compile(r"\b(?:wann\s+(?:hat|wurde|ist)\s+(?!\s*(?:ich|wir|mein))\w+.{0,30}geburtstag"
+                                  r"|im\s+internet|wer\s+hat\s+am)\b", re.IGNORECASE)
+    _WEEKDAYS = ("montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag")
+
     def can_handle(self, query: str) -> bool:
+        if self._CALENDAR_WRITE.search(query) or self._CALENDAR_NOT_ME.search(query):
+            return False
         return bool(self._CALENDAR_PATTERN.search(query))
 
     def search(self, query: str) -> dict[str, Any] | None:
@@ -459,7 +486,17 @@ class HomeAssistantProvider:
         focus_tomorrow = bool(re.search(r"\bmorgen\b", q))
         focus_week = bool(re.search(r"\bwoche\b|\bwochenende\b|\bnächsten\s+tage", q))
         focus = "tomorrow" if focus_tomorrow else ("week" if focus_week else "today")
-        snippet = self.calendar_snippet(days, focus)
+        wd = next((w for w in self._WEEKDAYS if re.search(rf"\b{w}\b", q)), None)
+        if wd and not focus_tomorrow and not re.search(r"\bheute\b", q):
+            # „Welche Termine habe ich am Samstag?“ — nur dieser Tag (in den nächsten 7 Tagen)
+            day = next((d for d in days if str(d.get("weekday") or "").lower() == wd), None)
+            label = wd[:1].upper() + wd[1:]
+            snippet = (self.calendar_snippet([{**day, "label": "heute"}], "today").replace("Heute:", f"Am {label}:", 1)
+                       if day else f"Am {label} sind keine Termine eingetragen.")
+            if day and snippet.startswith("Heute stehen"):
+                snippet = f"Am {label} sind keine Termine eingetragen."
+        else:
+            snippet = self.calendar_snippet(days, focus)
         card = None
         try:
             from app.search.providers.cards import calendar_card

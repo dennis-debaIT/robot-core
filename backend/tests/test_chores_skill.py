@@ -126,3 +126,14 @@ def test_real_world_task_names(temp_db):
     assert m("ich habe gartenarbeit gemacht") == "30 Minuten Gartenarbeit"
     assert m("ich habe die wäsche gemacht") is None  # mehrdeutig
     assert m("ich habe gesaugt") is None
+
+
+@pytest.mark.parametrize("text", ["Ich habe eine Katze.", "Ich habe ein Problem mit dem Gartenschlauch.",
+                                  "Ich habe gerade keine Zeit"])
+def test_statements_are_not_completions(temp_db, text):
+    svc = chore_service.ChoreService()
+    for n in ("Katzenklo saubermachen", "30 Minuten Gartenarbeit"):
+        svc.create_task(n, points=2)
+    _person("Max")
+    assert skill.handle_text(text, "Max") is None
+    assert _count() == 0
