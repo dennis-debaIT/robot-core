@@ -14,6 +14,12 @@ _PLAY = re.compile(
     _LEAD + r"(?:spiel\w*|mach\w*|schalt\w*|start\w*)\s+(?:mal\s+|bitte\s+|mir\s+|uns\s+)*"
     r"(?:(?:das|den)\s+)?(?P<kw>radio|radiosender|sender)\b(?P<rest>.*)$")
 _PLAY_FAV = re.compile(_LEAD + r"(?:spiel\w*|mach\w*)\s+(?:mal\s+|bitte\s+|mir\s+|uns\s+)*(?P<rest>.+)$")
+# „ich möchte Radio Bob hören“, „lass uns N-JOY hören“ → wie „spiel …“
+_WANT = re.compile(
+    r"^(?:erika[,!]?\s+)?(?:(?:ich|wir)\s+(?:\w?öchten?|wollen|will|würden?)|lass\w*\s+uns)\s+"
+    r"(?:(?:gerne?|bitte|jetzt|mal|wieder)\s+)*(?P<rest>.+?)\s+(?:an)?hören(?:\s+bitte)?$")
+_NEGATED = re.compile(r"\b(?:kein\w*|nicht\w*|nie)\b")
+_GENERIC = {"musik", "etwas", "etwas musik", "was", "lied", "ein lied", "das lied", "lieder", "song", "weiter"}
 _ROOM = re.compile(r"\s+(?P<room>(?:in|im|auf)\s+(?:der\s+|dem\s+|den\s+)?[\wäöüß][\wäöüß ]*)$")
 _PREP = re.compile(r"^(?:in|im|auf)\s+(?:der\s+|dem\s+|den\s+)?")
 _TAIL = re.compile(r"(?:\s+(?:an|ein|ab|bitte|mal))+$")
@@ -39,6 +45,11 @@ def parse(text: str) -> tuple[str, str, str] | None:
     t = _clean(text)
     if _STOP.search(t):
         return "stop", "", ""
+    want = _WANT.match(t)
+    if want:
+        if _NEGATED.search(t):
+            return None
+        t = "spiel " + want.group("rest")
     m = _PLAY.match(t)
     fav_only = False
     if not m:
@@ -62,6 +73,8 @@ def parse(text: str) -> tuple[str, str, str] | None:
             rest = "radio " + rest
         if not fav_only and rest and m.groupdict().get("kw") == "radio":
             rest = "radio " + rest          # „Radio Bob“ ist der Sendername
+        if fav_only and rest in _GENERIC:
+            return None                     # „spiel Musik“ nennt keinen Sender
         return ("play_fav" if fav_only else "play"), rest, room
     if _NOW.search(t) and ("radio" in t or "gerade" in t or "da" in t.split()):
         return "now", "", ""

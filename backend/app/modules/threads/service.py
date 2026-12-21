@@ -25,10 +25,11 @@ DEFAULT_DAYS = {"vorhaben": 7, "termin": 1, "befinden": 1, "sonstiges": 3}
 MAX_DAYS = 60
 MAX_OPEN = 30            # pro Person
 MAX_ASKS = 2
-DAILY_CAP = 2
-GAP_HOURS = 3
+DAILY_CAP = 4
+GAP_HOURS = 2
 REASK_DAYS = 2
 APP_FROM_HOUR = 19
+FOLLOWUP_ANSWER_MIN = 30   # so lange gilt der nächste Satz als Antwort auf die Nachfrage
 ASK_ON_HOUR = 18         # mit Datum (nachfragen_am): ab 18 Uhr an diesem Tag
 SIMILAR = 0.9   # „Mama anrufen“ ≠ „Papa anrufen“ (0,83)
 

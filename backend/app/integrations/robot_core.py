@@ -1337,7 +1337,7 @@ class RobotCore:
         search_result: SearchResult | None = None
         search_context: str | None = None
         if self.search.needs_search(captured) and not self._answer_from_own_data(captured) \
-                and not self._local_only():
+                and not self._local_only() and not self._answers_followup(captured, person_name):
             query = self.search.extract_query(captured)
             # Pronomen/Verweisworte ("danach", "das") → Thema aus vorheriger Nutzernachricht
             if self.search.is_reference_query(query):
@@ -1665,7 +1665,7 @@ class RobotCore:
 
         # LLM-Pfad: _prepare_chat übernimmt Logging, Decision-Engine und Memory-Vorschläge
         captured, payload, proposed_memories, decision, search_result = self._prepare_chat(message, person_name)
-        template_text, template_search_result = self._try_template_search(captured)
+        template_text, template_search_result = self._try_template_search(captured, person_name)
         note = self._travel_notes.pop((person_name or "").lower(), None)
         if template_text and note:
             template_text = f"{template_text} {note}"
@@ -1802,7 +1802,7 @@ class RobotCore:
         # NACH _prepare_chat, siehe Kommentar in _dispatch_skills)
         captured, payload, proposed_memories, decision, search_result = self._prepare_chat(message, person_name)
         payload["llm_max_tokens"] = self._dynamic_max_tokens(captured, payload.get("llm_max_tokens", settings.llm_max_tokens))
-        template_text, template_search_result = self._try_template_search(captured)
+        template_text, template_search_result = self._try_template_search(captured, person_name)
         note = self._travel_notes.pop((person_name or "").lower(), None)
         if template_text and note:
             template_text = f"{template_text} {note}"
@@ -2375,8 +2375,37 @@ class RobotCore:
             self.audit.log_warn(source="chat.card", message=f"Müll-Karte fehlgeschlagen: {type(exc).__name__}: {exc}")
             return None
 
-    def _try_template_search(self, query: str) -> tuple[str | None, Any]:
+    _OWN_REQUEST = re.compile(
+        r"\?|^\s*(?:erika[,!]?\s+)?(?:bitte\s+)?(?:wie|was|wer|wen|wem|wo|wohin|woher|wann|warum|wieso|welch\w*|"
+        r"zeig\w*|sag\w*|such\w*|erzähl\w*|gibt|hast|kannst|könntest|ist|sind|hat|haben|wird|spiel\w*|schalt\w*|mach)\b",
+        re.IGNORECASE)
+
+    def _answers_followup(self, captured: str, person_name: str | None) -> bool:
+        """True, wenn der Satz die Antwort auf Erikas Nachfrage ist („Wie ist es gelaufen: …?“ —
+        „ganz gut, wir haben gewonnen!“). Dann keine Fußball-/Wetter-/Websuche über
+        Stichwörter, sondern im Gespräch antworten. Eigene Fragen bleiben normale Fragen."""
+        if not person_name or self._OWN_REQUEST.search(captured):
+            return False
+        try:
+            from app.database.db import get_connection
+            from app.modules.threads.service import FOLLOWUP_ANSWER_MIN
+            since = (datetime.now(timezone.utc) - timedelta(minutes=FOLLOWUP_ANSWER_MIN)).isoformat()
+            with get_connection() as conn:
+                last = conn.execute(
+                    "SELECT message, created_at FROM conversation_messages WHERE role='assistant'"
+                    " AND lower(person_name)=lower(?) ORDER BY id DESC LIMIT 1", (person_name,)).fetchone()
+                if not last or str(last["created_at"]) < since:
+                    return False
+                return conn.execute(
+                    "SELECT 1 FROM threads WHERE lower(person_name)=lower(?) AND question=? AND last_asked_at >= ?",
+                    (person_name, last["message"], since)).fetchone() is not None
+        except Exception:  # noqa: BLE001 — Modul/Tabelle fehlt → normales Verhalten
+            return False
+
+    def _try_template_search(self, query: str, person_name: str | None = None) -> tuple[str | None, Any]:
         """Versucht Football/Wetter/Kalender-Anfragen ohne LLM zu beantworten."""
+        if self._answers_followup(query, person_name):
+            return None, None
         from app.search.providers.football import FootballProvider
         from app.search.providers.weather import WeatherProvider
         from app.search.providers.homeassistant import HomeAssistantProvider
@@ -3230,6 +3259,7 @@ class RobotCore:
         # "strom" bewusst NICHT hier — kollidiert mit PV-Fragen ("wieviel Strom hat
         # meine PV heute produziert?"), die eigenständig von _try_pv_query behandelt werden.
         r"|\b(?:wie\s+viel|wieviel)\s+(?:akku|reichweite|prozent|kilometer|km)\b"
+        r"|\bwie\s*viele\s+(?:kilometer|km)\b.{0,40}\bnoch\b.{0,30}\b(?:fahren|weit|schaff\w*|komm\w*)\b"
         # Ladefragen in verschiedenen Wortstellungen
         r"|wird\b.{0,40}\b(?:auto|fahrzeug|dacia|spring|wagen|es)\b.{0,20}\b(?:geladen|aufgeladen|laden)"
         r"|(?:auto|fahrzeug|dacia|spring|wagen)\b.{0,30}\b(?:gerade\s+)?(?:am\s+laden|geladen|lädt|aufgeladen)"
@@ -3245,8 +3275,32 @@ class RobotCore:
         re.IGNORECASE,
     )
 
+    # Kilometerstand („wie viel Kilometer ist der Dacia gefahren“) — nicht die Reichweite
+    # („wie viele Kilometer kann ich noch fahren“)
+    _ODOMETER_PATTERN = re.compile(
+        r"\b(?:kilometer|km|tacho)[\s-]?stand\b|\blaufleistung\b"
+        r"|\bwie\s*viele?\s+(?:kilometer|km)\b(?!.*\bnoch\b).{0,50}\b(?:gefahren|gelaufen|runter|drauf|tacho)\b",
+        re.IGNORECASE)
+    _ODOMETER_PERIOD = re.compile(
+        r"\b(?:heute|gestern|vorgestern|woche|monat|jahr|wochenende|letzte\w*|seit)\b", re.IGNORECASE)
+
+    def _odometer_reply(self, v: dict, captured: str) -> str:
+        label = v.get("label") or v.get("id") or "Das Fahrzeug"
+        odo = v.get("odometer") or {}
+        try:
+            float(odo.get("state"))
+        except (TypeError, ValueError):
+            return f"Den Kilometerstand vom {label} kenne ich gerade nicht."
+        reply = f"Der {label} hat {self._km(odo.get('state'))} auf dem Tacho."
+        if self._ODOMETER_PERIOD.search(captured):
+            reply += " Wie viel davon auf den gefragten Zeitraum fällt, weiß ich nicht."
+        return reply
+
     def _try_vehicle_query(self, captured: str) -> str | None:
-        if not self._VEHICLE_QUERY_PATTERN.search(captured):
+        wants_odometer = bool(self._ODOMETER_PATTERN.search(captured)) and (
+            "stand" in captured.lower() or "laufleistung" in captured.lower()
+            or bool(self._VEHICLE_CONTEXT_PATTERN.search(captured)))
+        if not wants_odometer and not self._VEHICLE_QUERY_PATTERN.search(captured):
             return None
         if re.search(r"\b(?:dein\w*|hast\s+du)\b", captured, re.IGNORECASE) \
                 and not self._VEHICLE_CONTEXT_PATTERN.search(captured):
@@ -3270,6 +3324,11 @@ class RobotCore:
                 if any(word in q for word in label.split()):
                     target = v
                     break
+
+            if wants_odometer:
+                chosen = [target] if target else vehicles
+                self._set_vehicle_card(chosen)
+                return " ".join(self._odometer_reply(v, captured) for v in chosen)
 
             # Alle Fahrzeuge wenn explizit gefragt oder nur eines vorhanden
             if target is None and ("alle" in q or "fahrzeuge" in q or len(vehicles) == 1):

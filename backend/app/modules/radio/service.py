@@ -71,6 +71,8 @@ def _variants(name: str) -> list[str]:
     one = core.replace(" ", "")
     if one:
         out.append(re.sub(r"(?<=[a-zäöü])(?=\d)", " ", one))     # bayern3 → bayern 3
+        if " " in core:
+            out.append(core.replace(" ", "-"))                  # schleswig holstein → schleswig-holstein
         if 3 <= len(one) <= 10 and one.isalpha():
             out += [one[0] + "-" + one[1:], one[0] + " " + one[1:]]   # njoy → n-joy / n joy
     seen, res = set(), []
@@ -101,7 +103,8 @@ def search_best(name: str, strict: bool = False) -> dict[str, Any] | None:
 
     def rank(s: dict[str, Any]) -> tuple[int, int]:
         c = _compact(s["name"])
-        match = 0 if c == want else 1 if c.startswith(want) else 2
+        # „radio schleswig holstein“: „RSH Radio Schleswig-Holstein“ vor „NDR Info Schleswig-Holstein“
+        match = 0 if c == want else 1 if c.startswith(want) else 2 if _norm(name) in _norm(s["name"]) else 3
         return match, 0 if s.get("country") == "DE" else 1
     if not cands:
         return None

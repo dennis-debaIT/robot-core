@@ -56,7 +56,7 @@ def test_impulse_display_caps_and_sensitive_kinds():
     imp = ts.take_impulse("Dennis", channel="display")
     assert imp["question"] == "Wie lief das Vorstellungsgespräch?"
     assert _conv("Dennis") == ["Wie lief das Vorstellungsgespräch?"]
-    assert ts.take_impulse("Dennis", channel="app") is None    # Mindestabstand 3 Stunden
+    assert ts.take_impulse("Dennis", channel="app") is None    # Mindestabstand (GAP_HOURS)
     with get_connection() as conn:
         conn.execute("UPDATE threads SET last_asked_at=? WHERE last_asked_at IS NOT NULL",
                      ((datetime.now(timezone.utc) - timedelta(hours=4)).isoformat(),))
@@ -65,11 +65,11 @@ def test_impulse_display_caps_and_sensitive_kinds():
 
 
 def test_daily_cap_window_and_optout(monkeypatch):
-    for i, text in enumerate(("Mama anrufen", "Papa anrufen", "Rasen mähen")):
+    for i, text in enumerate(("Mama anrufen", "Papa anrufen", "Rasen mähen", "Keller aufräumen", "Fahrrad reparieren")):
         _due(ts.create("Dennis", text, f"Frage {i}?", "vorhaben")["id"])
     monkeypatch.setattr(ts, "GAP_HOURS", 0)
-    assert ts.take_impulse("Dennis") and ts.take_impulse("Dennis")
-    assert ts.take_impulse("Dennis") is None                # höchstens 2 pro Tag
+    assert all(ts.take_impulse("Dennis") for _ in range(ts.DAILY_CAP))
+    assert ts.take_impulse("Dennis") is None                # höchstens DAILY_CAP (4) pro Tag
     monkeypatch.setattr(ts, "_in_window", lambda: False)
     _due(ts.create("Marie", "Kuchen backen", "Hast du gebacken?")["id"])
     assert ts.take_impulse("Marie") is None                 # außerhalb des Zeitfensters

@@ -197,3 +197,25 @@ def test_speaker_volume(ha):
     assert ha.service.now_playing()["volume"] == 0.3
     assert ha.service.set_volume(1.7) is True
     assert ha.calls[-1] == ("media_player", "volume_set", {"entity_id": "media_player.wohnzimmer", "volume_level": 1.0})
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("ich nöchte radio schleswig holstein hören", ("play", "radio schleswig holstein", "")),
+    ("Ich möchte gerne Radio Bob in der Küche hören", ("play", "radio bob", "in der küche")),
+    ("lass uns N-JOY hören", ("play_fav", "n-joy", "")),
+    ("ich will Radio hören", ("play", "", "")),
+    ("ich möchte kein Radio hören", None),
+    ("ich möchte Musik hören", None),
+    ("spiel Musik", None),
+])
+def test_want_to_hear(text, expected):
+    assert skill.parse(text) == expected
+
+
+def test_rsh_by_full_name_and_abbreviation(ha, monkeypatch):
+    names = ["NDR Info (Schleswig-Holstein)", "RSH Radio Schleswig-Holstein AAC 64 kBit", "R.SH Live", "RSH Live"]
+    stations = [{"name": n, "url": f"https://s/{i}", "logo": "", "country": "DE"} for i, n in enumerate(names)]
+    monkeypatch.setattr(ha.service, "search",
+                        lambda q, limit=8: [s for s in stations if q.lower() in s["name"].lower()])
+    assert _say("ich nöchte radio schleswig holstein hören") == "Ich spiele RSH Radio Schleswig-Holstein AAC 64 kBit."
+    assert _say("spiele RSH") == "Ich spiele RSH Live."
