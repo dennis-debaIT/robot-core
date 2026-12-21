@@ -242,3 +242,22 @@ def test_fallback_needs_memory_model_and_mode(outage, monkeypatch, tmp_path):
     (tmp_path / "Qwen3.5-2B-Q4_K_M.gguf").unlink()
     assert LLMRouter().generate(PAYLOAD)["provider"] == "unavailable"
     assert "local" not in outage
+
+
+def test_every_mode_can_be_saved_in_admin(temp_db, monkeypatch):
+    from types import SimpleNamespace
+    from app.api.routers import system
+    logged = []
+    monkeypatch.setattr(system, "get_core",
+                        lambda: SimpleNamespace(audit=SimpleNamespace(log=lambda **k: logged.append(k["summary"]))))
+    monkeypatch.setattr(local_llm, "server_status", lambda timeout=2.0: {"reachable": False})
+    for m in local_llm.MODES:
+        assert system.save_llm_local({"mode": m})["mode"] == m
+    assert "nur als Ersatz" in logged[0]
+
+
+def test_memory_limit_matches_update_script():
+    from pathlib import Path
+    sh = Path(__file__).resolve().parents[2] / "update.sh"
+    if sh.is_file():
+        assert f"-ge {local_llm.MIN_MEM_KB} ]" in sh.read_text(encoding="utf-8")

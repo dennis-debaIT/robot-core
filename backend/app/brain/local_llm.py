@@ -27,7 +27,7 @@ STATE_KEY = "llm_local"
 MODES = ("fallback", "off", "first", "only")
 # Geladen ~1,9 GB: auf einem 4-GB-Gerät (Raspberry Pi) passt das nicht neben Home
 # Assistant, Display und Erika. Gleicher Wert wie in update.sh.
-MIN_MEM_KB = 5_500_000
+MIN_MEM_KB = 4_600_000   # 4-GB-Geräte melden höchstens ~4,2 Mio. kB
 FALLBACK_TIMEOUT_SECONDS = 45
 DEFAULT_URL = "http://127.0.0.1:18081/v1/chat/completions"
 # CPU: das Einlesen des Prompts dauert je nach Modell einige Sekunden

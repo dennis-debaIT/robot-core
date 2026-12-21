@@ -627,10 +627,10 @@ def get_llm_local() -> dict[str, Any]:
 def save_llm_local(payload: dict[str, Any]) -> dict[str, Any]:
     from app.brain import local_llm
     try:
-        cfg = local_llm.save(str(payload.get("mode") or "off"), str(payload.get("model") or local_llm.DEFAULT_MODEL))
+        cfg = local_llm.save(str(payload.get("mode") or "fallback"), str(payload.get("model") or local_llm.DEFAULT_MODEL))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    names = {"off": "aus", "first": "zuerst lokal", "only": "nur lokal"}
+    names = {"fallback": "nur als Ersatz", "off": "aus", "first": "zuerst lokal", "only": "nur lokal"}
     get_core().audit.log(action="llm.local_updated", target_type="llm_config",
                          summary=f"Lokales Sprachmodell: {names[cfg['mode']]} ({cfg['model']}).",
                          level="info", details=cfg)
