@@ -216,7 +216,8 @@ def test_light_waits_for_robot_and_fires_later(core, monkeypatch):
     from app.modules.watches import service as ws
     switched = _light_fakes(monkeypatch)
     reply = core._try_light_command("schalte bitte das Licht im Arbeitszimmer aus wenn Carsten fertig ist mit seiner Reinigung", "Dennis")
-    assert switched == [] and reply.startswith("Okay, sobald Carsten fertig ist")
+    assert switched == []
+    assert reply == "Okay, sobald Carsten fertig ist, schalte ich das Licht im Arbeitszimmer aus. Du findest das unter Aufträge."
     [w] = ws.active()
     assert w["kind"] == "entity" and w["params"]["entity_id"] == "vacuum.carsten_carsten"
     assert w["params"]["action"]["command"] == "schalte bitte das Licht im Arbeitszimmer aus"
@@ -231,6 +232,10 @@ def test_light_waits_for_robot_and_fires_later(core, monkeypatch):
     assert switched == []
     ws.check_all(config={}, ha=_HA("docked"))
     assert switched == ["schalte bitte das Licht im Arbeitszimmer aus"]
+    from app.database.db import get_connection
+    with get_connection() as conn:
+        text = conn.execute("SELECT text FROM reminders ORDER BY id DESC LIMIT 1").fetchone()[0]
+    assert text == "Carsten ist jetzt fertig – ich habe das Licht im Arbeitszimmer ausgeschaltet."
 
 
 def test_light_condition_never_switches_now(core, monkeypatch):
@@ -238,5 +243,26 @@ def test_light_condition_never_switches_now(core, monkeypatch):
     switched = _light_fakes(monkeypatch)
     assert "nichts geändert" in core._try_light_command("mach das Licht im Flur aus wenn ich ins Bett gehe", "Dennis")
     monkeypatch.setattr(sys.modules[__name__], "ROBOTS", [{**ROBOTS[0]}, {**ROBOTS[1], "state": "docked"}])
-    assert "schon fertig" in core._try_light_command("Licht im Flur aus sobald Carsten fertig ist", "Dennis")
+    assert "nächste Reinigung beendet hat, schalte ich Licht im Flur aus" in core._try_light_command(
+        "Licht im Flur aus sobald Carsten fertig ist", "Dennis")
     assert switched == []
+
+
+def test_light_watch_waits_until_robot_worked(core, monkeypatch):
+    from app.modules.watches import service as ws
+    switched = _light_fakes(monkeypatch)
+    core._try_light_command("Licht im Flur aus sobald Carsten fertig ist", "Dennis")
+
+    class _HA:
+        state = "docked"
+
+        def get_state(self, e):
+            return {"state": self.state}
+    ha = _HA()
+    ws.check_all(config={}, ha=ha)          # steht noch an der Station: nicht gleich schalten
+    ha.state = "cleaning"
+    ws.check_all(config={}, ha=ha)
+    assert switched == []
+    ha.state = "docked"
+    ws.check_all(config={}, ha=ha)
+    assert switched == ["Licht im Flur aus"]

@@ -4007,23 +4007,34 @@ class RobotCore:
         command = self._strip_light_condition(captured)
         if not command or not self.LIGHT_COMMAND_PATTERN.search(command):
             return no
-        state = str(robot.get("state") or "").lower()
-        if state in self._ROBOT_DONE_STATES:
-            return (f"{robot['name']} ist schon fertig ({__import__("app.services.summary_service", fromlist=["x"])._translate_robot_state(state)}), deshalb habe ich nichts geändert. "
-                    "Soll ich das Licht jetzt schalten?")
         from app.modules.watches import service as ws
-        label = re.sub(r"^\s*(?:schalte|mach|mache|stell|stelle)\s+(?:bitte\s+)?", "", command, flags=re.IGNORECASE)
+        obj, act = self._light_phrase(command)
+        # „fertig“ = wieder an der Station (nach dem Mopp-Waschen), so gewünscht (21.12.)
+        watch = {"entity_id": robot["entity_id"], "states": sorted(self._ROBOT_DONE_STATES)}
         try:
-            ws.create("entity", {"entity_id": robot["entity_id"], "name": robot["name"], "op": "is",
-                                 "value": "fertig", "value_label": "fertig",
-                                 "states": sorted(self._ROBOT_DONE_STATES),
-                                 "action": {"type": "light", "label": "Licht", "command": command}},
-                      f"{robot['name']} ist fertig: {label}", person_name, days=1)
+            ws.create("entity", {**watch, "name": robot["name"], "op": "is", "value": "fertig",
+                                 "value_label": "fertig", "busy_first": True,
+                                 "action": {"type": "light", "label": "Licht", "command": command,
+                                            "object": obj, "act": act}},
+                      f"{obj[:1].upper()}{obj[1:]} {act}, wenn {robot['name']} fertig ist", person_name, days=1)
         except ValueError as exc:
             return str(exc)
-        return f"Okay, sobald {robot['name']} fertig ist, erledige ich das: {label}. Du findest das unter Aufträge."
+        idle = str(robot.get("state") or "").lower() in self._ROBOT_DONE_STATES
+        when = (f"sobald {robot['name']} seine nächste Reinigung beendet hat" if idle
+                else f"sobald {robot['name']} fertig ist")
+        return f"Okay, {when}, schalte ich {obj} {act}. Du findest das unter Aufträge."
 
     _ROBOT_DONE_STATES = frozenset({"docked", "charging", "charging_completed", "idle"})
+
+    @staticmethod
+    def _light_phrase(command: str) -> tuple[str, str]:
+        """„schalte das Licht im Arbeitszimmer bitte aus“ → („das Licht im Arbeitszimmer“, „aus“)."""
+        t = re.sub(r"\b(?:bitte|doch|mal|wieder|gleich|dann)\b", " ", command, flags=re.IGNORECASE)
+        t = re.sub(r"^\s*(?:schalte?n?|mach(?:e|en)?|stell(?:e|en)?|dreh(?:e|en)?)\b", " ", t, flags=re.IGNORECASE)
+        m = re.search(r"\b(aus|an|ein|ab)(?:schalten|machen)?\s*[.!]?\s*$", t, re.IGNORECASE)
+        act = "aus" if m and m.group(1).lower() in ("aus", "ab") else "ein"
+        obj = " ".join((t[:m.start()] if m else t).split()).strip(" ,.") or "das Licht"
+        return obj, act
 
     _LIGHT_NEGATION = re.compile(
         r"\b(?:nicht|keinen\s+fall|keinesfalls|niemals|bloß\s+nicht|bloss\s+nicht|lieber\s+nicht)\b"

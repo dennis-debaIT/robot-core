@@ -287,8 +287,11 @@ def _run_action(action: dict[str, Any]) -> str:
         # Lichtbefehl wie gesprochen („schalte das Licht im Arbeitszimmer aus“) — nur über
         # die normale Lichtsteuerung, also nur Lichter, die Erika ohnehin schalten darf
         from app.search.providers.homeassistant import HomeAssistantProvider
-        res = HomeAssistantProvider().execute_light_command(str(action.get("command") or ""))
-        return res.rstrip(".") if res else f"{label}: nicht ausgeführt (Licht nicht gefunden)"
+        res = HomeAssistantProvider().execute_light_command(str(action.get("command") or "")) or ""
+        obj = str(action.get("object") or "das Licht")
+        if res.startswith(("Licht ", "Lichter gesetzt", "Alle Lichter")):
+            return f"ich habe {obj} {'ausgeschaltet' if action.get('act') == 'aus' else 'eingeschaltet'}"
+        return f"{obj} konnte ich nicht schalten" + (f" ({res.rstrip('.')})" if res else "")
     if action.get("type") != "button" or entity not in allowed_buttons():
         return f"{label}: nicht ausgeführt (Taste nicht freigegeben)"
     from app.modules.lights.service import LightService
@@ -300,6 +303,7 @@ def _fire(w: dict[str, Any], reason: str) -> bool:
     now = datetime.now(timezone.utc).isoformat()
     text = f"{w['text']} — {reason}" if reason else w["text"]
     action = (w.get("params") or {}).get("action")
+    light = isinstance(action, dict) and action.get("type") == "light"
     # Aufträge lösen zu beliebiger Zeit aus: außerhalb des Ansage-Zeitfensters
     # zeigt das Display sie still an (kein Piepen, kein Vorlesen)
     try:
@@ -324,7 +328,8 @@ def _fire(w: dict[str, Any], reason: str) -> bool:
             result = _run_action(action)
         except Exception as exc:  # noqa: BLE001
             result = f"{action.get('label') or 'Aktion'}: Fehler ({type(exc).__name__})"
-        text = f"{text}. {result}"
+        # Licht: „Carsten ist jetzt fertig – ich habe das Licht im Arbeitszimmer ausgeschaltet.“
+        text = f"{reason} – {result}." if light and reason else f"{text}. {result}"
         from app.audit.service import AuditService
         AuditService().log_info(source="watches", message=f"Auftrag {w['id']} Aktion: {result}",
                                 details={"entity_id": action.get("entity_id")})
@@ -507,6 +512,11 @@ def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any
                     ha = HomeAssistantProvider()
                 st = ha.get_state(p["entity_id"])
                 reason = _entity_hit(st, p)
+                if p.get("busy_first") and not (w.get("state") or {}).get("busy"):
+                    # „wenn Carsten fertig ist“: erst auslösen, nachdem er wirklich gearbeitet hat
+                    if reason is None and _entity_value(st) is not None:
+                        _note(w, f"aktuell {_entity_value(st)}", state={**(w.get("state") or {}), "busy": True})
+                    continue
                 _note(w, (f"aktuell {_entity_value(st)}" if _entity_value(st) else None),
                       rearm=reason is None and not armed and _entity_value(st) is not None)
                 if reason and armed:
