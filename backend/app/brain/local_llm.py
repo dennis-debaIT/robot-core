@@ -115,6 +115,7 @@ def without_tools(payload: dict[str, Any]) -> dict[str, Any]:
     out = {k: v for k, v in payload.items() if k not in ("tools", "tool_choice")}
     if isinstance(payload.get("context"), dict) and payload.get("messages"):
         out["messages"] = compact_messages(payload)
+        out["temperature"] = CHAT_TEMPERATURE
     elif payload.get("llm_task") == "narration" and payload.get("messages"):
         out["messages"] = [{"role": "system", "content": NARRATION_SYSTEM}, *payload["messages"][1:]]
     return out
@@ -132,6 +133,20 @@ NARRATION_SYSTEM = (
 )
 
 
+_EMOJI = __import__("re").compile(
+    "[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D\u2B00-\u2BFF]+")
+
+
+def strip_emoji(text: str) -> str:
+    """Das kleine Modell hängt trotz Anweisung Emojis an — vorgelesen klingen sie seltsam."""
+    return _EMOJI.sub("", text)
+
+
+def clean_stream(fragments: Any) -> Any:
+    for f in fragments:
+        yield strip_emoji(f) if isinstance(f, str) else f
+
+
 def use_for(payload: dict[str, Any]) -> bool:
     """Strukturierte Auswertungen (JSON aus Gesprächen, Kalender) kann ein sehr kleines Modell
     nicht zuverlässig — bei „zuerst lokal“ gehen sie direkt ans externe Modell.
@@ -145,7 +160,8 @@ def use_for(payload: dict[str, Any]) -> bool:
 # 1–2 Mrd. Parametern verliert darin den Faden (Wiederholungsschleifen, erfundene
 # Aktionen). Hier: Rolle, Ton, Lage, Gesprächsverlauf — mehr nicht. Die Hauptaufgabe
 # des Modells ist das Formulieren; Fakten kommen aus Erikas eigenen Daten.
-HISTORY_MESSAGES = 6
+HISTORY_MESSAGES = 4   # mehr Verlauf → das 2B-Modell wiederholt eigene Sätze („dreht sich im Kreis“)
+CHAT_TEMPERATURE = 0.5
 HISTORY_CHARS = 300
 
 

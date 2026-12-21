@@ -111,8 +111,12 @@ step "System aktualisieren"
 apt-get update -qq
 apt-get install -y --no-install-recommends \
     curl git ca-certificates gnupg lsb-release openssh-client openssl sqlite3 \
-    avahi-daemon > /dev/null
+    avahi-daemon cron > /dev/null
 systemctl enable --now avahi-daemon > /dev/null 2>&1 || true
+# cron fehlt in Minimal-Installationen (Debian netinst/Cloud-Image) — ohne ihn
+# brach die Installation bei "crontab: command not found" ab, und es gäbe
+# weder das nächtliche Update noch die Watcher nach einem Neustart.
+systemctl enable --now cron > /dev/null 2>&1 || true
 success "Pakete installiert (erreichbar als erika.local)"
 
 # ── 2. Docker ─────────────────────────────────────────────
@@ -226,7 +230,7 @@ sudo -u "$REAL_USER" mkdir -p "$INSTALL_DIR/ha_config"
 # Vorab mit korrektem Owner anlegen — sonst legt der erste "docker compose up"
 # (läuft als root) das Verzeichnis an, und setup-watcher.sh (läuft als
 # REAL_USER) kann später keine TTS-Modelle mehr hineinschreiben.
-sudo -u "$REAL_USER" mkdir -p "$INSTALL_DIR/models/tts"
+sudo -u "$REAL_USER" mkdir -p "$INSTALL_DIR/models/tts" "$INSTALL_DIR/models/llm"
 
 _CRON_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 CRON_DAILY="0 3 * * * bash $INSTALL_DIR/update.sh >> $INSTALL_DIR/update.log 2>&1"

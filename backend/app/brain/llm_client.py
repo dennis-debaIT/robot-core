@@ -217,7 +217,8 @@ class ExternalLLMClient:
                 body["chat_template_kwargs"] = {"enable_thinking": False}
                 if self.local:
                     # sehr kleine Modelle neigen zu Wiederholungsschleifen
-                    body["repeat_penalty"] = 1.1
+                    body["repeat_penalty"] = 1.15
+                    body["presence_penalty"] = 0.5
             else:
                 # Externe OpenAI-kompatible Provider (z.B. Groq) kennen enable_thinking
                 # nicht — dort läuft die Denkkette sonst ungefiltert in "content" statt
@@ -578,7 +579,8 @@ class LLMRouter:
             try:
                 result = local.generate(local_llm.without_tools(payload),
                                         timeout_seconds=max(timeout_seconds, local_llm.TIMEOUT_SECONDS))
-                return {**result, "provider": "local"}
+                return {**result, "reply": local_llm.strip_emoji(str(result.get("reply") or "")).strip(),
+                        "provider": "local"}
             except RuntimeError as exc:
                 self._local_failed(exc)
                 if local_llm.local_only():
@@ -667,7 +669,7 @@ class LLMRouter:
                 primed = self._prime(local.stream_generate(
                     local_llm.without_tools(payload),
                     timeout_seconds=max(timeout_seconds, local_llm.TIMEOUT_SECONDS)))
-                return "local", primed, False
+                return "local", local_llm.clean_stream(primed), False
             except StopIteration:
                 return "local", iter(()), False
             except RuntimeError as exc:

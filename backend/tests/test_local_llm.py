@@ -186,3 +186,14 @@ def test_unknown_robot_error_code_is_readable():
     svc = RobotService()
     assert svc._translate_error_state("battery_temperature_error") == "Akku-Temperatur außerhalb des zulässigen Bereichs"
     assert svc._translate_error_state("wheel_motor_stuck").startswith("Gerätefehler")
+
+
+def test_local_output_has_no_emoji(calls, monkeypatch):
+    def emoji_stream(self, payload, timeout_seconds=15):
+        yield "Klar, Dennis! 😄🔍 "
+        yield "Gern. 🧥☔"
+    monkeypatch.setattr(ExternalLLMClient, "stream_generate", emoji_stream)
+    local_llm.save("first", "Qwen3.5-2B-Q4_K_M")
+    _, frags, _ = LLMRouter().stream_generate(PAYLOAD)
+    assert "".join(frags) == "Klar, Dennis!  Gern. "
+    assert local_llm.without_tools(_chat_payload())["temperature"] == local_llm.CHAT_TEMPERATURE
