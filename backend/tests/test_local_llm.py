@@ -155,9 +155,9 @@ def test_narration_gets_short_system_prompt():
 
 def test_default_is_external_even_with_model(temp_db, monkeypatch, tmp_path):
     monkeypatch.setenv("LOCAL_LLM_DIR", str(tmp_path))
-    assert local_llm.mode() == "off"
+    assert local_llm.mode() == "fallback" and local_llm.client() is None
     (tmp_path / "Qwen3.5-2B-Q4_K_M.gguf").write_bytes(b"x")
-    assert local_llm.mode() == "off" and local_llm.client() is None      # nur auf Wunsch lokal
+    assert local_llm.mode() == "fallback" and local_llm.client() is None      # zuerst immer extern
     local_llm.save("first", "Qwen3.5-2B-Q4_K_M")
     assert local_llm.mode() == "first" and local_llm.client().model == "Qwen3.5-2B-Q4_K_M"
 
@@ -196,3 +196,49 @@ def test_local_output_has_no_emoji(calls, monkeypatch):
     _, frags, _ = LLMRouter().stream_generate(PAYLOAD)
     assert "".join(frags) == "Klar, Dennis!  Gern. "
     assert local_llm.without_tools(_chat_payload())["temperature"] == local_llm.CHAT_TEMPERATURE
+
+
+@pytest.fixture
+def outage(calls, monkeypatch, tmp_path):
+    """Extern fällt aus; Modell liegt auf dem Gerät, genug Speicher."""
+    monkeypatch.setenv("LOCAL_LLM_DIR", str(tmp_path))
+    (tmp_path / "Qwen3.5-2B-Q4_K_M.gguf").write_bytes(b"x")
+    monkeypatch.setattr(local_llm, "enough_memory", lambda: True)
+
+    def gen(self, payload, timeout_seconds=15):
+        calls.append("local" if self.local else "external")
+        if not self.local:
+            raise RuntimeError("429")
+        return {"reply": "lokal 😄", "provider": "external", "used_fallback": False}
+
+    def stream(self, payload, timeout_seconds=15):
+        yield gen(self, payload)["reply"]
+    monkeypatch.setattr(ExternalLLMClient, "generate", gen)
+    monkeypatch.setattr(ExternalLLMClient, "stream_generate", stream)
+    return calls
+
+
+def test_fallback_answers_chat_only_after_external_failed(outage):
+    r = LLMRouter().generate(PAYLOAD)
+    assert (r["reply"], r["provider"]) == ("lokal", "local")
+    assert outage[0] == "external" and outage[-1] == "local"
+    provider, frags, _ = LLMRouter().stream_generate(PAYLOAD)
+    assert provider == "local" and "".join(frags).strip() == "lokal"
+
+
+def test_fallback_never_words_notifications(outage):
+    with pytest.raises(RuntimeError):            # Aufrufer nimmt seinen festen Text
+        LLMRouter().generate({"messages": [], "llm_task": "narration"})
+    assert "local" not in outage
+
+
+def test_fallback_needs_memory_model_and_mode(outage, monkeypatch, tmp_path):
+    monkeypatch.setattr(local_llm, "enough_memory", lambda: False)      # Raspberry Pi 4 GB
+    assert LLMRouter().generate(PAYLOAD)["reply"] == LLMRouter.UNAVAILABLE_REPLY
+    monkeypatch.setattr(local_llm, "enough_memory", lambda: True)
+    local_llm.save("off", "Qwen3.5-2B-Q4_K_M")
+    assert LLMRouter().generate(PAYLOAD)["provider"] == "unavailable"
+    local_llm.save("fallback", "Qwen3.5-2B-Q4_K_M")
+    (tmp_path / "Qwen3.5-2B-Q4_K_M.gguf").unlink()
+    assert LLMRouter().generate(PAYLOAD)["provider"] == "unavailable"
+    assert "local" not in outage

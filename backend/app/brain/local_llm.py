@@ -1,9 +1,12 @@
 """Lokales Sprachmodell auf dem Gerät (llama.cpp-Server, Dienst ``local-llm``).
 
 Betriebsarten (Admin → Sprachmodell):
-- ``off``   — wie bisher nur das externe Sprachmodell
-- ``first`` — zuerst lokal; antwortet das lokale Modell nicht, übernimmt das externe.
-              Standard, sobald das Modell auf dem Gerät liegt (update.sh richtet es ein)
+- ``fallback`` — Standard: alles extern (Groq); lokal nur im Gespräch und nur, wenn weder
+              Haupt- noch Ersatzmodell erreichbar ist. Ansagen nehmen dann ihren festen
+              Text — der ist besser als das, was das 2B-Modell daraus macht.
+              Braucht das Modell auf dem Gerät und genug Arbeitsspeicher (MIN_MEM_KB).
+- ``off``   — nur das externe Sprachmodell
+- ``first`` — zuerst lokal; antwortet das lokale Modell nicht, übernimmt das externe
 - ``only``  — nur lokal, nichts verlässt das Gerät (auch keine Websuche per SUCHE:)
 
 Das lokale Modell bekommt keine Werkzeuge: Schalten, Roboter, Erinnerungen usw.
@@ -21,7 +24,11 @@ from pathlib import Path
 from typing import Any
 
 STATE_KEY = "llm_local"
-MODES = ("off", "first", "only")
+MODES = ("fallback", "off", "first", "only")
+# Geladen ~1,9 GB: auf einem 4-GB-Gerät (Raspberry Pi) passt das nicht neben Home
+# Assistant, Display und Erika. Gleicher Wert wie in update.sh.
+MIN_MEM_KB = 5_500_000
+FALLBACK_TIMEOUT_SECONDS = 45
 DEFAULT_URL = "http://127.0.0.1:18081/v1/chat/completions"
 # CPU: das Einlesen des Prompts dauert je nach Modell einige Sekunden
 TIMEOUT_SECONDS = 120
@@ -69,9 +76,29 @@ def mode() -> str:
     m = load().get("mode")
     if m in MODES:
         return m       # im Admin gewählt — auch „aus“ bleibt aus
-    # Standard: externes Modell (Groq). Das lokale 2B-Modell war für Ansagen/Gespräche
-    # zu schwach (21.12.: erfundene Bezüge, holprige Sätze) — nur noch, wenn im Admin gewählt.
-    return "off"
+    # Standard: extern (Groq), lokal nur als Ersatz. Das 2B-Modell war für Ansagen und
+    # Gespräche zu schwach (21.12.: erfundene Bezüge, holprige Sätze).
+    return "fallback"
+
+
+def enough_memory() -> bool:
+    try:
+        with open("/proc/meminfo", encoding="ascii") as fh:
+            for line in fh:
+                if line.startswith("MemTotal:"):
+                    return int(line.split()[1]) >= MIN_MEM_KB
+    except (OSError, ValueError, IndexError):
+        pass
+    return False
+
+
+def fallback_client(payload: dict[str, Any]) -> Any:
+    """Letzter Ersatz, wenn extern nichts antwortet — nur fürs Gespräch, sonst None."""
+    if mode() != "fallback" or "message" not in payload:
+        return None
+    if not installed_models() or not enough_memory():
+        return None
+    return client(force=True)
 
 
 def local_only() -> bool:
@@ -95,7 +122,7 @@ def install_status() -> dict[str, Any]:
 def client(force: bool = False) -> Any:
     """Client fürs lokale Modell — None, wenn ausgeschaltet (außer ``force`` für den Test)."""
     cfg = load()
-    if not force and mode() == "off":
+    if not force and mode() in ("off", "fallback"):
         return None
     from app.brain.llm_client import ExternalLLMClient
     try:

@@ -624,6 +624,18 @@ class LLMRouter:
                             f"Zweiter KI-Anbieter ({sec.model}) ebenfalls nicht erreichbar: {type(sec_exc).__name__}: {sec_exc}",
                             error=True,
                         )
+        backup = local_llm.fallback_client(payload)
+        if backup is not None:
+            try:
+                result = backup.generate(local_llm.without_tools(payload),
+                                         timeout_seconds=local_llm.FALLBACK_TIMEOUT_SECONDS)
+                reply = local_llm.strip_emoji(str(result.get("reply") or "")).strip()
+                if reply:
+                    self._log_issue("Lokales Sprachmodell als Ersatz verwendet, extern war nichts erreichbar")
+                    _llm_failed(external)
+                    return {**result, "reply": reply, "provider": "local"}
+            except RuntimeError as exc:
+                self._log_issue(f"Lokales Sprachmodell (Ersatz) nicht erreichbar: {type(exc).__name__}: {exc}")
         self._log_issue("Kein LLM erreichbar — Mock-Antwort wird verwendet", error=True)
         _llm_failed(external)
         if external.is_configured():
@@ -716,6 +728,16 @@ class LLMRouter:
                             f"Zweiter KI-Anbieter ({sec.model}) ebenfalls nicht erreichbar: {type(sec_exc).__name__}: {sec_exc}",
                             error=True,
                         )
+        backup = local_llm.fallback_client(payload)
+        if backup is not None:
+            try:
+                primed = self._prime(backup.stream_generate(
+                    local_llm.without_tools(payload), timeout_seconds=local_llm.FALLBACK_TIMEOUT_SECONDS))
+                self._log_issue("Lokales Sprachmodell als Ersatz verwendet, extern war nichts erreichbar")
+                _llm_failed(external)
+                return "local", local_llm.clean_stream(primed), False
+            except (StopIteration, RuntimeError) as exc:
+                self._log_issue(f"Lokales Sprachmodell (Ersatz) nicht erreichbar: {type(exc).__name__}: {exc}")
         self._log_issue("Kein LLM erreichbar — Mock-Antwort wird verwendet", error=True)
         _llm_failed(external)
         if external.is_configured():
