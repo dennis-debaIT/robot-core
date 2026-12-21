@@ -730,6 +730,27 @@
 
           <section class="module-card">
             <div class="section-copy">
+              <div class="section-title">Sprachmodell auf eigenem PC (LM Studio)</div>
+              <div class="section-text">Erika fragt zuerst den PC im Haus. Ist er aus oder das Modell noch nicht geladen,
+                übernimmt sofort das externe Modell — dann gehen die Texte wie gewohnt dorthin.</div>
+            </div>
+            <label style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+              <input id="home-llm-enabled" type="checkbox" style="width:auto;"><span><strong>Eigenen PC zuerst fragen</strong></span></label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <label class="field-block"><span class="field-label">Adresse</span>
+                <input id="home-llm-url" class="field-input" type="text" placeholder="http://127.0.0.1:18082"></label>
+              <label class="field-block"><span class="field-label">Modell</span>
+                <select id="home-llm-model" class="field-input"></select></label>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:10px;">
+              <button type="button" onclick="saveHomeLlm()" class="btn-sm">Speichern</button>
+              <button type="button" onclick="loadHomeLlm()" class="secondary btn-sm">Aktualisieren</button>
+              <span id="home-llm-status" style="font-size:0.78rem;color:var(--muted);"></span>
+            </div>
+          </section>
+
+          <section class="module-card">
+            <div class="section-copy">
               <div class="section-title">Test & Speichern</div>
             </div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
@@ -8026,9 +8047,39 @@
       loadLlmUsage();
       loadLlmCosts();
       loadLocalLlm();
+      loadHomeLlm();
     });
 
     // ── Lokales Sprachmodell ─────────────────────────────────
+    function _renderHomeLlm(d) {
+      document.getElementById('home-llm-enabled').checked = !!d.enabled;
+      document.getElementById('home-llm-url').value = d.url || '';
+      const list = (d.models || []).slice();
+      if (d.model && !list.some(m => m.id === d.model)) list.unshift({ id: d.model });
+      document.getElementById('home-llm-model').innerHTML = list.length
+        ? list.map(m => `<option value="${escapeHtml(m.id)}" ${m.id === d.model ? 'selected' : ''}>${escapeHtml(m.id)}${m.loaded ? ' (geladen)' : ''}</option>`).join('')
+        : '<option value="">PC nicht erreichbar</option>';
+      document.getElementById('home-llm-status').textContent = !d.enabled
+        ? (d.reachable ? 'Aus — PC ist erreichbar' : 'Aus')
+        : d.ready ? '✓ Bereit — Erika fragt den PC' : `${d.reason || 'Nicht bereit'} — extern übernimmt`;
+    }
+
+    async function loadHomeLlm() {
+      try { _renderHomeLlm(await fetchJson('/llm/home')); }
+      catch (e) { document.getElementById('home-llm-status').textContent = 'Fehler: ' + e.message; }
+    }
+
+    async function saveHomeLlm() {
+      const st = document.getElementById('home-llm-status');
+      st.textContent = 'Speichere…';
+      try {
+        _renderHomeLlm(await fetchJson('/llm/home', { method: 'PUT', body: JSON.stringify({
+          enabled: document.getElementById('home-llm-enabled').checked,
+          url: document.getElementById('home-llm-url').value.trim(),
+          model: document.getElementById('home-llm-model').value }) }));
+      } catch (e) { st.textContent = 'Fehler: ' + e.message; }
+    }
+
     async function loadLocalLlm() {
       const st = document.getElementById('local-llm-status');
       try { _renderLocalLlm(await fetchJson('/llm/local')); if (st) st.textContent = ''; }

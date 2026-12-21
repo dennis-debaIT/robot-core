@@ -623,6 +623,34 @@ def get_llm_local() -> dict[str, Any]:
     }
 
 
+@router.get("/llm/home", dependencies=[Depends(require_admin)])
+def get_llm_home() -> dict[str, Any]:
+    """Sprachmodell auf dem eigenen PC (LM Studio), siehe app/brain/home_llm.py."""
+    from app.brain import home_llm
+    cfg = home_llm.load()
+    url = cfg.get("url") or home_llm.DEFAULT_URL
+    try:
+        found = home_llm.models(url)
+    except (OSError, ValueError):
+        found = []
+    ok, reason = home_llm.status(cfg, start_load=False) if cfg.get("enabled") else (False, "")
+    return {"enabled": bool(cfg.get("enabled")), "url": url, "model": cfg.get("model") or "",
+            "models": found, "reachable": bool(found), "ready": ok, "reason": reason}
+
+
+@router.put("/llm/home", dependencies=[Depends(require_admin)])
+def save_llm_home(payload: dict[str, Any]) -> dict[str, Any]:
+    from app.brain import home_llm
+    try:
+        cfg = home_llm.save(bool(payload.get("enabled")), str(payload.get("url") or ""), str(payload.get("model") or ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    get_core().audit.log(action="llm.home_updated", target_type="llm_config",
+                         summary=f"Sprachmodell auf eigenem PC: {'an' if cfg['enabled'] else 'aus'} ({cfg['model'] or '-'}).",
+                         level="info", details=cfg)
+    return get_llm_home()
+
+
 @router.put("/llm/local", dependencies=[Depends(require_admin)])
 def save_llm_local(payload: dict[str, Any]) -> dict[str, Any]:
     from app.brain import local_llm

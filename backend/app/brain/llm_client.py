@@ -83,12 +83,14 @@ class RateLimitError(RuntimeError):
 
 class ExternalLLMClient:
     local = False   # Modell auf dem Gerät (siehe local_llm.py)
+    home = False    # Modell auf dem eigenen PC (siehe home_llm.py)
 
     def __init__(self, model_override: str | None = None, config: dict[str, Any] | None = None,
-                 local: bool = False) -> None:
+                 local: bool = False, home: bool = False) -> None:
         # config: eigene Konfiguration statt der Haupt-KI (z. B. zweiter Anbieter)
         # local: Modell auf dem Gerät — zählt nicht in die Nutzung/Kosten des externen Modells
         self.local = local
+        self.home = home
         db = config if config is not None else self._load_db_config()
         _env = config is None
         self.api_url     = db.get("api_url")  or (os.getenv("LLM_API_URL") if _env else None)
@@ -199,7 +201,9 @@ class ExternalLLMClient:
         max_tokens = payload.get("llm_max_tokens", self.max_tokens)
         if self.provider == "openai_compat":
             api_url = (self.api_url or "").lower()
-            is_local = "localhost" in api_url or "127.0.0.1" in api_url or "lmstudio" in api_url
+            # LM Studio auf dem eigenen PC kennt reasoning_effort=none, ignoriert aber
+            # enable_thinking — dort ginge sonst das ganze Budget ins Nachdenken.
+            is_local = not self.home and ("localhost" in api_url or "127.0.0.1" in api_url or "lmstudio" in api_url)
             body: dict[str, Any] = {
                 "model": self.model or "local-model",
                 "messages": payload["messages"],
@@ -275,7 +279,7 @@ class ExternalLLMClient:
         return "gespraech" if body.get("tools") else "sonstiges"
 
     def _record_usage(self, body: dict[str, Any], usage: Any) -> None:
-        if self.local:
+        if self.local or self.home:
             return
         from app.brain import llm_usage
         usage = usage if isinstance(usage, dict) else {}
@@ -573,7 +577,7 @@ class LLMRouter:
                         + ("" if local_llm.local_only() else " — externes Sprachmodell übernimmt"))
 
     def generate(self, payload: dict[str, Any], timeout_seconds: int = 15) -> dict[str, Any]:
-        from app.brain import local_llm
+        from app.brain import home_llm, local_llm
         local = local_llm.client() if local_llm.use_for(payload) else None
         if local is not None:
             try:
@@ -587,6 +591,15 @@ class LLMRouter:
                     if "message" not in payload:
                         raise RuntimeError("Lokales Sprachmodell nicht erreichbar") from exc
                     return {"reply": self.LOCAL_UNAVAILABLE_REPLY, "provider": "unavailable", "used_fallback": True}
+        home = home_llm.client()
+        if home is not None:
+            try:
+                result = home.generate(payload, timeout_seconds=max(timeout_seconds, home_llm.TIMEOUT_SECONDS))
+                if str(result.get("reply") or "").strip() or result.get("tool_calls"):
+                    return {**result, "provider": "home"}
+            except RuntimeError as exc:
+                home_llm.failed()
+                self._log_issue(f"Eigener PC ({home.model}) nicht erreichbar, extern übernimmt: {type(exc).__name__}: {exc}")
         external = ExternalLLMClient()
         if external.is_configured():
             try:
@@ -674,7 +687,7 @@ class LLMRouter:
         return chain([first], fragments)
 
     def stream_generate(self, payload: dict[str, Any], timeout_seconds: int = 15) -> tuple[str, Any, bool]:
-        from app.brain import local_llm
+        from app.brain import home_llm, local_llm
         local = local_llm.client() if local_llm.use_for(payload) else None
         if local is not None:
             try:
@@ -688,6 +701,14 @@ class LLMRouter:
                 self._local_failed(exc)
                 if local_llm.local_only():
                     return "unavailable", iter([self.LOCAL_UNAVAILABLE_REPLY]), True
+        home = home_llm.client()
+        if home is not None:
+            try:
+                return "home", self._prime(home.stream_generate(
+                    payload, timeout_seconds=max(timeout_seconds, home_llm.TIMEOUT_SECONDS))), False
+            except (StopIteration, RuntimeError) as exc:
+                home_llm.failed()
+                self._log_issue(f"Eigener PC ({home.model}) nicht erreichbar, extern übernimmt: {type(exc).__name__}: {exc}")
         external = ExternalLLMClient()
         if external.is_configured():
             try:
