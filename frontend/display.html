@@ -141,7 +141,9 @@
         <div class="radio-title" id="radio-title"></div>
         <div class="radio-artist" id="radio-artist"></div>
         <div class="radio-live" id="radio-live"><span class="radio-dot"></span><span id="radio-live-text">LIVE</span></div>
+        <div class="radio-tap" id="radio-tap">Zum Abspielen tippen</div>
       </div>
+      <audio id="radio-audio" preload="none"></audio>
     </div>
     <!-- Tor-Flash: Vollbild-Animation bei Torereignis -->
     <div id="wm-goal-flash">
@@ -668,6 +670,14 @@
 
   // ── Display state ─────────────────────────────────────────
   let currentMode = null;   // null = noch nicht initialisiert
+  // Kennung dieses Browser-Tabs: Antworten wie „Radio spielen“ landen dort, wo gefragt wurde
+  const _clientId = (() => {
+    try {
+      let id = sessionStorage.getItem('erika_client');
+      if (!id) { id = 'd' + Math.random().toString(36).slice(2, 12); sessionStorage.setItem('erika_client', id); }
+      return id;
+    } catch { return 'd' + Math.random().toString(36).slice(2, 12); }
+  })();
   let contextTimer = null;
 
   // ── FACE ANIMATION (LED blink) ───────────────────────────
@@ -3925,7 +3935,7 @@
       const resp = await fetch('/chat/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, person_name: personName }),
+        body: JSON.stringify({ message: text, person_name: personName, client_id: _clientId }),
       });
 
       if (!resp.ok) throw new Error('Chat error');
@@ -8781,12 +8791,44 @@
   // Erinnerungen/Status 5→4 s), damit fällige Teile in DIESELBE Anfrage fallen. Schlägt die Sammelabfrage fehl, laufen die
   // fälligen Teile einzeln wie früher (setzt u.a. den Offline-Zustand).
   // ── Radio-Ansicht ──────────────────────────────────────────
+  // Spielt Erika „selbst“ (Standard), läuft der Sender in genau dem Browser-Tab,
+  // aus dem gefragt wurde; über einen HA-Lautsprecher zeigen alle Displays die Ansicht.
   let _radioImgSrc = '';
+  let _radioStream = '';
+  function _radioAudioStop() {
+    const a = document.getElementById('radio-audio');
+    if (a && _radioStream) { a.pause(); a.removeAttribute('src'); a.load(); }
+    _radioStream = '';
+    document.getElementById('radio-overlay')?.classList.remove('needs-tap');
+  }
+  function _radioAudioPlay() {
+    const a = document.getElementById('radio-audio');
+    const ov = document.getElementById('radio-overlay');
+    a.play().then(() => ov.classList.remove('needs-tap')).catch(() => ov.classList.add('needs-tap'));
+  }
+  // Leiser, solange Erika spricht oder zuhört
+  setInterval(() => {
+    const a = document.getElementById('radio-audio');
+    if (!a || !_radioStream) return;
+    const duck = document.body.classList.contains('erika-speaking') || _replyActive();
+    const vol = duck ? 0.15 : 1;
+    if (Math.abs(a.volume - vol) > 0.01) a.volume = vol;
+  }, 400);
+  document.getElementById('radio-overlay')?.addEventListener('click', () => { if (_radioStream) _radioAudioPlay(); });
   function _applyRadio(d) {
     const ov = document.getElementById('radio-overlay');
     if (!ov) return;
-    if (!d || !d.active) { ov.classList.remove('active'); _radioImgSrc = ''; return; }
+    const mine = d && d.active && (d.mode !== 'browser' || !d.client || d.client === _clientId);
+    if (!mine) { ov.classList.remove('active'); _radioImgSrc = ''; _radioAudioStop(); return; }
     ov.classList.add('active');
+    if (d.mode === 'browser' && d.stream !== _radioStream) {
+      const a = document.getElementById('radio-audio');
+      _radioStream = d.stream;
+      a.src = d.stream;
+      _radioAudioPlay();
+    } else if (d.mode !== 'browser' && _radioStream) {
+      _radioAudioStop();
+    }
     const set = (id, txt) => { const el = document.getElementById(id); if (el && el.textContent !== txt) el.textContent = txt; };
     set('radio-station', d.station || 'Radio');
     set('radio-title', d.title || d.station || '');

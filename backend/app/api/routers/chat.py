@@ -35,7 +35,7 @@ def log_message(payload: LogMessageRequest) -> dict[str, object]:
 
 @router.post("/chat")
 def chat(payload: ChatRequest) -> dict[str, object]:
-    return get_core().chat(payload.message, bound_person(payload.person_name))
+    return get_core().chat(payload.message, bound_person(payload.person_name), client_id=payload.client_id)
 
 
 @router.post("/chat/preview")
@@ -46,7 +46,7 @@ def preview_chat(payload: ChatRequest) -> dict[str, object]:
 @router.post("/chat/stream")
 def stream_chat(payload: ChatRequest) -> StreamingResponse:
     return StreamingResponse(
-        get_core().stream_chat(payload.message, bound_person(payload.person_name)),
+        get_core().stream_chat(payload.message, bound_person(payload.person_name), client_id=payload.client_id),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

@@ -1629,12 +1629,13 @@ class RobotCore:
         query = text[len(cls._SEARCH_MARKER):].strip(" :\"'")
         return query or None
 
-    def chat(self, message: str, person_name: str | None = None) -> dict[str, Any]:
+    def chat(self, message: str, person_name: str | None = None, client_id: str | None = None) -> dict[str, Any]:
         from app.services.person_resolve import resolve_person_name
         person_name = resolve_person_name(person_name)   # App-Konto „Dennis Baum“ → Person „Dennis“
         captured = self.microphone.capture_text(message)
         self._save_evening_recap_response(captured, person_name)
-        ctx = SkillContext(message=message, captured=captured, person_name=person_name, core=self)
+        ctx = SkillContext(message=message, captured=captured, person_name=person_name, core=self,
+                           client_id=client_id)
         reply, reason, extra = self._dispatch_skills(ctx)
         if reply is not None:
             self._learn_from_interaction(person_name, captured)
@@ -1747,13 +1748,14 @@ class RobotCore:
             result["card"] = topic_card
         return result
 
-    def stream_chat(self, message: str, person_name: str | None = None) -> Any:
+    def stream_chat(self, message: str, person_name: str | None = None, client_id: str | None = None) -> Any:
         from app.services.person_resolve import resolve_person_name
         person_name = resolve_person_name(person_name)   # App-Konto „Dennis Baum“ → Person „Dennis“
         settings = self.settings.get_effective()
         captured = self.microphone.capture_text(message)
         self._save_evening_recap_response(captured, person_name)
-        ctx = SkillContext(message=message, captured=captured, person_name=person_name, core=self)
+        ctx = SkillContext(message=message, captured=captured, person_name=person_name, core=self,
+                           client_id=client_id)
         direct_reply, reason, extra = self._dispatch_skills(ctx)
 
         if direct_reply is not None:

@@ -16,8 +16,8 @@ from .service import MAX_FAVORITES
 def normalize_config(section: dict[str, Any]) -> dict[str, Any]:
     section["enabled"] = bool(section.get("enabled", True))
     section["player"] = str(section.get("player") or "").strip()[:120]
-    if section["player"] and not section["player"].startswith("media_player."):
-        section["player"] = ""
+    if not section["player"].startswith("media_player."):
+        section["player"] = ""      # leer = Erika selbst (der Browser/das Display, das gefragt wurde)
     favs = []
     for f in section.get("favorites") or []:
         if not isinstance(f, dict):

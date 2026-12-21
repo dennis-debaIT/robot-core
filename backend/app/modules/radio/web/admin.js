@@ -26,10 +26,13 @@ ErikaAdmin.registerPage({
         </label>
         <div class="field-label">Standard-Lautsprecher</div>
         <select id="radio-player" class="field-input">
-          <option value="">— bitte wählen —</option>
+          <option value="">Erika selbst (Display bzw. Browser, in dem gefragt wurde)</option>
           ${players.map(p => `<option value="${esc(p.entity_id)}" ${p.entity_id === cfg.player ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
         </select>
-        ${players.length ? '' : '<p style="color:var(--muted);font-size:0.85rem;">Keine Lautsprecher in Home Assistant gefunden.</p>'}
+        <p style="color:var(--muted);font-size:0.85rem;margin:6px 0 0;">
+          Mit „… in der Küche“ o.&nbsp;ä. spielt Erika auf dem passenden Home-Assistant-Lautsprecher.
+          ${players.length ? '' : 'In Home Assistant wurden keine Lautsprecher gefunden.'}
+        </p>
       </section>
       <section class="module-card">
         <div class="field-label">Lieblingssender</div>
@@ -58,6 +61,7 @@ ErikaAdmin.registerPage({
                 : `<button type="button" class="secondary" data-add="${i}">+ Lieblingssender</button>`}
       </div>`;
     let results = [];
+    let probe = null;     // Probe im Admin-Browser (Lautsprecher „Erika selbst“)
     const drawFavs = () => {
       el.querySelector('#radio-favs').innerHTML = favs.length
         ? favs.map((f, i) => row(f, i, true)).join('')
@@ -103,13 +107,20 @@ ErikaAdmin.registerPage({
         status.textContent = 'Starte …';
         try {
           const r = await fetch('/radio/play', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                                body: JSON.stringify({ station: s, player }) });
+                                                body: JSON.stringify({ station: s, player: player || 'erika', client_id: 'admin' }) });
           const d = await r.json();
-          status.textContent = r.ok ? `▶ ${s.name}` : 'Fehler: ' + (d.detail || r.status);
+          if (!r.ok) { status.textContent = 'Fehler: ' + (d.detail || r.status); return; }
+          if (probe) { probe.pause(); probe = null; }
+          if (!player) {
+            probe = new Audio('/radio/stream?t=' + Date.now());
+            await probe.play();
+          }
+          status.textContent = `▶ ${s.name}`;
         } catch (err) { status.textContent = 'Fehler: ' + err.message; }
       }
     });
     el.querySelector('#radio-stop').addEventListener('click', async () => {
+      if (probe) { probe.pause(); probe.removeAttribute('src'); probe = null; }
       await fetch('/radio/stop', { method: 'POST' });
       status.textContent = 'Radio aus';
     });

@@ -56,7 +56,7 @@ def ha(temp_db, monkeypatch):
 
 
 def _say(text):
-    return skill._handle(SimpleNamespace(message=text, captured=text.lower(), person_name="Dennis", core=None))[0]
+    return skill._handle(SimpleNamespace(message=text, captured=text.lower(), person_name="Dennis", core=None, client_id="dtest"))[0]
 
 
 def test_play_favorite_in_room_and_now_playing(ha):
@@ -113,3 +113,46 @@ def test_split_title_and_config():
         {"name": " A  B ", "url": "https://a", "logo": "javascript:x"}, {"name": "", "url": "https://b"},
         {"name": "C", "url": "ftp://c"}, "kaputt"]})
     assert cfg["player"] == "" and cfg["favorites"] == [{"name": "A B", "url": "https://a", "logo": ""}]
+
+
+def test_default_plays_in_asking_browser_with_icy_titles(ha, monkeypatch):
+    import io
+    import urllib.request
+    import time as _time
+    monkeypatch.setattr(ha.service, "config", lambda: {"enabled": True, "player": "", "favorites": FAVS})
+    r = skill._handle(SimpleNamespace(message="Spiel Radio Bob", captured="", person_name=None, core=None,
+                                      client_id="dabc123"))
+    assert r[0] == "Ich spiele RADIO BOB!." and not ha.calls        # kein HA-Lautsprecher
+    now = ha.service.now_playing()
+    assert now["active"] and now["mode"] == "browser" and now["client"] == "dabc123"
+    assert now["stream"].startswith("/radio/stream") and now["image"] == "/radio/image?kind=logo"
+
+    meta = b"StreamTitle='Queen - Bohemian Rhapsody';"
+    meta += b"\0" * (-len(meta) % 16)
+    body = b"A" * 8 + bytes([len(meta) // 16]) + meta + b"B" * 8 + b"\0" + b"C" * 3
+
+    class Resp(io.BytesIO):
+        headers = {"Content-Type": "audio/mpeg", "icy-metaint": "8"}
+    seen = {}
+
+    def fake_urlopen(req, timeout=0):
+        seen["url"], seen["icy"] = req.full_url, req.headers.get("Icy-metadata")
+        return Resp(body)
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    ctype, chunks = ha.service.stream_chunks()
+    assert ctype == "audio/mpeg" and b"".join(chunks) == b"A" * 8 + b"B" * 8 + b"C" * 3
+    assert seen == {"url": "https://bob.example/stream", "icy": "1"}
+    ha.service._cache.clear()
+    now = ha.service.now_playing()
+    assert (now["artist"], now["title"]) == ("Queen", "Bohemian Rhapsody")
+
+    # niemand hört mehr zu → Radio gilt als aus
+    ha.service._stream["last_read"] = _time.monotonic() - ha.service.NO_LISTENER_S - 1
+    assert ha.service.now_playing() == {"active": False}
+    assert ha.service.stream_chunks() is None
+
+
+def test_room_still_uses_ha_speaker(ha, monkeypatch):
+    monkeypatch.setattr(ha.service, "config", lambda: {"enabled": True, "player": "", "favorites": FAVS})
+    assert _say("Spiel hr3 in der Küche") == "Ich spiele hr3 in der Küche."
+    assert ha.calls[-1][2]["entity_id"] == "media_player.kuche"

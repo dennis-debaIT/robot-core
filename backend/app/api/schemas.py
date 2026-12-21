@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1)
     person_name: str | None = None
+    client_id: str | None = Field(default=None, max_length=64)
 
 
 class MemoryProposalRequest(BaseModel):

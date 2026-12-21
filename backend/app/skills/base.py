@@ -20,6 +20,7 @@ class SkillContext:
     captured: str            # normalisierter Text (microphone.capture_text)
     person_name: str | None
     core: "RobotCore"        # Zugriff auf geteilte Services (core.profile, core.memory, ...)
+    client_id: str | None = None   # Display/Browser-Tab, aus dem die Anfrage kam (z.B. Radio dort abspielen)
 
 
 @dataclass

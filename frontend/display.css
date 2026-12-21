@@ -1942,6 +1942,9 @@
     #radio-overlay.paused .radio-dot { background: var(--muted); animation: none; }
     @keyframes radio-pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.8); } }
     .center-panel.news-mode #radio-overlay { height: 300px; }
+    .radio-tap { display: none; margin-top: 10px; font-size: 0.95rem; color: var(--accent); }
+    #radio-overlay.needs-tap .radio-tap { display: block; }
+    #radio-overlay.needs-tap { cursor: pointer; }
     .center-panel.news-mode .radio-art { flex-basis: 200px; width: 200px; height: 200px; }
     /* face-wrap + speech-text ausblenden wenn Turnier-Overlay aktiv */
     #tournament-overlay.active ~ .face-wrap { display: none; }

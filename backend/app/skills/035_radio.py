@@ -92,7 +92,7 @@ def _handle(ctx: SkillContext):
     player = service.find_player(word) if room else None
     if room and not player:
         return f"Einen Lautsprecher „{word}“ kenne ich nicht.", None
-    ok, err = service.play(station, player)
+    ok, err = service.play(station, player, getattr(ctx, "client_id", None))
     if not ok:
         return err, None
     where = f" {room[: len(room) - len(word)]}{word.title()}" if room else ""

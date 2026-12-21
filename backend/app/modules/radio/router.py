@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 
 from app.api.admin_auth import require_admin
 
@@ -26,6 +26,18 @@ def radio_image(kind: str = "logo") -> Response:
     if not res:
         raise HTTPException(404, "Kein Bild")
     return Response(res[1], media_type=res[0], headers={"Cache-Control": "max-age=300"})
+
+
+@router.get("/radio/stream")
+def radio_stream() -> StreamingResponse:
+    """Der laufende Sender für das Display (nur der von Erika gestartete)."""
+    try:
+        res = service.stream_chunks()
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, "Sender nicht erreichbar.") from exc
+    if not res:
+        raise HTTPException(404, "Kein Radio aktiv.")
+    return StreamingResponse(res[1], media_type=res[0], headers={"Cache-Control": "no-store"})
 
 
 @router.get("/radio/search", dependencies=[Depends(require_admin)])
@@ -51,7 +63,8 @@ def radio_play(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
         raise HTTPException(400, "Ungültiger Sender.")
     station = {"name": str(st.get("name") or "Radio")[:80], "url": str(st["url"])[:500],
                "logo": str(st.get("logo") or "")[:500]}
-    ok, err = service.play(station, str(payload.get("player") or "") or None)
+    ok, err = service.play(station, str(payload.get("player") or "") or None,
+                           str(payload.get("client_id") or "") or None)
     if not ok:
         raise HTTPException(400, err)
     return {"ok": True}

@@ -97,11 +97,19 @@ def find_player(room: str) -> str | None:
     return None
 
 
-def play(station: dict[str, Any], player: str | None = None) -> tuple[bool, str]:
+BROWSER = "erika"   # „Lautsprecher“ = Erika selbst: der Browser/das Display, das gefragt wurde
+
+
+def play(station: dict[str, Any], player: str | None = None, client_id: str | None = None) -> tuple[bool, str]:
+    """player None → Einstellung; leer/„erika“ → im fragenden Browser, sonst HA-media_player."""
     from app.services.homeassistant_service import HomeAssistantService
-    player = player or config().get("player") or ""
-    if not player:
-        return False, "Für das Radio ist noch kein Lautsprecher eingestellt (Admin → Radio)."
+    player = player or config().get("player") or BROWSER
+    if player == BROWSER or not player.startswith("media_player."):
+        _write_now({"station": station.get("name") or "Radio", "logo": station.get("logo") or "",
+                    "url": station["url"], "player": BROWSER,
+                    "client": re.sub(r"[^A-Za-z0-9_-]", "", str(client_id or ""))[:64],
+                    "started_at": datetime.now(timezone.utc).isoformat()})
+        return True, ""
     data = {"entity_id": player, "media_content_id": station["url"], "media_content_type": "music",
             "extra": {"title": station.get("name") or "Radio"}}
     if station.get("logo"):
@@ -120,8 +128,8 @@ def stop() -> bool:
     now = _read_now()
     player = (now or {}).get("player") or config().get("player")
     _write_now(None)
-    if not player:
-        return False
+    if not player or not player.startswith("media_player."):
+        return True           # im Browser: das Display hört beim nächsten Abfragen auf
     ok, _, _ = HomeAssistantService().call_service_detail("media_player", "media_stop", {"entity_id": player})
     return ok
 
@@ -138,6 +146,9 @@ def _write_now(value: dict[str, Any] | None) -> None:
     with get_connection() as conn:
         write_state(conn, STATE_KEY, value or {})
     _cache.clear()
+    _stream["url"] = (value or {}).get("url") if (value or {}).get("player") == BROWSER else None
+    _stream["last_read"] = time.monotonic()
+    _stream["icy"] = ""
 
 
 # ── Was läuft? ─────────────────────────────────────────────────────────
@@ -161,6 +172,8 @@ def now_playing() -> dict[str, Any]:
     now = _read_now()
     if not now:
         return {"active": False}
+    if now["player"] == BROWSER:
+        return _now_browser(now)
     hit = _cache.get("now")
     if hit and time.monotonic() - hit[0] < 1.5:
         return hit[1]
@@ -188,6 +201,80 @@ def now_playing() -> dict[str, Any]:
            else ("/radio/image?kind=logo" if now.get("logo") else "")}
     _cache["now"] = (time.monotonic(), out)
     return out
+
+
+# ── Im Browser: Stream über Erika (https-Seite darf keine http-Streams laden) ──
+
+_stream: dict[str, Any] = {"url": None, "last_read": 0.0, "icy": ""}
+NO_LISTENER_S = 45
+
+
+def _now_browser(now: dict[str, Any]) -> dict[str, Any]:
+    if _stream["url"] != now["url"]:            # nach Neustart: Zustand aus der DB übernehmen
+        _stream.update(url=now["url"], last_read=time.monotonic(), icy="")
+    if time.monotonic() - _stream["last_read"] > NO_LISTENER_S:
+        _write_now(None)                        # Browser zu / Wiedergabe beendet
+        return {"active": False}
+    artist, title = split_title(_stream["icy"], "", now["station"])
+    return {"active": True, "mode": "browser", "client": now.get("client") or "",
+            "stream": "/radio/stream?s=" + urllib.parse.quote(now["started_at"][-12:]),
+            "station": now["station"], "artist": artist, "title": title, "paused": False,
+            "image": "/radio/image?kind=logo" if now.get("logo") else ""}
+
+
+def _parse_icy(meta: bytes) -> str | None:
+    m = re.search(rb"StreamTitle='(.*?)';", meta, re.S)
+    if not m:
+        return None
+    raw = m.group(1)
+    try:
+        return raw.decode("utf-8").strip()
+    except UnicodeDecodeError:
+        return raw.decode("latin-1").strip()
+
+
+def stream_chunks():
+    """Liefert (content_type, Iterator) für den aktuellen Sender — nur den von Erika
+    gestarteten (keine fremden Adressen). Liest dabei Interpret/Titel (ICY) mit."""
+    import urllib.request
+    url = _stream["url"]
+    if not url:
+        now = _read_now()
+        if not now or now["player"] != BROWSER:
+            return None
+        _stream["url"] = url = now["url"]
+    req = urllib.request.Request(url, headers={**UA, "Icy-MetaData": "1"})
+    resp = urllib.request.urlopen(req, timeout=10)  # noqa: S310 — Sender aus eigener Auswahl
+    ctype = (resp.headers.get("Content-Type") or "audio/mpeg").split(";")[0].strip()
+    if not ctype.startswith(("audio/", "application/ogg", "application/octet-stream")):
+        resp.close()
+        return None
+    try:
+        metaint = int(resp.headers.get("icy-metaint") or 0)
+    except ValueError:
+        metaint = 0
+
+    def gen():
+        try:
+            while _stream["url"] == url:
+                if metaint:
+                    audio = resp.read(metaint)
+                    if not audio:
+                        break
+                    n = resp.read(1)
+                    if n and n[0]:
+                        title = _parse_icy(resp.read(n[0] * 16))
+                        if title is not None:
+                            _stream["icy"] = title
+                else:
+                    audio = resp.read(16384)
+                    if not audio:
+                        break
+                _stream["last_read"] = time.monotonic()
+                yield audio
+        finally:
+            resp.close()
+    return ("audio/mpeg" if ctype == "application/octet-stream" else ctype), gen()
 
 
 _img_cache: dict[str, tuple[float, str, bytes]] = {}
