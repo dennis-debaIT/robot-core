@@ -209,7 +209,7 @@ cd "$INSTALL_DIR"
 chmod +x update.sh reboot-watcher.sh setup-watcher.sh 2>/dev/null || true
 
 # Falsch angelegte Verzeichnisse (Docker-Artefakte) entfernen
-for _f in update.flag reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag printer-start.flag tts-model.flag restore.env host-ip.txt wifi-scan.json update.log reboot.log setup-watcher.log edition; do
+for _f in update.flag reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag printer-start.flag tts-model.flag local-llm.flag restore.env host-ip.txt wifi-scan.json update.log reboot.log setup-watcher.log edition; do
     [ -d "$INSTALL_DIR/$_f" ] && rm -rf "$INSTALL_DIR/$_f" || true
 done
 # Flag-Dateien und Logs als REAL_USER anlegen (nicht als root)
@@ -219,6 +219,7 @@ sudo -u "$REAL_USER" touch \
     "$INSTALL_DIR/hostname.flag" "$INSTALL_DIR/wlan.flag" \
     "$INSTALL_DIR/ha-install.flag" "$INSTALL_DIR/components.flag" \
     "$INSTALL_DIR/printer-start.flag" "$INSTALL_DIR/tts-model.flag" \
+    "$INSTALL_DIR/local-llm.flag" \
     "$INSTALL_DIR/restore.env" "$INSTALL_DIR/reboot.log" "$INSTALL_DIR/setup-watcher.log"
 # Edition-Datei (Default community; Plus/Family setzt später der Lizenz-Check).
 # Fehlt sie, legt Docker beim Mounten ein Verzeichnis "edition" an.

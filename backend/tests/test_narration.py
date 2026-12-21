@@ -143,3 +143,15 @@ def test_written_numbers_are_checked():
     assert not narration.invented_numbers("Der Termin startet in neunundzwanzig Minuten um vierzehn Uhr.", src)
     assert not narration.invented_numbers("In einer halben Stunde geht es los, eine kurze Erinnerung.", src)
     assert narration.invented_numbers("Noch fünf Minuten.", src)
+
+
+def test_final_check_after_similarity_retry(monkeypatch):
+    prev = ["Der Termin beginnt in 29 Minuten um 14:00 Uhr, also bald."]
+    monkeypatch.setattr("app.brain.llm_client.LLMRouter",
+                        _router(["Der Termin beginnt in 29 Minuten um 14:00 Uhr, also bald.",
+                                 "Er startet erst in zweiundachtzig Minuten."], []))
+    assert narration.generate("SYS", "Termin um 14:00 Uhr (beginnt in 29 Minuten).", avoid=prev,
+                              with_time=False) is None
+    monkeypatch.setattr("app.brain.llm_client.LLMRouter",
+                        _router(["Nichts hinzuerfinden; der Termin beginnt um 14:00 Uhr."], []))
+    assert narration.generate("SYS", "Termin um 14:00 Uhr.", with_time=False) is None

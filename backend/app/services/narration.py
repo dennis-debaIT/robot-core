@@ -249,4 +249,13 @@ def generate(
         except Exception:
             retry = ""
         text = retry or text   # lieber eine ähnliche Ansage als gar keine
+    # Schlusskontrolle für jede Fassung (auch die nach „zu ähnlich“): erfundene Zahlen
+    # oder nachgeplapperte Anweisungen → fester Text des Aufrufers
+    if text and (invented_numbers(text, facts) or _ECHO.search(text)):
+        return None
     return text or None
+
+
+# Anweisungs-Wörter, die in einer Ansage nichts verloren haben („Nichts hinzuerfinden; der Termin …“)
+_ECHO = re.compile(r"hinzu(?:zu)?erfinden|\bmarkdown\b|anführungszeichen|\bangaben\b|\bstil dieses",
+                   re.IGNORECASE)
