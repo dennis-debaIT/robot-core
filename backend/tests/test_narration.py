@@ -135,3 +135,11 @@ def test_numbers_from_old_messages_do_not_count(monkeypatch):
                         _router(["Fertig um 10:18 Uhr.", "Wieder fertig um 10:18 Uhr."], []))
     assert narration.generate("SYS", "Krümel Knecht ist fertig.", avoid=["Fertig seit 10:18 Uhr."],
                               with_time=False) is None
+
+
+def test_written_numbers_are_checked():
+    src = "Termin: NJOY - Mashup um 14:00 Uhr (beginnt in 29 Minuten). Zeitpunkt: Montag, 21.12., 13:31 Uhr."
+    assert narration.invented_numbers("Der Termin startet in zweiundachtzig Minuten.", src)
+    assert not narration.invented_numbers("Der Termin startet in neunundzwanzig Minuten um vierzehn Uhr.", src)
+    assert not narration.invented_numbers("In einer halben Stunde geht es los, eine kurze Erinnerung.", src)
+    assert narration.invented_numbers("Noch fünf Minuten.", src)

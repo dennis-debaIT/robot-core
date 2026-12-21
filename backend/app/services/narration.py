@@ -142,10 +142,38 @@ def _clean(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
+_UNITS = {"zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6, "sieben": 7, "acht": 8, "neun": 9}
+_TEENS = {"zehn": 10, "elf": 11, "zwölf": 12, "dreizehn": 13, "vierzehn": 14, "fünfzehn": 15, "sechzehn": 16,
+          "siebzehn": 17, "achtzehn": 18, "neunzehn": 19}
+_TENS = {"zwanzig": 20, "dreißig": 30, "vierzig": 40, "fünfzig": 50, "sechzig": 60, "siebzig": 70,
+         "achtzig": 80, "neunzig": 90}
+_NUM_WORD = re.compile(
+    r"\b(?:(?P<u>ein|" + "|".join(_UNITS) + r")und(?P<t1>" + "|".join(_TENS) + r")|(?P<t2>" + "|".join(_TENS)
+    + r")|(?P<teen>" + "|".join(_TEENS) + r")|(?P<unit>" + "|".join(_UNITS) + r"))\b", re.IGNORECASE)
+
+
+def _numbers(text: str) -> list[int]:
+    """Ziffern und ausgeschriebene Zahlen bis 99 („zweiundachtzig“ → 82). „ein/eine“ zählt
+    nicht (Artikel)."""
+    found = [int(n) for n in re.findall(r"\d+", text or "")]
+    for m in _NUM_WORD.finditer(text or ""):
+        if m.group("t1"):
+            unit = 1 if m.group("u").lower() == "ein" else _UNITS[m.group("u").lower()]
+            found.append(unit + _TENS[m.group("t1").lower()])
+        elif m.group("t2"):
+            found.append(_TENS[m.group("t2").lower()])
+        elif m.group("teen"):
+            found.append(_TEENS[m.group("teen").lower()])
+        else:
+            found.append(_UNITS[m.group("unit").lower()])
+    return found
+
+
 def invented_numbers(text: str, source: str) -> bool:
-    """True, wenn die Ansage eine Zahl enthält, die in den Angaben nicht steht."""
-    allowed = {int(n) for n in re.findall(r"\d+", source or "")}   # „07:00“ erlaubt „7“
-    return any(int(n) not in allowed for n in re.findall(r"\d+", text or ""))
+    """True, wenn die Ansage eine Zahl enthält, die in den Angaben nicht steht —
+    auch ausgeschrieben („in zweiundachtzig Minuten“ bei 29 Minuten)."""
+    allowed = set(_numbers(source))          # „07:00“ erlaubt „7“ und „sieben“
+    return any(n not in allowed for n in _numbers(text))
 
 
 def generate(
