@@ -15,7 +15,7 @@ from urllib import error, request
 from urllib.parse import urlparse
 
 STATE_KEY = "llm_home"
-DEFAULT_URL = "http://127.0.0.1:18082"      # Tunnel vom PC, siehe docs/EIGENER_PC_LLM.md
+DEFAULT_URL = "http://127.0.0.1:1234"       # LM Studio, siehe docs/EIGENER_PC_LLM.md
 CONTEXT = 8192                              # langer Prompt + Werkzeuge ≈ 5.500 Tokens
 PROBE_TIMEOUT_S = 1.5
 OK_CACHE_S = 20

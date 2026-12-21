@@ -3,13 +3,14 @@
 Erika fragt zuerst einen PC im Haus; ist er nicht bereit, antwortet das externe Modell.
 Standard ist aus. Einstellung: Admin → Sprachmodell → „Sprachmodell auf eigenem PC“.
 
-- LM Studio läuft auf dem PC, Server an (Port 1234, nur `127.0.0.1`).
-- Verbindung: SSH-Tunnel **vom PC zu Erika**. LM Studio hat keine Anmeldung und bleibt so
-  aus dem Heimnetz heraus unerreichbar, an der Windows-Firewall ändert sich nichts:
-
-  `ssh -N -R 127.0.0.1:18082:127.0.0.1:1234 <benutzer>@<erika>`
-
-- Adresse im Admin: `http://127.0.0.1:18082`
+- LM Studio läuft auf dem PC, Server an (Port 1234) und für das lokale Netz freigegeben:
+  in LM Studio „Serve on Local Network“ oder `lms server start --port 1234 --bind 0.0.0.0`.
+  Die Einstellung bleibt nach einem Neustart erhalten.
+- Windows-Firewall: LM Studio eingehend erlauben (bestehende Sperr-Regeln „LM Studio“ gehen vor).
+- Adresse im Admin: `http://<IP des PCs>:1234`. Die IP sollte im Router fest vergeben sein.
+- LM Studio fragt in dieser Einstellung nach keinem Passwort: jedes Gerät im Heimnetz kann
+  das Modell nutzen. Den Port nie im Router nach außen freigeben. Wer das nicht möchte, lässt
+  den Server auf `127.0.0.1` und nimmt einen SSH-Tunnel vom PC zu Erika.
 - Erika lädt das gewählte Modell selbst mit 8192 Tokens Kontext (Prompt + Werkzeuge ≈ 5.500).
 
 Getestet am 22.12.2026 (RTX 5070, 12 GB) mit dem echten Prompt und 15 Werkzeugen:
