@@ -142,6 +142,7 @@
         <div class="radio-artist" id="radio-artist"></div>
         <div class="radio-live" id="radio-live"><span class="radio-dot"></span><span id="radio-live-text">LIVE</span></div>
         <div class="radio-tap" id="radio-tap">Zum Abspielen tippen</div>
+        <button type="button" class="radio-off" id="radio-off">■ Radio aus</button>
       </div>
       <audio id="radio-audio" preload="none"></audio>
     </div>
@@ -8814,7 +8815,15 @@
     const vol = duck ? 0.15 : 1;
     if (Math.abs(a.volume - vol) > 0.01) a.volume = vol;
   }, 400);
-  document.getElementById('radio-overlay')?.addEventListener('click', () => { if (_radioStream) _radioAudioPlay(); });
+  document.getElementById('radio-overlay')?.addEventListener('click', e => {
+    if (e.target.closest('#radio-off')) {
+      _radioAudioStop();
+      document.getElementById('radio-overlay').classList.remove('active');
+      fetch('/radio/stop', { method: 'POST' }).catch(() => {});
+      return;
+    }
+    if (_radioStream) _radioAudioPlay();
+  });
   function _applyRadio(d) {
     const ov = document.getElementById('radio-overlay');
     if (!ov) return;

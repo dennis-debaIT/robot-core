@@ -55,7 +55,63 @@ def search(name: str, limit: int = 8) -> list[dict[str, Any]]:
     return out
 
 
-def find_station(name: str) -> dict[str, Any] | None:
+_FILLER = re.compile(r"\b(?:radio|radiosender|sender|fm|live|livestream|stream)\b")
+_PLAYLIST = re.compile(r"\.(?:m3u8?|pls|asx)(?:$|\?)", re.IGNORECASE)
+
+
+def _compact(s: str) -> str:
+    """„N-JOY“, „n joy“, „Radio NJOY“ → „njoy“ — Schreibweisen vergleichbar machen."""
+    return re.sub(r"[^a-z0-9äöü]", "", _FILLER.sub(" ", _norm(s)))
+
+
+def _variants(name: str) -> list[str]:
+    """Das Senderverzeichnis sucht nur Textstücke: „njoy“ findet „N-JOY“ nicht."""
+    core = " ".join(_FILLER.sub(" ", _norm(name)).split())
+    out = [name, core]
+    one = core.replace(" ", "")
+    if one:
+        out.append(re.sub(r"(?<=[a-zäöü])(?=\d)", " ", one))     # bayern3 → bayern 3
+        if 3 <= len(one) <= 10 and one.isalpha():
+            out += [one[0] + "-" + one[1:], one[0] + " " + one[1:]]   # njoy → n-joy / n joy
+    seen, res = set(), []
+    for v in out:
+        v = v.strip()
+        if len(v) >= 2 and v.lower() not in seen:
+            seen.add(v.lower())
+            res.append(v)
+    return res
+
+
+def search_best(name: str, strict: bool = False) -> dict[str, Any] | None:
+    """Besten Sender finden: gleicher Name (ohne Leer-/Sonderzeichen) vor „beginnt mit“,
+    deutsche Sender zuerst. strict: nur bei eindeutigem Namen (ohne das Wort „Radio“
+    im Befehl soll „spiel was anderes“ keinen Zufallssender starten)."""
+    want = _compact(name)
+    if len(want) < 2:
+        return None
+    cands: list[dict[str, Any]] = []
+    for v in _variants(name):
+        try:
+            found = search(v, limit=15)
+        except Exception:  # noqa: BLE001
+            continue
+        cands += [s for s in found if not _PLAYLIST.search(s["url"]) and s not in cands]
+        if any(_compact(s["name"]) == want and s.get("country") == "DE" for s in cands):
+            break
+
+    def rank(s: dict[str, Any]) -> tuple[int, int]:
+        c = _compact(s["name"])
+        match = 0 if c == want else 1 if c.startswith(want) else 2
+        return match, 0 if s.get("country") == "DE" else 1
+    if not cands:
+        return None
+    best = min(cands, key=rank)        # min ist stabil: bei Gleichstand die beliebtere
+    if strict and rank(best)[0] != 0:
+        return None
+    return best
+
+
+def find_station(name: str, strict: bool = False) -> dict[str, Any] | None:
     """Lieblingssender zuerst (auch Teilname: „Bob“ → „Radio Bob“), sonst Suche."""
     want = _norm(name)
     favs = config().get("favorites") or []
@@ -66,11 +122,11 @@ def find_station(name: str) -> dict[str, Any] | None:
             n = _norm(f.get("name", ""))
             if (n == want) if exact else (want in n or n in want):
                 return f
-    try:
-        found = search(name, limit=5)
-    except Exception:  # noqa: BLE001
-        return None
-    return found[0] if found else None
+    want_c = _compact(name)
+    for f in favs:
+        if want_c and _compact(f.get("name", "")) == want_c:
+            return f
+    return search_best(name, strict=strict)
 
 
 # ── Lautsprecher ───────────────────────────────────────────────────────

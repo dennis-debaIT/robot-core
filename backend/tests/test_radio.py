@@ -156,3 +156,35 @@ def test_room_still_uses_ha_speaker(ha, monkeypatch):
     monkeypatch.setattr(ha.service, "config", lambda: {"enabled": True, "player": "", "favorites": FAVS})
     assert _say("Spiel hr3 in der Küche") == "Ich spiele hr3 in der Küche."
     assert ha.calls[-1][2]["entity_id"] == "media_player.kuche"
+
+
+NDR = {"name": "N-JOY", "url": "https://icecast.ndr.de/ndr/njoy/live/mp3/128/stream.mp3", "logo": "", "country": "DE"}
+OTHER = {"name": "NJOY Radio", "url": "https://stream.radiojar.com/x", "logo": "", "country": "MK"}
+HLS = {"name": "N-JOY HQ", "url": "https://x/seglist.m3u8", "logo": "", "country": "DE"}
+
+
+def _directory(q, limit=8):
+    q = q.lower()
+    return [s for s in (OTHER, HLS, NDR) if q in s["name"].lower()]
+
+
+@pytest.mark.parametrize("text", ["spiele njoy", "spiele radio njoy", "spiele njoy radio", "spiel N-Joy",
+                                  "Spiel N Joy"])
+def test_njoy_spellings(ha, monkeypatch, text):
+    monkeypatch.setattr(ha.service, "search", _directory)
+    assert _say(text) == "Ich spiele N-JOY."
+    assert ha.calls[-1][2]["media_content_id"] == NDR["url"]
+
+
+def test_plain_play_needs_clear_name(ha, monkeypatch):
+    monkeypatch.setattr(ha.service, "search", lambda q, limit=8: [OTHER] if "was" in q else [])
+    assert _say("spiel was anderes") is None
+    assert _say("spiel musik") is None
+
+
+def test_bare_stop_only_while_radio_runs(ha):
+    assert _say("stop") is None                      # kein Radio → anderer Skill
+    _say("Spiel hr3")
+    for word in ("stop", "Stopp bitte", "aus", "mach aus", "hör auf", "Ruhe"):
+        _say("Spiel hr3")
+        assert _say(word) == "Radio ist aus.", word

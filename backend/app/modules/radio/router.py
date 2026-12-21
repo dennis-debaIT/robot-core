@@ -70,6 +70,6 @@ def radio_play(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     return {"ok": True}
 
 
-@router.post("/radio/stop", dependencies=[Depends(require_admin)])
+@router.post("/radio/stop")   # auch vom Display (Aus-Knopf) — Radio ausschalten ist harmlos
 def radio_stop() -> dict[str, Any]:
     return {"ok": service.stop()}

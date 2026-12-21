@@ -17,6 +17,11 @@ _PLAY_FAV = re.compile(_LEAD + r"(?:spiel\w*|mach\w*)\s+(?:mal\s+|bitte\s+|mir\s
 _ROOM = re.compile(r"\s+(?P<room>(?:in|im|auf)\s+(?:der\s+|dem\s+|den\s+)?[\wäöüß][\wäöüß ]*)$")
 _PREP = re.compile(r"^(?:in|im|auf)\s+(?:der\s+|dem\s+|den\s+)?")
 _TAIL = re.compile(r"(?:\s+(?:an|ein|ab|bitte|mal))+$")
+# Kurz und ohne „Radio“ — gilt nur, solange Radio läuft
+_BARE_STOP = re.compile(
+    _LEAD + r"(?:stopp?|stop|halt|aus|ausmachen|ausschalten|beenden?|schluss|ruhe|sei (?:mal )?still"
+    r"|(?:mach|schalt)\w*\s+(?:es\s+|das\s+)?(?:wieder\s+)?aus|hör\w*\s+auf|aufhören)"
+    r"(?:\s+(?:bitte|jetzt|damit|mal|wieder))*$")
 _NOW = re.compile(r"\b(?:was|welch\w*\s+(?:lied|titel|song)|wer)\b.{0,30}\b(?:läuft|spielt|singt|ist das|kommt)\b")
 
 
@@ -49,7 +54,13 @@ def parse(text: str) -> tuple[str, str, str] | None:
         rest = _TAIL.sub("", " " + rest).strip()
         if fav_only and not rest:
             return None
-        if not fav_only and rest and m.group("kw") == "radio":
+        tail = re.search(r"\s+(?:radio|radiosender|sender)$", " " + rest)
+        if fav_only and tail:                       # „spiel N-JOY Radio“
+            rest, fav_only = (" " + rest)[: tail.start()].strip(), False
+            if not rest:
+                return None
+            rest = "radio " + rest
+        if not fav_only and rest and m.groupdict().get("kw") == "radio":
             rest = "radio " + rest          # „Radio Bob“ ist der Sendername
         return ("play_fav" if fav_only else "play"), rest, room
     if _NOW.search(t) and ("radio" in t or "gerade" in t or "da" in t.split()):
@@ -61,7 +72,10 @@ def _handle(ctx: SkillContext):
     from app.modules.radio import service
     if not _enabled():
         return None, None
-    p = parse(ctx.message)
+    if _BARE_STOP.match(_clean(ctx.message)) and service._read_now():
+        p: tuple[str, str, str] | None = ("stop", "", "")
+    else:
+        p = parse(ctx.message)
     if not p:
         return None, None
     action, name, room = p
@@ -78,12 +92,13 @@ def _handle(ctx: SkillContext):
             who = f"{now['artist']} mit „{now['title']}“" if now.get("artist") else f"„{now['title']}“"
             return f"Auf {now['station']} läuft gerade {who}.", None
         return f"Gerade läuft {now['station']} — welches Lied, meldet der Sender nicht.", None
-    if action == "play_fav":
-        favs = service.config().get("favorites") or []
-        want = service._norm(name)
-        if len(want) < 3 or not any(want in service._norm(f.get("name", "")) for f in favs):
-            return None, None          # „spiel was anderes“ & Co. gehören nicht zum Radio
-    station = service.find_station(name)
+    if action == "play_fav" and len(service._norm(name)) < 3:
+        return None, None
+    # Ohne „Radio“ im Satz nur Lieblingssender oder eindeutiger Sendername
+    # („spiel N-JOY“ ja, „spiel was anderes“ nein → dann andere Skills/Sprachmodell)
+    station = service.find_station(name, strict=action == "play_fav")
+    if not station and action == "play_fav":
+        return None, None
     if not station:
         if name:
             return f"Einen Sender „{name}“ habe ich nicht gefunden.", None
