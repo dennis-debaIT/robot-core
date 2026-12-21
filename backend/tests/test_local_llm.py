@@ -180,7 +180,7 @@ def test_memories_only_when_asked_about_me():
     assert "Pizza" not in system and "Wetter" not in system
 
 
-def test_unknown_robot_error_code_is_readable():
+def test_unknown_robot_error_code_is_readable(temp_db):
     from app.services.robot_service import RobotService
     svc = RobotService()
     assert svc._translate_error_state("battery_temperature_error") == "Akku-Temperatur außerhalb des zulässigen Bereichs"
