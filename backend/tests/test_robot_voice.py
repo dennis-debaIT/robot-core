@@ -176,3 +176,29 @@ def test_room_accusative():
     from app.integrations.robot_core import _room_accusative as acc
     assert [acc(x) for x in ("Flur", "Küche", "Wohnzimmer", "Bad", "Hauswirtschaftsraum", "Nelas Zimmer", "Lilo")] == \
         ["den Flur", "die Küche", "das Wohnzimmer", "das Bad", "den Hauswirtschaftsraum", "Nelas Zimmer", "Lilo"]
+
+
+def test_karsten_spelling_and_several_rooms(core):
+    reply = core._try_robot_command("sage Karsten dass er den Flur das Schlafzimmer und das Badezimmer reinigen soll", "Dennis")
+    entity, segments, *_ = _one(core)
+    assert entity == "vacuum.carsten_carsten" and sorted(segments) == [1, 2, 5]
+    assert reply.startswith("Carsten")
+
+
+@pytest.mark.parametrize("answer, entity", [("Carsten", "vacuum.carsten_carsten"), ("krümelknecht", "vacuum.krumel_knecht"),
+                                            ("den Karsten bitte", "vacuum.carsten_carsten")])
+def test_answer_to_robot_question_starts_it(core, monkeypatch, answer, entity):
+    monkeypatch.setattr(core, "get_status", lambda: {})
+    monkeypatch.setattr(core, "preview_chat_prompt", lambda *a, **k: "")
+    assert "welcher soll fahren" in core.chat("kannst du den Flur bitte doppelt reinigen", "Dennis")["reply"]
+    assert core._calls == []
+    core.chat(answer, "Dennis")
+    got, segments, _mode, times = _one(core)
+    assert got == entity and segments in ([4], [5]) and times == 2
+
+
+def test_robot_question_expires_and_is_per_person(core):
+    core._try_robot_command("sauge den Flur", "Dennis")
+    assert core._try_robot_command("Carsten", "Nela") is None and core._calls == []
+    core._robot_choice["dennis"]["at"] -= 600
+    assert core._try_robot_command("Carsten", "Dennis") is None and core._calls == []

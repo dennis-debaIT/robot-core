@@ -2486,6 +2486,55 @@ class RobotCore:
     _ROBOT_QUESTION_START = re.compile(
         r"^\W*(?:wann|wurde|wurden|warum|wieso|weshalb|hat|haben|ist|war|wie|welche[rsn]?|was)\b", re.IGNORECASE)
 
+    # Offene Rückfrage „welcher Roboter soll fahren?“ je Person → (Auftrag, Zeitpunkt)
+    _robot_choice: dict[str, dict[str, Any]] = {}
+    ROBOT_CHOICE_TTL_S = 300
+
+    @staticmethod
+    def _name_norm(text: str) -> str:
+        """Für Namensvergleiche: „Karsten“ = „Carsten“, „Krümelknecht“ = „Krümel Knecht“."""
+        t = str(text or "").lower()
+        for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss"), ("ph", "f"), ("th", "t"),
+                     ("ck", "k"), ("tz", "z"), ("ca", "ka"), ("co", "ko"), ("cu", "ku"), ("y", "i")):
+            t = t.replace(a, b)
+        return t
+
+    @classmethod
+    def _robots_named(cls, q: str, robots: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        nq = cls._name_norm(q)
+        nq_joined = re.sub(r"\s+", "", nq)
+        out = []
+        for r in robots:
+            name = cls._name_norm(r.get("name", ""))
+            words = [w for w in re.split(r"\s+", name) if len(w) > 2]
+            joined = re.sub(r"\s+", "", name)
+            if any(re.search(r"\b" + re.escape(w), nq) for w in words) or (len(joined) > 3 and joined in nq_joined):
+                out.append(r)
+        return out
+
+    def _remember_robot_choice(self, person_name: str | None, q: str) -> None:
+        import time as _time
+        self._robot_choice[(person_name or "").lower()] = {"query": q, "at": _time.monotonic()}
+
+    def _resume_robot_choice(self, query: str, person_name: str | None) -> str | None:
+        """Kurze Antwort auf die Rückfrage („Carsten“, „den Krümel“) → ursprünglichen Auftrag
+        mit diesem Roboter fortsetzen."""
+        import time as _time
+        key = (person_name or "").lower()
+        pend = self._robot_choice.get(key)
+        if not pend or _time.monotonic() - pend["at"] > self.ROBOT_CHOICE_TTL_S or len(query.split()) > 5:
+            return None
+        from app.services.robot_service import RobotService
+        from app.services.integration_config_service import IntegrationConfigService
+        vacuums = [r for r in RobotService().list_robots_with_config(IntegrationConfigService().get_config() or {})
+                   if r.get("domain") == "vacuum"]
+        named = self._robots_named(query, vacuums)
+        if len(named) != 1:
+            return None
+        self._robot_choice.pop(key, None)
+        # Andere Roboternamen aus dem alten Auftrag entfernen, gewählten anhängen
+        return f"{pend['query']} {named[0]['name']}"
+
     @staticmethod
     def _room_in_text(name: str, q: str) -> bool:
         n = re.escape(name.lower().strip())
@@ -2498,8 +2547,7 @@ class RobotCore:
         aus dem Satz; mit Uhrzeit-Bedingung wird ein Auftrag daraus."""
         if self._ROBOT_QUESTION_START.search(q):
             return None   # "Wurde die Küche gesaugt?" ist keine Aufforderung
-        named = [r for r in vacuums
-                 if any(w in q for w in re.split(r"\s+", str(r.get("name", "")).lower()) if len(w) > 2)]
+        named = self._robots_named(q, vacuums)
         alle = bool(re.search(r"\ball(?:e|en)?\s*r[äa]ume?\b|\bganze[ns]?\s+(?:haus|wohnung)\b|\büberall\b", q))
         plans: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
         for r in (named or vacuums):
@@ -2509,6 +2557,7 @@ class RobotCore:
                 plans.append((r, hit))
         if not plans:
             if alle and not named and len(vacuums) > 1:
+                self._remember_robot_choice(person_name, q)
                 return "Welcher Roboter soll alle Räume reinigen: " + " oder ".join(r["name"] for r in vacuums) + "?"
             return None
         if not named and len(plans) > 1:
@@ -2520,6 +2569,7 @@ class RobotCore:
             doppelt = {k: v for k, v in per_room.items() if len(v) > 1}
             if doppelt:
                 room, who = next(iter(doppelt.items()))
+                self._remember_robot_choice(person_name, q)
                 return f"Den Raum „{room.capitalize()}“ kennen {' und '.join(who)} — welcher soll fahren?"
 
         # Reinigungsart: "saugen" → nur saugen, "wischen" → nur wischen,
@@ -2603,6 +2653,12 @@ class RobotCore:
 
     def _try_robot_command(self, query: str, person_name: str | None = None) -> str | None:
         """Erkennt Roboter-Befehle und führt sie direkt aus."""
+        try:
+            resumed = self._resume_robot_choice(query, person_name)
+        except Exception:  # noqa: BLE001
+            resumed = None
+        if resumed:
+            query = resumed
         if not self.ROBOT_COMMAND_PATTERN.search(query):
             return None
         try:
