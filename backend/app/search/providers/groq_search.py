@@ -71,6 +71,9 @@ class GroqSearchProvider:
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
                 data = json.loads(resp.read().decode())
+            from app.brain import llm_usage
+            u = data.get("usage") or {}
+            llm_usage.record("websuche", int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0))
             text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
             text = " ".join(_CITE.sub("", text).split())
             if len(text) >= 20:

@@ -68,3 +68,33 @@ def test_rate_limit_is_counted_and_not_retried(temp_db, monkeypatch):
     assert len(calls) == 1          # kein zweiter Versuch ohne Streaming
     day = next(iter(llm_usage.summary().values()))
     assert day["sonstiges"]["rate_limited"] == 1
+
+
+def test_costs_per_model_and_projection(temp_db):
+    d1, d2, today = datetime(2026, 12, 19, 9), datetime(2026, 12, 20, 9), datetime(2026, 12, 21, 9)
+    llm_usage.record("gespraech", 1_000_000, 100_000, now=d1)       # Luna: 0.10 + 0.05 = 0.15 $
+    llm_usage.record("websuche", 0, 0, now=d2)
+    llm_usage.record("sonstiges", 999_999_999, 0, now=today)          # heute zählt nicht zur Hochrechnung
+    c = llm_usage.costs(today="2026-12-21")
+    luna = next(m for m in c["models"] if m["id"] == "gpt-6-luna")
+    flash = next(m for m in c["models"] if m["id"] == "gemini-3.1-flash-lite")
+    assert c["days_counted"] == 2 and c["avg_per_day"]["requests"] == 1
+    assert luna["per_day"] == pytest.approx(0.075) and luna["per_month"] == pytest.approx(2.25)
+    assert flash["per_day"] == pytest.approx((0.25 + 0.15) / 2)
+    day = next(x for x in c["days"] if x["day"] == "2026-12-19")
+    assert day["requests"] == 1 and day["cost"]["gpt-6-luna"] == pytest.approx(0.15)
+
+
+def test_prices_editable_and_validated(temp_db):
+    llm_usage.save_prices({"gpt-6-luna": {"input": "0,2", "output": 1}, "fremd": {"input": 9}})
+    luna = next(p for p in llm_usage.prices() if p["id"] == "gpt-6-luna")
+    assert luna["input"] == 0.2 and luna["output"] == 1.0 and luna["cached"] == 0.01
+    assert [p["id"] for p in llm_usage.prices()] == ["gpt-6-luna", "gemini-3.1-flash-lite"]
+    with pytest.raises(ValueError):
+        llm_usage.save_prices({"gpt-6-luna": {"input": -1}})
+
+
+def test_cached_tokens_recorded(temp_db):
+    t = datetime(2026, 12, 16, 7, 30)
+    llm_usage.record("gespraech", 3000, 40, now=t, cached_tokens=2048)
+    assert llm_usage.summary()["2026-12-16"]["gespraech"]["cached_tokens"] == 2048

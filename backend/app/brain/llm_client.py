@@ -268,7 +268,9 @@ class ExternalLLMClient:
         from app.brain import llm_usage
         usage = usage if isinstance(usage, dict) else {}
         prompt = usage.get("prompt_tokens") or llm_usage.estimate_tokens(body.get("messages"))
-        llm_usage.record(self._usage_kind(body), int(prompt or 0), int(usage.get("completion_tokens") or 0))
+        cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+        llm_usage.record(self._usage_kind(body), int(prompt or 0), int(usage.get("completion_tokens") or 0),
+                         cached_tokens=int(cached or 0))
 
     @staticmethod
     def _save_rate_limit_headers(headers: Any) -> None:

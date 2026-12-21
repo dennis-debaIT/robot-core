@@ -678,6 +678,24 @@
 
           <section class="module-card">
             <div class="section-copy">
+              <div class="section-title">Kosten bei einem bezahlten Sprachmodell</div>
+              <div class="section-text">Was Erikas Anfragen an das Sprachmodell kosten würden, wenn sie über einen
+                bezahlten Anbieter liefen. Gerechnet wird mit den gezählten Tokens: Gespräche, sonstige Texte
+                und Websuche. Die Hochrechnung nimmt den Schnitt der vollständigen Tage (ohne heute).
+                Rabatt durch Zwischenspeicher (Cache) ist nicht eingerechnet, die Werte sind also eher zu hoch.
+                Gebühren für die Websuche selbst sind ebenfalls nicht enthalten.</div>
+            </div>
+            <div id="llm-costs-models" style="font-size:0.8rem;"></div>
+            <div style="display:flex;align-items:center;gap:12px;margin-top:10px;">
+              <button type="button" onclick="saveLlmPrices()" class="secondary btn-sm">Preise speichern</button>
+              <button type="button" onclick="loadLlmCosts()" class="secondary btn-sm">Aktualisieren</button>
+              <span id="llm-costs-status" style="font-size:0.72rem;color:var(--muted);"></span>
+            </div>
+            <div id="llm-costs-days" style="margin-top:12px;font-size:0.78rem;"></div>
+          </section>
+
+          <section class="module-card">
+            <div class="section-copy">
               <div class="section-title">Test & Speichern</div>
             </div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
@@ -7972,7 +7990,76 @@
     onTabOpen('tab-llm', () => {
       loadLlmConfig();
       loadLlmUsage();
+      loadLlmCosts();
     });
+
+    // ── Kostenvergleich bezahlte Sprachmodelle ────────────────
+    const _usd = (v, digits) => '$' + Number(v || 0).toLocaleString('de-DE',
+      { minimumFractionDigits: digits ?? (v < 1 ? 4 : 2), maximumFractionDigits: digits ?? (v < 1 ? 4 : 2) });
+    const _num = v => Math.round(v || 0).toLocaleString('de-DE');
+
+    async function loadLlmCosts() {
+      const st = document.getElementById('llm-costs-status');
+      try {
+        _renderLlmCosts(await fetchJson('/llm/costs'));
+        if (st) st.textContent = '';
+      } catch (e) {
+        if (st) st.textContent = '✗ ' + (e.message || 'Fehler');
+      }
+    }
+
+    async function saveLlmPrices() {
+      const st = document.getElementById('llm-costs-status');
+      const body = {};
+      document.querySelectorAll('[data-llm-price]').forEach(inp => {
+        const [id, field] = inp.dataset.llmPrice.split('|');
+        (body[id] = body[id] || {})[field] = inp.value.trim();
+      });
+      try {
+        _renderLlmCosts(await fetchJson('/llm/costs/prices', { method: 'PUT', body: JSON.stringify(body) }));
+        if (st) { st.textContent = '✓ Gespeichert'; setTimeout(() => st.textContent = '', 2000); }
+      } catch (e) {
+        if (st) st.textContent = '✗ ' + (e.message || 'Fehler');
+      }
+    }
+
+    function _renderLlmCosts(c) {
+      const mEl = document.getElementById('llm-costs-models');
+      const dEl = document.getElementById('llm-costs-days');
+      if (!mEl || !dEl) return;
+      const avg = c.avg_per_day || {};
+      const inp = (m, f) => `<input data-llm-price="${escapeHtml(m.id)}|${f}" class="field-input" type="text"
+        inputmode="decimal" value="${String(m[f]).replace('.', ',')}" style="width:5.5em;padding:4px 6px;text-align:right;">`;
+      const rows = (c.models || []).map(m => `<tr>
+          <td><b>${escapeHtml(m.name)}</b></td>
+          <td style="text-align:right;">${inp(m, 'input')}</td>
+          <td style="text-align:right;">${inp(m, 'output')}</td>
+          <td style="text-align:right;">${_usd(m.per_day)}</td>
+          <td style="text-align:right;font-weight:700;">${_usd(m.per_month, 2)}</td>
+          <td style="text-align:right;">${_usd(m.per_year, 2)}</td></tr>`).join('');
+      mEl.innerHTML = `<div style="color:var(--muted);margin-bottom:6px;">Schnitt aus ${c.days_counted || 0} Tag(en):
+          ${_num(avg.requests)} Anfragen, ${_num(avg.prompt_tokens)} Eingabe- und ${_num(avg.completion_tokens)}
+          Ausgabe-Tokens pro Tag.</div>
+        <table style="width:100%;border-collapse:collapse;">
+        <thead><tr style="color:var(--muted);text-align:left;"><th>Modell</th>
+          <th style="text-align:right;">Eingabe $/1 Mio.</th><th style="text-align:right;">Ausgabe $/1 Mio.</th>
+          <th style="text-align:right;">pro Tag</th><th style="text-align:right;">pro Monat</th>
+          <th style="text-align:right;">pro Jahr</th></tr></thead><tbody>${rows}</tbody></table>`;
+      const models = c.models || [];
+      const days = (c.days || []).slice(0, 14);
+      if (!days.length) { dEl.innerHTML = '<span style="color:var(--muted);">Noch keine Anfragen gezählt.</span>'; return; }
+      const drows = days.map(d => `<tr>
+          <td>${escapeHtml(new Date(d.day).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }))}</td>
+          <td style="text-align:right;">${_num(d.requests)}</td>
+          <td style="text-align:right;">${_num(d.prompt_tokens)}</td>
+          <td style="text-align:right;">${_num(d.completion_tokens)}</td>
+          ${models.map(m => `<td style="text-align:right;">${_usd((d.cost || {})[m.id])}</td>`).join('')}</tr>`).join('');
+      dEl.innerHTML = `<table style="width:100%;border-collapse:collapse;">
+        <thead><tr style="color:var(--muted);text-align:left;"><th>Tag</th><th style="text-align:right;">Anfragen</th>
+          <th style="text-align:right;">Eingabe-Tokens</th><th style="text-align:right;">Ausgabe-Tokens</th>
+          ${models.map(m => `<th style="text-align:right;">${escapeHtml(m.name)}</th>`).join('')}</tr></thead>
+        <tbody>${drows}</tbody></table>`;
+    }
 
     async function fetchLlmModels() {
       const status = document.getElementById('llm-models-status');

@@ -819,6 +819,23 @@ def get_llm_usage() -> dict[str, Any]:
     return {**data, "daily": llm_usage.summary()}
 
 
+@router.get("/llm/costs", dependencies=[Depends(require_admin)])
+def get_llm_costs() -> dict[str, Any]:
+    """Was die gezählten Anfragen bei bezahlten Anbietern kosten würden."""
+    from app.brain import llm_usage
+    return llm_usage.costs()
+
+
+@router.put("/llm/costs/prices", dependencies=[Depends(require_admin)])
+def put_llm_prices(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    from app.brain import llm_usage
+    try:
+        llm_usage.save_prices(payload)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return llm_usage.costs()
+
+
 @router.post("/llm/usage/refresh", dependencies=[Depends(require_admin)])
 def refresh_llm_usage() -> dict[str, Any]:
     """Macht einen Minimal-Request um aktuelle Rate-Limit-Header zu lesen."""
