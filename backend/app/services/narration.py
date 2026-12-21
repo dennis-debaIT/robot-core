@@ -174,6 +174,7 @@ def generate(
         "exakt wie angegeben übernehmen; keine Ratschläge, Ursachen oder Handlungen erfinden, die "
         "nicht aus den Angaben folgen."
     )
+    facts = "\n\n".join(parts)   # nur die Angaben — Zahlen aus alten Ansagen zählen nicht
     if avoid:
         parts.append(
             "So wurde es zuletzt formuliert — weder diese Sätze noch ihren Aufbau oder Satzanfang "
@@ -202,14 +203,14 @@ def generate(
         text = _ask()
     except Exception:
         return None
-    if text and invented_numbers(text, user):
+    if text and invented_numbers(text, facts):
         # Zahl, die in den Angaben nicht vorkommt („eine halbe Stunde“ ist ok, „35 Minuten“
         # bei 1 Std. 42 nicht) — einmal neu, sonst fester Text
         try:
             text = _ask("\n\nÜbernimm Zahlen exakt aus den Angaben und füge keine eigenen hinzu.")
         except Exception:
             text = ""
-        if text and invented_numbers(text, user):
+        if text and invented_numbers(text, facts):
             return None
     if text and avoid and too_similar(text, avoid):
         try:

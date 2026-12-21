@@ -128,3 +128,10 @@ def test_invented_numbers_are_rejected(monkeypatch):
     monkeypatch.setattr("app.brain.llm_client.LLMRouter", _router(["Lief 35 Minuten.", "Lief 50 Minuten."], []))
     assert narration.generate("SYS", "Waschmaschine fertig, Laufzeit 1 Std. 42 Min.", with_time=False) is None
     assert not narration.invented_numbers("Die Wäsche ist fertig.", "Laufzeit 42")
+
+
+def test_numbers_from_old_messages_do_not_count(monkeypatch):
+    monkeypatch.setattr("app.brain.llm_client.LLMRouter",
+                        _router(["Fertig um 10:18 Uhr.", "Wieder fertig um 10:18 Uhr."], []))
+    assert narration.generate("SYS", "Krümel Knecht ist fertig.", avoid=["Fertig seit 10:18 Uhr."],
+                              with_time=False) is None
