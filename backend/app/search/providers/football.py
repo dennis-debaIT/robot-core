@@ -322,6 +322,8 @@ class FootballProvider:
         best: dict | None = None
         best_len = 0
         for kw, info in teams.items():
+            if kw in _TEAM_STOP_WORDS:
+                continue   # auch in älteren Caches („essen“)
             if re.search(r"\b" + re.escape(kw) + r"\b", q) and len(kw) > best_len:
                 best_len = len(kw)
                 best = info

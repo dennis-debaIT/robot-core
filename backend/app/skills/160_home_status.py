@@ -121,9 +121,15 @@ def waste_answer(text: str) -> str | None:
         return None
     bins = (WasteService().get_display_data(config) or {}).get("bins") or []
     low = text.lower()
-    kind = next((k for k, words in _WASTE_KIND.items() if any(w in low for w in words[:1])), None)
-    if kind:
-        bins = [b for b in bins if any(w in str(b.get("label") or "").lower() for w in _WASTE_KIND[kind])]
+    # „Wann wird die grüne Tonne / der Papiermüll abgeholt?“ → nur passende Tonnen
+    said = set(re.findall(r"[a-zäöüß]{3,}", low))
+    picked = [b for b in bins if any(tok[:4] in w for tok in re.findall(r"[a-zäöüß]{3,}", str(b.get("label") or "").lower())
+                                     if tok not in ("tonne", "müll", "sack") for w in said)]
+    if not picked:
+        kind = next((k for k, words in _WASTE_KIND.items() if words[0] in low), None)
+        if kind:
+            picked = [b for b in bins if any(w in str(b.get("label") or "").lower() for w in _WASTE_KIND[kind])]
+    bins = picked or bins
     today = now_local().date()
     parts = []
     for b in bins[:4]:

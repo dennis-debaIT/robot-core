@@ -3636,6 +3636,13 @@ class RobotCore:
             query = next((g for g in m.groups() if g), None)
             if query:
                 hits = svc.search(query.strip(), person_id=person_id)
+                # nur echte Treffer: ein bedeutsames Wort der Frage muss in der Notiz stehen
+                # („Was weißt du über den Lauf zwischen den Meeren?“ traf sonst eine x-beliebige Notiz)
+                words = [w for w in re.findall(r"[a-zäöüß0-9]{4,}", query.lower())
+                         if w not in ("dass", "dann", "wenn", "eine", "einen", "meine", "meinen", "zwischen", "über")]
+                hits = [h for h in hits or [] if any(
+                    re.search(rf"\b{re.escape(w)}", f"{h.get('title') or ''} {h.get('content') or ''}".lower())
+                    for w in words)]
                 if hits:
                     n = hits[0]
                     self._set_notes_display_intent()

@@ -52,3 +52,17 @@ def test_robot_by_name(temp_db, monkeypatch):
     assert hs.robot_answer("was macht robert", core) == "Robert mäht."
     assert seen == ["was macht der roboter Robert"]
     assert hs.robot_answer("was macht Bielefeld", core) is None
+
+
+def test_waste_filters_by_bin(temp_db, monkeypatch):
+    from datetime import timedelta
+    from app.modules.waste.service import WasteService
+    from app.services.integration_config_service import IntegrationConfigService
+    from app.services.situation_service import now_local
+    d = (now_local().date() + timedelta(days=3)).isoformat()
+    monkeypatch.setattr(IntegrationConfigService, "get_config", lambda self: {"waste": {"enabled": True}})
+    monkeypatch.setattr(WasteService, "get_display_data", lambda self, cfg: {"bins": [
+        {"label": "Gelbe Tonne", "date": d}, {"label": "Grüne Tonne", "date": d}, {"label": "Restmüll", "date": d}]})
+    reply = hs.waste_answer("Wann wird die grüne Mülltonne abgeholt?")
+    assert reply.startswith("Müllabfuhr: Grüne Tonne") and "Gelbe" not in reply
+    assert "Gelbe Tonne" in hs.waste_answer("Wann kommt der Müll?")
