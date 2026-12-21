@@ -81,14 +81,28 @@ class ConversationService:
             return False
         return not self.SELF_REFERENCE_PATTERN.search(stripped)
 
+    _TIME_WORDS = frozenset({
+        "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag", "wochenende",
+        "januar", "februar", "märz", "april", "juni", "juli", "august", "september", "oktober",
+        "november", "dezember", "morgen", "heute", "gestern", "woche", "wochen", "tage", "tagen",
+        "monat", "jahr", "jahre", "jahren", "stunde", "stunden", "minute", "minuten", "uhr",
+    })
+
     def extract_topics(self, text: str) -> list[str]:
         if self.is_greeting(text):
             return []
         seen: set[str] = set()
         topics: list[str] = []
-        for token in self.TOKEN_PATTERN.findall(text):
+        # Mit normaler Schreibung: nur großgeschriebene Wörter (Substantive) —
+        # sonst wurden Verben wie „fahre“ zu „Interessen“. Ganz kleingeschriebener Text
+        # (Spracheingabe) läuft wie bisher.
+        cased = any(ch.isupper() for ch in text)
+        for m in self.TOKEN_PATTERN.finditer(text):
+            token = m.group(0)
             normalized = token.casefold().strip(".,!?;:")
-            if len(normalized) < 4 or normalized in self.STOPWORDS:
+            if len(normalized) < 4 or normalized in self.STOPWORDS or normalized in self._TIME_WORDS:
+                continue
+            if cased and not token[:1].isupper():
                 continue
             if normalized not in seen:
                 seen.add(normalized)

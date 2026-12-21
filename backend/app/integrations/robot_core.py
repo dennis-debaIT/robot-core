@@ -168,6 +168,9 @@ class RobotCore:
                 (role, person_name, message, now_iso()),
             )
 
+    # Reise gerade als Faden gemerkt → Bestätigung in dieser Antwort (Person → Satz)
+    _travel_notes: dict[str, str] = {}
+
     _FACT_LABELS: dict[str, str] = {
         "age":             "Du bist {v} Jahre alt.",
         "favorite_color":  "Deine Lieblingsfarbe ist {v}.",
@@ -1208,6 +1211,13 @@ class RobotCore:
     def _learn_from_interaction(self, person_name: str | None, message: str) -> dict[str, Any] | None:
         if not person_name:
             return None
+        try:   # Reise mit Datum sofort als Faden merken (nicht erst bei der Auswertung alle 6 h)
+            from app.modules.threads import travel
+            note = travel.remember(person_name, message)
+            if note:
+                self._travel_notes[person_name.lower()] = note
+        except Exception as exc:  # noqa: BLE001
+            self.audit.log_warn(source="threads", message=f"Reise-Erkennung fehlgeschlagen: {type(exc).__name__}: {exc}")
         person = self.profile.get_person(person_name)
         if not person:
             return None
@@ -1363,6 +1373,11 @@ class RobotCore:
                 self.audit.log_warn(source="search", message=f"Bestätigungs-Suchanfrage fehlgeschlagen: {type(exc).__name__}: {exc}")
 
         payload = self.preview_chat_prompt(captured, person_name, search_context=search_context)
+        note = self._travel_notes.get((person_name or "").lower())
+        msgs = payload.get("messages") or []
+        if note and msgs and msgs[0].get("role") == "system":
+            msgs[0]["content"] = (f"{msgs[0]['content']}\n\nGerade eben neu gemerkt: {note} "
+                                  "Bestätige das der Person in einem kurzen Halbsatz.")
         self._log_event("speech_input", {"text": captured, "person_name": person_name})
         self._log_message("user", captured, person_name)
         self.conversation.record_user_topics(person_name, captured)
@@ -1609,6 +1624,9 @@ class RobotCore:
         reply, reason, extra = self._dispatch_skills(ctx)
         if reply is not None:
             self._learn_from_interaction(person_name, captured)
+            note = self._travel_notes.pop((person_name or "").lower(), None)
+            if note:
+                reply = f"{reply} {note}"
             self._record_direct_chat_input(captured, person_name)
             sanitized = self._sanitize_reply_text(reply)
             self._finalize_chat(sanitized, person_name)
@@ -1633,6 +1651,9 @@ class RobotCore:
         # LLM-Pfad: _prepare_chat übernimmt Logging, Decision-Engine und Memory-Vorschläge
         captured, payload, proposed_memories, decision, search_result = self._prepare_chat(message, person_name)
         template_text, template_search_result = self._try_template_search(captured)
+        note = self._travel_notes.pop((person_name or "").lower(), None)
+        if template_text and note:
+            template_text = f"{template_text} {note}"
         if template_text:
             reply = self._sanitize_reply_text(template_text)
             self._finalize_chat(reply, person_name)
@@ -1724,6 +1745,9 @@ class RobotCore:
         if direct_reply is not None:
             self._record_direct_chat_input(captured, person_name)
             self._learn_from_interaction(person_name, captured)
+            note = self._travel_notes.pop((person_name or "").lower(), None)
+            if note:
+                direct_reply = f"{direct_reply} {note}"
             provider = "core" if reason == "core_direct_answer" else "template"
             skill_card = self._take_reply_card()
 
@@ -1763,6 +1787,9 @@ class RobotCore:
         captured, payload, proposed_memories, decision, search_result = self._prepare_chat(message, person_name)
         payload["llm_max_tokens"] = self._dynamic_max_tokens(captured, payload.get("llm_max_tokens", settings.llm_max_tokens))
         template_text, template_search_result = self._try_template_search(captured)
+        note = self._travel_notes.pop((person_name or "").lower(), None)
+        if template_text and note:
+            template_text = f"{template_text} {note}"
         reason = "template" if template_text else "llm"
 
         if template_text:
@@ -1859,7 +1886,11 @@ class RobotCore:
                 spoken = full_reply.strip()
                 more = yield from self._stream_tool_rounds(payload, full_reply, tool_calls, person_name, settings,
                                                            already_spoken=spoken)
-                full_reply = f"{spoken} {more}".strip() if spoken else more
+                if more.strip().upper().startswith(self._SEARCH_MARKER):
+                    is_search = True          # Modell will nach der Aktion noch im Netz suchen
+                    full_reply = more
+                else:
+                    full_reply = f"{spoken} {more}".strip() if spoken else more
 
             if is_search:
                 search_query = self._extract_search_marker(full_reply) or ""
@@ -2014,6 +2045,10 @@ class RobotCore:
             if round_no >= T.MAX_ROUNDS or T.only_lookups(results):
                 follow.pop("tools", None)
             calls, content = None, ""
+            # Anfang zurückhalten: will das Modell nach der Aktion noch im Netz suchen
+            # („SUCHE: …“), darf der Marker nicht bei der Person landen
+            marker_len = len(self._SEARCH_MARKER)
+            peek, peeking, searching = "", True, False
             try:
                 _provider, fragments, _fb = self.llm.stream_generate(
                     follow, timeout_seconds=settings.llm_timeout_seconds)
@@ -2022,6 +2057,17 @@ class RobotCore:
                         calls = list(fragment)
                         continue
                     content += fragment
+                    if peeking:
+                        peek += fragment
+                        if len(peek.lstrip()) < marker_len:
+                            continue
+                        peeking = False
+                        if peek.strip().upper().startswith(self._SEARCH_MARKER):
+                            searching = True
+                            continue
+                        fragment = peek
+                    if searching:
+                        continue
                     text += fragment
                     for piece in self._stream_delta_pieces(fragment):
                         yield self._sse_event("delta", {"text": piece})
@@ -2029,6 +2075,15 @@ class RobotCore:
             except Exception as exc:  # noqa: BLE001
                 self.audit.log_warn(source="assistant.action", message=f"Antwort nach Aktion fehlgeschlagen: {type(exc).__name__}: {exc}")
                 break
+            if peeking and peek:
+                if peek.strip().upper().startswith(self._SEARCH_MARKER):
+                    searching = True
+                else:
+                    text += peek
+                    yield self._sse_event("delta", {"text": peek})
+            if searching:
+                # Suche an den Aufrufer zurückgeben (der führt sie aus wie beim ersten Durchgang)
+                return content.strip()
             if not calls:
                 break
         if not text.strip():

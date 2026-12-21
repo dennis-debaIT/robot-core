@@ -288,6 +288,36 @@ class WeatherProvider:
             "settings": settings,
         }
 
+    @staticmethod
+    def _requested_days(q: str, today: "date") -> "list[date] | None":
+        """Mehrere Tage gefragt? Daten („vom 22.12 - 24.12“, „am 23.12.“), „die nächsten Tage“,
+        „diese Woche“, „am Wochenende“. Sonst None (dann gelten heute/morgen/Wochentag)."""
+        from datetime import date as _date, timedelta
+        found: list[_date] = []
+        for d, m, y in re.findall(r"(?<![\d:])(\d{1,2})\.\s?(\d{1,2})\.?(?:\s?(\d{4}))?(?![\d:])", q):
+            try:
+                dd = _date(int(y) if y else today.year, int(m), int(d))
+            except ValueError:
+                continue
+            if not y and dd < today - timedelta(days=30):
+                dd = dd.replace(year=today.year + 1)
+            found.append(dd)
+        if len(found) >= 2:
+            a, b = sorted(found[:2])
+            return [a + timedelta(days=i) for i in range(min((b - a).days, 13) + 1)]
+        if len(found) == 1:
+            return [found[0]]
+        if re.search(r"\b(?:nächsten|kommenden|paar|die|den)\s+(?:paar\s+)?tagen?\b|\btage\s+(?:so|über)\b", q):
+            return [today + timedelta(days=i) for i in range(1, 4)]
+        if re.search(r"\bwochenende\b", q):
+            if today.weekday() == 6:
+                return [today]
+            sat = today + timedelta(days=(5 - today.weekday()) % 7)
+            return [sat, sat + timedelta(days=1)]
+        if re.search(r"\b(?:diese|nächste|kommende|die)\s+woche\b|\bwoche\s+über\b", q):
+            return [today + timedelta(days=i) for i in range(0, 7)]
+        return None
+
     _DE_WEEKDAY_NAMES = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
     _DE_WEEKDAY_MAP   = {d.lower(): i for i, d in enumerate(_DE_WEEKDAY_NAMES)}
 
@@ -302,6 +332,39 @@ class WeatherProvider:
 
         resolved_name = data.get("location", location)
         q = query.lower()
+
+        span = self._requested_days(q, date.today())
+        if span:
+            days = [d for d in [data.get("today"), data.get("tomorrow"), *(data.get("forecast_days") or [])] if d]
+            by_iso = {d.get("iso_date"): d for d in days}
+            lines, missing = [], []
+            for dd in span:
+                e = by_iso.get(dd.isoformat())
+                if not e:
+                    missing.append(f"{dd.day}.{dd.month}.")
+                    continue
+                line = (f"{self._DE_WEEKDAY_NAMES[dd.weekday()][:2]} {dd.day}.{dd.month}.: "
+                        f"{e.get('description', 'unbekannt')}, {e.get('temp_min')} bis {e.get('temp_max')} °C")
+                if float(e.get("precipitation") or 0) > 0:
+                    line += f", {e['precipitation']} mm"
+                lines.append(line)
+            if not lines:
+                last = days[-1].get("iso_date") if days else ""
+                snippet = (f"Für {resolved_name} reicht die Vorhersage nur bis {last[8:10]}.{last[5:7]}. — "
+                           f"für {', '.join(missing)} gibt es noch keine Werte.")
+            else:
+                snippet = f"Wetter in {resolved_name}: " + "; ".join(lines) + "."
+                if missing:
+                    snippet += f" Für {', '.join(missing)} gibt es noch keine Vorhersage."
+            first = next((dd.isoformat() for dd in span if dd.isoformat() in by_iso), None)
+            return {
+                "snippet": snippet,
+                "title": f"Wettervorhersage {resolved_name}",
+                "url": "https://open-meteo.com/",
+                "is_stable": False,
+                "resolved_name": resolved_name,
+                "card": _weather_card(data, resolved_name, first) if first else _weather_card(data, resolved_name),
+            }
 
         wants_tomorrow  = bool(re.search(r"\bmorgen\b", q))
         wants_day_after = bool(re.search(r"\bübermorgen\b", q))
@@ -438,7 +501,7 @@ class WeatherProvider:
         "bleiben", "regnet", "regnen", "schneit", "schneien", "brauche", "brauch", "braucht",
         "kalt", "warm", "heiß", "kühl", "sonnig", "draußen", "drausen", "später", "nachher",
         "abend", "morgens", "mittags", "abends", "nachts", "vormittag", "nachmittag", "nacht",
-        "woche", "tag", "tage", "jacke", "schirm", "regenschirm", "mütze", "handschuhe",
+        "woche", "tag", "tage", "tagen", "jacke", "schirm", "regenschirm", "mütze", "handschuhe",
         "vorhersage", "aussichten", "prognose", "grad", "luftfeuchtigkeit", "sonne", "gewitter",
         "hier", "bei", "uns", "zuhause", "daheim", "nächste", "nächsten", "kommende", "kommenden",
         "eigentlich", "ungefähr", "etwa", "denn", "was", "wann", "welches", "welche",
