@@ -142,10 +142,34 @@ if [ -f "$INSTALL_DIR/models/llm/.enabled" ]; then
         || echo "[update] WARNUNG: lokales Sprachmodell konnte nicht gestartet werden — Update geht weiter"
 fi
 
+# Setup-Wächter neu starten, wenn sich sein Skript geändert hat — sonst liefe bis
+# zum nächsten Geräteneustart die alte Fassung und kennte neue Flags nicht.
+_watcher_sum=$(md5sum "$INSTALL_DIR/setup-watcher.sh" 2>/dev/null | cut -d' ' -f1 || true)
+if [ -n "$_watcher_sum" ] && [ "$(cat "$INSTALL_DIR/.setup-watcher.md5" 2>/dev/null || true)" != "$_watcher_sum" ]; then
+    pkill -f "bash .*/setup-watcher\.sh$" 2>/dev/null || true
+    sleep 1
+    echo "$_watcher_sum" > "$INSTALL_DIR/.setup-watcher.md5" || true
+fi
+
 # Watcher neu starten falls nicht aktiv
 chmod +x "$INSTALL_DIR/reboot-watcher.sh" "$INSTALL_DIR/setup-watcher.sh" 2>/dev/null || true
 pgrep -f reboot-watcher.sh  > /dev/null || nohup bash "$INSTALL_DIR/reboot-watcher.sh"  >> "$INSTALL_DIR/reboot.log"  2>&1 &
 pgrep -f setup-watcher.sh   > /dev/null || nohup bash "$INSTALL_DIR/setup-watcher.sh"   >> "$INSTALL_DIR/setup-watcher.log" 2>&1 &
+
+# Lokales Sprachmodell einrichten (Erika antwortet dann zuerst lokal): einmalig, nur mit
+# genug Arbeitsspeicher und Platz und wenn es im Admin nicht beendet wurde (.disabled).
+# Den Download (~1,3 GB, Prüfsumme) macht der Setup-Wächter im Hintergrund.
+_llm_dir="$INSTALL_DIR/models/llm"
+if [ ! -f "$_llm_dir/.enabled" ] && [ ! -f "$_llm_dir/.disabled" ]; then
+    _mem_kb=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
+    _free_kb=$(df -Pk "$INSTALL_DIR" 2>/dev/null | awk 'NR==2{print $4}' || echo 0)
+    if [ "${_mem_kb:-0}" -ge 3300000 ] && [ "${_free_kb:-0}" -ge 6000000 ]; then
+        echo '{"models":["Qwen3.5-2B-Q4_K_M"]}' > "$INSTALL_DIR/local-llm.flag" \
+            && echo "[update] Lokales Sprachmodell wird eingerichtet (Download im Hintergrund)" || true
+    else
+        echo "[update] Lokales Sprachmodell übersprungen: zu wenig Arbeitsspeicher (${_mem_kb} kB) oder Platz (${_free_kb} kB)"
+    fi
+fi
 
 # Auf tatsächliche Erreichbarkeit warten statt sofort "fertig" zu melden — der Container-
 # Prozess läuft laut docker compose zwar schon, aber die FastAPI-App braucht danach noch

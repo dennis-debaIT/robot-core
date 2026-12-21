@@ -48,6 +48,15 @@ def _no_live_situation(monkeypatch, request):
 
 
 @pytest.fixture(autouse=True)
+def _no_device_local_llm(monkeypatch, tmp_path):
+    """Die Tests laufen auch im echten Container — dort liegt ggf. das lokale
+    Sprachmodell (/models/llm), wodurch „zuerst lokal“ automatisch an wäre.
+    Standardmäßig: kein Modell, kein Flag. test_local_llm.py setzt eigene Pfade."""
+    monkeypatch.setenv("LOCAL_LLM_DIR", str(tmp_path / "no-local-llm"))
+    monkeypatch.setenv("LOCAL_LLM_FLAG", str(tmp_path / "no-local-llm.flag"))
+
+
+@pytest.fixture(autouse=True)
 def _no_live_push_or_sync(monkeypatch, tmp_path):
     """Kein Test darf echte Push-Nachrichten verschicken oder den echten Sync-
     Account benutzen. Die Tests laufen auch im echten Container (gleiche

@@ -40,7 +40,7 @@ def test_off_uses_external_only(calls):
 
 
 def test_first_answers_locally_without_tools(calls):
-    local_llm.save("first", "Qwen3.5-0.8B-Q4_K_M")
+    local_llm.save("first", "Qwen3.5-2B-Q4_K_M")
     r = LLMRouter().generate(PAYLOAD)
     assert r["reply"] == "lokal" and r["provider"] == "local"
     assert calls == [("local", False, local_llm.TIMEOUT_SECONDS)]
@@ -58,7 +58,7 @@ def test_first_falls_back_to_external(calls):
 
 
 def test_only_never_goes_external(calls):
-    local_llm.save("only", "Qwen3.5-0.8B-Q4_K_M")
+    local_llm.save("only", "Qwen3.5-2B-Q4_K_M")
     calls.fake.local_down = True
     r = LLMRouter().generate(PAYLOAD)
     assert r["reply"] == LLMRouter.LOCAL_UNAVAILABLE_REPLY
@@ -84,10 +84,10 @@ def test_install_flag(temp_db, monkeypatch, tmp_path):
     flag = tmp_path / "local-llm.flag"
     monkeypatch.setenv("LOCAL_LLM_FLAG", str(flag))
     with pytest.raises(RuntimeError):
-        local_llm.request_install(["Qwen3.5-0.8B-Q4_K_M"])
+        local_llm.request_install(["Qwen3.5-2B-Q4_K_M"])
     flag.write_text("{}")
-    local_llm.request_install(["Qwen3.5-0.8B-Q4_K_M"])
-    assert "Qwen3.5-0.8B-Q4_K_M" in flag.read_text()
+    local_llm.request_install(["Qwen3.5-2B-Q4_K_M"])
+    assert "Qwen3.5-2B-Q4_K_M" in flag.read_text()
     with pytest.raises(ValueError):
         local_llm.request_install(["../../etc/passwd"])
     with pytest.raises(ValueError):
@@ -97,7 +97,7 @@ def test_install_flag(temp_db, monkeypatch, tmp_path):
 def test_local_only_skips_web_search(temp_db):
     from app.integrations.robot_core import RobotCore
     assert RobotCore._local_only() is False
-    local_llm.save("only", "Qwen3.5-0.8B-Q4_K_M")
+    local_llm.save("only", "Qwen3.5-2B-Q4_K_M")
     assert RobotCore._local_only() is True
 
 
@@ -137,10 +137,10 @@ def test_compact_prompt_picks_matching_memory():
 
 
 def test_extraction_goes_external_in_first_mode(calls):
-    local_llm.save("first", "Qwen3.5-0.8B-Q4_K_M")
+    local_llm.save("first", "Qwen3.5-2B-Q4_K_M")
     LLMRouter().generate({"messages": [], "llm_task": "extract"})
     assert [c[0] for c in calls] == ["external"]
-    local_llm.save("only", "Qwen3.5-0.8B-Q4_K_M")
+    local_llm.save("only", "Qwen3.5-2B-Q4_K_M")
     LLMRouter().generate({"messages": [], "llm_task": "extract"})
     assert [c[0] for c in calls] == ["external", "local"]
 
@@ -151,3 +151,13 @@ def test_narration_gets_short_system_prompt():
          "llm_task": "narration"}
     msgs = local_llm.without_tools(p)["messages"]
     assert msgs[0]["content"] == local_llm.NARRATION_SYSTEM and msgs[1]["content"].endswith("ist fertig.")
+
+
+def test_default_is_local_first_once_model_is_there(temp_db, monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCAL_LLM_DIR", str(tmp_path))
+    assert local_llm.mode() == "off"
+    (tmp_path / "Qwen3.5-2B-Q4_K_M.gguf").write_bytes(b"x")
+    assert local_llm.mode() == "first"
+    assert local_llm.client().model == "Qwen3.5-2B-Q4_K_M"
+    local_llm.save("off", "Qwen3.5-2B-Q4_K_M")          # im Admin abgeschaltet → bleibt aus
+    assert local_llm.mode() == "off" and local_llm.client() is None

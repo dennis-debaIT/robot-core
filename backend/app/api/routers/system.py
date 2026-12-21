@@ -615,7 +615,7 @@ def get_llm_local() -> dict[str, Any]:
     installed = set(local_llm.installed_models())
     return {
         "mode": local_llm.mode(),
-        "model": cfg.get("model") or local_llm.DEFAULT_MODEL,
+        "model": cfg.get("model") if cfg.get("model") in local_llm.MODELS else local_llm.DEFAULT_MODEL,
         "models": [{"id": k, **v, "installed": k in installed} for k, v in local_llm.MODELS.items()],
         "server": local_llm.server_status(),
         "install": local_llm.install_status(),

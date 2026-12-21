@@ -2,7 +2,8 @@
 
 Betriebsarten (Admin → Sprachmodell):
 - ``off``   — wie bisher nur das externe Sprachmodell
-- ``first`` — zuerst lokal; antwortet das lokale Modell nicht, übernimmt das externe
+- ``first`` — zuerst lokal; antwortet das lokale Modell nicht, übernimmt das externe.
+              Standard, sobald das Modell auf dem Gerät liegt (update.sh richtet es ein)
 - ``only``  — nur lokal, nichts verlässt das Gerät (auch keine Websuche per SUCHE:)
 
 Das lokale Modell bekommt keine Werkzeuge: Schalten, Roboter, Erinnerungen usw.
@@ -27,10 +28,11 @@ TIMEOUT_SECONDS = 120
 
 # Muss zur Tabelle in setup-watcher.sh passen (Download-Adresse und Prüfsumme stehen dort).
 MODELS: dict[str, dict[str, Any]] = {
-    "Qwen3.5-0.8B-Q4_K_M": {"name": "Qwen3.5 0.8B — sehr klein", "size_mb": 533},
     "Qwen3.5-2B-Q4_K_M":   {"name": "Qwen3.5 2B — klein", "size_mb": 1281},
 }
-DEFAULT_MODEL = "Qwen3.5-0.8B-Q4_K_M"
+# 0.8B war zu schwach (Ansagen wie „Krümel Knecht fängt gerade erst auf dem Weg zurück,
+# um dort zu landen“) — 2B ist das kleinste brauchbare.
+DEFAULT_MODEL = "Qwen3.5-2B-Q4_K_M"
 
 
 def model_dir() -> Path:
@@ -64,8 +66,10 @@ def save(mode: str, model: str) -> dict[str, Any]:
 
 
 def mode() -> str:
-    m = load().get("mode") or "off"
-    return m if m in MODES else "off"
+    m = load().get("mode")
+    if m in MODES:
+        return m       # im Admin gewählt — auch „aus“ bleibt aus
+    return "first" if DEFAULT_MODEL in installed_models() else "off"
 
 
 def local_only() -> bool:
@@ -98,8 +102,8 @@ def client(force: bool = False) -> Any:
             main = read_state(conn, "llm_config", {}) or {}
     except Exception:
         main = {}
-    conf = {"api_url": cfg.get("api_url") or DEFAULT_URL, "api_key": "",
-            "model": cfg.get("model") or DEFAULT_MODEL}
+    model = cfg.get("model") if cfg.get("model") in MODELS else DEFAULT_MODEL
+    conf = {"api_url": cfg.get("api_url") or DEFAULT_URL, "api_key": "", "model": model}
     for k in ("max_tokens", "temperature"):
         if main.get(k) is not None:
             conf[k] = main[k]

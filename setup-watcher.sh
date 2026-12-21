@@ -310,17 +310,16 @@ while true; do
         cd "$INSTALL_DIR"
         if echo "$_llm_flag" | grep -q '"stop"'; then
             rm -f "$_llm_dir/.enabled"
+            touch "$_llm_dir/.disabled"     # update.sh richtet es dann nicht wieder ein
             docker compose --profile local-llm stop local-llm >> "$INSTALL_DIR/setup-watcher.log" 2>&1
             _llm_status stopped "Dienst beendet"
             log "Lokales Sprachmodell beendet"
         else
             _llm_models=$(echo "$_llm_flag" | python3 -c "import sys,json; print(' '.join(json.load(sys.stdin).get('models',[])))" 2>/dev/null || true)
             _llm_fail=""
+            rm -f "$_llm_dir/.disabled"
             for _m in $_llm_models; do
                 case "$_m" in
-                    Qwen3.5-0.8B-Q4_K_M)
-                        _repo=unsloth/Qwen3.5-0.8B-GGUF; _rev=6ab461498e2023f6e3c1baea90a8f0fe38ab64d0
-                        _sha=bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517 ;;
                     Qwen3.5-2B-Q4_K_M)
                         _repo=unsloth/Qwen3.5-2B-GGUF; _rev=f6d5376be1edb4d416d56da11e5397a961aca8ae
                         _sha=aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223 ;;
@@ -338,9 +337,11 @@ while true; do
                     log "$_m: Download oder Prüfsumme fehlgeschlagen"
                 fi
             done
-            touch "$_llm_dir/.enabled"
+            # ohne Modelldatei nichts starten — update.sh versucht es in der nächsten Nacht erneut
+            if ! ls "$_llm_dir"/*.gguf > /dev/null 2>&1; then
+                _llm_status error "${_llm_fail:-Modell} konnte nicht geladen werden"
             # neu starten, damit der Dienst neue Modelldateien sieht
-            if docker compose --profile local-llm up -d local-llm >> "$INSTALL_DIR/setup-watcher.log" 2>&1 \
+            elif touch "$_llm_dir/.enabled" && docker compose --profile local-llm up -d local-llm >> "$INSTALL_DIR/setup-watcher.log" 2>&1 \
                 && docker compose --profile local-llm restart local-llm >> "$INSTALL_DIR/setup-watcher.log" 2>&1; then
                 if [ -n "$_llm_fail" ]; then _llm_status error "$_llm_fail konnte nicht geladen werden"
                 else _llm_status ready "Modell geladen, Dienst gestartet"; fi
