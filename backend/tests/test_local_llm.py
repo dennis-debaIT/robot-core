@@ -153,14 +153,13 @@ def test_narration_gets_short_system_prompt():
     assert msgs[0]["content"] == local_llm.NARRATION_SYSTEM and msgs[1]["content"].endswith("ist fertig.")
 
 
-def test_default_is_local_first_once_model_is_there(temp_db, monkeypatch, tmp_path):
+def test_default_is_external_even_with_model(temp_db, monkeypatch, tmp_path):
     monkeypatch.setenv("LOCAL_LLM_DIR", str(tmp_path))
     assert local_llm.mode() == "off"
     (tmp_path / "Qwen3.5-2B-Q4_K_M.gguf").write_bytes(b"x")
-    assert local_llm.mode() == "first"
-    assert local_llm.client().model == "Qwen3.5-2B-Q4_K_M"
-    local_llm.save("off", "Qwen3.5-2B-Q4_K_M")          # im Admin abgeschaltet → bleibt aus
-    assert local_llm.mode() == "off" and local_llm.client() is None
+    assert local_llm.mode() == "off" and local_llm.client() is None      # nur auf Wunsch lokal
+    local_llm.save("first", "Qwen3.5-2B-Q4_K_M")
+    assert local_llm.mode() == "first" and local_llm.client().model == "Qwen3.5-2B-Q4_K_M"
 
 
 def test_situation_only_when_it_fits():

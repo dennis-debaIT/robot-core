@@ -69,7 +69,9 @@ def mode() -> str:
     m = load().get("mode")
     if m in MODES:
         return m       # im Admin gewählt — auch „aus“ bleibt aus
-    return "first" if DEFAULT_MODEL in installed_models() else "off"
+    # Standard: externes Modell (Groq). Das lokale 2B-Modell war für Ansagen/Gespräche
+    # zu schwach (21.12.: erfundene Bezüge, holprige Sätze) — nur noch, wenn im Admin gewählt.
+    return "off"
 
 
 def local_only() -> bool:
