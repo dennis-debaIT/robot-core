@@ -82,8 +82,13 @@ class RateLimitError(RuntimeError):
 
 
 class ExternalLLMClient:
-    def __init__(self, model_override: str | None = None, config: dict[str, Any] | None = None) -> None:
+    local = False   # Modell auf dem Gerät (siehe local_llm.py)
+
+    def __init__(self, model_override: str | None = None, config: dict[str, Any] | None = None,
+                 local: bool = False) -> None:
         # config: eigene Konfiguration statt der Haupt-KI (z. B. zweiter Anbieter)
+        # local: Modell auf dem Gerät — zählt nicht in die Nutzung/Kosten des externen Modells
+        self.local = local
         db = config if config is not None else self._load_db_config()
         _env = config is None
         self.api_url     = db.get("api_url")  or (os.getenv("LLM_API_URL") if _env else None)
@@ -207,8 +212,9 @@ class ExternalLLMClient:
                 body.pop("max_completion_tokens", None)
             if is_local:
                 # Qwen3 Thinking-Modus deaktivieren — lokale Server (LM Studio/vLLM)
-                # verstehen dieses Feld.
+                # verstehen dieses Feld, llama.cpp liest chat_template_kwargs.
                 body["enable_thinking"] = False
+                body["chat_template_kwargs"] = {"enable_thinking": False}
             else:
                 # Externe OpenAI-kompatible Provider (z.B. Groq) kennen enable_thinking
                 # nicht — dort läuft die Denkkette sonst ungefiltert in "content" statt
@@ -265,6 +271,8 @@ class ExternalLLMClient:
         return "gespraech" if body.get("tools") else "sonstiges"
 
     def _record_usage(self, body: dict[str, Any], usage: Any) -> None:
+        if self.local:
+            return
         from app.brain import llm_usage
         usage = usage if isinstance(usage, dict) else {}
         prompt = usage.get("prompt_tokens") or llm_usage.estimate_tokens(body.get("messages"))
@@ -552,7 +560,28 @@ class LLMRouter:
         except Exception:
             pass
 
+    LOCAL_UNAVAILABLE_REPLY = ("Mein Sprachmodell hier auf dem Gerät antwortet gerade nicht. "
+                               "Frag mich bitte gleich noch einmal.")
+
+    def _local_failed(self, exc: Exception) -> None:
+        from app.brain import local_llm
+        self._log_issue(f"Lokales Sprachmodell nicht erreichbar: {type(exc).__name__}: {exc}"
+                        + ("" if local_llm.local_only() else " — externes Sprachmodell übernimmt"))
+
     def generate(self, payload: dict[str, Any], timeout_seconds: int = 15) -> dict[str, Any]:
+        from app.brain import local_llm
+        local = local_llm.client()
+        if local is not None:
+            try:
+                result = local.generate(local_llm.without_tools(payload),
+                                        timeout_seconds=max(timeout_seconds, local_llm.TIMEOUT_SECONDS))
+                return {**result, "provider": "local"}
+            except RuntimeError as exc:
+                self._local_failed(exc)
+                if local_llm.local_only():
+                    if "message" not in payload:
+                        raise RuntimeError("Lokales Sprachmodell nicht erreichbar") from exc
+                    return {"reply": self.LOCAL_UNAVAILABLE_REPLY, "provider": "unavailable", "used_fallback": True}
         external = ExternalLLMClient()
         if external.is_configured():
             try:
@@ -628,6 +657,20 @@ class LLMRouter:
         return chain([first], fragments)
 
     def stream_generate(self, payload: dict[str, Any], timeout_seconds: int = 15) -> tuple[str, Any, bool]:
+        from app.brain import local_llm
+        local = local_llm.client()
+        if local is not None:
+            try:
+                primed = self._prime(local.stream_generate(
+                    local_llm.without_tools(payload),
+                    timeout_seconds=max(timeout_seconds, local_llm.TIMEOUT_SECONDS)))
+                return "local", primed, False
+            except StopIteration:
+                return "local", iter(()), False
+            except RuntimeError as exc:
+                self._local_failed(exc)
+                if local_llm.local_only():
+                    return "unavailable", iter([self.LOCAL_UNAVAILABLE_REPLY]), True
         external = ExternalLLMClient()
         if external.is_configured():
             try:

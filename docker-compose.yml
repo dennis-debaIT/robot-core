@@ -76,6 +76,7 @@ services:
       - ./host-ip.txt:/host-ip.txt
       - ./printer-start.flag:/printer-start.flag
       - ./tts-model.flag:/tts-model.flag
+      - ./local-llm.flag:/local-llm.flag
       - ./.env:/restore-env-source/.env:ro
       - ./restore.env:/restore.env
     # Bewusst nur 0.0.0.0: mit "::" setzt asyncio IPV6_V6ONLY — dann wäre die
@@ -107,6 +108,24 @@ services:
     ports:
       - "127.0.0.1:18080:8000"
     restart: unless-stopped
+
+  # Lokales Sprachmodell (Admin → Sprachmodell). Läuft nur, wenn es im Admin
+  # geladen wurde (Profil local-llm, Start durch setup-watcher.sh). Programm per
+  # Prüfsumme festgelegt; Modelle liegen in models/llm (Download mit Prüfsumme).
+  # Router-Modus: jede .gguf-Datei ist ein Modell, geladen wird bei Bedarf eines;
+  # nach 15 Minuten Ruhe gibt der Dienst den Speicher wieder frei.
+  local-llm:
+    image: ghcr.io/ggml-org/llama.cpp:server-v1.2.0@sha256:e3f7294ef852457f7eaebcd34bf021e26a5d3433d5f8f01183787debd3e109ca
+    container_name: local-llm
+    ports:
+      - "127.0.0.1:18081:8080"
+    volumes:
+      - ./models/llm:/models:ro
+    command: ["--models-dir", "/models", "--models-max", "1", "--host", "0.0.0.0", "--port", "8080",
+              "-c", "4096", "-np", "1", "-t", "4", "--reasoning", "off", "--no-mmproj",
+              "--sleep-idle-seconds", "900"]
+    restart: unless-stopped
+    profiles: ["local-llm"]
 
   homeassistant:
     image: ghcr.io/home-assistant/home-assistant:stable

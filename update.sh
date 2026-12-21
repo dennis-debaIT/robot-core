@@ -75,7 +75,7 @@ chmod +x "$INSTALL_DIR/update.sh" \
          "$INSTALL_DIR/setup-watcher.sh" 2>/dev/null || true
 
 # Flag-Dateien sicherstellen — Verzeichnisse (fälschlich von Docker angelegt) entfernen
-for _f in update.flag update.log reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag host-ip.txt wifi-scan.json printer-start.flag tts-model.flag restore.env; do
+for _f in update.flag update.log reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag host-ip.txt wifi-scan.json printer-start.flag tts-model.flag local-llm.flag restore.env; do
     if [ -d "$_f" ]; then
         rm -rf "$_f" 2>/dev/null || sudo -n rm -rf "$_f" 2>/dev/null || true
         # Von Docker als root angelegtes, leeres Verzeichnis: ohne sudo-Recht
@@ -88,7 +88,7 @@ for _f in update.flag update.log reboot.flag timezone.flag hostname.flag wlan.fl
         [ -d "$_f" ] && echo "[update] WARNUNG: $_f ist ein Verzeichnis und ließ sich nicht entfernen"
     fi
 done
-touch update.flag update.log reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag printer-start.flag tts-model.flag restore.env 2>/dev/null || true
+touch update.flag update.log reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag printer-start.flag tts-model.flag local-llm.flag restore.env 2>/dev/null || true
 [ -s wifi-scan.json ]  || echo '{"networks":[]}' > wifi-scan.json
 # edition als Datei sicherstellen (Default community) — Docker mountet sie sonst als Verzeichnis.
 # Bestehenden Wert (z.B. von der Admin-Auswahl/Lizenz) NICHT überschreiben.
@@ -134,6 +134,12 @@ if ! timeout 300 docker compose up -d --build transfermarkt-api 2>&1 | tail -4; 
     echo "[update] WARNUNG: transfermarkt-api konnte nicht neu gebaut werden — starte mit vorhandenem Image: $(date)"
     timeout 120 docker compose up -d --no-build transfermarkt-api 2>&1 | tail -2 \
         || echo "[update] WARNUNG: transfermarkt-api läuft nicht (Kaderdaten im Liga-Modul fehlen) — Update geht trotzdem weiter"
+fi
+
+# Lokales Sprachmodell (nur wenn im Admin eingerichtet): auf festgelegtem Stand halten
+if [ -f "$INSTALL_DIR/models/llm/.enabled" ]; then
+    timeout 300 docker compose --profile local-llm up -d local-llm 2>&1 | tail -2 \
+        || echo "[update] WARNUNG: lokales Sprachmodell konnte nicht gestartet werden — Update geht weiter"
 fi
 
 # Watcher neu starten falls nicht aktiv

@@ -266,7 +266,7 @@ for _log in update.log reboot.log setup-watcher.log; do
     [ -d "$_log" ] && rm -rf "$_log"
     touch "$_log"
 done
-touch update.flag reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag printer-start.flag tts-model.flag restore.env
+touch update.flag reboot.flag timezone.flag hostname.flag wlan.flag ha-install.flag components.flag printer-start.flag tts-model.flag local-llm.flag restore.env
 [ -f wifi-scan.json ] || echo '{"networks":[]}' > wifi-scan.json
 [ -f host-ip.txt ] || hostname -I | awk '{print $1}' > host-ip.txt
 # Edition-Markierung (Default community) — Plus wird vom Lizenz-Check gesetzt

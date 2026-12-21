@@ -1241,6 +1241,15 @@ class RobotCore:
                 ).fetchone()
         return row["message"] if row else None
 
+    @staticmethod
+    def _local_only() -> bool:
+        """Nur lokales Sprachmodell: auch keine Websuche — die Frage bliebe sonst nicht im Haus."""
+        try:
+            from app.brain import local_llm
+            return local_llm.local_only()
+        except Exception:  # noqa: BLE001
+            return False
+
     def _prepare_chat(self, message: str, person_name: str | None = None) -> tuple[str, dict[str, Any], list[dict[str, Any]], Any, Any]:
         from app.search.service import SearchResult
         settings = self.settings.get_effective()
@@ -1327,7 +1336,8 @@ class RobotCore:
         # Web-Recherche wenn nötig
         search_result: SearchResult | None = None
         search_context: str | None = None
-        if self.search.needs_search(captured) and not self._answer_from_own_data(captured):
+        if self.search.needs_search(captured) and not self._answer_from_own_data(captured) \
+                and not self._local_only():
             query = self.search.extract_query(captured)
             # Pronomen/Verweisworte ("danach", "das") → Thema aus vorheriger Nutzernachricht
             if self.search.is_reference_query(query):
@@ -1696,7 +1706,7 @@ class RobotCore:
         search_query = self._extract_search_marker(llm_result.get("reply", ""))
         if search_query:
             self.audit.log_info(source="chat.search_marker", message=f"SUCHE:-Marker ausgelöst — Nachricht: '{captured}' → Suchanfrage: '{search_query}'")
-            followup = SearchService().search(search_query)
+            followup = SearchService().search(search_query) if not self._local_only() else None
             self.audit.log_info(source="chat.search_marker", message=f"Websuche für '{search_query}': {'Treffer' if followup else 'KEIN Treffer'}")
             if followup:
                 search_ctx_block = SearchService().format_prompt_block(followup)
@@ -1904,7 +1914,7 @@ class RobotCore:
                 yield self._sse_event("delta", {"text": filler})
                 self._store_reply_text(filler, done=False)
 
-                followup = SearchService().search(search_query) if search_query else None
+                followup = SearchService().search(search_query) if search_query and not self._local_only() else None
                 self.audit.log_info(source="chat.search_marker", message=f"Websuche für '{search_query}': {'Treffer' if followup else 'KEIN Treffer'}")
                 if not followup:
                     fallback_text = "Das konnte ich leider auch nicht herausfinden."

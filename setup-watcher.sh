@@ -298,5 +298,59 @@ while true; do
         fi
     fi
 
+    # Lokales Sprachmodell (Admin → Sprachmodell): Modelle laden und Dienst starten.
+    # Nur Modelle aus dieser Tabelle, fester Stand (Revision) und Prüfsumme —
+    # muss zu MODELS in backend/app/brain/local_llm.py passen.
+    if grep -q -E '"(models|stop)"' "$INSTALL_DIR/local-llm.flag" 2>/dev/null; then
+        _llm_flag=$(cat "$INSTALL_DIR/local-llm.flag" 2>/dev/null)
+        echo '{}' > "$INSTALL_DIR/local-llm.flag"
+        _llm_dir="$INSTALL_DIR/models/llm"
+        mkdir -p "$_llm_dir"
+        _llm_status() { printf '{"state":"%s","message":"%s","at":"%s"}\n' "$1" "$2" "$(date -Iseconds)" > "$_llm_dir/status.json"; }
+        cd "$INSTALL_DIR"
+        if echo "$_llm_flag" | grep -q '"stop"'; then
+            rm -f "$_llm_dir/.enabled"
+            docker compose --profile local-llm stop local-llm >> "$INSTALL_DIR/setup-watcher.log" 2>&1
+            _llm_status stopped "Dienst beendet"
+            log "Lokales Sprachmodell beendet"
+        else
+            _llm_models=$(echo "$_llm_flag" | python3 -c "import sys,json; print(' '.join(json.load(sys.stdin).get('models',[])))" 2>/dev/null || true)
+            _llm_fail=""
+            for _m in $_llm_models; do
+                case "$_m" in
+                    Qwen3.5-0.8B-Q4_K_M)
+                        _repo=unsloth/Qwen3.5-0.8B-GGUF; _rev=6ab461498e2023f6e3c1baea90a8f0fe38ab64d0
+                        _sha=bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517 ;;
+                    Qwen3.5-2B-Q4_K_M)
+                        _repo=unsloth/Qwen3.5-2B-GGUF; _rev=f6d5376be1edb4d416d56da11e5397a961aca8ae
+                        _sha=aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223 ;;
+                    *) log "Lokales Sprachmodell unbekannt: $_m"; continue ;;
+                esac
+                _f="$_llm_dir/$_m.gguf"
+                [ -f "$_f" ] && continue
+                _llm_status loading "Lade $_m …"
+                log "Lade lokales Sprachmodell $_m..."
+                if curl -sfL --retry 3 -o "$_f.part" "https://huggingface.co/$_repo/resolve/$_rev/$_m.gguf" \
+                    && echo "$_sha  $_f.part" | sha256sum -c --quiet; then
+                    mv "$_f.part" "$_f" && log "$_m geladen"
+                else
+                    rm -f "$_f.part"; _llm_fail="$_m"
+                    log "$_m: Download oder Prüfsumme fehlgeschlagen"
+                fi
+            done
+            touch "$_llm_dir/.enabled"
+            # neu starten, damit der Dienst neue Modelldateien sieht
+            if docker compose --profile local-llm up -d local-llm >> "$INSTALL_DIR/setup-watcher.log" 2>&1 \
+                && docker compose --profile local-llm restart local-llm >> "$INSTALL_DIR/setup-watcher.log" 2>&1; then
+                if [ -n "$_llm_fail" ]; then _llm_status error "$_llm_fail konnte nicht geladen werden"
+                else _llm_status ready "Modell geladen, Dienst gestartet"; fi
+                log "Lokales Sprachmodell gestartet"
+            else
+                _llm_status error "Dienst konnte nicht starten"
+                log "Lokales Sprachmodell: Start fehlgeschlagen"
+            fi
+        fi
+    fi
+
     sleep 3
 done

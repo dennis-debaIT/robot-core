@@ -696,6 +696,39 @@
 
           <section class="module-card">
             <div class="section-copy">
+              <div class="section-title">Lokales Sprachmodell (auf diesem Gerät)</div>
+              <div class="section-text">Ein kleines Sprachmodell läuft direkt auf Erika — Gespräche verlassen das Haus
+                dann nicht. Es bekommt keine Werkzeuge: Licht, Roboter, Erinnerungen usw. erledigen weiter die festen
+                Abläufe. Kleine Modelle wissen wenig und erfinden bei Wissensfragen gern etwas.
+                <b>Zuerst lokal</b>: antwortet das Gerät nicht, übernimmt das externe Modell.
+                <b>Nur lokal</b>: nichts geht nach außen, auch keine Websuche.</div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <label class="field-block"><span class="field-label">Betriebsart</span>
+                <select id="local-llm-mode" class="field-input">
+                  <option value="off">Aus — nur externes Sprachmodell</option>
+                  <option value="first">Zuerst lokal, bei Ausfall extern</option>
+                  <option value="only">Nur lokal</option>
+                </select></label>
+              <label class="field-block"><span class="field-label">Modell</span>
+                <select id="local-llm-model" class="field-input"></select></label>
+            </div>
+            <div id="local-llm-state" style="font-size:0.78rem;margin-top:8px;color:var(--muted);"></div>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:10px;">
+              <button type="button" onclick="saveLocalLlm()" class="btn-sm">Speichern</button>
+              <button type="button" onclick="installLocalLlm()" class="secondary btn-sm">Modell laden &amp; Dienst starten</button>
+              <button type="button" onclick="testLocalLlm()" class="secondary btn-sm">Testen</button>
+              <button type="button" onclick="loadLocalLlm()" class="secondary btn-sm">Aktualisieren</button>
+              <span id="local-llm-status" style="font-size:0.72rem;color:var(--muted);"></span>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:10px;">
+              <input id="local-llm-question" class="field-input" type="text" placeholder="Testfrage (optional)">
+            </div>
+            <div id="local-llm-test" style="font-size:0.8rem;margin-top:8px;"></div>
+          </section>
+
+          <section class="module-card">
+            <div class="section-copy">
               <div class="section-title">Test & Speichern</div>
             </div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
@@ -7991,7 +8024,65 @@
       loadLlmConfig();
       loadLlmUsage();
       loadLlmCosts();
+      loadLocalLlm();
     });
+
+    // ── Lokales Sprachmodell ─────────────────────────────────
+    async function loadLocalLlm() {
+      const st = document.getElementById('local-llm-status');
+      try { _renderLocalLlm(await fetchJson('/llm/local')); if (st) st.textContent = ''; }
+      catch (e) { if (st) st.textContent = '✗ ' + (e.message || 'Fehler'); }
+    }
+
+    function _renderLocalLlm(d) {
+      const mode = document.getElementById('local-llm-mode');
+      const sel = document.getElementById('local-llm-model');
+      const state = document.getElementById('local-llm-state');
+      if (!mode || !sel || !state) return;
+      mode.value = d.mode || 'off';
+      sel.innerHTML = (d.models || []).map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}
+        (${(m.size_mb / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} GB${m.installed ? ', geladen' : ', nicht geladen'})</option>`).join('');
+      sel.value = d.model;
+      const srv = d.server || {};
+      const inst = d.install || {};
+      const parts = [srv.reachable ? '✓ Dienst läuft' : '✗ Dienst läuft nicht'];
+      if (inst.message) parts.push(escapeHtml(inst.message));
+      if (!d.can_install) parts.push('Laden ist erst nach einem Geräte-Update möglich.');
+      state.innerHTML = parts.join(' · ');
+    }
+
+    async function saveLocalLlm() {
+      const st = document.getElementById('local-llm-status');
+      const body = { mode: document.getElementById('local-llm-mode').value,
+                     model: document.getElementById('local-llm-model').value };
+      try {
+        _renderLocalLlm(await fetchJson('/llm/local', { method: 'PUT', body: JSON.stringify(body) }));
+        if (st) { st.textContent = '✓ Gespeichert'; setTimeout(() => st.textContent = '', 2000); }
+      } catch (e) { if (st) st.textContent = '✗ ' + (e.message || 'Fehler'); }
+    }
+
+    async function installLocalLlm() {
+      const st = document.getElementById('local-llm-status');
+      const model = document.getElementById('local-llm-model').value;
+      try {
+        await fetchJson('/llm/local/install', { method: 'POST', body: JSON.stringify({ models: [model] }) });
+        if (st) st.textContent = 'Wird geladen … das kann einige Minuten dauern.';
+        setTimeout(loadLocalLlm, 15000);
+      } catch (e) { if (st) st.textContent = '✗ ' + (e.message || 'Fehler'); }
+    }
+
+    async function testLocalLlm() {
+      const out = document.getElementById('local-llm-test');
+      const q = document.getElementById('local-llm-question').value.trim();
+      out.textContent = 'Frage läuft …';
+      try {
+        const r = await fetchJson('/llm/local/test', { method: 'POST', timeout: 130000,
+          body: JSON.stringify({ model: document.getElementById('local-llm-model').value, question: q }) });
+        out.innerHTML = r.ok
+          ? `<b>${escapeHtml(r.model)}</b> (${(r.ms / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} s): ${escapeHtml(r.reply)}`
+          : `✗ ${escapeHtml(r.error || 'Fehler')}`;
+      } catch (e) { out.textContent = '✗ ' + (e.message || 'Fehler'); }
+    }
 
     // ── Kostenvergleich bezahlte Sprachmodelle ────────────────
     const _usd = (v, digits) => '$' + Number(v || 0).toLocaleString('de-DE',

@@ -607,6 +607,71 @@ def save_llm_config(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "test": test_result}
 
 
+@router.get("/llm/local", dependencies=[Depends(require_admin)])
+def get_llm_local() -> dict[str, Any]:
+    """Lokales Sprachmodell auf dem Gerät: Betriebsart, Modelle, Dienst-Zustand."""
+    from app.brain import local_llm
+    cfg = local_llm.load()
+    installed = set(local_llm.installed_models())
+    return {
+        "mode": local_llm.mode(),
+        "model": cfg.get("model") or local_llm.DEFAULT_MODEL,
+        "models": [{"id": k, **v, "installed": k in installed} for k, v in local_llm.MODELS.items()],
+        "server": local_llm.server_status(),
+        "install": local_llm.install_status(),
+        "can_install": local_llm.flag_path().is_file(),
+    }
+
+
+@router.put("/llm/local", dependencies=[Depends(require_admin)])
+def save_llm_local(payload: dict[str, Any]) -> dict[str, Any]:
+    from app.brain import local_llm
+    try:
+        cfg = local_llm.save(str(payload.get("mode") or "off"), str(payload.get("model") or local_llm.DEFAULT_MODEL))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    names = {"off": "aus", "first": "zuerst lokal", "only": "nur lokal"}
+    get_core().audit.log(action="llm.local_updated", target_type="llm_config",
+                         summary=f"Lokales Sprachmodell: {names[cfg['mode']]} ({cfg['model']}).",
+                         level="info", details=cfg)
+    return get_llm_local()
+
+
+@router.post("/llm/local/install", dependencies=[Depends(require_admin)])
+def install_llm_local(payload: dict[str, Any]) -> dict[str, Any]:
+    """Lässt den Setup-Wächter auf dem Gerät die Modelle laden (mit Prüfsumme) und
+    den Dienst starten. Mit {"stop": true}: Dienst beenden (Dateien bleiben)."""
+    from app.brain import local_llm
+    try:
+        if payload.get("stop"):
+            local_llm.request_stop()
+        else:
+            local_llm.request_install([str(m) for m in payload.get("models") or []])
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True}
+
+
+@router.post("/llm/local/test", dependencies=[Depends(require_admin)])
+def test_llm_local(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Eine Testfrage ans lokale Modell (auch wenn die Betriebsart noch aus ist)."""
+    import time as _time
+    from app.brain import local_llm
+    client = local_llm.client(force=True)
+    if payload and payload.get("model") in local_llm.MODELS:
+        client.model = payload["model"]
+    question = str((payload or {}).get("question") or "Erzähl mir in einem Satz, was du kannst.")[:300]
+    t0 = _time.monotonic()
+    try:
+        result = client.generate({"messages": [
+            {"role": "system", "content": "Du bist Erika, ein freundlicher Haushaltsroboter. Antworte kurz auf Deutsch."},
+            {"role": "user", "content": question}]}, timeout_seconds=local_llm.TIMEOUT_SECONDS)
+        return {"ok": True, "reply": (result.get("reply") or "")[:400], "model": client.model,
+                "ms": int((_time.monotonic() - t0) * 1000)}
+    except RuntimeError as exc:
+        return {"ok": False, "error": str(exc)[:200], "model": client.model}
+
+
 @router.get("/llm/secondary", dependencies=[Depends(require_admin)])
 def get_llm_secondary() -> dict[str, Any]:
     """Zweiter KI-Anbieter für Vergleich und Rückfall. Der Schlüssel liegt im
