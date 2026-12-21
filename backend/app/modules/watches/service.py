@@ -283,6 +283,12 @@ def _run_action(action: dict[str, Any]) -> str:
                                         "suction_level", "water_volume") if k in action}
         text, _started = run_robot_clean(action, defer_if_offline=True)
         return text
+    if action.get("type") == "light":
+        # Lichtbefehl wie gesprochen („schalte das Licht im Arbeitszimmer aus“) — nur über
+        # die normale Lichtsteuerung, also nur Lichter, die Erika ohnehin schalten darf
+        from app.search.providers.homeassistant import HomeAssistantProvider
+        res = HomeAssistantProvider().execute_light_command(str(action.get("command") or ""))
+        return res.rstrip(".") if res else f"{label}: nicht ausgeführt (Licht nicht gefunden)"
     if action.get("type") != "button" or entity not in allowed_buttons():
         return f"{label}: nicht ausgeführt (Taste nicht freigegeben)"
     from app.modules.lights.service import LightService

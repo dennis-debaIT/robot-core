@@ -36,6 +36,18 @@ MAX_ROUNDS = 2      # höchstens zwei Werkzeug-Runden pro Nachricht
 class ToolContext:
     person_name: str | None = None
     core: Any = None
+    user_message: str = ""          # letzte Nutzeräußerung (z. B. für Verneinungs-Schutz)
+
+
+def last_user_text(messages: list[dict[str, Any]]) -> str:
+    for m in reversed(messages or []):
+        if m.get("role") == "user":
+            c = m.get("content")
+            text = c if isinstance(c, str) else " ".join(
+                str(p.get("text") or "") for p in (c or []) if isinstance(p, dict))
+            # Mit Rechercheblock davor: nur die eigentliche Frage (prompt_builder)
+            return text.rsplit("Meine Frage:", 1)[-1].strip()
+    return ""
 
 
 @dataclass(frozen=True)

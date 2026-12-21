@@ -15,6 +15,14 @@ def _switch(args: dict[str, Any], ctx: ToolContext) -> str:
     from app.services.integration_config_service import IntegrationConfigService
     from .service import LightService
 
+    from app.integrations.robot_core import RobotCore
+    if ctx.user_message and RobotCore._LIGHT_NEGATION.search(ctx.user_message):
+        return ("FEHLER: Die Person hat das Schalten verneint („nicht“/„auf keinen Fall“) — nichts geändert. "
+                "Bestätige ihr, dass das Licht bleibt, wie es ist.")
+    if ctx.user_message and RobotCore._LIGHT_CONDITION.search(ctx.user_message):
+        return ("FEHLER: Die Person will das erst unter einer Bedingung („wenn …“) — nicht sofort geschaltet. "
+                "Sag ihr, dass Erika Licht nur zu einer Uhrzeit oder „wenn <Saugroboter> fertig ist“ "
+                "selbst schalten kann, und dass sie es so formulieren soll.")
     action = str(args.get("aktion") or "").strip().lower()
     service = {"an": "turn_on", "ein": "turn_on", "aus": "turn_off", "umschalten": "toggle"}.get(action)
     if not service:

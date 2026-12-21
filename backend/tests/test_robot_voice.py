@@ -202,3 +202,41 @@ def test_robot_question_expires_and_is_per_person(core):
     assert core._try_robot_command("Carsten", "Nela") is None and core._calls == []
     core._robot_choice["dennis"]["at"] -= 600
     assert core._try_robot_command("Carsten", "Dennis") is None and core._calls == []
+
+
+def _light_fakes(monkeypatch):
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    switched = []
+    monkeypatch.setattr(HomeAssistantProvider, "__init__", lambda self, *a, **k: None)
+    monkeypatch.setattr(HomeAssistantProvider, "execute_light_command", lambda self, q: switched.append(q) or "Licht Arbeitszimmer aus.")
+    return switched
+
+
+def test_light_waits_for_robot_and_fires_later(core, monkeypatch):
+    from app.modules.watches import service as ws
+    switched = _light_fakes(monkeypatch)
+    reply = core._try_light_command("schalte bitte das Licht im Arbeitszimmer aus wenn Carsten fertig ist mit seiner Reinigung", "Dennis")
+    assert switched == [] and reply.startswith("Okay, sobald Carsten fertig ist")
+    [w] = ws.active()
+    assert w["kind"] == "entity" and w["params"]["entity_id"] == "vacuum.carsten_carsten"
+    assert w["params"]["action"]["command"] == "schalte bitte das Licht im Arbeitszimmer aus"
+
+    class _HA:
+        def __init__(self, state):
+            self.state = state
+
+        def get_state(self, e):
+            return {"state": self.state}
+    ws.check_all(config={}, ha=_HA("cleaning"))
+    assert switched == []
+    ws.check_all(config={}, ha=_HA("docked"))
+    assert switched == ["schalte bitte das Licht im Arbeitszimmer aus"]
+
+
+def test_light_condition_never_switches_now(core, monkeypatch):
+    import sys
+    switched = _light_fakes(monkeypatch)
+    assert "nichts geändert" in core._try_light_command("mach das Licht im Flur aus wenn ich ins Bett gehe", "Dennis")
+    monkeypatch.setattr(sys.modules[__name__], "ROBOTS", [{**ROBOTS[0]}, {**ROBOTS[1], "state": "docked"}])
+    assert "schon fertig" in core._try_light_command("Licht im Flur aus sobald Carsten fertig ist", "Dennis")
+    assert switched == []

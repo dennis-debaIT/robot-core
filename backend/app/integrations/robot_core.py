@@ -1991,7 +1991,8 @@ class RobotCore:
         from app.brain import tools as T
         if not llm_result.get("tool_calls"):
             return llm_result
-        ctx = T.ToolContext(person_name=person_name, core=self)
+        ctx = T.ToolContext(person_name=person_name, core=self,
+                            user_message=T.last_user_text(payload.get("messages") or []))
         messages = payload["messages"]
         all_results: list = []
         for round_no in range(1, T.MAX_ROUNDS + 1):
@@ -2027,7 +2028,8 @@ class RobotCore:
         """Stream-Variante: führt Werkzeuge aus, streamt die Antwort danach.
         Gibt (per ``yield from``) den zusätzlich gesprochenen Text zurück."""
         from app.brain import tools as T
-        ctx = T.ToolContext(person_name=person_name, core=self)
+        ctx = T.ToolContext(person_name=person_name, core=self,
+                            user_message=T.last_user_text(payload.get("messages") or []))
         messages = payload["messages"]
         all_results: list = []
         text = ""
@@ -3962,12 +3964,71 @@ class RobotCore:
         except Exception:
             return None
 
-    def _try_light_command(self, captured: str) -> str | None:
+    def _try_light_command(self, captured: str, person_name: str | None = None) -> str | None:
         """Führt Lichtbefehl via HA aus und gibt Bestätigungstext zurück oder None."""
         if not self.LIGHT_COMMAND_PATTERN.search(captured):
             return None
+        # Verneinung („nicht aus“, „auf keinen Fall“) → nichts schalten. Lieber einmal
+        # zu vorsichtig als ein Licht gegen den ausdrücklichen Wunsch zu ändern.
+        if self._LIGHT_NEGATION.search(captured):
+            return "Alles klar, ich ändere am Licht nichts."
+        if self._LIGHT_CONDITION.search(captured):
+            # „…wenn Carsten fertig ist“ — nie sofort schalten
+            return self._light_on_condition(captured, person_name)
         from app.search.providers.homeassistant import HomeAssistantProvider
         return HomeAssistantProvider().execute_light_command(captured)
+
+    _LIGHT_CONDITION = re.compile(r"\b(?:wenn|sobald|falls|nachdem)\b", re.IGNORECASE)
+    _ROBOT_DONE = re.compile(r"\b(?:fertig|durch|zurück|zurueck|beendet|an\s+der\s+(?:station|basis)|geladen)\b",
+                             re.IGNORECASE)
+
+    @classmethod
+    def _strip_light_condition(cls, text: str) -> str:
+        parts = [p for p in re.split(r",\s*", text) if p.strip()]
+        keep = [p for p in parts if not cls._LIGHT_CONDITION.search(p)]
+        if keep and len(keep) < len(parts):
+            return ", ".join(keep).strip()
+        return re.sub(r"\s*\b(?:wenn|sobald|falls|nachdem)\b.*$", "", text, flags=re.IGNORECASE).strip()
+
+    def _light_on_condition(self, captured: str, person_name: str | None) -> str:
+        """Lichtbefehl mit Bedingung → Auftrag (Wächter). Bisher: „wenn <Saugroboter> fertig ist“."""
+        no = ("Mit dieser Bedingung kann ich das Licht noch nicht selbst schalten, deshalb habe ich nichts "
+              "geändert. Es geht „wenn Carsten fertig ist“ oder zu einer Uhrzeit, z. B. „um 22 Uhr“.")
+        if not self._ROBOT_DONE.search(captured):
+            return no
+        from app.services.integration_config_service import IntegrationConfigService
+        from app.services.robot_service import RobotService
+        vacuums = [r for r in RobotService().list_robots_with_config(IntegrationConfigService().get_config() or {})
+                   if r.get("domain") == "vacuum"]
+        named = self._robots_named(captured, vacuums)
+        if len(named) != 1:
+            return no if not named else "Auf welchen Roboter soll ich warten: " + " oder ".join(r["name"] for r in named) + "?"
+        robot = named[0]
+        command = self._strip_light_condition(captured)
+        if not command or not self.LIGHT_COMMAND_PATTERN.search(command):
+            return no
+        state = str(robot.get("state") or "").lower()
+        if state in self._ROBOT_DONE_STATES:
+            return (f"{robot['name']} ist schon fertig ({__import__("app.services.summary_service", fromlist=["x"])._translate_robot_state(state)}), deshalb habe ich nichts geändert. "
+                    "Soll ich das Licht jetzt schalten?")
+        from app.modules.watches import service as ws
+        label = re.sub(r"^\s*(?:schalte|mach|mache|stell|stelle)\s+(?:bitte\s+)?", "", command, flags=re.IGNORECASE)
+        try:
+            ws.create("entity", {"entity_id": robot["entity_id"], "name": robot["name"], "op": "is",
+                                 "value": "fertig", "value_label": "fertig",
+                                 "states": sorted(self._ROBOT_DONE_STATES),
+                                 "action": {"type": "light", "label": "Licht", "command": command}},
+                      f"{robot['name']} ist fertig: {label}", person_name, days=1)
+        except ValueError as exc:
+            return str(exc)
+        return f"Okay, sobald {robot['name']} fertig ist, erledige ich das: {label}. Du findest das unter Aufträge."
+
+    _ROBOT_DONE_STATES = frozenset({"docked", "charging", "charging_completed", "idle"})
+
+    _LIGHT_NEGATION = re.compile(
+        r"\b(?:nicht|keinen\s+fall|keinesfalls|niemals|bloß\s+nicht|bloss\s+nicht|lieber\s+nicht)\b"
+        r"(?!\s+(?:mehr\s+so|so|zu)\s+(?:hell|dunkel|grell))",   # „nicht so hell“ = dimmen, nicht verneinen
+        re.IGNORECASE)
 
     def _set_notes_display_intent(self) -> None:
         from datetime import timedelta

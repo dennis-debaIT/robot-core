@@ -3,7 +3,7 @@ from app.skills.base import Skill, SkillContext
 
 
 def _handle(ctx: SkillContext):
-    reply = ctx.core._try_light_command(ctx.captured)
+    reply = ctx.core._try_light_command(ctx.captured, ctx.person_name)
     if reply:
         ctx.core._set_lights_display_intent()
     return reply, None
