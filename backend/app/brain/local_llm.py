@@ -167,10 +167,19 @@ def compact_system_prompt(context: dict[str, Any], hint_text: str = "") -> str:
         (f"Du sprichst mit {person}. " if person != "unbekannt" else "") + (context.get("person_gender_line") or ""),
         "Antworte auf Deutsch in 1 bis 3 kurzen Sätzen, im Du, ohne Markdown, Listen und Emojis"
         + (", gern mit etwas Humor." if humor >= 0.5 else "."),
-        "Du schaltest und erledigst hier nichts selbst — behaupte nie, etwas getan zu haben.",
         "Erfinde keine Fakten. Weißt du etwas nicht sicher, sag das ehrlich in einem Satz.",
         "Knüpft die Frage an das bisherige Gespräch an (dort, das, dann), beziehe dich darauf.",
+        "Wiederhole dich nicht.",
     ]
+    # (Eine Regel „du schaltest hier nichts“ hat das 2B-Modell wörtlich weitererzählt —
+    # erfundene Aktionen fängt robot_core._unbacked_action_claim ab.)
+    # Vorlieben/Wissen über die Person nur, wenn danach gefragt wird
+    if _ABOUT_ME.search(hint_text or ""):
+        facts = [m for m in context.get("approved_memories") or [] if m and not m.startswith("Keine freigegebenen")]
+        if facts:
+            parts.append(f"Was du über {person} weißt (sprich {person} mit du an): " + " | ".join(facts[:12]))
+        else:
+            parts.append(f"Über {person} hast du noch nichts gespeichert — sag das ehrlich.")
     # Aus dem Gesprächsgedächtnis nur Zeilen, die zur Frage passen (z. B. eine geplante Reise)
     words = _words(hint_text)
     memory = [ln.strip() for ln in str(context.get("session_memory") or "").splitlines() if ln.strip()]
@@ -178,10 +187,45 @@ def compact_system_prompt(context: dict[str, Any], hint_text: str = "") -> str:
     if relevant:
         parts.append("Dazu weißt du: " + " | ".join(relevant))
     text = " ".join(p.strip() for p in parts if p.strip())
-    situation = str(context.get("situation") or "").strip()
-    if situation:
-        text += "\nAktuelle Lage (nur nutzen, wenn es passt):\n" + situation
+    lines = relevant_situation(str(context.get("situation") or ""), hint_text)
+    if lines:
+        text += "\nDaten (nur diese nutzen, nichts dazu erfinden):\n" + "\n".join(lines)
     return text
+
+
+import re as _re
+
+_ABOUT_ME = _re.compile(r"\b(?:was\s+ich\s+(?:mag|gern|liebe)|mag\s+ich|über\s+mich|von\s+mir|kennst\s+du\s+mich|"
+                        r"meine?n?\s+(?:lieblings\w*|hobb\w*|vorliebe\w*)|wer\s+bin\s+ich)\b", _re.IGNORECASE)
+# Themen der Lage-Zeilen → Wörter, bei denen die Zeile mitgeschickt wird. Sonst zieht
+# das kleine Modell z. B. das Wetter in jede Antwort („es schneit gerade“).
+_TOPICS = {
+    "wetter": r"wetter|regen|schnee|schneit|kalt|warm|grad|sonne|draußen|jacke|schirm|wind|gewitter|glatt",
+    "termin": r"termin|kalender|heute|morgen|nachher|später|vorhaben|geplant|zeit",
+    "müll": r"müll|tonne|abfall",
+    "saugroboter": r"roboter|saug|putz|wisch|krümel|carsten|reinig",
+    "mähroboter": r"mäh|rasen|robert",
+    "auto": r"auto|dacia|fahr|akku|reichweite|laden|kilometer|km",
+    "pv": r"strom|pv|solar|sonne|einspeis",
+    "sprit": r"sprit|diesel|benzin|tank",
+}
+
+
+def relevant_situation(situation: str, hint_text: str) -> list[str]:
+    """Nur die Lage-Zeilen, die zur Frage passen; die Uhrzeit-Zeile immer."""
+    hint = (hint_text or "").lower()
+    out = []
+    for line in [ln.strip() for ln in situation.splitlines() if ln.strip()]:
+        label = line.split(":", 1)[0].lower()
+        if label.startswith("jetzt"):
+            out.append(line)
+            continue
+        pattern = next((p for k, p in _TOPICS.items() if k in label), None)
+        if pattern and _re.search(pattern, hint):
+            out.append(line)
+        elif not pattern and (_words(line) & _words(hint)):
+            out.append(line)
+    return out
 
 
 def compact_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -193,7 +237,10 @@ def compact_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
     history = [m for m in (context.get("recent_messages") or msgs[1:-1])
                if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)][-HISTORY_MESSAGES:]
     history = [{"role": m["role"], "content": m["content"][:HISTORY_CHARS]} for m in history]
-    hint = " ".join([str(last.get("content") or "")] + [m["content"] for m in history[-2:]])
+    # Bezug: aktuelle Frage + vorige Frage der Person (nicht Erikas Antworten — sonst
+    # trägt sich ein einmal falsch erwähntes Thema wie das Wetter immer weiter)
+    prev_user = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
+    hint = f"{last.get('content') or ''} {prev_user}"
     return [{"role": "system", "content": compact_system_prompt(context, hint)}, *history, last]
 
 

@@ -2471,7 +2471,15 @@ class RobotCore:
                 # Fehler
                 error = (extras.get("fehler", {}).get("state") or "").strip().lower()
                 if error and error not in {"kein fehler", "no_error", "none", "ok", "", "unknown"}:
-                    line += f" — Fehler: {svc._translate_error_state(error)}"
+                    if state_raw == "error":   # sonst „hat einen Fehler — Fehler: …“
+                        line = f"{name} meldet einen Fehler: {svc._translate_error_state(error)}"
+                        if battery is not None:
+                            try:
+                                line += f" ({int(float(battery))} % Akku)"
+                            except (ValueError, TypeError):
+                                pass
+                    else:
+                        line += f" — Fehler: {svc._translate_error_state(error)}"
 
                 # Gereinigte Fläche nur bei aktivem Reinigen (nicht bei Trocknen, Laden etc.)
                 if state_raw in _ACTIVE_STATES:

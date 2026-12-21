@@ -161,3 +161,28 @@ def test_default_is_local_first_once_model_is_there(temp_db, monkeypatch, tmp_pa
     assert local_llm.client().model == "Qwen3.5-2B-Q4_K_M"
     local_llm.save("off", "Qwen3.5-2B-Q4_K_M")          # im Admin abgeschaltet → bleibt aus
     assert local_llm.mode() == "off" and local_llm.client() is None
+
+
+def test_situation_only_when_it_fits():
+    sit = "Jetzt: Montag, 21. Dezember 2026, 13:05 Uhr.\nWetter: jetzt 4 °C, bewölkt.\nSaugroboter: Krümel Knecht putzt gerade."
+    assert local_llm.relevant_situation(sit, "Erzähl mir einen Witz") == ["Jetzt: Montag, 21. Dezember 2026, 13:05 Uhr."]
+    assert "Wetter: jetzt 4 °C, bewölkt." in local_llm.relevant_situation(sit, "Brauche ich eine Jacke?")
+    assert "Saugroboter: Krümel Knecht putzt gerade." in local_llm.relevant_situation(sit, "was macht krümel knecht")
+
+
+def test_memories_only_when_asked_about_me():
+    payload = _chat_payload()
+    payload["context"]["approved_memories"] = ["Dennis mag Pizza", "Dennis mag Katzen"]
+    payload["messages"][-1]["content"] = "Weißt du was ich mag?"
+    system = local_llm.without_tools(payload)["messages"][0]["content"]
+    assert "Pizza" in system and "schalt" not in system.lower()
+    payload["messages"][-1]["content"] = "Erzähl mir einen Witz"
+    system = local_llm.without_tools(payload)["messages"][0]["content"]
+    assert "Pizza" not in system and "Wetter" not in system
+
+
+def test_unknown_robot_error_code_is_readable():
+    from app.services.robot_service import RobotService
+    svc = RobotService()
+    assert svc._translate_error_state("battery_temperature_error") == "Akku-Temperatur außerhalb des zulässigen Bereichs"
+    assert svc._translate_error_state("wheel_motor_stuck").startswith("Gerätefehler")

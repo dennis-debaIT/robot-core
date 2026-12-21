@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 import urllib.parse
 from datetime import datetime, timedelta, timezone
@@ -72,6 +73,7 @@ class RobotService:
         "tilted": "Gekippt",
         "battery_low": "Batterie schwach",
         "battery_temp_low": "Batterie zu kalt",
+        "battery_temperature_error": "Akku-Temperatur außerhalb des zulässigen Bereichs",
         "battery_temp_high": "Batterie zu heiß",
         "no_home_signal": "Kein Heimatsignal",
         "obstacle": "Hindernis erkannt",
@@ -115,7 +117,13 @@ class RobotService:
         }
         if normalized in explicit:
             return explicit[normalized]
-        return self._ERROR_TRANSLATIONS.get(state, self._ERROR_TRANSLATIONS.get(normalized, state))
+        found = self._ERROR_TRANSLATIONS.get(state, self._ERROR_TRANSLATIONS.get(normalized))
+        if found:
+            return found
+        if re.fullmatch(r"[a-z0-9_]+", state or "") and "_" in state:
+            # unbekannter Roh-Code („battery_temperature_error“) — nicht roh vorlesen
+            return f"Gerätefehler (Code {state.replace('_', ' ')})"
+        return state
 
     def _robot_state_rules(self, config: dict[str, Any] | None, entity_id: str) -> dict[str, set[str]]:
         mapping = (((config or {}).get("robots") or {}).get("state_mappings") or {}).get(entity_id) or {}
