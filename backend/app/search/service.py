@@ -77,8 +77,10 @@ class SearchService:
         ),
         # Faktenfragen: Wer/Was ist X, Wie alt/groß/hoch, Wann wurde X gegründet/geboren
         re.compile(
-            r"\bwer\s+(?:ist|war|sind|waren)\s+(?!(?:du|ich|das|hier|da)\b).{2,50}"
-            r"|\bwas\s+(?:ist|war|bedeutet|heißt)\s+(?!(?:du|dein|los|passiert|hier|da)\b).{2,50}"
+            # „wer sind denn wir?“ meint die Leute im Haus, nicht Wikipedia
+            r"\bwer\s+(?:ist|war|sind|waren)\s+(?!(?:(?:denn|eigentlich|überhaupt|nochmal|noch|mal|alles?)\s+)*"
+            r"(?:du|ich|wir|ihr|er|sie|das|hier|da|dran|mein\w*|dein\w*|unser\w*|euer|eure\w*)\b).{2,50}"
+            r"|\bwas\s+(?:ist|war|bedeutet|heißt)\s+(?!(?:(?:denn|eigentlich)\s+)*(?:du|dein|los|passiert|hier|da)\b).{2,50}"
             r"|\bwie\s+funktioniert\s+.{2,50}"
             r"|\bwie\s+(?:alt|groß|hoch|lang|weit)\s+ist\s+.{2,50}"
             r"|\bwann\s+(?:wurde|ist|hat)\s+.{2,40}\s+(?:geboren|gegründet|erfunden|gebaut|entdeckt|gestorben|erschienen)\b",

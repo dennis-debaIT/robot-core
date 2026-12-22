@@ -32,7 +32,8 @@ class WikipediaProvider:
 
     # Diese Muster sollen NICHT Wikipedia auslösen (Fragen die Erika selbst beantworten kann)
     _SKIP = re.compile(
-        r"\b(?:wer\s+(?:bist|sind)\s+du|was\s+(?:bist|kannst|machst|magst)\s+du"
+        r"\b(?:wer\s+(?:bist|sind|ist|war|waren)\s+(?:(?:denn|eigentlich|überhaupt|nochmal|noch|mal|alles?)\s+)*"
+        r"(?:du|ich|wir|ihr|er|sie|mein\w*|dein\w*|unser\w*)|was\s+(?:bist|kannst|machst|magst)\s+du"
         r"|wie\s+(?:heißt|alt)\s+du|dein\s+name|erika)\b",
         re.IGNORECASE,
     )

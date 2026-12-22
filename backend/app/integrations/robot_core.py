@@ -2604,7 +2604,12 @@ class RobotCore:
     ROBOT_COMMAND_PATTERN = re.compile(
         r"\b(?:schick(?:e)?|send[e]?|lass|fahr(?:e)?|starte?|reinig(?:e|en|t)?|saug(?:e|en|t)?|wisch(?:e|en|t)?|putz(?:e|en|t)?|säubern?|säubere|schick\s+los"
         r"|mäh(?:en|e)?|mow|leg\s+los|soll\s+(?:mähen|saugen|wischen|reinigen|starten|loslegen|nach\s+hause|pausieren)"
-        r"|schick\s+\w+\s+nach\s+hause|fahr\s+\w+\s+(?:nach\s+hause|zur\s+basis))\b",
+        r"|schick\s+\w+\s+nach\s+hause|fahr\s+\w+\s+(?:nach\s+hause|zur\s+basis)"
+        # „muss gesaugt werden“, „ist dreckig“, „muss doppelt …“ — was davon ein Auftrag ist,
+        # entscheidet robot_speech.intent()
+        r"|(?:staub|auf|durch|ab|aus)(?:saug|wisch)\w*|(?:staub|auf|durch|ab|aus)?ge(?:saugt|wischt|putzt|säubert|fegt)|gereinigt"
+        r"|sauber\w*|unsauber|(?:ver)?dreck\w*|schmutz\w*|staub\w*|krümel\w*|haare|doppelt|zweimal|dreimal"
+        r"|nach\s+hause|zur\s+(?:basis|station|ladestation)|soll|stopp\w*|pausier\w*|pause|anhalten)\b",
         re.IGNORECASE,
     )
 
@@ -2692,7 +2697,8 @@ class RobotCore:
     _ROBOT_QUESTION_START = re.compile(
         r"^\W*(?:wann|wurde|wurden|warum|wieso|weshalb|hat|haben|ist|war|wie|welche[rsn]?|was)\b", re.IGNORECASE)
 
-    # Offene Rückfrage „welcher Roboter soll fahren?“ je Person → (Auftrag, Zeitpunkt)
+    # Offene Rückfrage je Person → Auftrag, Art, Zeitpunkt. Art: „choice“ (welcher Roboter?),
+    # „offer“ (Soll Carsten …?), „rooms“ (Welche Räume?)
     _robot_choice: dict[str, dict[str, Any]] = {}
     ROBOT_CHOICE_TTL_S = 300
 
@@ -2718,17 +2724,32 @@ class RobotCore:
                 out.append(r)
         return out
 
-    def _remember_robot_choice(self, person_name: str | None, q: str) -> None:
+    def _remember_robot_choice(self, person_name: str | None, q: str, kind: str = "choice",
+                               robots: list[str] | None = None) -> None:
         import time as _time
-        self._robot_choice[(person_name or "").lower()] = {"query": q, "at": _time.monotonic()}
+        self._robot_choice[(person_name or "").lower()] = {"query": q, "at": _time.monotonic(), "kind": kind,
+                                                           "robots": robots or []}
 
-    def _resume_robot_choice(self, query: str, person_name: str | None) -> str | None:
-        """Kurze Antwort auf die Rückfrage („Carsten“, „den Krümel“) → ursprünglichen Auftrag
-        mit diesem Roboter fortsetzen."""
+    def _resume_robot_choice(self, query: str, person_name: str | None) -> tuple[str, list[str]] | None:
+        """Kurze Antwort auf die Rückfrage („Carsten“, „den Krümel“, „ja bitte“, „die Küche“)
+        → ursprünglicher Auftrag und die gemeinten Roboter."""
+        from app.services import robot_speech
         import time as _time
         key = (person_name or "").lower()
         pend = self._robot_choice.get(key)
-        if not pend or _time.monotonic() - pend["at"] > self.ROBOT_CHOICE_TTL_S or len(query.split()) > 5:
+        if not pend or _time.monotonic() - pend["at"] > self.ROBOT_CHOICE_TTL_S:
+            return None
+        kind = pend.get("kind", "choice")
+        if kind == "offer" and robot_speech.is_yes(query):
+            self._robot_choice.pop(key, None)
+            return pend["query"], pend["robots"]
+        if kind != "choice":                      # Angebot gilt nur für die nächste Antwort
+            self._robot_choice.pop(key, None)
+        if kind == "rooms":
+            if len(query.split()) > 10 or query.rstrip().endswith("?") or robot_speech._NOT.search(query):
+                return None
+            return f"{pend['query']} {query.lower()}", pend["robots"]
+        if len(query.split()) > 5 or robot_speech._NOT.search(query):
             return None
         from app.services.robot_service import RobotService
         from app.services.integration_config_service import IntegrationConfigService
@@ -2738,8 +2759,16 @@ class RobotCore:
         if len(named) != 1:
             return None
         self._robot_choice.pop(key, None)
-        # Andere Roboternamen aus dem alten Auftrag entfernen, gewählten anhängen
-        return f"{pend['query']} {named[0]['name']}"
+        return pend["query"], [named[0]["entity_id"]]
+
+    @staticmethod
+    def _person_names() -> list[str]:
+        try:
+            from app.database.db import get_connection
+            with get_connection() as conn:
+                return [r["name"].strip() for r in conn.execute("SELECT name FROM persons") if (r["name"] or "").strip()]
+        except Exception:  # noqa: BLE001
+            return []
 
     @staticmethod
     def _room_in_text(name: str, q: str) -> bool:
@@ -2748,19 +2777,48 @@ class RobotCore:
         return bool(n) and re.search(r"\b" + n + r"(?:\w*)?\b", q) is not None
 
     def _vacuum_command(self, q: str, vacuums: list[dict[str, Any]], vacuum_configs: dict[str, Any],
-                        svc: Any, person_name: str | None) -> str | None:
+                        svc: Any, person_name: str | None, resumed: list[str] | None = None) -> str | None:
         """Räume → passender Roboter (auch ohne Namen), Reinigungsart und Durchgänge
         aus dem Satz; mit Uhrzeit-Bedingung wird ein Auftrag daraus."""
-        if self._ROBOT_QUESTION_START.search(q):
+        from app.services import robot_speech
+        if resumed is None and self._ROBOT_QUESTION_START.search(q):
             return None   # "Wurde die Küche gesaugt?" ist keine Aufforderung
-        named = self._robots_named(q, vacuums)
         alle = bool(re.search(r"\ball(?:e|en)?\s*r[äa]ume?\b|\bganze[ns]?\s+(?:haus|wohnung)\b|\büberall\b", q))
+        all_rooms = [str(x.get("name") or "") for c in vacuum_configs.values() for x in (c or {}).get("rooms") or []]
+        dirt = robot_speech._UNCLEAN.search(q) is not None
+        alle = alle and not dirt                  # „im Bad liegen überall Krümel“
+        named = [r for r in vacuums if r["entity_id"] in resumed] if resumed else \
+            [] if dirt else self._robots_named(q, vacuums)          # „Krümel im Bad“ meint nicht Krümel Knecht
+        if resumed is None and named and (cmd := robot_speech.steer(q)):
+            for r in named:
+                svc.command(r["entity_id"], cmd)
+            who = " und ".join(r["name"] for r in named)
+            many = len(named) > 1
+            return {"return_to_base": f"{who} {'fahren' if many else 'fährt'} zurück zur Station.",
+                    "pause": f"{who} {'machen' if many else 'macht'} Pause.",
+                    "stop": f"{who} {'halten' if many else 'hält'} an."}[cmd]
+        wish = "start" if resumed is not None else robot_speech.intent(
+            q, all_rooms, self._person_names(), bool(named), bool(self._VACUUM_TIMES.search(q)))
+        if wish is None:
+            return None
         plans: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
         for r in (named or vacuums):
             rooms = (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or []
             hit = rooms if (alle and (named or len(vacuums) == 1)) else [x for x in rooms if self._room_in_text(str(x.get("name") or ""), q)]
             if hit:
                 plans.append((r, hit))
+        if not plans and named and not alle:
+            # „schick Carsten in die Küche“ — die Küche kennt nur Krümel Knecht
+            others = [(r, x) for r in vacuums if r not in named
+                      for x in (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or [] if self._room_in_text(str(x.get("name") or ""), q)]
+            if others:
+                r, x = others[0]
+                self._remember_robot_choice(person_name, q, "offer", [r["entity_id"]])
+                return f"{named[0]['name']} kann {_room_accusative(str(x['name']))} nicht reinigen. Soll {r['name']} das übernehmen?"
+        if not plans and not alle and resumed is None and wish == "start" and not q.rstrip().endswith("?") \
+                and not robot_speech.leftover(q, [r["name"] for r in vacuums] + (["karsten"] if named else [])):
+            self._remember_robot_choice(person_name, q, "rooms", [r["entity_id"] for r in named])
+            return f"Welche Räume soll {named[0]['name']} reinigen?" if len(named) == 1 else "Welche Räume sollen gereinigt werden?"
         if not plans:
             if alle and not named and len(vacuums) > 1:
                 self._remember_robot_choice(person_name, q)
@@ -2780,8 +2838,7 @@ class RobotCore:
 
         # Reinigungsart: "saugen" → nur saugen, "wischen" → nur wischen,
         # "reinigen/putzen" oder beides → saugen und wischen
-        saug = re.search(r"\bsaug", q) is not None
-        wisch = re.search(r"\bwisch", q) is not None
+        saug, wisch = robot_speech.mode_words(q)
         if saug and not wisch:
             wanted = ["sweeping"]
         elif wisch and not saug:
@@ -2793,6 +2850,13 @@ class RobotCore:
         tm = self._VACUUM_TIMES.search(q)
         word = (tm.group(1) or tm.group(2) or "").lower() if tm else ""
         cycles = 3 if word.startswith(("drei", "3")) else (2 if tm else 1)
+
+        if wish == "offer":
+            what = "saugen" if saug and not wisch else "wischen" if wisch and not saug else "saugen und wischen"
+            times = {1: "", 2: " in zwei Durchgängen", 3: " in drei Durchgängen"}[cycles]
+            self._remember_robot_choice(person_name, q, "offer", [r["entity_id"] for r, _ in plans])
+            return "Soll " + " und ".join(
+                f"{r['name']} {' und '.join(_room_accusative(str(x['name'])) for x in hit)}" for r, hit in plans) + f"{times} {what}?"
 
         cond = None
         if self._ROBOT_COND_PATTERN.search(q):
@@ -2863,9 +2927,10 @@ class RobotCore:
             resumed = self._resume_robot_choice(query, person_name)
         except Exception:  # noqa: BLE001
             resumed = None
+        chosen: list[str] | None = None
         if resumed:
-            query = resumed
-        if not self.ROBOT_COMMAND_PATTERN.search(query):
+            query, chosen = resumed
+        elif not self.ROBOT_COMMAND_PATTERN.search(query):
             return None
         try:
             from app.services.robot_service import RobotService
@@ -2897,7 +2962,7 @@ class RobotCore:
                 re.IGNORECASE,
             )
             mowers = [r for r in all_robots if r.get("domain") == "lawn_mower"]
-            if mowers and (_MOWER_INTENT.search(query) or not [r for r in all_robots if r.get("domain") == "vacuum"]):
+            if mowers and chosen is None and (_MOWER_INTENT.search(query) or not [r for r in all_robots if r.get("domain") == "vacuum"]):
                 mower = None
                 for r in mowers:
                     name_words = [w for w in re.split(r"\s+", r.get("name", "").lower()) if len(w) > 2]
@@ -2921,7 +2986,7 @@ class RobotCore:
             vacuums = [r for r in all_robots if r.get("domain") == "vacuum"]
             if not vacuums:
                 return None
-            return self._vacuum_command(q, vacuums, vacuum_configs, svc, person_name)
+            return self._vacuum_command(q, vacuums, vacuum_configs, svc, person_name, chosen)
         except Exception as exc:
             self.audit.log_warn(source="ha", message=f"Roboter-Befehl fehlgeschlagen: {type(exc).__name__}: {exc}")
             return None

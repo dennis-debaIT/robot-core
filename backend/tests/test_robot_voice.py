@@ -276,3 +276,105 @@ def test_doppelten_reinigung_means_two_cycles(core):
 def test_own_battery_is_not_the_car(core):
     assert core._try_vehicle_query("Wie ist dein Akkustand?") is None
     assert core.BATTERY_QUESTION_PATTERN.search("Wie ist dein Akkustand?")
+
+
+# ── 22.12.: „die Küche muss gesaugt werden“ → „Du müsstest die Küche selbst saugen“ ──
+
+@pytest.fixture
+def people(core, monkeypatch):
+    core._robot_choice.clear()
+    monkeypatch.setattr(type(core), "_person_names", staticmethod(lambda: ["Dennis", "Christin", "Nela", "Niklas"]))
+    return core
+
+
+@pytest.mark.parametrize("text,expect", [
+    ("die Küche muss gesaugt werden", ("vacuum.krumel_knecht", [7], "sweeping", 1)),
+    ("die Küche muss doppelt gereinigt werden", ("vacuum.krumel_knecht", [7], "sweeping_and_mopping", 2)),
+    ("die Küche muss doppelt geputzt werden", ("vacuum.krumel_knecht", [7], "sweeping_and_mopping", 2)),
+    ("das Schlafzimmer müsste mal wieder gesaugt werden", ("vacuum.carsten_carsten", [2], "sweeping", 1)),
+    ("das Bad könnte mal gewischt werden", ("vacuum.carsten_carsten", [1], "mopping", 1)),
+    ("im Wohnzimmer muss gesaugt und gewischt werden", ("vacuum.krumel_knecht", [6], "sweeping_and_mopping", 1)),
+    ("die Küche bitte staubsaugen", ("vacuum.krumel_knecht", [7], "sweeping", 1)),
+    ("mach bitte die Küche sauber", ("vacuum.krumel_knecht", [7], "sweeping_and_mopping", 1)),
+    ("ich möchte, dass das Esszimmer gesaugt wird", ("vacuum.krumel_knecht", [5], "sweeping", 1)),
+    ("kannst du nicht mal die Küche saugen", ("vacuum.krumel_knecht", [7], "sweeping", 1)),
+    ("der Saugroboter soll die Küche wischen", ("vacuum.krumel_knecht", [7], "mopping", 1)),
+    ("gekrümelknecht bitte in die Küche um zu saugen", ("vacuum.krumel_knecht", [7], "sweeping", 1)),
+    ("starte die Reinigung im Bad", ("vacuum.carsten_carsten", [1], "sweeping_and_mopping", 1)),
+    ("saug bitte unter dem Tisch im Esszimmer", ("vacuum.krumel_knecht", [5], "sweeping", 1)),
+])
+def test_wish_without_robot_name_starts(people, text, expect):
+    assert "fährt jetzt los" in (people._try_robot_command(text, "Dennis") or "")
+    assert _one(people) == expect
+
+
+@pytest.mark.parametrize("text", [
+    "die Küche muss nicht gesaugt werden", "bitte die Küche nicht saugen", "ich putze gerade die Küche",
+    "wir saugen gleich das Wohnzimmer", "Carsten hat das Bad gesaugt", "ich habe die Küche gesaugt",
+    "die Fenster in der Küche müssen geputzt werden", "putz mal die Dusche im Bad", "Niklas soll die Küche saugen",
+    "die Küche wurde heute schon gewischt", "in der Küche ist es schön", "was soll ich in der Küche kochen",
+    "Krümel ist in der Küche", "die Küche ist sauber", "lass uns in der Küche essen", "wir machen Pause in der Küche",
+    "die Treppe muss gesaugt werden", "ich soll nach Hause kommen", "mir fallen die Haare aus", "schick Christin eine Nachricht",
+])
+def test_nothing_drives_and_nothing_is_offered(people, text):
+    assert people._try_robot_command(text, "Dennis") is None
+    assert people._calls == [] and people._robot_choice.get("dennis") is None
+
+
+@pytest.mark.parametrize("text,question,expect", [
+    ("ich muss noch die Küche saugen", "Soll Krümel Knecht die Küche saugen?", ("vacuum.krumel_knecht", [7], "sweeping", 1)),
+    ("im Bad liegen überall Krümel", "Soll Carsten das Bad saugen und wischen?", ("vacuum.carsten_carsten", [1], "sweeping_and_mopping", 1)),
+    ("die Küche ist total dreckig", "Soll Krümel Knecht die Küche saugen und wischen?", ("vacuum.krumel_knecht", [7], "sweeping_and_mopping", 1)),
+    ("die Küche ist nicht mehr sauber", "Soll Krümel Knecht die Küche saugen und wischen?", ("vacuum.krumel_knecht", [7], "sweeping_and_mopping", 1)),
+    ("die Küche muss doppelt", "Soll Krümel Knecht die Küche in zwei Durchgängen saugen und wischen?", ("vacuum.krumel_knecht", [7], "sweeping_and_mopping", 2)),
+    ("muss die Küche mal wieder gesaugt werden?", "Soll Krümel Knecht die Küche saugen?", ("vacuum.krumel_knecht", [7], "sweeping", 1)),
+])
+def test_unclear_wish_is_offered_and_yes_starts(people, text, question, expect):
+    assert people._try_robot_command(text, "Dennis") == question
+    assert people._calls == []
+    assert "fährt jetzt los" in people._try_robot_command("ja bitte", "Dennis")
+    assert _one(people) == expect
+
+
+def test_offer_is_dropped_by_any_other_answer(people):
+    people._try_robot_command("die Küche ist dreckig", "Dennis")
+    assert people._try_robot_command("nein danke", "Dennis") is None
+    assert people._try_robot_command("ja", "Dennis") is None and people._calls == []
+
+
+def test_robot_without_room_asks_and_continues(people):
+    assert people._try_robot_command("schicke Karsten", "Dennis") == "Welche Räume soll Carsten reinigen?"
+    assert "Carsten fährt jetzt los" in people._try_robot_command("ins Schlafzimmer", "Dennis")
+    assert _one(people)[:2] == ("vacuum.carsten_carsten", [2])
+
+
+def test_wrong_robot_for_room_offers_the_right_one(people):
+    assert people._try_robot_command("schicke Karsten in die Küche zum Saugen", "Dennis") == \
+        "Carsten kann die Küche nicht reinigen. Soll Krümel Knecht das übernehmen?"
+    people._try_robot_command("ja", "Dennis")
+    assert _one(people) == ("vacuum.krumel_knecht", [7], "sweeping", 1)
+
+
+def test_open_chore_is_not_booked_as_done():
+    from app.brain.tool_select import wanted
+    assert "hausaufgabe_erledigt" not in wanted("die Treppe müsste mal gesaugt werden")
+    assert "hausaufgabe_erledigt" in wanted("Niklas hat die Treppe gesaugt")
+
+
+@pytest.mark.parametrize("text,cmd", [("schick Carsten nach Hause", "return_to_base"), ("Krümelknecht stopp", "stop"),
+                                      ("Carsten soll Pause machen", "pause")])
+def test_steering_named_robot(people, monkeypatch, text, cmd):
+    from app.services.robot_service import RobotService
+    sent = []
+    monkeypatch.setattr(RobotService, "command", lambda self, e, c: sent.append(c) or {"ok": True})
+    assert people._try_robot_command(text, "Dennis")
+    assert sent == [cmd] and people._calls == []
+
+
+@pytest.mark.parametrize("text,search", [("wer sind denn wir?", False), ("wer sind wir eigentlich", False), ("wer ist mein Chef", False),
+                                         ("wer ist Olaf Scholz", True), ("was ist ein Quasar", True), ("wer war Willy Brandt", True)])
+def test_who_are_we_is_no_web_search(temp_db, text, search):
+    from app.search.providers.wikipedia import WikipediaProvider
+    from app.search.service import SearchService
+    assert SearchService().needs_search(text) is search
+    assert WikipediaProvider().can_handle(text) is search

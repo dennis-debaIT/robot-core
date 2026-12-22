@@ -33,6 +33,9 @@ _T = {
 }
 TRIGGERS = {k: re.compile(v, re.IGNORECASE) for k, v in _T.items()}
 
+# „die Treppe müsste mal gesaugt werden“ ist noch nicht erledigt (gab sonst einen Punkt)
+_NOT_DONE = re.compile(r"\b(?:muss|müss\w*|soll\w*|könnt\w*|gehört|noch nicht|nicht mehr|wird|werden)\b", re.IGNORECASE)
+
 # „ja bitte“, „gern“, „mach das“ — nimmt Erikas letztes Angebot an
 _YES = re.compile(r"^\W*(?:ja|jo|jep|gern|gerne|ok|okay|klar|bitte|mach|natürlich|unbedingt|auf jeden fall|super)\b"
                   r"(?:[\s,]+(?:ja|bitte|gern|gerne|mach|tu|das|es|mal|klar|doch|danke|sehr))*\W*$", re.IGNORECASE)
@@ -52,6 +55,8 @@ def wanted(message: str, history: list[dict[str, Any]] | None = None) -> set[str
     history = history or []
     text = message or ""
     hits = {n for n, rx in TRIGGERS.items() if rx.search(text)}
+    if _NOT_DONE.search(text):
+        hits.discard("hausaufgabe_erledigt")
     if hits - {"faden_merken", "verlauf_abfragen"}:
         return hits
     if _YES.match(text):

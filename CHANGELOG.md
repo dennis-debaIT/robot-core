@@ -25,6 +25,10 @@ Format: neueste Einträge oben.
 - Warnungen stehen zusätzlich in `docker logs`.
 
 ### Behoben
+- **Saugroboter ohne Namen:** „die Küche muss gesaugt werden“, „das Bad müsste mal gewischt werden“ und „mach die Küche sauber“ schicken den Roboter los, der den Raum kennt. Bei „die Küche ist dreckig“ oder „ich muss noch saugen“ fragt Erika erst. „Schick Carsten“ fragt nach den Räumen, „nach Hause“, „Pause“ und „stopp“ steuern den genannten Roboter.
+- „Ich putze gerade die Küche“, „Küche bitte nicht saugen“ und „die Fenster in der Küche müssen geputzt werden“ starten keinen Roboter mehr.
+- „Die Treppe müsste mal gesaugt werden“ wurde als erledigte Hausaufgabe eingetragen.
+- „Wer sind wir?“ suchte bei Wikipedia; Erika nennt jetzt die Personen im Haushalt.
 - Erikas eigene Nachfragen („Wie ist es gelaufen: …?“) fehlten im Gesprächsverlauf, die Antwort darauf wurde nicht verstanden.
 - „Erinnere mich morgen früh an …“ las den Kalender vor; „sag Bescheid, wenn das Auto voll ist“ nannte nur den Akkustand.
 - Ansagen nennen nicht mehr das heutige Datum oder eine falsche Tageszeit.

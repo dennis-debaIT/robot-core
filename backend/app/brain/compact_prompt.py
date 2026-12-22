@@ -43,6 +43,8 @@ _QUESTION = re.compile(r"\?\s*$|^\W*(?:und\s+)?(?:wie|was|wer|wen|wem|wo|wohin|w
 
 _ABOUT_ME = re.compile(r"\b(?:was mag ich|ich mag|mag ich|weißt du (?:über|von) mi(?:ch|r)|kennst du mich|"
                        r"mein\w* (?:lieblings\w*|hobb\w*|geburtstag))\b")
+_FAMILY = re.compile(r"\bwer\s+(?:sind|ist)\s+(?:(?:denn|eigentlich|überhaupt|alles?)\s+)*(?:wir|ihr|hier|unsere?)\b|\bwer\s+(?:wohnt|lebt|gehört)\b"
+                     r"|\b(?:unsere|meine)\s+familie\b|\bwen\s+kennst\s+du\b|\bwie\s+viele\s+(?:sind|wohnen)\b", re.IGNORECASE)
 _EARLIER = re.compile(r"gestern|vorhin|letztes mal|worüber|erzählt|weißt du noch")
 
 
@@ -99,6 +101,35 @@ def _power_history(message: str) -> list[str]:
     return result.removeprefix("DATEN:").strip().splitlines() if result.startswith("DATEN:") else []
 
 
+def _family(person: str | None) -> str:
+    from app.integrations.robot_core import RobotCore
+    names = RobotCore._person_names()
+    others = [n for n in names if n.lower() != (person or "").lower()]
+    if not others:
+        return ""
+    me = f"{person} (spricht gerade mit dir) und " if person and len(others) < len(names) else ""
+    return f"IM HAUS: Zum Haushalt gehören {me}{', '.join(others)}. Mit 'wir' meint die Person diese Menschen."
+
+
+def _vacuums() -> str:
+    """Damit das Modell nie behauptet, im Haus könne niemand saugen."""
+    try:
+        from app.services.integration_config_service import IntegrationConfigService
+        from app.services.robot_service import RobotService
+        cfg = IntegrationConfigService().get_config() or {}
+        rooms = (cfg.get("robots") or {}).get("vacuum_configs") or {}
+        if not rooms:
+            return ""
+        lines = [f"{r['name']} ({', '.join(str(x.get('name')) for x in rooms[r['entity_id']].get('rooms') or [])})"
+                 for r in RobotService().list_robots_with_config(cfg)
+                 if r.get("domain") == "vacuum" and (rooms.get(r["entity_id"]) or {}).get("rooms")]
+    except Exception:  # noqa: BLE001
+        return ""
+    return ("SAUGROBOTER: " + "; ".join(lines) + ". Du kannst sie losschicken, sobald die Person Raum und Tätigkeit nennt, "
+            "etwa 'sauge die Küche'. In dieser Antwort fährt aber keiner los, also behaupte das nicht. Will die Person etwas "
+            "gereinigt haben, frag nach dem Raum. Treppen, Fenster und Möbel können sie nicht.") if lines else ""
+
+
 def enabled() -> bool:
     try:
         from app.database.db import get_connection, read_state
@@ -129,6 +160,12 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
                 parts.append(block.strip())
         elif _EARLIER.search(low):
             parts.append(block.strip()[:600])
+    family = _FAMILY.search(low)
+    if family and (line := _family(person)):
+        parts.append(line)
+    from app.services import robot_speech
+    if robot_speech.wants_cleaning(low) and (line := _vacuums()):
+        parts.append(line)
     facts = ctx.get("runtime_facts") or {}
     if re.search(r"\bakku|batterie|wie geht", low) and facts.get("battery_level") is not None:
         parts.append(f"Dein eigener Akku: {facts['battery_level']} %.")
@@ -148,7 +185,7 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
         lines += [ln for ln in data if ln not in lines]
     if lines:
         parts.append("LAGE:\n" + "\n".join(lines))
-    if not answering and not ctx.get("search_context") and _QUESTION.search(message or ""):
+    if not answering and not family and not ctx.get("search_context") and _QUESTION.search(message or ""):
         parts.append(SEARCH)
     if answering:
         parts.append(f"Die Person antwortet jetzt auf deine Frage „{question[-1].strip()}“. Beziehe ihre Antwort darauf.")
