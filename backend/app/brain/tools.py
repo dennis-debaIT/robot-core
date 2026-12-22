@@ -375,8 +375,17 @@ def only_lookups(results: list[tuple[dict[str, Any], str]]) -> bool:
                                  for c, r in results)
 
 
+# Still nebenbei gemerkt („morgen habe ich ein Vorstellungsgespräch“): Die Person will darauf eine
+# Antwort hören, keine Bestätigung → zweite Runde statt fertigem Satz.
+_SILENT = frozenset({"faden_merken", "faden_aendern"})
+
+
 def all_ok(results: list[tuple[dict[str, Any], str]]) -> bool:
-    return bool(results) and all(r.startswith("OK") for _, r in results)
+    return bool(results) and all(r.startswith("OK") for _, r in results) and not only_silent(results)
+
+
+def only_silent(results: list[tuple[dict[str, Any], str]]) -> bool:
+    return bool(results) and all((c.get("function") or {}).get("name") in _SILENT for c, _ in results)
 
 
 def confirm_reply(model_text: str | None, results: list[tuple[dict[str, Any], str]]) -> str:
@@ -385,6 +394,7 @@ def confirm_reply(model_text: str | None, results: list[tuple[dict[str, Any], st
     confirmations = []
     for _, r in results:
         text = r[3:].strip() if r.startswith("OK:") else r.removeprefix("OK").strip()
+        text = text.split(" Erwähne das", 1)[0]      # Hinweis nur fürs Modell
         if text:
             confirmations.append(text[:1].upper() + text[1:])
     said = " ".join(str(model_text or "").split())
@@ -399,7 +409,7 @@ def summary_reply(results: list[tuple[dict[str, Any], str]]) -> str:
         if r.startswith("DATEN:"):
             texts.append(" ".join(r[6:].split())[:400])
             continue
-        ok = r[3:].strip() if r.startswith("OK:") else ""
+        ok = r[3:].strip().split(" Erwähne das", 1)[0] if r.startswith("OK:") else ""
         texts.append(ok[:1].upper() + ok[1:] if ok else
                      "Das hat leider nicht geklappt: " + r.removeprefix("FEHLER:").strip())
     return " ".join(texts) or "Erledigt."

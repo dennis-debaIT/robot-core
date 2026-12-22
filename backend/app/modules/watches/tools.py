@@ -16,6 +16,28 @@ def _num(v: Any) -> float | None:
         return None
 
 
+def _vehicle_battery(args: dict[str, Any], config: dict[str, Any]) -> list[dict[str, Any]]:
+    """„Dacia Akku“, „das Auto“ → Akku-Sensor des eingerichteten Fahrzeugs. In Home Assistant heißt
+    der oft nur „Batterie“, die Namenssuche fände ihn nicht."""
+    name = f"{args.get('geraet') or ''} {args.get('text') or ''}".lower()
+    if not re.search(r"akku|batterie|lade|geladen|voll", name):
+        return []
+    items = [v for v in (config.get("vehicles") or {}).get("items") or [] if isinstance(v, dict) and v.get("battery_entity")]
+    hits = [v for v in items if str(v.get("label") or "").strip().lower() and str(v["label"]).strip().lower() in name]
+    if not hits and len(items) == 1 and re.search(r"\b(?:auto|wagen|fahrzeug)\b", name):
+        hits = items
+    if len(hits) != 1:
+        return []
+    from app.services.homeassistant_service import HomeAssistantService
+    eid = str(hits[0]["battery_entity"])
+    state = HomeAssistantService().get_state(eid)
+    if not state:
+        return []
+    if str(args.get("wert") or "").strip() in ("100", "voll", "geladen", ""):
+        args.update(vergleich="über", wert="99")          # „über 100“ träte nie ein
+    return [{"entity_id": eid, "name": f"{hits[0]['label']} Akku", "state": state}]
+
+
 def _create(args: dict[str, Any], ctx: ToolContext) -> str:
     text = " ".join(str(args.get("text") or "").split())[:160]
     if not text:
@@ -54,7 +76,7 @@ def _create(args: dict[str, Any], ctx: ToolContext) -> str:
         params = {"appliance_id": hits[0]["id"], "name": hits[0]["name"]}
         kind = "appliance_done"
     elif cond == "zustand":
-        found = ws.find_entity(str(args.get("geraet") or ""))
+        found = _vehicle_battery(args, config) or ws.find_entity(str(args.get("geraet") or ""))
         if not found:
             return "FEHLER: Kein Gerät in Home Assistant passt zu diesem Namen."
         if len(found) > 1 and len({f["name"] for f in found}) > 1:
@@ -116,7 +138,7 @@ def tools(config: dict[str, Any]) -> list[Tool]:
             name="erinnern_wenn", label="Erinnerungen mit Bedingung",
             description=("Auftrag: Erika meldet sich (Handy + Display), sobald eine Bedingung eintritt statt zu einer "
                          "Uhrzeit: 'sag Bescheid, wenn Diesel unter 1,90 fällt', 'melde dich, wenn die Waschmaschine "
-                         "fertig ist', 'wenn das Garagentor offen ist', 'wenn die Temperatur im Gewächshaus unter "
+                         "fertig ist', 'wenn das Garagentor offen ist', 'wenn der Dacia voll geladen ist' (zustand, geraet 'Dacia Akku', vergleich 'über', wert '99'), 'wenn die Temperatur im Gewächshaus unter "
                          "5 Grad fällt', 'warn mich, wenn es nachts Frost gibt' (wetter). Bei 'immer wenn' / "
                          "'jedes Mal' wiederholen=true."),
             parameters={"properties": {

@@ -65,13 +65,20 @@ def models(url: str) -> list[dict[str, Any]]:
 def _load_model(url: str, model: str) -> None:
     """Lädt mit passender Kontextlänge — das automatische Laden nähme die Voreinstellung,
     in die Erikas Prompt evtl. nicht passt."""
-    body = json.dumps({"model": model, "context_length": CONTEXT}).encode()
-    try:
-        with request.urlopen(request.Request(f"{url}/api/v1/models/load", body,  # noqa: S310
-                                             {"Content-Type": "application/json"}), timeout=180) as resp:
-            resp.read()
-    except (OSError, ValueError):
-        pass
+    # parallel=1: LM Studio reserviert sonst Platz für vier Gespräche. Bei 12 GB lief die Karte damit
+    # über, und die erste Antwort dauerte 6 statt 0,8 Sekunden (22.12.2026).
+    for extra in ({"parallel": 1}, {}):
+        body = json.dumps({"model": model, "context_length": CONTEXT, **extra}).encode()
+        try:
+            with request.urlopen(request.Request(f"{url}/api/v1/models/load", body,  # noqa: S310
+                                                 {"Content-Type": "application/json"}), timeout=180) as resp:
+                resp.read()
+            break
+        except error.HTTPError as exc:
+            if exc.code != 400:
+                break               # 400 = ältere Version kennt „parallel“ nicht → ohne
+        except (OSError, ValueError):
+            break
     _probe.update(at=0.0)
 
 
@@ -104,6 +111,29 @@ def status(cfg: dict[str, Any] | None = None, start_load: bool = True) -> tuple[
     return ok, reason
 
 
+SLOW_S = 4.0            # so lange darf es bis zum ersten Wort dauern
+SLOW_LIMIT = 3
+SLOW_PAUSE_S = 600
+_slow = {"count": 0, "until": 0.0}
+
+
+def note_speed(seconds: float) -> None:
+    """Ist die Grafikkarte anderweitig belegt (Spiel, Video), wird das Modell zäh. Nach drei
+    langsamen Antworten in Folge übernimmt für zehn Minuten das externe Modell."""
+    if seconds <= SLOW_S:
+        _slow["count"] = 0
+        return
+    _slow["count"] += 1
+    if _slow["count"] >= SLOW_LIMIT:
+        _slow.update(count=0, until=time.monotonic() + SLOW_PAUSE_S)
+        try:
+            from app.audit.service import AuditService
+            AuditService().log_warn(source="llm.fallback", message=(
+                f"Eigener PC antwortet langsam ({seconds:.1f} s bis zum ersten Wort) — 10 Minuten extern"))
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def failed() -> None:
     """Anfrage gescheitert → eine Weile direkt extern."""
     _probe.update(at=time.monotonic(), ok=False, reason="Anfrage an den PC fehlgeschlagen")
@@ -112,8 +142,16 @@ def failed() -> None:
 def client() -> Any:
     """Client für den eigenen PC — None, wenn aus oder gerade nicht bereit."""
     cfg = load()
-    if not cfg.get("enabled") or not status(cfg)[0]:
+    if not cfg.get("enabled") or time.monotonic() < _slow["until"] or not status(cfg)[0]:
         return None
     from app.brain.llm_client import ExternalLLMClient
     return ExternalLLMClient(config={"api_url": f"{cfg['url']}/v1/chat/completions", "api_key": "",
                                      "model": cfg["model"]}, home=True)
+
+
+def calm(payload: dict[str, Any]) -> dict[str, Any]:
+    """Kleinere Modelle erfinden bei hoher Temperatur Wörter und Erlebnisse. Gilt nur fürs
+    Gespräch — Ansagen sollen weiter abwechslungsreich klingen."""
+    if not isinstance(payload.get("context"), dict):
+        return payload
+    return {**payload, "temperature": 0.3, "llm_max_tokens": min(int(payload.get("llm_max_tokens") or 100), 100)}

@@ -1,0 +1,201 @@
+"""Prüft Erikas Antwort satzweise, bevor sie gesprochen wird.
+
+Sprachmodelle sagen gern „Milch steht auf der Liste“ oder „Ich schaue mal nach“, ohne das
+Werkzeug aufzurufen. Der ``Gate`` hält ab so einem Satz alles zurück. Folgt der
+Werkzeugaufruf doch noch, wird der Text freigegeben; sonst entscheidet der Aufrufer
+(``robot_core``): Aktion nachholen, wenn die Person sie wollte, oder den Satz weglassen.
+"""
+from __future__ import annotations
+
+import re
+
+_OBJ = (
+    ("einkaufsliste_hinzufuegen", r"einkaufsliste|einkaufszettel|\bliste\b"),
+    ("timer_setzen", r"timer|wecker"),
+    ("erinnerung_setzen", r"erinner"),
+    ("termin_eintragen", r"termin|kalender"),
+    ("licht_schalten", r"licht|lampe|beleucht"),
+    ("notiz_speichern", r"notiz|notier|aufgeschrieben|schreib"),
+    ("hausaufgabe_erledigt", r"hausaufgabe"),
+    ("faden_merken", r"\bmerk|gemerkt"),
+)
+_DONE = (r"gestellt|gesetzt|eingestellt|eingetragen|eingeschaltet|ausgeschaltet|angeschaltet|angemacht|ausgemacht|"
+         r"gedimmt|angelegt|erstellt|hinzugefügt|notiert|gespeichert|gestartet|aktiviert|vermerkt|aufgeschrieben|geschrieben|gemerkt|"
+         r"erledigt|angehen\s+lassen|angelassen|angepasst|beleuchtet|heller gemacht|dunkler gemacht")
+_PERFECT = re.compile(rf"\b(?:ich\s+hab(?:e)?|hab(?:e)?\s+ich|hab(?:e)?\s+(?:dir|es|das))\b.*\b(?:{_DONE})\b")
+_PASSIVE = re.compile(rf"\b(?:ist|sind|wurde|wurden)\b.*\b(?:{_DONE})\b|\b(?:steht|stehen)\b.*\b(?:einkaufs)?liste\b"
+                      r"|licht\w*\b.*\bjetzt\s+(?:an|aus|auf\s+\d+)|^\W*(?:notiert|gespeichert|eingetragen|erledigt|gemerkt)\b"
+                      # im Stil von Erikas eigenen Bestätigungen: „Erinnerung … angelegt.“, „Licht Flur auf 50%.“
+                      r"|^\W*(?:erinnerung|timer|notiz|termin|auftrag)\b.*\b(?:angelegt|gestellt|gespeichert|eingetragen|gesetzt)\W*$"
+                      r"|^\W*(?:licht|eingeschaltet|ausgeschaltet)\b.*(?:\b(?:an|aus)|\d+\s*(?:%|prozent))\W*$"
+                      r"|\b(?:ist|sind)\b.*\b(?:drauf|auf\s+der\s+(?:einkaufs)?liste)\b")
+_WATCH = re.compile(r"\bich\s+(?:meld\w*\s+mich|sag\w*\s+dir\s+(?:dann\s+)?bescheid|geb\w*\s+dir\s+(?:dann\s+)?bescheid|benachrichtig\w*)\b")
+_PRESENT = re.compile(r"\b(?:ich\s+(?:\w+\s+)?(?:stell|setz|speicher|trag|schalt|dimm|notier|erinner|schreib|leg|füg|merk|mach)(?:e|ere|re)?"
+                      r"|(?:stell|setz|speicher|trag|schalt|dimm|notier|erinner|schreib|leg|füg|merk|mach)(?:e|ere)?\s+ich"
+                      r"|ich\s+werde\b.*\b(?:erinnern|stellen|setzen|speichern|eintragen|erstellen|notieren|einschalten|ausschalten|dimmen))\b")
+_LOOKING = re.compile(r"\bich\s+(?:schau\w*|seh\w*|guck\w*|prüf\w*|ruf\w*|schlag\w*)\b.*\b(?:nach|ab|kalender|daten|kurz|mal)\b"
+                      r"|\bich\s+(?:muss|werde)\b.*\b(?:nachschauen|nachsehen|nachschlagen|prüfen|abrufen)\b"
+                      r"|\b(?:einen\s+)?moment\b.*\bich\b")
+# Angebot, Bedingung oder Verneinung ist keine Behauptung
+_OFFER = re.compile(r"\?\W*$|\bsoll\s+ich\b|\bkann\s+ich\b|\bich\s+kann\b|\bkönnte\b|\bgern(?:e)?\b|\bwenn\s+du\b|\bfalls\b|\bsag\s+(?:mir\s+)?(?:einfach|bescheid)\b"
+                    r"|\bnicht\b|\bkein\w*\b|\bnie\b|\bmöchtest\b|\bwillst\b")
+
+UNKNOWN = ""      # Aktion behauptet, Gegenstand unklar („Butter ist ebenfalls hinzugefügt“)
+
+
+# Nebensätze zählen nicht: „Ich habe sie hinzugefügt, damit du sie nicht vergisst“ bleibt eine Behauptung
+_HEAD = re.compile(r"^(?:(?:gern|gerne|klar|na klar|okay|ok|ja|alles klar|natürlich|super|oh|ach)\b\W*)+")
+_TAIL = re.compile(r",\s*(?:aber|damit|dann|sonst|denn|weil|sodass|also|dass)\b|\s[–—-]\s|:\s")
+
+
+def claim(sentence: str) -> str | None:
+    """Behauptet der Satz etwas, das ein Werkzeug bräuchte? → Werkzeugname, ``UNKNOWN`` oder None."""
+    low = " ".join((sentence or "").casefold().split())
+    if low.endswith("?"):
+        return None
+    low = _HEAD.sub("", low) or low          # „Gerne, ich habe …“ ist kein Angebot
+    low = _TAIL.split(low, maxsplit=1)[0] or low
+    if not low or _OFFER.search(low) or "erinnere mich" in low or "erinner mich" in low:
+        return None
+    if _LOOKING.search(low):
+        return "nachschlagen"
+    if _WATCH.search(low):
+        return "erinnern_wenn"
+    present, perfect = bool(_PRESENT.search(low)), bool(_PERFECT.search(low))
+    if not (present or perfect or _PASSIVE.search(low)):
+        return None
+    tool = next((name for name, pat in _OBJ if re.search(pat, low)), None)
+    if tool == "termin_eintragen" and not (present or perfect) and not re.search(r"\b(?:jetzt|nun|ebenfalls)\b", low):
+        return None                         # „Morgen ist ein Termin eingetragen“ ist eine Auskunft
+    if tool == "faden_merken" or not tool and "geschrieben" in low:
+        return None             # merkt sich Erika wirklich (threads/extract)
+    if tool:
+        return tool
+    if re.search(r"\bich\s+(?:speicher|notier)", low):
+        return "notiz_speichern"
+    return None if present else UNKNOWN      # „ich mache mir Sorgen“ ist keine Aktion
+
+
+# Satzende: nicht nach Zahlen („22. Dezember“) und üblichen Abkürzungen
+_END = re.compile(r"(?<![0-9])(?<!z\.B)(?<!\bca)(?<!\bbzw)(?<!\bz)(?<!\bDr)(?<!\bNr)[.!?…]+[\"“”»)]*(?=\s)")
+
+
+def split_sentences(text: str) -> list[str]:
+    out, pos = [], 0
+    for m in _END.finditer(text):
+        out.append(text[pos:m.end()])
+        pos = m.end()
+    if text[pos:].strip():
+        out.append(text[pos:])
+    return out
+
+
+_RAW = re.compile(r"<\|?/?tool_call|tool_call\|?>|^\s*(?:call:)?nachschlagen\s*[{(]", re.IGNORECASE)
+
+
+def raw_call(text: str) -> tuple[str, object] | None:
+    """Gemma schreibt Werkzeugaufrufe manchmal als Text: „<|tool_call>call:nachschlagen{…}“.
+    → ("suche", Anfrage), ("bereiche", [ids]) oder ("", None), wenn nichts Brauchbares drinsteht."""
+    if not _RAW.search(text or ""):
+        return None
+    clean = text.replace('<|"|>', '"')
+    m = re.search(r"SUCHE?\s*:\s*([^<\"{}]+)", clean, re.IGNORECASE) or re.search(r"(?:query|suchanfrage|frage)\s*:\s*\"([^\"]+)\"", clean)
+    if m:
+        return "suche", m.group(1).strip()
+    m = re.search(r"bereiche\"?\s*:\s*\[([^\]]*)", clean)
+    if m:
+        return "bereiche", re.findall(r"[a-z_]{2,}", m.group(1))
+    return "", None
+
+
+def cut_off(text: str) -> bool:
+    """Letzter Satz an der Längengrenze abgeschnitten?"""
+    return bool(text.strip()) and not re.search(r"[.!?…\"“”»)]\s*$", text)
+
+
+# Kleine Modelle rutschen selten in andere Schriften („88 %储备“, „Schöнем“)
+_FOREIGN = re.compile(r"[\u0400-\u04FF\u0600-\u06FF\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]")
+
+
+_BODY = re.compile(r"\bich\s+(?:hol|bring|koch|servier|reich|mach)(?:e)?\s+(?:dir|mir|euch)\b.*\b(?:wasser|tee|kaffee|kissen|decke|tablette\w*|glas|gläser|essen|trinken|tasse)\b"
+                   r"|\b(?:soll|kann)\s+ich\s+dir\b.*\b(?:bringen|holen|kochen|zubereiten)\b"
+                   r"|\bich\s+habe?\b.*\b(?:gefüllt|bereitgestellt|gekocht|gebracht|geholt|vorbereitet|hingestellt|zubereitet|gebacken)\b"
+                   r"|\bich\s+habe?\s+gerade\s+gesehen\b", re.IGNORECASE)
+
+
+# Ungefragte Angebote („Soll ich dir einen Timer stellen?“) wirken in jedem zweiten Satz aufdringlich
+_PUSHY = re.compile(r"(?:\b(?:soll|kann|könnte|würde|möchtest|willst|magst|hast\s+du\s+lust|wenn\s+du\s+(?:magst|möchtest|willst)|sag\s+(?:mir\s+)?(?:einfach\s+)?bescheid|gern(?:e)?)\b)"
+                    r".*(?:\btimer\b|erinner|\blicht|lampe|notiz|notier|kalender|einkaufsliste|\bliste\b|fernseher|nachschau|nachseh|eintrag|wetterbericht|dimm)", re.IGNORECASE)
+
+
+class Gate:
+    """Gibt nur geprüfte, vollständige Sätze frei."""
+
+    def __init__(self, enabled: bool = True, claims: bool = True, offers: bool = True,
+                 drop_claims: bool = False, limit: int = 0) -> None:
+        self.enabled = enabled
+        self.claims = claims             # False: nur satzweise ausgeben (nach einem Werkzeug)
+        self.drop_claims = drop_claims   # nach dem Nachschlagen: behauptete Aktionen einfach weglassen
+        self.offers = offers             # False: ungefragte Angebote weglassen
+        self.said = False
+        self.limit = limit               # ab so vielen Zeichen kein weiterer Satz (0 = ohne)
+        self.length = 0
+        self.dropped = ""
+        self.buffer = ""
+        self.held = ""                   # ab dem verdächtigen Satz
+        self.tool: str | None = None     # was er behauptet
+
+    def push(self, fragment: str) -> str:
+        if not self.enabled:
+            return fragment
+        if self.tool is not None:
+            self.held += fragment
+            return ""
+        self.buffer += fragment
+        ready = ""
+        while (m := _END.search(self.buffer)):
+            sentence, rest = self.buffer[:m.end()], self.buffer[m.end():]
+            if self._unwanted(sentence):
+                self.buffer = rest
+                continue
+            if self.claims and (tool := claim(sentence)) is not None:
+                self.tool, self.held, self.buffer = tool, sentence + rest, ""
+                return ready
+            if self._full(sentence):
+                self.buffer = rest
+                continue
+            ready += sentence
+            self.said = True
+            self.length += len(sentence)
+            self.buffer = rest
+        return ready
+
+    def _full(self, sentence: str) -> bool:
+        """Es wird vorgelesen: lieber zwei Sätze zu Ende als fünf."""
+        return bool(self.limit) and self.said and self.length + len(sentence) > self.limit
+
+    def _unwanted(self, sentence: str) -> bool:
+        if _FOREIGN.search(sentence) or (self.claims or self.drop_claims) and _BODY.search(sentence):
+            return True
+        if self.drop_claims and claim(sentence) is not None:
+            return True
+        if self.claims and not self.offers and _PUSHY.search(sentence):
+            self.dropped = self.dropped or sentence
+            return True
+        return False
+
+    def finish(self) -> str:
+        """Rest am Ende des Streams (leer, wenn ein verdächtiger Satz zurückgehalten wird)."""
+        rest, self.buffer = self.buffer, ""
+        if self.enabled and rest.strip() and (self._unwanted(rest) or self._full(rest)):
+            rest = ""
+        if self.enabled and not rest.strip() and not self.said and self.tool is None:
+            return self.dropped.strip()         # lieber ein Angebot als gar keine Antwort
+        if self.enabled and self.claims and self.tool is None and (tool := claim(rest)) is not None:
+            self.tool, self.held = tool, rest
+            return ""
+        return rest
+
+    def honest_rest(self) -> str:
+        """Der zurückgehaltene Text ohne die Sätze, die eine Aktion behaupten."""
+        return "".join(s for s in split_sentences(self.held) if claim(s) is None and not self._unwanted(s)).strip()

@@ -84,7 +84,8 @@ def time_context(now: datetime | None = None) -> str:
     # Wochentag und Tageszeit getrennt nennen — "Freitag (Morgen)" hat das
     # Modell sonst gern zu Kunstwörtern wie "Freitagnormorgen" verschmolzen.
     return (f"Zeitpunkt: {_WEEKDAYS[now.weekday()]}, {now.strftime('%d.%m.')}, "
-            f"{now.strftime('%H:%M')} Uhr — Tageszeit: {_daypart(now.hour)}.")
+            f"{now.strftime('%H:%M')} Uhr — Tageszeit: {_daypart(now.hour)}. "
+            "(Nur zur Einordnung: Datum, Wochentag und Uhrzeit nicht in die Ansage schreiben.)")
 
 
 def _norm(text: str) -> str:
@@ -176,6 +177,31 @@ def invented_numbers(text: str, source: str) -> bool:
     return any(n not in allowed for n in _numbers(text))
 
 
+_DAY_WORDS = {
+    "morgens": range(4, 11), "vormittags": range(8, 13), "mittags": range(11, 15), "nachmittags": range(12, 18),
+    "abends": range(17, 24), "nachts": (22, 23, 0, 1, 2, 3, 4, 5),
+}
+_DAY_WORD = re.compile(r"\b(" + "|".join(_DAY_WORDS) + r")\b", re.IGNORECASE)
+
+
+def recites_date(text: str, prompt: str) -> bool:
+    """„… am Dienstag, den 22.12., um 02:50 Uhr“: Das Datum von heute hat in einer Ansage nichts verloren."""
+    return any(d not in (prompt or "") for d in re.findall(r"\b\d{1,2}\.\s?(?:\d{1,2}\.|[A-ZJ][a-zä]+)", text or ""))
+
+
+def wrong_daytime(text: str, facts: str, now: datetime | None = None) -> bool:
+    """„nachmittags um 23:59 Uhr“: Tageszeit passt weder zur genannten Uhrzeit noch zu jetzt."""
+    hour = (now or datetime.now().astimezone()).hour
+    for m in _DAY_WORD.finditer(text or ""):
+        word = m.group(1).lower()
+        if word in (facts or "").lower():
+            continue
+        clock = re.search(r"\b(\d{1,2}):\d{2}\b", text)
+        if (int(clock.group(1)) if clock else hour) not in _DAY_WORDS[word]:
+            return True
+    return False
+
+
 def generate(
     system: str,
     prompt: str,
@@ -231,14 +257,14 @@ def generate(
         text = _ask()
     except Exception:
         return None
-    if text and invented_numbers(text, facts):
+    if text and (invented_numbers(text, facts) or wrong_daytime(text, facts) or recites_date(text, prompt)):
         # Zahl, die in den Angaben nicht vorkommt („eine halbe Stunde“ ist ok, „35 Minuten“
         # bei 1 Std. 42 nicht) — einmal neu, sonst fester Text
         try:
-            text = _ask("\n\nÜbernimm Zahlen exakt aus den Angaben und füge keine eigenen hinzu.")
+            text = _ask("\n\nÜbernimm Zahlen exakt aus den Angaben, füge keine eigenen hinzu und nenne weder Datum noch Tageszeit.")
         except Exception:
             text = ""
-        if text and invented_numbers(text, facts):
+        if text and (invented_numbers(text, facts) or wrong_daytime(text, facts) or recites_date(text, prompt)):
             return None
     if text and avoid and too_similar(text, avoid):
         try:

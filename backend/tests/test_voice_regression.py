@@ -173,7 +173,7 @@ ROWS = [
     ("Erinnere mich in fünfundzwanzig Minuten an den Kuchen.", ("reminder", "in 25 Minuten an: den Kuchen.")),
     ("Erinnere mich in 1 Stunde 20 an den Braten", ("reminder", "in 1 Stunde und 20 Minuten an: den Braten.")),
     # ── Erinnerungen → Sprachmodell ──
-    ("Erinnere mich morgen früh an den Müll.", None),
+    ("Erinnere mich morgen früh an den Müll.", ("quick_action", "Um wie viel Uhr")),
     ("Erinnere mich jeden Tag um 8 an die Tabletten", None),
     ("Erinnere mich am 24.12. um 9 Uhr an die Geschenke", None),
     ("Erinnere mich kurz nach acht an den Anruf", None),

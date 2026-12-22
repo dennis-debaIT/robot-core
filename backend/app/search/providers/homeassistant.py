@@ -475,14 +475,27 @@ class HomeAssistantProvider:
             selected = [c for c in (cal_cfg.get("selected_calendars") or []) if c] or None
         except Exception:  # noqa: BLE001
             pass
-        data = self.get_display_data(selected_calendars=selected)
+        q = query.lower()
+        next_week = bool(re.search(r"\b(?:nächste\w?|kommende\w?)\s+woche\b", q))
+        data = self.get_display_data(days=14, selected_calendars=selected) if next_week \
+            else self.get_display_data(selected_calendars=selected)
         if not data:
             return None
 
         days = data.get("days", [])
         date_str = data.get("date", "heute")
+        period = self._period_snippet(days, q, next_week)
+        if period:
+            snippet, chosen = period
+            card = None
+            try:
+                from app.search.providers.cards import calendar_card
+                card = calendar_card(chosen, "week")
+            except Exception:  # noqa: BLE001 — Karte ist Beiwerk
+                pass
+            return {"snippet": snippet, "title": f"Kalender {date_str}", "url": f"{self._base_url}/lovelace",
+                    "is_stable": False, "provider": "calendar", "focus": "week", "card": card}
 
-        q = query.lower()
         focus_tomorrow = bool(re.search(r"\bmorgen\b", q))
         focus_week = bool(re.search(r"\bwoche\b|\bwochenende\b|\bnächsten\s+tage", q))
         focus = "tomorrow" if focus_tomorrow else ("week" if focus_week else "today")
@@ -513,6 +526,28 @@ class HomeAssistantProvider:
             "focus": focus,
             "card": card,
         }
+
+    @classmethod
+    def _period_snippet(cls, days: list[dict], q: str, next_week: bool) -> tuple[str, list[dict]] | None:
+        """„am Wochenende“ → nur Samstag und Sonntag, „nächste Woche“ → nur die Kalenderwoche danach."""
+        from datetime import date, timedelta
+        weekend = "wochenende" in q
+        if not (weekend or next_week):
+            return None
+        today = date.today()
+        monday = today - timedelta(days=today.weekday())
+        if next_week:
+            first, last = monday + timedelta(days=7), monday + timedelta(days=13)
+            name = "Nächste Woche"
+        else:
+            first, last = max(today, monday + timedelta(days=5)), monday + timedelta(days=6)
+            name = "Am Wochenende"
+        chosen = [{**d, "label": d.get("weekday") or d.get("label")} for d in days
+                  if first.isoformat() <= str(d.get("date_key") or "") <= last.isoformat()]
+        text = cls.calendar_snippet(chosen, "week", max_week_days=7) if chosen else ""
+        if not text or text.startswith("In den nächsten Tagen"):
+            return f"{name} sind keine Termine eingetragen.", chosen
+        return f"{name}: {text}", chosen
 
     @staticmethod
     def calendar_snippet(days: list[dict], focus: str = "today", max_week_days: int = 5) -> str:

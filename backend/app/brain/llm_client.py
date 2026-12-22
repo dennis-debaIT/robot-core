@@ -242,7 +242,7 @@ class ExternalLLMClient:
                         body["reasoning_effort"] = learned
             if payload.get("tools"):
                 body["tools"] = payload["tools"]
-                body["tool_choice"] = "auto"
+                body["tool_choice"] = payload.get("tool_choice") or "auto"
             if stream:
                 body["stream"] = True
             return body
@@ -577,7 +577,7 @@ class LLMRouter:
                         + ("" if local_llm.local_only() else " — externes Sprachmodell übernimmt"))
 
     def generate(self, payload: dict[str, Any], timeout_seconds: int = 15) -> dict[str, Any]:
-        from app.brain import home_llm, local_llm
+        from app.brain import compact_prompt, home_llm, local_llm
         local = local_llm.client() if local_llm.use_for(payload) else None
         if local is not None:
             try:
@@ -591,10 +591,11 @@ class LLMRouter:
                     if "message" not in payload:
                         raise RuntimeError("Lokales Sprachmodell nicht erreichbar") from exc
                     return {"reply": self.LOCAL_UNAVAILABLE_REPLY, "provider": "unavailable", "used_fallback": True}
+        original, payload = payload, compact_prompt.adapt(payload)     # ein Prompt für alle großen Modelle
         home = home_llm.client()
         if home is not None:
             try:
-                result = home.generate(payload, timeout_seconds=max(timeout_seconds, home_llm.TIMEOUT_SECONDS))
+                result = home.generate(home_llm.calm(payload), timeout_seconds=max(timeout_seconds, home_llm.TIMEOUT_SECONDS))
                 if str(result.get("reply") or "").strip() or result.get("tool_calls"):
                     return {**result, "provider": "home"}
             except RuntimeError as exc:
@@ -637,10 +638,10 @@ class LLMRouter:
                             f"Zweiter KI-Anbieter ({sec.model}) ebenfalls nicht erreichbar: {type(sec_exc).__name__}: {sec_exc}",
                             error=True,
                         )
-        backup = local_llm.fallback_client(payload)
+        backup = local_llm.fallback_client(original)
         if backup is not None:
             try:
-                result = backup.generate(local_llm.without_tools(payload),
+                result = backup.generate(local_llm.without_tools(original),
                                          timeout_seconds=local_llm.FALLBACK_TIMEOUT_SECONDS)
                 reply = local_llm.strip_emoji(str(result.get("reply") or "")).strip()
                 if reply:
@@ -687,7 +688,7 @@ class LLMRouter:
         return chain([first], fragments)
 
     def stream_generate(self, payload: dict[str, Any], timeout_seconds: int = 15) -> tuple[str, Any, bool]:
-        from app.brain import home_llm, local_llm
+        from app.brain import compact_prompt, home_llm, local_llm
         local = local_llm.client() if local_llm.use_for(payload) else None
         if local is not None:
             try:
@@ -701,11 +702,16 @@ class LLMRouter:
                 self._local_failed(exc)
                 if local_llm.local_only():
                     return "unavailable", iter([self.LOCAL_UNAVAILABLE_REPLY]), True
+        original, payload = payload, compact_prompt.adapt(payload)     # ein Prompt für alle großen Modelle
         home = home_llm.client()
         if home is not None:
             try:
-                return "home", self._prime(home.stream_generate(
-                    payload, timeout_seconds=max(timeout_seconds, home_llm.TIMEOUT_SECONDS))), False
+                import time
+                started = time.monotonic()
+                primed = self._prime(home.stream_generate(
+                    home_llm.calm(payload), timeout_seconds=max(timeout_seconds, home_llm.TIMEOUT_SECONDS)))
+                home_llm.note_speed(time.monotonic() - started)
+                return "home", primed, False
             except (StopIteration, RuntimeError) as exc:
                 home_llm.failed()
                 self._log_issue(f"Eigener PC ({home.model}) nicht erreichbar, extern übernimmt: {type(exc).__name__}: {exc}")
@@ -749,11 +755,11 @@ class LLMRouter:
                             f"Zweiter KI-Anbieter ({sec.model}) ebenfalls nicht erreichbar: {type(sec_exc).__name__}: {sec_exc}",
                             error=True,
                         )
-        backup = local_llm.fallback_client(payload)
+        backup = local_llm.fallback_client(original)
         if backup is not None:
             try:
                 primed = self._prime(backup.stream_generate(
-                    local_llm.without_tools(payload), timeout_seconds=local_llm.FALLBACK_TIMEOUT_SECONDS))
+                    local_llm.without_tools(original), timeout_seconds=local_llm.FALLBACK_TIMEOUT_SECONDS))
                 self._log_issue("Lokales Sprachmodell als Ersatz verwendet, extern war nichts erreichbar")
                 _llm_failed(external)
                 return "local", local_llm.clean_stream(primed), False

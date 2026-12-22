@@ -12,6 +12,11 @@ Format: neueste Einträge oben.
 - PIN ändern oder löschen unterliegt jetzt derselben Sperre gegen Durchprobieren.
 
 ### Geändert
+- **Gespräche: ein kurzer Prompt für alle Modelle** (rund 1.000 statt 5.500 Tokens), dazu nur die passenden Werkzeuge und Hausdaten. Schnellerer Start, deutlich seltener am Groq-Limit. Zurück zum langen Prompt: `system_state` `chat_prompt` = `lang`.
+- **Antworten werden satzweise geprüft:** Behauptete Aktionen („Milch steht auf der Liste“) werden nachgeholt, wenn die Person sie wollte, sonst weggelassen. Höchstens rund 300 Zeichen, ganze Sätze.
+- **Klare Aufträge ohne Sprachmodell:** „Wir brauchen noch …“, „schreib dir auf, dass …“, „ja bitte“ auf ein Licht-Angebot, „sag Bescheid, wenn der Dacia voll ist“, Stromverbrauch gestern/letzte Woche, Witze.
+- **Eigener PC als Sprachmodell** (LM Studio, Standard aus), siehe `docs/EIGENER_PC_LLM.md`.
+- Kalender: „am Wochenende“ und „nächste Woche“ nennen nur diesen Zeitraum, auch als Rückfrage („und nächste Woche?“).
 - **Cloud-Backup mit festem Schlüssel** aus dem Lizenzschlüssel. Ältere Backups werden weiter mit den bisherigen Schlüsseln versucht. Ein Restore überschreibt die Lizenz eines anderen Geräts nicht mehr.
 - **Sync über Änderungsmarker:** Notizen, Erinnerungen und Haushaltsaufgaben werden über ein Dirty-Flag statt über Zeitstempel synchronisiert; Änderungen während des Sendens gehen nicht mehr verloren.
 - Bei Serverausfall warten Relay und Einkaufsliste schrittweise länger (bis 60 s).
@@ -20,6 +25,9 @@ Format: neueste Einträge oben.
 - Warnungen stehen zusätzlich in `docker logs`.
 
 ### Behoben
+- Erikas eigene Nachfragen („Wie ist es gelaufen: …?“) fehlten im Gesprächsverlauf, die Antwort darauf wurde nicht verstanden.
+- „Erinnere mich morgen früh an …“ las den Kalender vor; „sag Bescheid, wenn das Auto voll ist“ nannte nur den Akkustand.
+- Ansagen nennen nicht mehr das heutige Datum oder eine falsche Tageszeit.
 - Der Tank-Hinweis nutzt die eingestellte Tankstelle statt der günstigsten aller Sensoren.
 - Die Morgen-Zusammenfassung nennt laufende Mehrtagestermine („Urlaub, läuft noch bis …“).
 - Der Ladeanteil im Fahrzeugmodul zählt nur Ladevorgänge, keine Fahrten.

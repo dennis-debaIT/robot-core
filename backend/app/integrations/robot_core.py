@@ -78,6 +78,7 @@ class RobotCore:
         "\U0001F680-\U0001F6FF"
         "\U0001F900-\U0001F9FF"
         "\U0001FA70-\U0001FAFF"
+        "\u2600-\u27BF\u2B50\u2B55\uFE0F\u200D"
         "]+",
         flags=re.UNICODE,
     )
@@ -484,6 +485,7 @@ class RobotCore:
         cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
         cleaned = re.sub(r"(?m)^\s*[^\wÄÖÜäöüß0-9\s]{1,3}\s*$", "", cleaned)
         cleaned = RobotCore.EMOJI_PATTERN.sub("", cleaned)
+        cleaned = re.sub(r"\*\*([^*\n]+)\*\*|__([^_\n]+)__", lambda m: m.group(1) or m.group(2), cleaned)
         cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
         cleaned = re.sub(r" *\n *", "\n", cleaned)
         paragraphs: list[str] = []
@@ -1173,7 +1175,7 @@ class RobotCore:
             situation = build_situation(brief=has_lookup)
             if situation and has_lookup:
                 from app.services.situation_service import prefetch_for
-                extra = prefetch_for(message)
+                extra = [] if self._answers_followup(message, person_name) else prefetch_for(message)
                 if extra:
                     situation += "\nNachgeschlagen zu dieser Frage:\n" + "\n".join(extra)
                     # Dieselbe Frage schon einmal gestellt? Die alte Antwort war dann
@@ -1590,6 +1592,14 @@ class RobotCore:
 
         return f"Über {person_name} weiß ich aktuell noch nichts."
 
+    # „Sag mir Bescheid, wenn der Dacia voll geladen ist“ will keine Auskunft über den
+    # Akkustand jetzt, sondern später eine Meldung (Werkzeug erinnern_wenn).
+    _NOTIFY_LATER = re.compile(
+        r"\b(?:bescheid|meld\w*\s+dich|benachrichtig\w*|erinner\w*)\b.*\b(?:wenn|sobald|falls)\b"
+        r"|\b(?:wenn|sobald|falls)\b.*\b(?:bescheid|meld\w*\s+dich|benachrichtig\w*|erinner\w*)\b", re.IGNORECASE)
+    _STATUS_SKILLS = frozenset({"vehicle", "pv", "robot", "home_status", "places", "summary", "calendar"})
+    _REMIND_ME = re.compile(r"\b(?:erinner\w*\s+(?:mich|uns)|(?:mich|uns)\b.{0,60}\berinner\w*|weck\w*\s+mich)\b", re.IGNORECASE)
+
     def _dispatch_skills(self, ctx: SkillContext) -> tuple[str | None, str, Any | None]:
         """Iteriert die Skill-Registry (app/skills/), gibt (reply, reason, extra)
         des ersten Treffers zurück, oder (None, "", None) wenn nichts passt.
@@ -1603,7 +1613,10 @@ class RobotCore:
         wird unten in chat()/stream_chat() weiterhin exakt so sequenziert."""
         from app.skills.registry import get_skills
         self._take_reply_card()  # Karte eines früheren Aufrufs nicht weiterreichen
+        later = bool(self._NOTIFY_LATER.search(ctx.message or ""))
         for skill in get_skills():
+            if later and skill.name in self._STATUS_SKILLS:
+                continue
             if not skill.can_handle(ctx):
                 continue
             reply, extra = skill.handle(ctx)
@@ -1611,7 +1624,13 @@ class RobotCore:
                 return reply, skill.reason, extra
         return None, "", None
 
+    SPOKEN_LIMIT = 300      # Zeichen, ≈ 20 Sekunden Vorlesen
     _SEARCH_MARKER = "SUCHE:"
+
+    @staticmethod
+    def _is_search(text: str) -> bool:
+        """„SUCHE: …“, auch mit Tippfehler des Modells („SUCH: …“)."""
+        return bool(re.match(r"\s*(?:SUCHE?|SUCHEN)\s*:|\s*<\|?tool|\s*(?:call:|nachsch)", text or "", re.IGNORECASE))
     _SEARCH_FILLERS = [
         "Lass mich kurz nachschauen …",
         "Moment, ich schaue nach …",
@@ -1624,9 +1643,9 @@ class RobotCore:
         "SUCHE: <anfrage>" (case-/whitespace-tolerant) und liefert die
         Suchanfrage — oder None, wenn die Antwort bereits final ist."""
         text = (reply or "").strip()
-        if text[:len(cls._SEARCH_MARKER)].upper() != cls._SEARCH_MARKER:
+        if not cls._is_search(text):
             return None
-        query = text[len(cls._SEARCH_MARKER):].strip(" :\"'")
+        query = text.split(":", 1)[1].strip(" :\"'")
         return query or None
 
     def chat(self, message: str, person_name: str | None = None, client_id: str | None = None) -> dict[str, Any]:
@@ -1839,6 +1858,7 @@ class RobotCore:
                 "proposed_memories": proposed_memories,
             })
             full_reply = ""
+            spoken_text = ""        # was wirklich ausgegeben wurde (satzweise geprüft)
             # Nur die ersten paar Zeichen zurückhalten, um auf den SUCHE:-Marker zu
             # prüfen — der Rest streamt normal weiter (echtes Token-Streaming bleibt
             # für den Normalfall erhalten, keine spürbare Extra-Latenz).
@@ -1850,6 +1870,12 @@ class RobotCore:
                 payload, timeout_seconds=settings.llm_timeout_seconds
             )
             tool_calls = None
+            from app.brain.reply_guard import Gate, cut_off, raw_call
+            from app.brain import tool_select
+            from app.brain.tools import last_user_text
+            _msgs = payload.get("messages") or []
+            gate = Gate(offers=bool(tool_select.wanted(last_user_text(_msgs), _msgs[1:-1])),
+                        limit=0 if self._COMPLEX_QUESTION.search(captured) else self.SPOKEN_LIMIT)
             try:
                 for fragment in fragments:
                     if isinstance(fragment, ToolCalls):
@@ -1861,18 +1887,17 @@ class RobotCore:
                         if len(peek_buffer) < marker_len:
                             continue
                         peeking = False
-                        if peek_buffer.strip().upper().startswith(self._SEARCH_MARKER):
+                        if self._is_search(peek_buffer):
                             is_search = True
                             continue  # nichts sprechen, Marker-Text nur sammeln
-                        for piece in self._stream_delta_pieces(peek_buffer):
-                            yield self._sse_event("delta", {"text": piece})
-                            self._store_reply_text(full_reply, done=False)
-                        continue
+                        fragment = peek_buffer
                     if is_search:
                         continue  # weiter sammeln bis der Marker-Satz komplett ist
-                    for piece in self._stream_delta_pieces(fragment):
+                    ready = gate.push(fragment)
+                    spoken_text += ready
+                    for piece in self._stream_delta_pieces(ready) if ready else ():
                         yield self._sse_event("delta", {"text": piece})
-                        self._store_reply_text(full_reply, done=False)
+                        self._store_reply_text(spoken_text, done=False)
             except Exception as _llm_exc:
                 if not full_reply:
                     self.audit.log_error(source="llm", message=f"LLM-Stream fehlgeschlagen: {type(_llm_exc).__name__}: {_llm_exc}")
@@ -1891,18 +1916,59 @@ class RobotCore:
             if peeking:
                 # Antwort war kürzer als der Marker selbst — hier entscheiden/ausgeben.
                 peeking = False
-                if peek_buffer.strip().upper().startswith(self._SEARCH_MARKER):
+                if self._is_search(peek_buffer):
                     is_search = True
                 elif peek_buffer:
-                    for piece in self._stream_delta_pieces(peek_buffer):
+                    spoken_text += (ready := gate.push(peek_buffer))
+                    if ready:
+                        yield self._sse_event("delta", {"text": ready})
+
+            if is_search and (raw := raw_call(full_reply)) is not None:
+                # als Text geschriebener Werkzeugaufruf → ausführen statt vorlesen
+                kind, value = raw
+                if kind == "suche":
+                    full_reply = f"{self._SEARCH_MARKER} {value}"
+                else:
+                    is_search, full_reply = False, ""
+                    if kind == "bereiche" and value and not tool_calls:
+                        tool_calls = [{"id": "text_1", "type": "function",
+                                       "function": {"name": tool_select.LOOKUP, "arguments": json.dumps({"bereiche": value})}}]
+            elif is_search and not re.match(r"\s*SUCHE?N?\s*:", full_reply, re.IGNORECASE):
+                is_search = False                 # „Nachschlagen kann ich das …“ ist normaler Text
+                ready = gate.push(full_reply)
+                spoken_text += ready
+                if ready:
+                    yield self._sse_event("delta", {"text": ready})
+            if not is_search:
+                rest = gate.finish()
+                if gate.tool is not None:
+                    # Satz behauptet etwas, das nur ein Werkzeug kann, und wurde zurückgehalten
+                    if tool_calls:
+                        rest = gate.held          # der Aufruf kam doch noch
+                    else:
+                        tool_calls = self._recover_claimed_action(gate.tool, payload, settings)
+                        rest = "" if tool_calls else gate.honest_rest()
+                        self.audit.log_info(source="assistant.action", message=(
+                            f"Behauptete Aktion {'nachgeholt' if tool_calls else 'weggelassen'} "
+                            f"({gate.tool or 'unklar'}): '{gate.held[:140]}'"))
+                        if not rest and not tool_calls and len(spoken_text.strip()) < 40:
+                            rest = self._claim_offer(gate.tool)      # sonst bliebe nur „Gerne, Dennis.“
+                elif not tool_calls and spoken_text.strip() and cut_off(rest):
+                    rest = ""                     # an der Längengrenze abgeschnittener Satz
+                if rest:
+                    if spoken_text and not spoken_text[-1:].isspace() and not rest[:1].isspace():
+                        rest = " " + rest
+                    spoken_text += rest
+                    for piece in self._stream_delta_pieces(rest):
                         yield self._sse_event("delta", {"text": piece})
-                        self._store_reply_text(full_reply, done=False)
+                        self._store_reply_text(spoken_text, done=False)
+                full_reply = spoken_text
 
             if tool_calls and not is_search:
                 spoken = full_reply.strip()
                 more = yield from self._stream_tool_rounds(payload, full_reply, tool_calls, person_name, settings,
                                                            already_spoken=spoken)
-                if more.strip().upper().startswith(self._SEARCH_MARKER):
+                if self._is_search(more):
                     is_search = True          # Modell will nach der Aktion noch im Netz suchen
                     full_reply = more
                 else:
@@ -2000,6 +2066,46 @@ class RobotCore:
             out.append(m)
         return out
 
+    _CLAIM_OFFER_TEXT = {
+        "einkaufsliste_hinzufuegen": "Soll ich das auf die Einkaufsliste setzen?",
+        "timer_setzen": "Soll ich einen Timer stellen?", "erinnerung_setzen": "Um wie viel Uhr soll ich dich daran erinnern?",
+        "termin_eintragen": "Soll ich das in den Kalender eintragen?", "licht_schalten": "Soll ich das Licht schalten?",
+        "notiz_speichern": "Soll ich mir das notieren?", "nachschlagen": "Das weiß ich gerade leider nicht.",
+        "erinnern_wenn": "Dafür habe ich kein passendes Gerät gefunden, bei dem ich mich melden kann.",
+    }
+
+    @classmethod
+    def _claim_offer(cls, tool: str | None) -> str:
+        return cls._CLAIM_OFFER_TEXT.get(tool or "", "Alles klar.")
+
+    def _recover_claimed_action(self, tool: str, payload: dict[str, Any], settings: Any) -> list | None:
+        """Das Modell hat eine Aktion nur behauptet. Wollte die Person sie wirklich, wird das
+        Werkzeug jetzt verlangt; sonst None — dann fällt der Satz weg, statt dass Erika
+        ungefragt etwas tut."""
+        from app.brain import tool_select
+        from app.brain import tools as T
+        messages = payload.get("messages") or []
+        wanted = tool_select.wanted(T.last_user_text(messages), messages[1:-1])
+        if tool == tool_select.LOOKUP and "?" not in T.last_user_text(messages) \
+                and not self._answer_from_own_data(T.last_user_text(messages)):
+            return None             # „ich schaue mal nach“ auf eine bloße Bemerkung
+        if tool != tool_select.LOOKUP and tool not in wanted:
+            # Gegenstand unklar oder schief benannt („notiert, dass ich dich erinnere“)
+            actions = wanted - tool_select.READ_ONLY - {"faden_merken", "faden_aendern"}
+            tool = next(iter(actions)) if len(actions) == 1 else ""
+        if tool != tool_select.LOOKUP and tool not in wanted:
+            return None
+        chosen = [t for t in payload.get("tools") or [] if (t.get("function") or {}).get("name") == tool]
+        if not chosen:
+            return None
+        try:
+            result = self.llm.generate({**payload, "tools": chosen, "tool_choice": "required"},
+                                       timeout_seconds=settings.llm_timeout_seconds)
+        except Exception as exc:  # noqa: BLE001
+            self.audit.log_warn(source="assistant.action", message=f"Nachholen fehlgeschlagen: {type(exc).__name__}: {exc}")
+            return None
+        return [c for c in result.get("tool_calls") or [] if (c.get("function") or {}).get("name") == tool] or None
+
     def _run_tool_rounds(self, payload: dict[str, Any], llm_result: dict[str, Any],
                          person_name: str | None, settings: Any) -> dict[str, Any]:
         """Führt angeforderte Werkzeuge aus und holt die Antwort danach
@@ -2024,7 +2130,7 @@ class RobotCore:
                 break
             messages = T.followup_messages(messages, llm_result.get("reply"), results)
             follow = {**payload, "messages": messages}
-            if round_no >= T.MAX_ROUNDS or T.only_lookups(results):
+            if round_no >= T.MAX_ROUNDS or T.only_lookups(results) or T.only_silent(results):
                 # Nur nachgeschlagen → antworten, ohne Werkzeuge (spart ~800 Tokens)
                 follow.pop("tools", None)
             try:
@@ -2043,6 +2149,7 @@ class RobotCore:
                             person_name: str | None, settings: Any, already_spoken: str = "") -> Any:
         """Stream-Variante: führt Werkzeuge aus, streamt die Antwort danach.
         Gibt (per ``yield from``) den zusätzlich gesprochenen Text zurück."""
+        from app.brain.reply_guard import Gate, cut_off
         from app.brain import tools as T
         ctx = T.ToolContext(person_name=person_name, core=self,
                             user_message=T.last_user_text(payload.get("messages") or []))
@@ -2060,13 +2167,15 @@ class RobotCore:
                 return text
             messages = T.followup_messages(messages, content, results)
             follow = {**payload, "messages": messages}
-            if round_no >= T.MAX_ROUNDS or T.only_lookups(results):
+            if round_no >= T.MAX_ROUNDS or T.only_lookups(results) or T.only_silent(results):
                 follow.pop("tools", None)
             calls, content = None, ""
             # Anfang zurückhalten: will das Modell nach der Aktion noch im Netz suchen
             # („SUCHE: …“), darf der Marker nicht bei der Person landen
             marker_len = len(self._SEARCH_MARKER)
             peek, peeking, searching = "", True, False
+            # satzweise, damit kein halber Satz am Ende steht; nach reinem Nachschlagen ist keine Aktion passiert
+            gate = Gate(claims=False, drop_claims=T.only_lookups(results))
             try:
                 _provider, fragments, _fb = self.llm.stream_generate(
                     follow, timeout_seconds=settings.llm_timeout_seconds)
@@ -2080,11 +2189,14 @@ class RobotCore:
                         if len(peek.lstrip()) < marker_len:
                             continue
                         peeking = False
-                        if peek.strip().upper().startswith(self._SEARCH_MARKER):
+                        if self._is_search(peek):
                             searching = True
                             continue
                         fragment = peek
                     if searching:
+                        continue
+                    fragment = gate.push(fragment)
+                    if not fragment:
                         continue
                     text += fragment
                     for piece in self._stream_delta_pieces(fragment):
@@ -2094,11 +2206,17 @@ class RobotCore:
                 self.audit.log_warn(source="assistant.action", message=f"Antwort nach Aktion fehlgeschlagen: {type(exc).__name__}: {exc}")
                 break
             if peeking and peek:
-                if peek.strip().upper().startswith(self._SEARCH_MARKER):
+                if self._is_search(peek):
                     searching = True
                 else:
+                    peek = gate.push(peek)
                     text += peek
-                    yield self._sse_event("delta", {"text": peek})
+                    if peek:
+                        yield self._sse_event("delta", {"text": peek})
+            rest = gate.finish()
+            if rest and not searching and not (text.strip() and cut_off(rest)):
+                text += rest
+                yield self._sse_event("delta", {"text": rest})
             if searching:
                 # Suche an den Aufrufer zurückgeben (der führt sie aus wie beim ersten Durchgang)
                 return content.strip()
@@ -2402,10 +2520,42 @@ class RobotCore:
         except Exception:  # noqa: BLE001 — Modul/Tabelle fehlt → normales Verhalten
             return False
 
+    _WHEN = (r"(?:(?:nächste|kommende|diese)\s+woche|(?:am\s+)?wochenende|übermorgen|morgen|heute|"
+             r"am\s+(?:mon|diens|mitt|donners|frei|sams|sonn)(?:tag|woch))")
+    _AND_WHEN = re.compile(rf"^\W*(?:ach\s+)?und\s+(?P<when>{_WHEN})\W*$", re.IGNORECASE)
+
+    def _expand_followup(self, query: str, person_name: str | None) -> str:
+        """„Steht am Wochenende was an?“ — „und nächste Woche?“ → „Steht nächste Woche was an?“"""
+        m = self._AND_WHEN.match(query or "")
+        place = None if m else re.match(r"^\W*(?:ach\s+)?und\s+(?:in|für)\s+(?P<x>[A-ZÄÖÜ][\wäöüß-]+(?:\s+[A-ZÄÖÜ][\wäöüß-]+)?)\W*$", query or "")
+        if not m and not place:
+            return query
+        since = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+        with get_connection() as conn:
+            rows = conn.execute(
+                "SELECT message FROM conversation_messages WHERE role='user' AND lower(coalesce(person_name,''))=lower(?)"
+                " AND created_at >= ? ORDER BY id DESC LIMIT 3", (person_name or "", since)).fetchall()
+        prev = next((r["message"] for r in rows if r["message"].strip() != query.strip()), "")
+        if not prev or len(prev) > 120:
+            return query
+        if place:
+            # „Brauche ich morgen einen Schirm?“ — „und in Hamburg?“
+            from app.services.situation_service import topics_for
+            if "weather" not in topics_for(prev):
+                return query
+            day = re.search(rf"\b{self._WHEN}\b", prev, re.IGNORECASE)
+            return f"Wie wird das Wetter {day.group(0) if day else 'heute'} in {place.group('x')}?"
+        when = m.group("when")
+        new, n = re.subn(rf"\b(?:am\s+)?{self._WHEN}\b", when, prev, count=1, flags=re.IGNORECASE)
+        return new if n else f"{prev.rstrip(' ?!.')} {when}?"
+
     def _try_template_search(self, query: str, person_name: str | None = None) -> tuple[str | None, Any]:
         """Versucht Football/Wetter/Kalender-Anfragen ohne LLM zu beantworten."""
         if self._answers_followup(query, person_name):
             return None, None
+        query = self._expand_followup(query, person_name)
+        if self._REMIND_ME.search(query) or self._NOTIFY_LATER.search(query):
+            return None, None       # „Erinnere mich morgen an die Koffer“ ist keine Kalenderfrage
         from app.search.providers.football import FootballProvider
         from app.search.providers.weather import WeatherProvider
         from app.search.providers.homeassistant import HomeAssistantProvider
@@ -3678,7 +3828,7 @@ class RobotCore:
             # Einkaufsliste gehört zum Einkaufs-Skill, nicht in die Notizen
             if re.search(r"einkaufs(?:liste|zettel)", captured, re.IGNORECASE):
                 return None
-            raw = re.sub(r"^[\s,:;\-–]*(?:dass\s+)?", "", m.group(1), flags=re.IGNORECASE)
+            raw = re.sub(r"^[\s,:;\-–]*(?:bitte\b[\s,]*)?(?:dass\s+)?", "", m.group(1), flags=re.IGNORECASE)
             raw = raw.strip().rstrip(".,!?")
             if re.fullmatch(r"(?:(?:das|dies|es|bitte|mal|doch|auch|noch|jetzt|gut|einfach|für\s+mich|alles)\s*)+",
                             raw, re.IGNORECASE):

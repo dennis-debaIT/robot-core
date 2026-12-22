@@ -11,16 +11,28 @@ Standard ist aus. Einstellung: Admin → Sprachmodell → „Sprachmodell auf ei
 - LM Studio fragt in dieser Einstellung nach keinem Passwort: jedes Gerät im Heimnetz kann
   das Modell nutzen. Den Port nie im Router nach außen freigeben. Wer das nicht möchte, lässt
   den Server auf `127.0.0.1` und nimmt einen SSH-Tunnel vom PC zu Erika.
-- Erika lädt das gewählte Modell selbst mit 8192 Tokens Kontext (Prompt + Werkzeuge ≈ 5.500).
+- Erika lädt das gewählte Modell selbst: 8192 Tokens Kontext, **ein** gleichzeitiges Gespräch
+  (`parallel` 1). LM Studio reserviert sonst Platz für vier, dann läuft eine 12-GB-Karte über und
+  die erste Antwort dauert 6 statt 0,7 Sekunden.
+- Das Modell muss **vollständig** auf die Grafikkarte. Der Anteil steht in LM Studio in den
+  Voreinstellungen des Modells („GPU Offload“) und lässt sich über die Schnittstelle nicht setzen.
+  Bei 56 % schaffte Qwen 9B 25 statt 97 Tokens pro Sekunde.
+- Braucht die Antwort dreimal in Folge über 4 Sekunden bis zum ersten Wort (Karte anderweitig
+  belegt), übernimmt für 10 Minuten das externe Modell.
 
-Getestet am 22.12.2026 (RTX 5070, 12 GB) mit dem echten Prompt und 15 Werkzeugen:
+Messung vom 22.12.2026, RTX 5070 (12 GB): 62 Sätze durch Erikas vollständigen Ablauf, gleicher
+kurzer Prompt für alle Modelle (`compact_prompt.py`), feste Bestehenskriterien. „Erstes Wort“ ist
+der erste vollständige Satz, den Erika ausgibt (Median, nur Sätze über das Modell).
 
-| Modell | Grafikspeicher | Ergebnis |
-|---|---|---|
-| qwen/qwen3.5-9b | ~6,7 GB | gewählt: beste Folgefragen, behauptet gelegentlich Aktionen |
-| google/gemma-4-e4b | ~4,5 GB | inhaltlich sauber, bietet ständig Erinnerungen an |
-| gemma-4-12b-it-qat | ~8 GB | liest interne Lageangaben mit vor |
-| ministral-3-8b-instruct-2512 | ~6,2 GB | unterhaltsam, schaltet aber ungefragt Licht und erfindet Wetter |
-| qwen/qwen3.5-4b | ~3,9 GB | ungeeignet: ruft Werkzeuge ungefragt auf |
+| Modell | bestanden | erstes Wort | fertig | Grafikspeicher |
+|---|---|---|---|---|
+| gemma-4-12b-it-qat (gewählt) | 61–62 von 62 | 0,7 s | 1,0 s | ~8,0 GB |
+| qwen/qwen3.5-9b | 58–59 von 62 | 0,4 s | 0,7 s | ~6,5 GB |
+| google/gemma-4-e4b | 55–56 von 62 | 0,3 s | 0,7 s | ~4,5 GB |
+| Groq qwen3.8-27b | 14 von 14 Sätzen (Kontingent) | 0,4 s | 0,4 s | – |
 
-Code: `backend/app/brain/home_llm.py`
+Mit dem früheren langen Prompt (≈ 5.500 Tokens, alle Werkzeuge) begann Qwen 9B erst nach 3,8 s und
+behauptete Aktionen, ohne sie auszuführen; Gemma 12B las interne Lageangaben vor.
+Ungeeignet: qwen3.5-4b und ministral-3-8b (rufen Werkzeuge ungefragt auf).
+
+Code: `backend/app/brain/home_llm.py`, `compact_prompt.py`, `tool_select.py`, `reply_guard.py`

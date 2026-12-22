@@ -13,6 +13,9 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
+FRESH_HOURS = 2
+
+
 class ConversationService:
     STOPWORDS = STOPWORDS_DE
 
@@ -240,11 +243,17 @@ class ConversationService:
 
         focus_topics = self.extract_topics(current_message)
         follow_up = self.is_follow_up(current_message)
+        # Ein Gespräch von heute Mittag gehört abends nicht mehr dazu (nur noch über das Thema)
+        fresh = [i for i in items if self._age_hours(i.get("created_at")) <= FRESH_HOURS]
+        said = next((i for i in fresh if not (i["role"] == "user" and i["message"].strip() == current_message.strip())), None)
+        if said and said["role"] == "assistant" and "?" in said["message"] and "?" not in current_message:
+            focus_topics = []       # Antwort auf Erikas Frage: „wir haben gewonnen“ meint nicht den Fußball von gestern
+        old, items = items, fresh
         base_recent = min(limit, 8 if follow_up else 6)
         selected_ids = {item["id"] for item in items[:base_recent]}
 
         if focus_topics:
-            for item in items[base_recent:]:
+            for item in [i for i in old if i["id"] not in selected_ids]:
                 if len(selected_ids) >= limit:
                     break
                 item_topics = set(self.extract_topics(item["message"]))
@@ -257,6 +266,7 @@ class ConversationService:
                     break
                 selected_ids.add(item["id"])
 
+        items = old
         selected = [item for item in reversed(items) if item["id"] in selected_ids and item["role"] in {"user", "assistant"}]
         selected = self._sanitize_prompt_messages(selected)[-limit:]
         prompt_messages = [{"role": item["role"], "content": item["message"]} for item in selected]
@@ -289,6 +299,15 @@ class ConversationService:
         if messages and messages[-1]["role"] == "user":
             return messages[:-1] + extra + messages[-1:]
         return messages + extra
+
+    @staticmethod
+    def _age_hours(created_at: Any) -> float:
+        try:
+            at = datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
+        except ValueError:
+            return 0.0
+        at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - at).total_seconds() / 3600
 
     @staticmethod
     def _format_topic_label(topic: str) -> str:
@@ -331,9 +350,15 @@ class ConversationService:
             if cleaned and cleaned[-1]["role"] == role:
                 if role == "user":
                     cleaned[-1] = item
+                elif message != cleaned[-1]["message"]:
+                    # Erst geantwortet, dann von selbst nachgefragt („Wie ist es gelaufen: …?“):
+                    # beides behalten, sonst versteht das Modell die Antwort darauf nicht.
+                    cleaned[-1] = {**item, "message": f"{cleaned[-1]['message']} {message}"[-600:]}
                 continue
             cleaned.append(item)
-        if cleaned and cleaned[0]["role"] == "assistant":
+        # Fängt der Verlauf mit Erika an, gehört das weg — außer sie hat gerade selbst etwas
+        # gefragt („Wie ist es gelaufen: …?“): Dann ist dieser Satz der Schlüssel zur Antwort.
+        if cleaned and cleaned[0]["role"] == "assistant" and "?" not in cleaned[0]["message"]:
             cleaned = cleaned[1:]
         return cleaned
 
