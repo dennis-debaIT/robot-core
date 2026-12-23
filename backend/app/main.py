@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.services import net_retry
 from app.api import deps
 from app.api.deps import BASE_DIR
 from app.api.routers import (
@@ -37,6 +38,9 @@ from app.integrations.robot_core import RobotCore
 from app.modules import all_modules
 from app.services.integration_config_service import IntegrationConfigService
 from app.services.robot_service import RobotService
+
+
+net_retry.install()
 
 
 def _configure_logging() -> None:

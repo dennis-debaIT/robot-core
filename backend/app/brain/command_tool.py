@@ -19,18 +19,18 @@ _I = re.IGNORECASE
 _pending: dict[str, tuple[float, str]] = {}
 _lock = threading.Lock()
 
-_THING = re.compile(r"\b(?:\w*licht\w*|\w*lampe\w*|beleuchtung|\w*robot\w*|\w*sauger|radio\w*|musik|sender|lied\w*|szene\w*|stimmung|auto|wagen|"
+_THING = re.compile(r"\b(?:\w*licht\w*|\w*lampe\w*|funzel\w*|\w*leuchte\w*|beleuchtung|\w*robot\w*|\w*sauger|radio\w*|musik|sender|lied\w*|szene\w*|stimmung|gemütlich\w*|auto|wagen|"
                     r"\w*heiz\w*|klima\w*|laden|dreckig|sauber|krümel\w*|staub\w*|putz\w*|wisch\w*|saug\w*|\w*feg\w*)\b", _I)
 _ASK = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:mach|schalt|stell|schick|fahr|start|stopp|spiel|dreh|lass|sorg|jag|kümmer|heiz|kühl|lad|leg|tu|bring|"
                   r"park|weck|ruf|hol|dimm|knips|zünd|wirf|schmeiß)\w*\b"
                   r"|\b(?:kannst|könntest|würdest|magst|willst)\s+du\b|\bich\s+(?:möchte|will|hätte\s+gern\w*|brauche)\b|\bbitte\b"
                   r"|\b(?:soll|sollte|müsste|muss|könnte|darf)\w*\s+(?:\w+\s+){0,6}(?:werden|mal|wieder|los|an|aus)\b", _I)
 _INFO = re.compile(r"^\W*(?:erika\W+)?(?:wie|was|wer|wo|wann|warum|wieso|welch\w*|ist|sind|hat|haben|läuft|gibt)\b"
-                   r"|\b(?:erzähl|erklär|witz|rezept|geschichte|empfehl|tipp|idee)\w*\b", _I)
+                   r"|\bsagen\b.*\b(?:ob|wie|was|wann|wo|warum)\b|\b(?:erzähl|erklär|witz|rezept|geschichte|empfehl|tipp|idee)\w*\b", _I)
 # „Das kann ich leider nicht“ — die Absage, nicht „ich kann nicht glauben, dass …“
 _REFUSE = re.compile(r"\b(?:das|dies\w*|dir\s+dabei|dabei|\w+)\s+kann\s+ich\s+(?:(?:dir|dabei|leider|gerade|derzeit|aktuell|im\s+moment|momentan|noch|so|selbst|direkt|hier)\s+)*nicht\b"
                      r"|\bich\s+kann\b[^.!?]*\bnicht\b[^.!?]*\b(?:steuern|schalten|starten|ausführen|machen|tun|bedienen|losschicken|abspielen|übernehmen|einstellen|regeln)\b"
-                     r"|\b(?:habe|hab)\s+ich\s+(?:leider\s+|gerade\s+)*kein\w*\s+(?:zugriff|möglichkeit|werkzeug|funktion)"
+                     r"|\b(?:habe|hab)\s+ich\s+(?:leider\s+|gerade\s+)*kein\w*\s+(?:\w+\s+)?(?:zugriff|möglichkeit|\w*werkzeug|funktion)"
                      r"|\bich\s+(?:habe|hab)\s+(?:leider\s+|gerade\s+|dafür\s+|dazu\s+)*kein\w*\s+(?:passende\w*\s+)?(?:zugriff|möglichkeit|werkzeug|funktion)", _I)
 
 
@@ -134,6 +134,27 @@ def clean(command: Any) -> str:
 _BACK_HOME = re.compile(r"\b(?:zurück|hol\w*|raus|weg|nach\s+hause|heim|stopp\w*|aufhören|station|basis|pause|anhalten|genug|schluss)\b", _I)
 
 
+# Der Vorschlag muss zu dem passen, was gesagt wurde: Aus „heiz den Backofen vor“ wurde „Licht Küche an“
+_KIND = (
+    (re.compile(r"\b(?:licht\w*|lampe\w*)\b", _I), re.compile(r"licht|lampe|leucht|funzel|birne|dunkel|hell|dimm|finster|\balles\s+aus\b|gemütlich|\bstrahler", _I)),
+    (re.compile(r"\bradio\b|^\W*spiel", _I), re.compile(r"radio|musik|sender|lied|song|spiel|hören|laut|sound|mucke|\bfm\b", _I)),
+    (re.compile(r"\bauto\b", _I), re.compile(r"auto|wagen|lad|heiz|klima|{cars}", _I)),
+    (re.compile(r"\bszene\b", _I), re.compile(r"szene|stimmung|licht|gemütlich|abend|romant|{scenes}", _I)),
+)
+
+
+def fits(command: str, said: str) -> bool:
+    if not said:
+        return True
+    _, scenes, cars = _house()
+    for kind, words in _KIND:
+        if kind.search(command):
+            extra = [re.escape(w) for w in (cars if "{cars}" in words.pattern else scenes if "{scenes}" in words.pattern else []) if w]
+            rx = words.pattern.replace("{cars}", "|".join(extra) or "e-auto").replace("{scenes}", "|".join(extra) or "szene")
+            return bool(re.search(rx, said, _I)) and not re.search(r"\b(?:back)?ofen\b|\bherd\b", said, _I)
+    return True
+
+
 def _keep_room(command: str, said: str, core: Any) -> str:
     """„Jag Karsten durchs Schlafzimmer“ wurde zu „Carsten nach Hause“. Nennt die Person Roboter und
     Raum und will ihn nicht zurückholen, gehört der Raum in den Befehl."""
@@ -165,9 +186,9 @@ def take(person: str | None, text: str) -> str | None:
 def _run(args: dict[str, Any], ctx: Any) -> str:
     command = clean(args.get("befehl"))
     command = _keep_room(command, ctx.user_message, ctx.core)
-    if not recognise(command, ctx.core):
+    if not recognise(command, ctx.core) or not fits(command, ctx.user_message):
         note_unknown(ctx.user_message, ctx.person_name)
-        return "FEHLER: Dafür gibt es keinen passenden Befehl. Sag ehrlich, dass du das nicht kannst, ohne etwas zu versprechen."
+        return "FEHLER: Dafür gibt es keinen passenden Befehl. War es ein Auftrag, sag ehrlich, dass du das nicht kannst, ohne etwas zu versprechen. War es eine Frage, beantworte sie."
     remember(ctx.person_name, command)
     return f"OK: Meinst du: {command[:1].upper()}{command[1:]}? Dann sag einfach Ja."
 

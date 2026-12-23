@@ -1,9 +1,10 @@
 """Sofortiger Lichtbefehl ('mach das Licht aus')."""
+from app.services.light_words import plain
 from app.skills.base import Skill, SkillContext
 
 
 def _handle(ctx: SkillContext):
-    reply = ctx.core._try_light_command(ctx.captured, ctx.person_name)
+    reply = ctx.core._try_light_command(plain(ctx.captured), ctx.person_name)
     if reply:
         ctx.core._set_lights_display_intent()
     return reply, None

@@ -18,7 +18,11 @@ _PLAY_FAV = re.compile(_LEAD + r"(?:spiel\w*|mach\w*)\s+(?:mal\s+|bitte\s+|mir\s
 _WANT = re.compile(
     r"^(?:erika[,!]?\s+)?(?:(?:ich|wir)\s+(?:\w?öchten?|wollen|will|würden?)|lass\w*\s+uns)\s+"
     r"(?:(?:gerne?|bitte|jetzt|mal|wieder)\s+)*(?P<rest>.+?)\s+(?:an)?hören(?:\s+bitte)?$")
+_VOLUME = re.compile(r"\b(?P<dir>lauter|leiser)\b|\blautstärke\b.*?\b(?P<pct>\d{1,3})\b")
 _NEGATED = re.compile(r"\b(?:kein\w*|nicht\w*|nie)\b")
+# „sorg mal für ein bisschen Musik in der Küche“, „mach Musik an“ → Lieblingssender
+_MUSIC = re.compile(_LEAD + r"(?:spiel|mach|sorg|leg|schalt)\w*\s+(?:(?:mal|bitte|mir|uns|doch|wieder)\s+)*(?:für\s+)?"
+                    r"(?:(?:ein\s+bisschen|ein\s+wenig|etwas|ne\s+runde|die)\s+)?(?:musik|mucke)(?P<rest>.*)$")
 _GENERIC = {"musik", "etwas", "etwas musik", "was", "lied", "ein lied", "das lied", "lieder", "song", "weiter"}
 _ROOM = re.compile(r"\s+(?P<room>(?:in|im|auf)\s+(?:der\s+|dem\s+|den\s+)?[\wäöüß][\wäöüß ]*)$")
 _PREP = re.compile(r"^(?:in|im|auf)\s+(?:der\s+|dem\s+|den\s+)?")
@@ -50,6 +54,11 @@ def parse(text: str) -> tuple[str, str, str] | None:
         if _NEGATED.search(t):
             return None
         t = "spiel " + want.group("rest")
+    if (m := _MUSIC.match(t)) and not _NEGATED.search(t):
+        rest = _TAIL.sub("", m.group("rest") or "")
+        rm = _ROOM.fullmatch(rest) if rest.strip() else None
+        if rm or not rest.strip():
+            return "play", "", (rm.group("room").strip() if rm else "")
     m = _PLAY.match(t)
     fav_only = False
     if not m:
@@ -81,10 +90,28 @@ def parse(text: str) -> tuple[str, str, str] | None:
     return None
 
 
+def _volume(m: re.Match[str], service) -> str:
+    now = service.now_playing()
+    if not now.get("active"):
+        return "Gerade läuft kein Radio."
+    if m["pct"]:
+        level = min(100, int(m["pct"])) / 100
+    elif now.get("volume") is None:
+        return "Die Lautstärke stellst du hier am besten direkt am Display oder am Gerät ein."
+    else:
+        level = max(0.05, min(1.0, float(now["volume"]) + (0.1 if m["dir"] == "lauter" else -0.1)))
+    if not service.set_volume(level):
+        return "Die Lautstärke stellst du hier am besten direkt am Display oder am Gerät ein."
+    return f"Radio ist jetzt auf {round(level * 100)} Prozent."
+
+
 def _handle(ctx: SkillContext):
     from app.modules.radio import service
     if not _enabled():
         return None, None
+    vol = _VOLUME.search(_clean(ctx.message))
+    if vol and (service._read_now() or re.search(r"\bradio\b|\bmusik\b", ctx.message.lower())):
+        return _volume(vol, service), None
     if _BARE_STOP.match(_clean(ctx.message)) and service._read_now():
         p: tuple[str, str, str] | None = ("stop", "", "")
     else:
@@ -119,12 +146,13 @@ def _handle(ctx: SkillContext):
     word = _PREP.sub("", room)
     player = service.find_player(word) if room else None
     if room and not player:
-        return f"Einen Lautsprecher „{word}“ kenne ich nicht.", None
+        return f"Einen Lautsprecher „{word.title()}“ kenne ich nicht.", None
     ok, err = service.play(station, player, getattr(ctx, "client_id", None))
     if not ok:
         return err, None
     where = f" {room[: len(room) - len(word)]}{word.title()}" if room else ""
-    return f"Ich spiele {station['name']}{where}.", None
+    said = f"Ich spiele {station['name']}{where}"
+    return said + ("" if said[-1] in ".!?" else "."), None
 
 
 SKILL = Skill(name="radio", reason="core_direct_answer", can_handle=lambda ctx: True, handle=_handle)

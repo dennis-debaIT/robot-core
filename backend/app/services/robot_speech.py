@@ -18,7 +18,7 @@ _GENERIC = re.compile(r"\b(?:saug|wisch|putz)?robot\w*|\b(?:staub)?sauger\b|\bre
 _OBLIGED = re.compile(r"\b(?:muss|müsste\w*|müssen|soll\w*|kann|könnt\w*|gehört|darf|dürfte|bitte|möcht\w*|will|hätte|brauch\w*|wäre)\b", _I)
 _NOT = re.compile(r"\b(?:nicht|kein\w*|nie|niemals|ohne)\b", _I)
 _POLITE_NOT = re.compile(r"\b(?:kannst|könntest|willst|magst)\s+du\s+nicht\b", _I)
-_UNCLEAN = re.compile(r"\b(?:nicht\s+(?:mehr\s+)?(?:ganz\s+|so\s+|richtig\s+|sehr\s+|wirklich\s+)*sauber|unsauber|(?:ver)?dreckig\w*|verdreckt|schmutzig\w*|staubig|krümelig)\b"
+_UNCLEAN = re.compile(r"\b(?:nicht\s+(?:mehr\s+)?(?:ganz\s+|so\s+|richtig\s+|sehr\s+|wirklich\s+)*sauber|unsauber|(?:ver)?dreckig\w*|verdreckt|schmutzig\w*|staubig|krümelig|eklig|versifft|siffig|klebrig|klebt|matschig)\b"
                       r"|\bvoll(?:er)?\s+(?:krümel\w*|staub|dreck|schmutz|haare?|sand|katzenhaare)\b"
                       r"|\b(?:lieg\w*|sind|überall|viele)\b.*\b(?:krümel(?!\s*knecht)|haare|staub|dreck|sand|katzenhaare|wollmäuse)\b", _I)
 _STILL_OPEN = re.compile(r"\b(?:ist|sind|wurde|wurden)\b.*\b(?:noch|lange|ewig|wieder)\s+nicht\b", _I)

@@ -81,6 +81,37 @@ class RateLimitError(RuntimeError):
     """Wird ausgelöst wenn der LLM-Provider einen 429 zurückgibt."""
 
 
+_limited: dict[tuple[str, str], float] = {}     # (Adresse, Modell) → gesperrt bis (monotonic)
+_WAIT = re.compile(r"try again in\s+(?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)s)?")
+MAX_WAIT_S = 900.0
+# Kostenlos sind bei Groq 100 Anfragen pro Tag JE MODELL (Stand 23.12.2026). Ist das Hauptmodell
+# aufgebraucht, hilft das größere der beiden offenen Modelle besser weiter als das kleine.
+GROQ_FALLBACKS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
+
+
+def _note_limit(url: str | None, model: str | None, headers: Any, body: str) -> None:
+    """Merkt sich, wie lange der Anbieter um Geduld bittet, statt bei jedem Satz neu anzuklopfen."""
+    import time
+    wait = 0.0
+    try:
+        wait = float(headers.get("retry-after") or 0)
+    except (AttributeError, TypeError, ValueError):
+        pass
+    if not wait and (m := _WAIT.search(body or "")):
+        h, mi, s = m.groups()
+        wait = int(h or 0) * 3600 + int(mi or 0) * 60 + float(s or 0)
+    if wait > 0:
+        _limited[(url or "", model or "")] = time.monotonic() + min(wait, MAX_WAIT_S)
+
+
+def _check_limit(client: Any) -> None:
+    """Wirft, solange der Anbieter für dieses Modell um Geduld gebeten hat."""
+    import time
+    left = _limited.get((getattr(client, "api_url", "") or "", getattr(client, "model", "") or ""), 0.0) - time.monotonic()
+    if left > 0:
+        raise RateLimitError(f"Limit erreicht, nächster Versuch in {round(left)} s")
+
+
 class ExternalLLMClient:
     local = False   # Modell auf dem Gerät (siehe local_llm.py)
     home = False    # Modell auf dem eigenen PC (siehe home_llm.py)
@@ -330,6 +361,7 @@ class ExternalLLMClient:
             if exc.code == 429:
                 from app.brain import llm_usage
                 llm_usage.record(self._usage_kind(body), rate_limited=True)
+                _note_limit(self.api_url, self.model, exc.headers, error_body)
                 raise RateLimitError(f"Rate limit erreicht (429): {error_body[:200]}") from exc
             if exc.code == 400 and "max_completion_tokens" in error_body and "max_tokens" in body \
                     and "max_completion_tokens" in body:
@@ -556,6 +588,13 @@ class LLMRouter:
         except Exception:
             return None
 
+    def _fallback_models(self, external: "ExternalLLMClient") -> list[str]:
+        """Ersatzmodelle beim selben Anbieter, das beste zuerst."""
+        own = self._fallback_model()
+        groq = list(GROQ_FALLBACKS) if "groq.com" in (getattr(external, "api_url", "") or "").lower() else []
+        models = groq if own in groq else [own, *groq]
+        return [m for m in dict.fromkeys(models) if m and m != external.model]
+
     @staticmethod
     def _log_issue(message: str, error: bool = False) -> None:
         try:
@@ -604,6 +643,7 @@ class LLMRouter:
         external = ExternalLLMClient()
         if external.is_configured():
             try:
+                _check_limit(external)
                 result = external.generate(payload, timeout_seconds=timeout_seconds)
                 _llm_ok()
                 return result
@@ -614,10 +654,11 @@ class LLMRouter:
                 # (kein 429) nie das Fallback-Modell versucht, sondern sofort
                 # der Mock zurückgegeben.
                 self._log_issue(f"Primäres LLM ({external.model}) nicht erreichbar: {type(exc).__name__}: {exc}")
-                fb = self._fallback_model()
-                if fb and fb != external.model:
+                for fb in self._fallback_models(external):
                     try:
-                        result = ExternalLLMClient(model_override=fb).generate(payload, timeout_seconds=timeout_seconds)
+                        fb_client = ExternalLLMClient(model_override=fb)
+                        _check_limit(fb_client)
+                        result = fb_client.generate(payload, timeout_seconds=timeout_seconds)
                         self._log_issue(f"Fallback-Modell ({fb}) verwendet, primäres Modell war nicht erreichbar")
                         _llm_ok()
                         return result
@@ -718,6 +759,7 @@ class LLMRouter:
         external = ExternalLLMClient()
         if external.is_configured():
             try:
+                _check_limit(external)
                 primed = self._prime(external.stream_generate(payload, timeout_seconds=timeout_seconds))
                 _llm_ok()
                 return "external", primed, False
@@ -725,10 +767,10 @@ class LLMRouter:
                 return "external", iter(()), False
             except RuntimeError as exc:
                 self._log_issue(f"Primäres LLM ({external.model}) nicht erreichbar: {type(exc).__name__}: {exc}")
-                fb = self._fallback_model()
-                if fb and fb != external.model:
+                for fb in self._fallback_models(external):
                     fb_client = ExternalLLMClient(model_override=fb)
                     try:
+                        _check_limit(fb_client)
                         primed = self._prime(fb_client.stream_generate(payload, timeout_seconds=timeout_seconds))
                         self._log_issue(f"Fallback-Modell ({fb}) verwendet, primäres Modell war nicht erreichbar")
                         _llm_ok()

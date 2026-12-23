@@ -1345,11 +1345,13 @@ class RobotCore:
                             details={"topic": topic_label, "score": interest_signal.get("mention_score")},
                         )
 
-        # Web-Recherche wenn nötig
+        # Web-Recherche wenn nötig (nie nach Leuten aus dem Haus)
+        from app.services import household_people
         search_result: SearchResult | None = None
         search_context: str | None = None
         if self.search.needs_search(captured) and not self._answer_from_own_data(captured) \
-                and not self._local_only() and not self._answers_followup(captured, person_name):
+                and not self._local_only() and not self._answers_followup(captured, person_name) \
+                and not household_people.named(captured):
             query = self.search.extract_query(captured)
             # Pronomen/Verweisworte ("danach", "das") → Thema aus vorheriger Nutzernachricht
             if self.search.is_reference_query(query):
@@ -1887,7 +1889,8 @@ class RobotCore:
             _msgs = payload.get("messages") or []
             from app.brain import command_tool
             gate = Gate(offers=bool(tool_select.wanted(last_user_text(_msgs), _msgs[1:-1])), refusals=command_tool.relevant(captured),
-                        limit=0 if self._COMPLEX_QUESTION.search(captured) else self.SPOKEN_LIMIT)
+                        limit=0 if self._COMPLEX_QUESTION.search(captured) else self.SPOKEN_LIMIT,
+                        asked=[str(m.get("content")) for m in _msgs[1:-1] if m.get("role") == "assistant"][-4:])
             try:
                 for fragment in fragments:
                     if isinstance(fragment, ToolCalls):
@@ -2089,6 +2092,7 @@ class RobotCore:
         "timer_setzen": "Soll ich einen Timer stellen?", "erinnerung_setzen": "Um wie viel Uhr soll ich dich daran erinnern?",
         "termin_eintragen": "Soll ich das in den Kalender eintragen?", "licht_schalten": "Soll ich das Licht schalten?",
         "notiz_speichern": "Soll ich mir das notieren?", "nachschlagen": "Das weiß ich gerade leider nicht.",
+        "saugroboter": "Losgefahren ist noch keiner. Nenn mir einen Raum, dann schicke ich den passenden Saugroboter.",
         "erinnern_wenn": "Dafür habe ich kein passendes Gerät gefunden, bei dem ich mich melden kann.",
     }
 
@@ -3309,6 +3313,7 @@ class RobotCore:
     _VEHICLE_CLIMATE_PATTERN = re.compile(
         r"\b" + _CAR_WORDS + r"\b.{0,40}\b(?:vor(?:heizen|klimatisieren|kühlen|wärmen)|klima(?:anlage)?\s+(?:an|ein|einschalten|anschalten|starten|anmachen))\b"
         r"|\b(?:heiz|heize|kühl|kühle|wärm|wärme)\w*\s+(?:das|den|mein\w*)\s+" + _CAR_WORDS + r"\b.{0,30}\bvor\b"
+        r"|\b(?:mach\w*|heiz\w*)\b.{0,25}\b" + _CAR_WORDS + r"\b.{0,20}\bwarm\b|\b" + _CAR_WORDS + r"\b.{0,30}\b(?:warm|kühl)\s*(?:machen|laufen)\b"
         r"|\bklima(?:anlage)?\b.{0,30}\b" + _CAR_WORDS + r"\b.{0,20}\b(?:an|ein|einschalten|anschalten|starten|anmachen)\b"
         r"|\b(?:schalte?|mach|starte?)\b.{0,10}\bklima(?:anlage)?\b.{0,20}\b(?:im|vom|beim)\s+" + _CAR_WORDS + r"\b",
         re.IGNORECASE,
@@ -3441,7 +3446,7 @@ class RobotCore:
         """Laden starten/stoppen und Klima über die in der Fahrzeug-Konfiguration
         hinterlegten HA-Tasten — dieselben, die Display und App schon drücken."""
         q = (captured or "").strip().lower()
-        if not q or not re.search(r"lad|klima|heiz|kühl|wärm", q):
+        if not q or not re.search(r"lad|klima|heiz|kühl|wärm|warm", q):
             return None
         try:
             from app.services.integration_config_service import IntegrationConfigService
@@ -3968,7 +3973,7 @@ class RobotCore:
                 content = raw
             if title and content:
                 svc.create(title=title, content=content, person_id=person_id)
-                return f"Notiert: {title} — {content}"
+                return f"Notiert: {content}" if content.startswith(title) else f"Notiert: {title} — {content}"
             return None
 
         # Notiz löschen
@@ -4036,7 +4041,9 @@ class RobotCore:
         if self._REMINDER_LIST_PATTERN.search(captured):
             with get_connection() as conn:
                 rows = conn.execute(
-                    "SELECT text, fire_at FROM reminders WHERE dismissed=0 ORDER BY fire_at ASC"
+                    "SELECT text, fire_at FROM reminders WHERE dismissed=0 "
+                    "AND (? IS NULL OR person_name IS NULL OR person_name = '' OR person_name = ? COLLATE NOCASE) ORDER BY fire_at ASC",
+                    (person_name, person_name),
                 ).fetchall()
             if not rows:
                 return "Du hast keine aktiven Erinnerungen."

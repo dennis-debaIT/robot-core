@@ -2,9 +2,9 @@ from app.skills import registry as mod
 from app.skills.base import Skill, SkillContext
 
 EXPECTED_ORDER = [
-    "confirm_command", "runtime_question", "capabilities", "places", "birthday", "person_knowledge", "light_schedule", "radio", "light_command",
-    "scene", "plans", "calendar", "vehicle_command", "vehicle", "pv", "conversation_summary", "summary",
-    "reminder", "note", "timer", "robot", "shopping", "waste_done",
+    "confirm_command", "runtime_question", "capabilities", "places", "tell_person", "birthday", "household_person", "person_knowledge", "light_schedule", "radio", "light_command",
+    "scene", "plans", "calendar", "power_advice", "vehicle_command", "vehicle", "pv", "conversation_summary", "summary",
+    "reminder", "note", "timer", "robot", "shopping_list", "shopping", "waste_done",
 ]
 
 try:  # Plus-Skill — fehlt im Community-Build (backend/Dockerfile)
@@ -12,7 +12,7 @@ try:  # Plus-Skill — fehlt im Community-Build (backend/Dockerfile)
     EXPECTED_ORDER.append("chores")
 except ImportError:
     pass
-EXPECTED_ORDER += ["home_status", "quick_action", "joke"]
+EXPECTED_ORDER += ["home_status", "house_sensors", "news", "quick_action", "joke"]
 
 
 def test_get_skills_finds_all_migrated_skills_in_order():

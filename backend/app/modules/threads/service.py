@@ -15,6 +15,7 @@ Grenzen: höchstens ``DAILY_CAP`` Nachfragen pro Person und Tag, mindestens
 """
 from __future__ import annotations
 
+import re
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
@@ -140,9 +141,12 @@ def _similar(a: str, b: str) -> bool:
             or SequenceMatcher(None, a, b).ratio() >= SIMILAR)
 
 
+_SPLIT = re.compile(r"\s*\|\s*")
+
+
 def default_question(text: str, kind: str) -> str:
     if kind == "termin":
-        return f"Wie ist es gelaufen: {text}?"
+        return f"Wie ist es gelaufen: {_SPLIT.sub(', ', text)}?"      # „NDR1 NS | Hitquiz“ wird vorgelesen
     if kind == "befinden":
         return "Wie geht es dir inzwischen?"
     return f"Was ist eigentlich aus „{text}“ geworden?"

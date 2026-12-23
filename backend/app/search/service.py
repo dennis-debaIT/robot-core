@@ -197,6 +197,8 @@ class SearchService:
         re.IGNORECASE,
     )
 
+    _OFFICE = re.compile(r"^(?:\w*kanzler(?:in)?|\w*präsident(?:in)?|\w*minister(?:in)?|papst|\w*könig(?:in)?|\w*trainer(?:in)?|\w*bürgermeister(?:in)?|\w*chef(?:in)?)\b", re.IGNORECASE)
+
     def extract_query(self, message: str) -> str:
         cleaned = self._QUERY_CLEANUP.sub("", message.strip()).strip(" ,?!.")
         m = self._INDIRECT_QUESTION.match(cleaned)
@@ -207,7 +209,8 @@ class SearchService:
         # Für Faktenfragen: Kernbegriff extrahieren (bessere DDG/Wikipedia-Treffer)
         core = self._QUERY_SUBJECT.sub("", cleaned).strip(" ,?!.")
         if core and len(core) >= 3 and len(core) < len(cleaned):
-            return core
+            # „Bundeskanzler“ allein liefert das Amt, nicht den Namen
+            return f"wer ist aktuell {core}" if self._OFFICE.search(core) and re.match(r"\W*(?:und\s+)?wer\s+ist\b", message, re.IGNORECASE) else core
         return cleaned or message.strip()
 
     def is_reference_query(self, query: str) -> bool:

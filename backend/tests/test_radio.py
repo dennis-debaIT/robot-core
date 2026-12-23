@@ -79,7 +79,7 @@ def test_play_favorite_in_room_and_now_playing(ha):
 
 
 def test_radio_on_uses_first_favorite_and_stop(ha):
-    assert _say("Mach das Radio an") == "Ich spiele RADIO BOB!."
+    assert _say("Mach das Radio an") == "Ich spiele RADIO BOB!"
     assert ha.calls[-1][2]["entity_id"] == "media_player.wohnzimmer"
     assert _say("Radio aus") == "Radio ist aus."
     assert ha.calls[-1][1] == "media_stop"
@@ -90,7 +90,7 @@ def test_unrelated_and_unknown(ha):
     assert _say("spiel was anderes") is None          # kein Lieblingssender → anderer Skill
     assert _say("mach das Licht an") is None
     assert _say("Spiel Radio Xyz") == "Einen Sender „radio xyz“ habe ich nicht gefunden."
-    assert _say("Spiel Radio Bob im Keller") == "Einen Lautsprecher „keller“ kenne ich nicht."
+    assert _say("Spiel Radio Bob im Keller") == "Einen Lautsprecher „Keller“ kenne ich nicht."
     assert _say("was läuft gerade?") is None           # kein Radio aktiv
 
 
@@ -122,7 +122,7 @@ def test_default_plays_in_asking_browser_with_icy_titles(ha, monkeypatch):
     monkeypatch.setattr(ha.service, "config", lambda: {"enabled": True, "player": "", "favorites": FAVS})
     r = skill._handle(SimpleNamespace(message="Spiel Radio Bob", captured="", person_name=None, core=None,
                                       client_id="dabc123"))
-    assert r[0] == "Ich spiele RADIO BOB!." and not ha.calls        # kein HA-Lautsprecher
+    assert r[0] == "Ich spiele RADIO BOB!" and not ha.calls        # kein HA-Lautsprecher
     now = ha.service.now_playing()
     assert now["active"] and now["mode"] == "browser" and now["client"] == "dabc123"
     assert now["stream"].startswith("/radio/stream") and now["image"] == "/radio/image?kind=logo"
@@ -179,7 +179,7 @@ def test_njoy_spellings(ha, monkeypatch, text):
 def test_plain_play_needs_clear_name(ha, monkeypatch):
     monkeypatch.setattr(ha.service, "search", lambda q, limit=8: [OTHER] if "was" in q else [])
     assert _say("spiel was anderes") is None
-    assert _say("spiel musik") is None
+    assert _say("spiel musik") == "Ich spiele RADIO BOB!"            # „Musik“ allein = Lieblingssender
 
 
 def test_bare_stop_only_while_radio_runs(ha):
@@ -205,8 +205,8 @@ def test_speaker_volume(ha):
     ("lass uns N-JOY hören", ("play_fav", "n-joy", "")),
     ("ich will Radio hören", ("play", "", "")),
     ("ich möchte kein Radio hören", None),
-    ("ich möchte Musik hören", None),
-    ("spiel Musik", None),
+    ("ich möchte Musik hören", ("play", "", "")),
+    ("spiel Musik", ("play", "", "")),
 ])
 def test_want_to_hear(text, expected):
     assert skill.parse(text) == expected

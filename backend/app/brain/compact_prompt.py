@@ -45,6 +45,9 @@ _ABOUT_ME = re.compile(r"\b(?:was mag ich|ich mag|mag ich|weißt du (?:über|von
                        r"mein\w* (?:lieblings\w*|hobb\w*|geburtstag))\b")
 _FAMILY = re.compile(r"\bwer\s+(?:sind|ist)\s+(?:(?:denn|eigentlich|überhaupt|alles?)\s+)*(?:wir|ihr|hier|unsere?)\b|\bwer\s+(?:wohnt|lebt|gehört)\b"
                      r"|\b(?:unsere|meine)\s+familie\b|\bwen\s+kennst\s+du\b|\bwie\s+viele\s+(?:sind|wohnen)\b", re.IGNORECASE)
+_SCHOOL = re.compile(r"hausaufgabe\w*\b.*\b(?:helf|hilf|erklär)|\b(?:helf|hilf|erklär)\w*\b.*hausaufgabe", re.IGNORECASE)
+_TRIP_TIME = re.compile(r"\bwie\s+(?:lange|weit)\b.*\b(?:fahr\w*|nach|bis|entfernt|weg)\b", re.IGNORECASE)
+_HER = re.compile(r"\b(?:sie|ihr|er|ihm|ihn)\b")
 _EARLIER = re.compile(r"gestern|vorhin|letztes mal|worüber|erzählt|weißt du noch")
 
 
@@ -130,6 +133,39 @@ def _vacuums() -> str:
             "gereinigt haben, frag nach dem Raum. Treppen, Fenster und Möbel können sie nicht.") if lines else ""
 
 
+_TROUBLE = {"error": "meldet eine Störung", "unavailable": "ist gerade nicht erreichbar", "paused": "macht Pause", "docked": "steht an der Station",
+            "charging": "lädt", "cleaning": "saugt gerade", "mowing": "mäht gerade", "returning": "fährt zur Station"}
+
+
+_robot_cache: list[Any] = [float("-inf"), []]
+
+
+def _named_robots(text: str) -> str:
+    """„Robert ist kaputt“ — ohne Hinweis hält das Modell ihn für einen Menschen."""
+    try:
+        from app.integrations.robot_core import RobotCore
+        from app.services.integration_config_service import IntegrationConfigService
+        from app.services.robot_service import RobotService
+        import time
+        at, names = _robot_cache
+        if time.monotonic() - at < 900 and not RobotCore._robots_named(text, [{"name": n} for n in names]):
+            return ""                       # keiner genannt: Home Assistant gar nicht erst fragen
+        robots = RobotService().list_robots_with_config(IntegrationConfigService().get_config() or {})
+        _robot_cache[:] = [time.monotonic(), [str(r.get("name") or "") for r in robots]]
+        people = {n.lower() for n in RobotCore._person_names()}
+        out = []
+        for r in RobotCore._robots_named(text, robots):
+            if str(r.get("name")).lower() in people:
+                continue
+            kind = "Mähroboter" if r.get("domain") == "lawn_mower" else "Saugroboter"
+            state = _TROUBLE.get(str(r.get("state") or "").lower())
+            out.append(f"{r['name']} ist ein {kind} im Haus" + (f" und {state}" if state else "")
+                       + (", mehr Angaben zu ihm hast du nicht" if r.get("domain") != "vacuum" else ""))
+        return "ROBOTER: " + ". ".join(out) + "." if out else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def enabled() -> bool:
     try:
         from app.database.db import get_connection, read_state
@@ -161,11 +197,18 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
         elif _EARLIER.search(low):
             parts.append(block.strip()[:600])
     family = _FAMILY.search(low)
+    prev_said = next((str(m.get("content")) for m in reversed(history) if m.get("role") == "user"), "")
     from app.services import household_plans
     theme = household_plans.is_theme(message) or bool(history) and household_plans.is_theme(
         " ".join(str(m.get("content")) for m in history[-2:]))
     try:
-        if line := household_plans.prompt_line(person, theme):
+        line = household_plans.prompt_line(person, theme)
+        if line and not theme:
+            # Einmal darauf eingehen ist nett, in jeder Antwort „Oslo“ nicht
+            said = " ".join(str(m.get("content")) for m in history[-6:] if m.get("role") == "assistant").lower()
+            place = line.removeprefix("REISE: ").split(" ")[0].lower()
+            line = "" if place in said else line + " Erwähne das nur, wenn es zum Satz der Person passt."
+        if line:
             parts.append(line)
     except Exception:  # noqa: BLE001 — ohne Reisen weiter
         pass
@@ -173,6 +216,18 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
         parts.append(household_plans.PLAN_RULE)
     if family and (line := _family(person)):
         parts.append(line)
+    from app.services import household_people
+    people = "" if family else household_people.prompt_line(f"{message} {prev_said}" if _HER.search(low) else message, person)
+    if people:
+        parts.append(people)
+    if robots := _named_robots(f"{message} {prev_said}" if _HER.search(low) else message):
+        parts.append(robots)
+    far = bool(_TRIP_TIME.search(low)) and not re.search(r"\bnoch\b|\bofen\b", low)
+    if far:
+        from app.search.providers.weather import _get_device_location
+        parts.append(f"ZUHAUSE: Ihr wohnt in {_get_device_location()}. Schätze Strecke und Fahrzeit mit dem Auto von dort selbst und sag, dass es geschätzt ist.")
+    if _SCHOOL.search(low):
+        parts.append("Gemeint sind Hausaufgaben für die Schule: Hilf gern dabei und frag nach Fach und Aufgabe.")
     from app.services import robot_speech
     if robot_speech.wants_cleaning(low) and (line := _vacuums()):
         parts.append(line)
@@ -193,9 +248,11 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
         data = (_power_history(message) if tool_select._POWER.search(message) else []) \
             or [ln for ln in fetched.splitlines() if ln.strip()] or house_data(message, prev_user)
         lines += [ln for ln in data if ln not in lines]
+    if _SCHOOL.search(low):
+        lines = [ln for ln in lines if "Hausaufgaben" not in ln]       # so heißen auch die Aufgaben im Haushalt
     if lines:
         parts.append("LAGE:\n" + "\n".join(lines))
-    if not answering and not family and not ctx.get("search_context") and _QUESTION.search(message or ""):
+    if not answering and not family and not people and not far and not ctx.get("search_context") and _QUESTION.search(message or ""):
         parts.append(SEARCH)
     if answering:
         parts.append(f"Die Person antwortet jetzt auf deine Frage „{question[-1].strip()}“. Beziehe ihre Antwort darauf.")
@@ -231,7 +288,7 @@ def adapt(payload: dict[str, Any]) -> dict[str, Any]:
             if ready:                          # Daten liegen schon bei
                 chosen = [t for t in chosen if (t.get("function") or {}).get("name") not in tool_select.READ_ONLY]
                 out.pop("tool_choice", None)
-        if chosen and not payload.get("tool_choice") and _answers_question(message, history):
+        if chosen and not payload.get("tool_choice") and (_answers_question(message, history) or _SCHOOL.search(message)):
             chosen = [t for t in chosen if (t.get("function") or {}).get("name") not in tool_select.READ_ONLY]
         out["tools"] = chosen
         names = {(t.get("function") or {}).get("name") for t in chosen}

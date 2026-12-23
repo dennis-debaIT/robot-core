@@ -24,6 +24,12 @@ Format: neueste Einträge oben.
 - Die Klingel erscheint in jeder Display-Ansicht, nicht nur auf der Startseite.
 - Warnungen stehen zusätzlich in `docker logs`.
 
+- **Nachricht an jemanden im Haus:** „Sag Christin, dass das Essen fertig ist“ erscheint am Display und als Mitteilung auf dem Handy.
+- **Mehr ohne Sprachmodell:** Einkaufsliste vorlesen und streichen, Schlagzeilen, „Lohnt es sich, jetzt die Waschmaschine anzumachen?“, Raumtemperatur, Türen und Fenster (sofern Home Assistant Sensoren hat), „Wer ist …?“ und „Was mag …?“ für Leute im Haus, Prozentrechnung, „Musik an“, Radio lauter/leiser.
+- **Namen aus dem Haushalt gehen nicht mehr an Suchmaschinen.**
+- **Groq-Ersatzkette:** Ist das Tageskontingent des Hauptmodells aufgebraucht, übernimmt zuerst gpt-oss-120b, dann gpt-oss-20b. Gesperrte Modelle werden erst nach der genannten Wartezeit wieder gefragt.
+- **Hängende Verbindungen** (Wetter, Fußball, Sprachmodell) werden nach 1,5 s neu aufgebaut.
+- „Etwas dunkler“ dimmt jetzt, statt ein ausgeschaltetes Licht einzuschalten. Erinnerungen anderer Personen stehen nicht mehr in der eigenen Zusammenfassung.
 - **Pläne aus dem Kalender:** „Was machen wir an Weihnachten?“, „Wann sind wir zurück?“ und „Wer kommt mit?“ beantwortet Erika aus dem Kalender und aus erwähnten Reisen. Steht dort nichts, sagt sie das, statt Pläne zu erfinden.
 - **Reisen merken:** Zeitraum und Mitreisende („ich fahre vom 22. bis 24.12. nach Oslo“, „es kommen alle mit“). Vergessen nach Ende; „ich fahre …“ erfährt nur die Person selbst.
 - **Unbekannte Befehle:** Kennt Erika eine Formulierung nicht, schlägt das Sprachmodell den passenden Befehl vor und sie fragt „Meinst du: …?“. Ausgeführt wird erst nach einem Ja. Nicht Übersetzbares steht als „Nicht verstanden“ im Protokoll.

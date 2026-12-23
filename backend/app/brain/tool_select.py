@@ -45,6 +45,9 @@ _YES = re.compile(r"^\W*(?:ja|jo|jep|gern|gerne|ok|okay|klar|bitte|mach|natürli
 _MORE = re.compile(r"^\W*(?:ach|und|auch|oder|um|am|ab|für|doch|nein|lieber|eher|nur|noch|\d)\b", re.IGNORECASE)
 
 
+_TAKE_OFF = re.compile(r"\b(?:streich|lösch|entfern|nimm|nehm)\w*\b.*\b(?:von|vom|aus|runter|weg)\b", re.IGNORECASE)
+
+
 def _last(messages: list[dict[str, Any]], role: str) -> str:
     return next((str(m.get("content") or "") for m in reversed(messages or []) if m.get("role") == role), "")
 
@@ -57,6 +60,8 @@ def wanted(message: str, history: list[dict[str, Any]] | None = None) -> set[str
     hits = {n for n, rx in TRIGGERS.items() if rx.search(text)}
     if _NOT_DONE.search(text) or text.rstrip().endswith("?"):
         hits.discard("hausaufgabe_erledigt")
+    if _TAKE_OFF.search(text):
+        hits.discard("einkaufsliste_hinzufuegen")      # „streich die Milch“ setzte sie auf die Liste
     if hits - {"faden_merken", "verlauf_abfragen"}:
         return hits
     if _YES.match(text):
@@ -87,7 +92,7 @@ def strong(message: str, history: list[dict[str, Any]] | None = None) -> str | N
         return "erinnern_wenn"
     if _NOTE.search(text):
         return "notiz_speichern"
-    if _BUY.search(text) and not _NOT_BUY.search(text):
+    if _BUY.search(text) and not _NOT_BUY.search(text) and not _TAKE_OFF.search(text):
         return "einkaufsliste_hinzufuegen"
     if _POWER.search(text):
         return "strombilanz"
@@ -104,6 +109,11 @@ def strong(message: str, history: list[dict[str, Any]] | None = None) -> str | N
         offers = {n for n, rx in TRIGGERS.items() if rx.search(re.findall(r"[^.!?]*\?", said)[-1])} - READ_ONLY - {"faden_merken", "faden_aendern"}
         if len(offers) == 1:
             return next(iter(offers))
+    # Auftrag ans Haus, den kein Skill verstanden hat: gleich übersetzen lassen. Freiwillig schlug Groq
+    # lieber die Lichter nach oder bot es nur an, und auf „ja bitte“ geschah nichts.
+    from app.brain import command_tool
+    if not {n for n, rx in TRIGGERS.items() if rx.search(text)} - READ_ONLY and command_tool.relevant(text):
+        return command_tool.NAME
     return None
 
 

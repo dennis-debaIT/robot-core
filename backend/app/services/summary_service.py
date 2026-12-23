@@ -299,7 +299,7 @@ def _build_module(
         return _module_calendar(mod, ha, int_cfg, now, tz)
 
     if mtype == "reminders":
-        return _module_reminders(now, tz)
+        return _module_reminders(now, tz, person_name)
 
     if mtype == "weather":
         return _module_weather(int_cfg)
@@ -431,20 +431,24 @@ def _module_waste(int_cfg: dict) -> str | None:
     return " ".join(parts) or None
 
 
-def _module_reminders(now: datetime, tz: Any) -> str | None:
+def _module_reminders(now: datetime, tz: Any, person_name: str | None = None) -> str | None:
     end_of_day = now.replace(hour=23, minute=59, second=59).astimezone(timezone.utc)
     with get_connection() as conn:
         rows = conn.execute(
-            "SELECT text, fire_at FROM reminders WHERE dismissed=0 AND fire_at <= ? ORDER BY fire_at ASC",
-            (end_of_day.isoformat(),),
+            "SELECT text, fire_at FROM reminders WHERE dismissed=0 AND fire_at <= ? AND light_command IS NULL "
+            "AND (? IS NULL OR person_name IS NULL OR person_name = '' OR person_name = ? COLLATE NOCASE) ORDER BY fire_at ASC",
+            (end_of_day.isoformat(), person_name, person_name),
         ).fetchall()
     if not rows:
         return None
     count = len(rows)
     if count == 1:
-        return f"Du hast eine Erinnerung: {rows[0]['text']}."
-    items = ", ".join(r["text"] for r in rows[:3])
-    return f"Du hast {count} Erinnerungen: {items}."
+        return f"Du hast eine Erinnerung: {_bare(rows[0]['text'])}."
+    return f"Du hast {count} Erinnerungen: {', '.join(_bare(r['text']) for r in rows[:3])}."
+
+
+def _bare(text: Any) -> str:
+    return str(text or "").strip().rstrip(".")
 
 
 def _module_weather(int_cfg: dict) -> str | None:

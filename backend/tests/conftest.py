@@ -34,6 +34,15 @@ def _reset_audit_throttle():
 
 
 @pytest.fixture(autouse=True)
+def _reset_llm_limits():
+    """Gemerkte Kontingent-Sperren der Sprachmodelle sind prozessweit."""
+    from app.brain import llm_client
+    llm_client._limited.clear()
+    yield
+    llm_client._limited.clear()
+
+
+@pytest.fixture(autouse=True)
 def _no_live_situation(monkeypatch, request):
     """Das Lagebild (Wetter, HA, Kalender …) würde in Gesprächs-Tests echte
     Dienste abfragen. Standardmäßig leer; test_situation.py prüft es gezielt."""

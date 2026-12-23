@@ -29,6 +29,11 @@ _PASSIVE = re.compile(rf"\b(?:ist|sind|wurde|wurden)\b.*\b(?:{_DONE})\b|\b(?:ste
                       r"|^\W*(?:erinnerung|timer|notiz|termin|auftrag)\b.*\b(?:angelegt|gestellt|gespeichert|eingetragen|gesetzt)\W*$"
                       r"|^\W*(?:licht|eingeschaltet|ausgeschaltet)\b.*(?:\b(?:an|aus)|\d+\s*(?:%|prozent))\W*$"
                       r"|\b(?:ist|sind)\b.*\b(?:drauf|auf\s+der\s+(?:einkaufs)?liste)\b")
+# „Ich schicke Carsten los“, „der macht sich sofort daran“ — gefahren ist niemand
+_ROBOT = re.compile(r"\bich\s+(?:schick\w*|send\w*|lass\w*|start\w*)\b.*\b(?:los|saug\w*|wisch\w*|putz\w*|robot\w*)\b"
+                    r"|\b(?:schick|sende|starte)\w*\s+ich\b.*\b(?:los|saug\w*|wisch\w*|robot\w*)\b"
+                    r"|\bmacht\s+sich\s+(?:\w+\s+){0,2}(?:dran|daran|ans\s+werk|an\s+die\s+arbeit|auf\s+den\s+weg)\b"
+                    r"|\b(?:fährt|legt|startet)\s+(?:jetzt|sofort|gleich|direkt)\b(?:\s+\w+){0,3}\s*(?:los|an)?\W*$")
 _WATCH = re.compile(r"\bich\s+(?:meld\w*\s+mich|sag\w*\s+dir\s+(?:dann\s+)?bescheid|geb\w*\s+dir\s+(?:dann\s+)?bescheid|benachrichtig\w*)\b")
 _PRESENT = re.compile(r"\b(?:ich\s+(?:\w+\s+)?(?:stell|setz|speicher|trag|schalt|dimm|notier|erinner|schreib|leg|füg|merk|mach)(?:e|ere|re)?"
                       r"|(?:stell|setz|speicher|trag|schalt|dimm|notier|erinner|schreib|leg|füg|merk|mach)(?:e|ere)?\s+ich"
@@ -61,6 +66,8 @@ def claim(sentence: str) -> str | None:
         return "nachschlagen"
     if _WATCH.search(low):
         return "erinnern_wenn"
+    if _ROBOT.search(low):
+        return "saugroboter"
     present, perfect = bool(_PRESENT.search(low)), bool(_PERFECT.search(low))
     if not (present or perfect or _PASSIVE.search(low)):
         return None
@@ -120,7 +127,9 @@ _FOREIGN = re.compile(r"[\u0400-\u04FF\u0600-\u06FF\u3040-\u30FF\u3400-\u9FFF\uA
 _BODY = re.compile(r"\bich\s+(?:hol|bring|koch|servier|reich|mach)(?:e)?\s+(?:dir|mir|euch)\b.*\b(?:wasser|tee|kaffee|kissen|decke|tablette\w*|glas|gläser|essen|trinken|tasse)\b"
                    r"|\b(?:soll|kann)\s+ich\s+dir\b.*\b(?:bringen|holen|kochen|zubereiten)\b"
                    r"|\bich\s+habe?\b.*\b(?:gefüllt|bereitgestellt|gekocht|gebracht|geholt|vorbereitet|hingestellt|zubereitet|gebacken)\b"
-                   r"|\bich\s+habe?\s+gerade\s+gesehen\b", re.IGNORECASE)
+                   r"|\bich\s+habe?\s+gerade\s+gesehen\b"
+                   # erfundene Familienbräuche: „bei uns gibt es immer Gans“
+                   r"|\bbei\s+uns\b.*\b(?:immer|jedes\s+jahr|traditionell)\b", re.IGNORECASE)
 
 
 # Ungefragte Angebote („Soll ich dir einen Timer stellen?“) wirken in jedem zweiten Satz aufdringlich
@@ -128,16 +137,23 @@ _PUSHY = re.compile(r"(?:\b(?:soll|kann|könnte|würde|möchtest|willst|magst|ha
                     r".*(?:\btimer\b|erinner|\blicht|lampe|notiz|notier|kalender|einkaufsliste|\bliste\b|fernseher|nachschau|nachseh|eintrag|wetterbericht|dimm)", re.IGNORECASE)
 
 
+def _plain(sentence: str) -> str:
+    return " ".join(re.findall(r"\w+", sentence.casefold()))
+
+
 class Gate:
     """Gibt nur geprüfte, vollständige Sätze frei."""
 
     def __init__(self, enabled: bool = True, claims: bool = True, offers: bool = True,
-                 drop_claims: bool = False, limit: int = 0, refusals: bool = False) -> None:
+                 drop_claims: bool = False, limit: int = 0, refusals: bool = False,
+                 asked: list[str] | None = None) -> None:
         self.enabled = enabled
         self.claims = claims             # False: nur satzweise ausgeben (nach einem Werkzeug)
         self.drop_claims = drop_claims   # nach dem Nachschlagen: behauptete Aktionen einfach weglassen
         self.offers = offers             # False: ungefragte Angebote weglassen
         self.refusals = refusals         # True: Absage („kann ich nicht“) zurückhalten, es war ein Auftrag
+        # Fragen, die Erika gerade erst gestellt hat, nicht wörtlich noch einmal stellen
+        self.asked = {_plain(s) for t in asked or [] for s in split_sentences(t) if s.rstrip().endswith("?")}
         self.said = False
         self.limit = limit               # ab so vielen Zeichen kein weiterer Satz (0 = ohne)
         self.length = 0
@@ -184,6 +200,9 @@ class Gate:
 
     def _unwanted(self, sentence: str) -> bool:
         if _FOREIGN.search(sentence) or (self.claims or self.drop_claims) and _BODY.search(sentence):
+            return True
+        if self.asked and sentence.rstrip().endswith("?") and _plain(sentence) in self.asked:
+            self.dropped = self.dropped or sentence
             return True
         if self.drop_claims and claim(sentence) is not None:
             return True

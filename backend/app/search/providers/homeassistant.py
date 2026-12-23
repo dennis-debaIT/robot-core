@@ -227,6 +227,8 @@ class HomeAssistantProvider:
             "color_value": color_value,
             "is_off": is_off,
             "is_on": is_on,
+            # „etwas dunkler“ ist kein Einschaltbefehl
+            "step": 0 if brightness_pct or is_off else -25 if re.search(r"\b(?:dunkler|runter\s*dimmen)\b", seg) else 25 if re.search(r"\bheller\b", seg) else 0,
         }
 
     def _build_svc_data(self, settings: dict, target: dict) -> tuple[str, dict, str]:
@@ -238,6 +240,8 @@ class HomeAssistantProvider:
         data: dict = {}
         action_parts: list[str] = []
         domain = target["entity_id"].split(".")[0]
+        if s.get("step") and domain == "light" and str(target.get("state")).lower() == "on":
+            return "turn_on", {"brightness_step_pct": s["step"]}, "etwas dunkler" if s["step"] < 0 else "etwas heller"
         if is_on and brightness_pct and domain == "light" and target.get("supports_brightness"):
             data["brightness_pct"] = brightness_pct
             action_parts.append(f"{brightness_pct}%")
@@ -314,7 +318,12 @@ class HomeAssistantProvider:
                 s["is_on"]  = global_is_on
             if not s["is_on"] and not s["is_off"]:
                 continue
+            if not s.get("step") and not s["brightness_pct"]:
+                s["step"] = global_settings.get("step", 0)
             for target in self._find_lights(seg, lights):
+                if s.get("step", 0) < 0 and str(target.get("state")).lower() != "on":
+                    results.append(f"{target['name']} ist schon aus")
+                    continue
                 service, data, label = self._build_svc_data(s, target)
                 sd = {"entity_id": target["entity_id"]}
                 sd.update(data)

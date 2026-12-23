@@ -189,8 +189,8 @@ ROWS = [
     ("Setz bitte zwei Packungen Butter auf die Einkaufsliste",
      ("shopping", '"zwei Packungen Butter" wurde zur Einkaufsliste')),
     ("Füge Eier zur Einkaufsliste hinzu.", ("shopping", '"Eier" wurde zur Einkaufsliste')),
-    ("Lösche Milch von der Einkaufsliste", ("shopping", '"Milch" habe ich nicht auf der Einkaufsliste gefunden.')),
-    ("Was steht auf der Einkaufsliste?", None),
+    ("Lösche Milch von der Einkaufsliste", ("shopping_list", "Milch steht gar nicht auf der Einkaufsliste.")),
+    ("Was steht auf der Einkaufsliste?", ("shopping_list", "Die Einkaufsliste ist leer.")),
     ("Schreib es auf die Einkaufsliste", None),
 
     # ── Notizen / Ablageorte ──

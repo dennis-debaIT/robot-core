@@ -33,7 +33,8 @@ _DATE = re.compile(r"\b(?:welche[sr]?\s+(?:datum|tag|wochentag)\s+(?:ist|haben\s
 _NUM_WORDS = {"null": 0, "eins": 1, "ein": 1, "eine": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6,
               "sieben": 7, "acht": 8, "neun": 9, "zehn": 10, "elf": 11, "zwölf": 12, "zwanzig": 20, "hundert": 100}
 _MATH_START = re.compile(r"^\s*(?:(?:und\s+)?was\s+(?:ist|sind|ergibt|macht|gibt)|wie\s*viel\s+(?:ist|sind|ergibt|macht)"
-                         r"|rechne(?:\s+mal)?|berechne)\s+(?P<expr>.+?)\s*[?.!]*\s*$", re.I)
+                         r"|rechne(?:\s+(?:mir|mal|bitte))*|berechne)\s+(?P<expr>.+?)(?:\s+aus)?\s*[?.!]*\s*$", re.I)
+_PERCENT = re.compile(r"^(\d+(?:,\d+)?)\s*(?:%|prozent)\s+(?:von|aus)\s+(\d+(?:,\d+)?)(?:\s*(?:euro|€))?$", re.I)
 _BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
            ast.Pow: operator.pow}
 
@@ -79,6 +80,9 @@ def math_answer(text: str) -> str | None:
     m = _MATH_START.search(text)
     if not m:
         return None
+    if (pct := _PERCENT.match(m.group("expr"))):
+        share, whole = (float(x.replace(",", ".")) for x in pct.groups())
+        return f"Das ergibt {_fmt(share * whole / 100)}."
     expr = _to_expr(m.group("expr"))
     if not expr:
         return None
@@ -140,7 +144,7 @@ def waste_answer(text: str) -> str | None:
         parts.append(f"{b.get('label') or 'Tonne'} {relative_day(d, today)}")
     if not parts:
         return "Dazu finde ich im Abfallkalender keinen Termin in den nächsten Wochen."
-    return "Müllabfuhr: " + ", ".join(parts) + "."
+    return "Müllabfuhr: " + ", ".join(parts).rstrip(".") + "."
 
 
 # ── Fahrzeug, Roboter, Licht ─────────────────────────────────────────────
@@ -182,8 +186,11 @@ def vehicle_answer(text: str, core: Any) -> str | None:
     return core._format_vehicle_reply(v) if v else None
 
 
+_BUSY_ASK = re.compile(r"\b(?:ist|sind|wird|wann)\b.*\b(?:fertig|unterwegs|geladen|voll)\b|\b(?:saugt|wischt|putzt|fährt|läuft|lädt|arbeitet)\b.*\?\s*$|\bwie\s+(?:lange|weit)\b.*\b(?:noch|ist)\b", re.I)
+
+
 def robot_answer(text: str, core: Any) -> str | None:
-    if not _STATUS_ASK.search(text) and not _WHERE_ASK.search(text):
+    if not _STATUS_ASK.search(text) and not _WHERE_ASK.search(text) and not _BUSY_ASK.search(text):
         return None
     from app.services.integration_config_service import IntegrationConfigService
     from app.services.robot_service import RobotService
@@ -191,6 +198,14 @@ def robot_answer(text: str, core: Any) -> str | None:
     named = core._robots_named(text, robots)
     if len(named) != 1:
         return None
+    if _BUSY_ASK.search(text):
+        try:                                            # „noch ca. 20 Min (fertig gegen 14:10 Uhr)“
+            from app.modules.robots.context import situation_line
+            line = situation_line(IntegrationConfigService().get_config() or {}) or ""
+            if m := re.search(rf"{re.escape(str(named[0]['name']))} putzt gerade(?:\([^)]*\)|[^;()])*", line):
+                return m.group(0).strip(" .") + "."
+        except Exception:  # noqa: BLE001 — dann der einfache Stand
+            pass
     return core._try_robot_query(f"was macht der roboter {named[0]['name']}")
 
 

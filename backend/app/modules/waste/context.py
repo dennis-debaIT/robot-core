@@ -22,7 +22,7 @@ def situation_line(config: dict[str, Any]) -> str | None:
         parts.append(f"{b.get('label') or 'Tonne'} {relative_day(d, today)}")
     if not parts:
         return "Müllabfuhr: im Abfallkalender sind für die nächsten 6 Wochen keine Abholtermine zu finden."
-    return "Müllabfuhr: " + ", ".join(parts) + "."
+    return "Müllabfuhr: " + ", ".join(parts).rstrip(".") + "."
 
 
 def highlight(config: dict[str, Any]) -> str | None:
@@ -42,4 +42,4 @@ def highlight(config: dict[str, Any]) -> str | None:
             continue
         if 0 <= (d - today).days <= 1:
             parts.append(f"{b.get('label') or 'Tonne'} {relative_day(d, today)}")
-    return "Müllabfuhr: " + ", ".join(parts) + "." if parts else None
+    return "Müllabfuhr: " + ", ".join(parts).rstrip(".") + "." if parts else None
