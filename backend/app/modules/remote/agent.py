@@ -139,6 +139,35 @@ def _sync_auth() -> str:
         return ""
 
 
+def _shares_llm() -> bool:
+    try:
+        from app.brain import shared_llm
+        return shared_llm.load()["share"]
+    except Exception:  # noqa: BLE001
+        return False
+
+
+async def _llm_stream(sid: str, device_id: str) -> None:
+    """Anfrage an das geteilte Sprachmodell (app/brain/shared_llm.py). Kein Tunnel: Der Server
+    bekommt nur die Antwort auf genau diese Anfrage."""
+    import websockets
+    from app.brain import shared_llm
+    loop = asyncio.get_running_loop()
+    try:
+        async with websockets.connect(f"{SERVER_URL}/remote/stream/{sid}", ssl=_ssl_context(), open_timeout=10,
+                                      max_size=2 ** 20) as ws:
+            _check_pin(ws)
+            await ws.send(json.dumps({"device_id": device_id}))
+            raw = await asyncio.wait_for(ws.recv(), 15)
+
+            def send(part: str | bytes) -> None:
+                # wirft, wenn die Gegenseite weg ist → das Modell hört auf zu rechnen
+                asyncio.run_coroutine_threadsafe(ws.send(part), loop).result(20)
+            await asyncio.to_thread(shared_llm.serve, raw if isinstance(raw, str) else raw.decode(), send)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Geteiltes Sprachmodell: %s", type(exc).__name__)
+
+
 def _hello() -> dict[str, Any]:
     from app.services.license_service import LicenseService
     name, edition = "Erika", "community"
@@ -161,6 +190,7 @@ def _hello() -> dict[str, Any]:
         "version": (os.environ.get("GIT_HASH") or "dev")[:12],
         "edition": edition,
         "targets": list(TARGETS),
+        "llm": _shares_llm(),
     }
 
 
@@ -255,8 +285,8 @@ async def _session() -> None:
         async def pinger() -> None:
             while True:
                 await asyncio.sleep(PING_S)
-                if not _enabled():
-                    await ws.close()
+                if not _enabled() or _shares_llm() != hello["llm"]:
+                    await ws.close()          # neu anmelden mit geänderter Angabe
                     return
                 await ws.send(json.dumps({"type": "ping"}))
 
@@ -269,6 +299,10 @@ async def _session() -> None:
                     continue
                 if msg.get("type") == "open" and msg.get("target") in TARGETS and msg.get("sid"):
                     t = asyncio.create_task(_pipe_stream(str(msg["sid"]), msg["target"], hello["device_id"]))
+                    streams.add(t)
+                    t.add_done_callback(streams.discard)
+                elif msg.get("type") == "llm" and msg.get("sid") and hello["llm"]:
+                    t = asyncio.create_task(_llm_stream(str(msg["sid"]), hello["device_id"]))
                     streams.add(t)
                     t.add_done_callback(streams.discard)
         finally:

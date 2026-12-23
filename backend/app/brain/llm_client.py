@@ -640,6 +640,8 @@ class LLMRouter:
             except RuntimeError as exc:
                 home_llm.failed()
                 self._log_issue(f"Eigener PC ({home.model}) nicht erreichbar, extern übernimmt: {type(exc).__name__}: {exc}")
+        if result := self._shared_generate("zuerst", payload, timeout_seconds):
+            return result
         external = ExternalLLMClient()
         if external.is_configured():
             try:
@@ -679,6 +681,8 @@ class LLMRouter:
                             f"Zweiter KI-Anbieter ({sec.model}) ebenfalls nicht erreichbar: {type(sec_exc).__name__}: {sec_exc}",
                             error=True,
                         )
+        if result := self._shared_generate("ersatz", payload, timeout_seconds):
+            return result
         backup = local_llm.fallback_client(original)
         if backup is not None:
             try:
@@ -696,6 +700,38 @@ class LLMRouter:
         if external.is_configured():
             return self._unavailable(payload)
         return self.mock.generate(payload)
+
+    def _shared_generate(self, when: str, payload: dict[str, Any], timeout_seconds: int) -> dict[str, Any] | None:
+        """Dienst des Sync-Servers (shared_llm.py). None = aus oder gerade nicht verfügbar."""
+        from app.brain import home_llm, shared_llm
+        client = shared_llm.client(when)
+        if client is None:
+            return None
+        try:
+            result = client.generate(home_llm.calm(payload), timeout_seconds=max(timeout_seconds, shared_llm.TIMEOUT_SECONDS))
+            if str(result.get("reply") or "").strip() or result.get("tool_calls"):
+                return {**result, "provider": "shared"}
+        except RuntimeError as exc:
+            self._shared_failed(exc)
+        return None
+
+    def _shared_stream(self, when: str, payload: dict[str, Any]) -> Any:
+        from app.brain import home_llm, shared_llm
+        client = shared_llm.client(when)
+        if client is None:
+            return None
+        try:
+            return self._prime(client.stream_generate(home_llm.calm(payload), timeout_seconds=shared_llm.TIMEOUT_SECONDS))
+        except (StopIteration, RuntimeError) as exc:
+            self._shared_failed(exc)
+        return None
+
+    def _shared_failed(self, exc: Exception) -> None:
+        import time
+        from app.brain import shared_llm
+        if time.monotonic() >= shared_llm._pause["until"]:
+            shared_llm.failed("gerade nicht verfügbar")
+        self._log_issue(f"Geteiltes Sprachmodell {shared_llm._pause['reason']}: {type(exc).__name__}")
 
     UNAVAILABLE_REPLY = ("Ich komme gerade nicht an mein Sprachmodell heran – vermutlich ist das "
                          "Kontingent kurz erschöpft. Frag mich bitte gleich noch einmal.")
@@ -756,6 +792,8 @@ class LLMRouter:
             except (StopIteration, RuntimeError) as exc:
                 home_llm.failed()
                 self._log_issue(f"Eigener PC ({home.model}) nicht erreichbar, extern übernimmt: {type(exc).__name__}: {exc}")
+        if (primed := self._shared_stream("zuerst", payload)) is not None:
+            return "shared", primed, False
         external = ExternalLLMClient()
         if external.is_configured():
             try:
@@ -797,6 +835,8 @@ class LLMRouter:
                             f"Zweiter KI-Anbieter ({sec.model}) ebenfalls nicht erreichbar: {type(sec_exc).__name__}: {sec_exc}",
                             error=True,
                         )
+        if (primed := self._shared_stream("ersatz", payload)) is not None:
+            return "shared", primed, False
         backup = local_llm.fallback_client(original)
         if backup is not None:
             try:

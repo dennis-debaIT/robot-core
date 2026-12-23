@@ -36,3 +36,20 @@ behauptete Aktionen, ohne sie auszuführen; Gemma 12B las interne Lageangaben vo
 Ungeeignet: qwen3.5-4b und ministral-3-8b (rufen Werkzeuge ungefragt auf).
 
 Code: `backend/app/brain/home_llm.py`, `compact_prompt.py`, `tool_select.py`, `reply_guard.py`
+
+## Das Modell anderen Erikas bereitstellen
+
+Weg: andere Erika → Sync-Server (`/llm/chat`) → bestehende Fernwartungs-Verbindung der bereitstellenden
+Erika → LM Studio. Der PC braucht keine Portfreigabe, und niemand außer der eigenen Erika erreicht ihn.
+
+- Bereitstellen: Admin → Sprachmodell → „Dieses Modell anderen Erikas bereitstellen“.
+- Nutzen: Admin → Sprachmodell → „Sprachmodell vom Sync-Server“ (zuerst oder nur als Ersatz).
+- Freigeben: Support-Übersicht des Sync-Servers → Gerät → „Geteiltes Sprachmodell“ → Freigeben.
+  Wer es einschaltet, erscheint dort als „möchte Sprachmodell“.
+- 300 Anfragen pro Tag und Gerät. Auf der Karte läuft immer nur eine fremde Anfrage; ist sie nach
+  3 Sekunden nicht frei, antwortet das externe Modell der anfragenden Erika.
+- Ist der PC aus, übernimmt ebenfalls das externe Modell; nach 60 Sekunden wird wieder gefragt.
+- Gesprächstexte gehen an den Sync-Server und an diesen PC. Gespeichert wird nur die Zahl der Anfragen.
+  Wer das nutzt, sollte das wissen, bevor er es einschaltet.
+
+Code: `backend/app/brain/shared_llm.py`, `backend/app/modules/remote/agent.py`, Sync-Server `app/routers/llm_share.py`.

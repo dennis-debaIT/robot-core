@@ -27,6 +27,7 @@ Format: neueste Einträge oben.
 - **Nachricht an jemanden im Haus:** „Sag Christin, dass das Essen fertig ist“ erscheint am Display und als Mitteilung auf dem Handy.
 - **Mehr ohne Sprachmodell:** Einkaufsliste vorlesen und streichen, Schlagzeilen, „Lohnt es sich, jetzt die Waschmaschine anzumachen?“, Raumtemperatur, Türen und Fenster (sofern Home Assistant Sensoren hat), „Wer ist …?“ und „Was mag …?“ für Leute im Haus, Prozentrechnung, „Musik an“, Radio lauter/leiser.
 - **Namen aus dem Haushalt gehen nicht mehr an Suchmaschinen.**
+- **Sprachmodell als Dienst des Sync-Servers** (Standard aus): Eine Erika mit Modell auf dem eigenen PC kann es bereitstellen, andere nutzen es über den Sync-Server, wenn der Betreiber das Gerät freigibt. Kein direkter Zugriff auf den PC, keine gespeicherten Texte, Tageslimit je Gerät. Siehe `docs/EIGENER_PC_LLM.md`.
 - **Groq-Ersatzkette:** Ist das Tageskontingent des Hauptmodells aufgebraucht, übernimmt zuerst gpt-oss-120b, dann gpt-oss-20b. Gesperrte Modelle werden erst nach der genannten Wartezeit wieder gefragt.
 - **Hängende Verbindungen** (Wetter, Fußball, Sprachmodell) werden nach 1,5 s neu aufgebaut.
 - „Etwas dunkler“ dimmt jetzt, statt ein ausgeschaltetes Licht einzuschalten. Erinnerungen anderer Personen stehen nicht mehr in der eigenen Zusammenfassung.

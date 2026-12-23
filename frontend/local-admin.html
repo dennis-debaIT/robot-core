@@ -747,6 +747,25 @@
               <button type="button" onclick="loadHomeLlm()" class="secondary btn-sm">Aktualisieren</button>
               <span id="home-llm-status" style="font-size:0.78rem;color:var(--muted);"></span>
             </div>
+            <label id="shared-llm-share-row" style="display:none;align-items:center;gap:10px;margin-top:12px;">
+              <input id="shared-llm-share" type="checkbox" style="width:auto;" onchange="saveSharedLlm({ share: this.checked })">
+              <span><strong>Dieses Modell anderen Erikas bereitstellen</strong><br>
+                <span style="font-size:0.78rem;color:var(--muted);">Nur über den Sync-Server und nur für Geräte, die dort freigegeben sind. Deren Gespräche rechnet dann dieser PC.</span></span></label>
+          </section>
+
+          <section class="module-card">
+            <div class="section-copy">
+              <div class="section-title">Sprachmodell vom Sync-Server</div>
+              <div class="section-text">Erika nutzt das Sprachmodell des Betreibers. Gesprächstexte gehen dabei an den Sync-Server
+                und an dessen PC; sie werden dort nicht gespeichert. Das Gerät muss vom Betreiber freigegeben werden.</div>
+            </div>
+            <label class="field-block"><span class="field-label">Verwendung</span>
+              <select id="shared-llm-use" class="field-input" onchange="saveSharedLlm({ use: this.value })">
+                <option value="aus">Aus</option>
+                <option value="zuerst">Zuerst fragen, sonst externes Modell</option>
+                <option value="ersatz">Nur als Ersatz, wenn das externe Modell nicht antwortet</option>
+              </select></label>
+            <div id="shared-llm-status" style="font-size:0.8rem;color:var(--muted);margin-top:8px;"></div>
           </section>
 
           <section class="module-card">
@@ -8048,6 +8067,7 @@
       loadLlmCosts();
       loadLocalLlm();
       loadHomeLlm();
+      loadSharedLlm();
     });
 
     // ── Lokales Sprachmodell ─────────────────────────────────
@@ -8062,6 +8082,27 @@
       document.getElementById('home-llm-status').textContent = !d.enabled
         ? (d.reachable ? 'Aus — PC ist erreichbar' : 'Aus')
         : d.ready ? '✓ Bereit — Erika fragt den PC' : `${d.reason || 'Nicht bereit'} — extern übernimmt`;
+    }
+
+    function _renderSharedLlm(d) {
+      const st = document.getElementById('shared-llm-status'), s = d.server || {};
+      document.getElementById('shared-llm-use').value = d.use || 'aus';
+      document.getElementById('shared-llm-share').checked = !!d.share;
+      document.getElementById('shared-llm-share-row').style.display = d.can_share || d.share ? 'flex' : 'none';
+      st.textContent = d.use === 'aus' ? '' : s.error ? s.error
+        : !s.allowed ? 'Angefragt — wartet auf die Freigabe durch den Betreiber. Bis dahin antwortet das externe Modell.'
+        : !s.online ? 'Freigegeben, aber das Modell ist gerade nicht online — das externe Modell übernimmt.'
+        : `✓ Bereit — heute ${s.used} von ${s.limit} Anfragen genutzt`;
+    }
+
+    async function loadSharedLlm() {
+      try { _renderSharedLlm(await fetchJson('/llm/shared')); }
+      catch (e) { document.getElementById('shared-llm-status').textContent = 'Fehler: ' + e.message; }
+    }
+
+    async function saveSharedLlm(change) {
+      try { _renderSharedLlm(await fetchJson('/llm/shared', { method: 'PUT', body: JSON.stringify(change) })); }
+      catch (e) { await loadSharedLlm(); document.getElementById('shared-llm-status').textContent = e.message; }
     }
 
     async function loadHomeLlm() {

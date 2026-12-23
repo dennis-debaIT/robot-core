@@ -651,6 +651,32 @@ def save_llm_home(payload: dict[str, Any]) -> dict[str, Any]:
     return get_llm_home()
 
 
+@router.get("/llm/shared", dependencies=[Depends(require_admin)])
+def get_llm_shared() -> dict[str, Any]:
+    """Sprachmodell als Dienst des Sync-Servers, siehe app/brain/shared_llm.py."""
+    from app.brain import home_llm, shared_llm
+    cfg = shared_llm.load()
+    return {**cfg, "can_share": bool(home_llm.load().get("enabled")), "served": shared_llm.served["requests"],
+            "server": shared_llm.server_status() if cfg["use"] != "aus" else {}}
+
+
+@router.put("/llm/shared", dependencies=[Depends(require_admin)])
+def save_llm_shared(payload: dict[str, Any]) -> dict[str, Any]:
+    from app.brain import home_llm, shared_llm
+    share = payload.get("share")
+    try:
+        if share is True and not home_llm.load().get("enabled"):
+            raise ValueError("Bereitstellen geht nur mit einem Sprachmodell auf dem eigenen PC")
+        cfg = shared_llm.save(payload.get("use"), share if isinstance(share, bool) else None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if cfg["use"] != "aus":
+        shared_llm.server_status(want=True)             # erscheint beim Betreiber als Anfrage
+    get_core().audit.log(action="llm.shared_updated", target_type="llm_config", level="info", details=cfg,
+                         summary=f"Geteiltes Sprachmodell: nutzen {cfg['use']}, bereitstellen {'an' if cfg['share'] else 'aus'}.")
+    return get_llm_shared()
+
+
 @router.put("/llm/local", dependencies=[Depends(require_admin)])
 def save_llm_local(payload: dict[str, Any]) -> dict[str, Any]:
     from app.brain import local_llm
