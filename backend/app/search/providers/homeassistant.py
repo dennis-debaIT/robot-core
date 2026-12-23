@@ -208,6 +208,7 @@ class HomeAssistantProvider:
                     break
         return out
 
+    _LIGHT_BUT = re.compile(r"\b(?:außer|ausser|bis\s+auf)\b")
     _LIGHT_EXCEPT = re.compile(r"\b(?:außer|ausser|bis\s+auf|aber|ohne|lass|lasse|lassen)\b(?P<rest>.*)$")
 
     def _extract_light_settings(self, seg: str) -> dict:
@@ -279,7 +280,8 @@ class HomeAssistantProvider:
         lights = self.get_lights()
 
         # "alle Lichter" — vor Multi-Split prüfen
-        if re.search(r"\b(all[e]?s?|gesamt)\b", q):
+        # „überall aus außer im Flur“ schaltete sonst nur den Flur aus
+        if re.search(r"\b(all[e]?s?|gesamt\w*|überall|sämtliche)\b", q) or self._LIGHT_BUT.search(q):
             s = self._extract_light_settings(q)
             if not s["is_on"] and not s["is_off"]:
                 return None

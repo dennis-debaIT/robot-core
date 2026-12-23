@@ -45,6 +45,7 @@ _ABOUT_ME = re.compile(r"\b(?:was mag ich|ich mag|mag ich|weißt du (?:über|von
                        r"mein\w* (?:lieblings\w*|hobb\w*|geburtstag))\b")
 _FAMILY = re.compile(r"\bwer\s+(?:sind|ist)\s+(?:(?:denn|eigentlich|überhaupt|alles?)\s+)*(?:wir|ihr|hier|unsere?)\b|\bwer\s+(?:wohnt|lebt|gehört)\b"
                      r"|\b(?:unsere|meine)\s+familie\b|\bwen\s+kennst\s+du\b|\bwie\s+viele\s+(?:sind|wohnen)\b", re.IGNORECASE)
+_ENGLISH = re.compile(r"\b(?:in english|speak english|auf englisch|say something|do you)\b|^\W*(?:what|how|where|who|why|can you|tell me|please)\b", re.IGNORECASE)
 _SCHOOL = re.compile(r"hausaufgabe\w*\b.*\b(?:helf|hilf|erklär)|\b(?:helf|hilf|erklär)\w*\b.*hausaufgabe", re.IGNORECASE)
 _TRIP_TIME = re.compile(r"\bwie\s+(?:lange|weit)\b.*\b(?:fahr\w*|nach|bis|entfernt|weg)\b", re.IGNORECASE)
 _HER = re.compile(r"\b(?:sie|ihr|er|ihm|ihn)\b")
@@ -226,6 +227,8 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
     if far:
         from app.search.providers.weather import _get_device_location
         parts.append(f"ZUHAUSE: Ihr wohnt in {_get_device_location()}. Schätze Strecke und Fahrzeit mit dem Auto von dort selbst und sag, dass es geschätzt ist.")
+    if _ENGLISH.search(message or ""):
+        parts.append("Die Person möchte Englisch: Antworte dieses Mal auf Englisch.")
     if _SCHOOL.search(low):
         parts.append("Gemeint sind Hausaufgaben für die Schule: Hilf gern dabei und frag nach Fach und Aufgabe.")
     from app.services import robot_speech

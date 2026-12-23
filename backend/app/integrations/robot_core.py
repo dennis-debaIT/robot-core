@@ -2814,6 +2814,9 @@ class RobotCore:
         vacuums = [r for r in RobotService().list_robots_with_config(IntegrationConfigService().get_config() or {})
                    if r.get("domain") == "vacuum"]
         named = self._robots_named(query, vacuums)
+        if len(named) != 1 and re.search(r"\b(?:beide|alle|jeder|zusammen)\b", query, re.IGNORECASE):
+            self._robot_choice.pop(key, None)
+            return pend["query"], [r["entity_id"] for r in vacuums]
         if len(named) != 1:
             return None
         self._robot_choice.pop(key, None)
@@ -2847,6 +2850,8 @@ class RobotCore:
         alle = alle and not dirt                  # „im Bad liegen überall Krümel“
         named = [r for r in vacuums if r["entity_id"] in resumed] if resumed else \
             [] if dirt else self._robots_named(q, vacuums)          # „Krümel im Bad“ meint nicht Krümel Knecht
+        if resumed is None and not named and re.search(r"\b(?:alle|beide|die)\b.{0,20}\b(?:\w*roboter|\w*sauger)\b", q) and robot_speech.steer(q):
+            named = list(vacuums)
         if resumed is None and named and (cmd := robot_speech.steer(q)):
             for r in named:
                 svc.command(r["entity_id"], cmd)
@@ -2880,7 +2885,7 @@ class RobotCore:
         if not plans:
             if alle and not named and len(vacuums) > 1:
                 self._remember_robot_choice(person_name, q)
-                return "Welcher Roboter soll alle Räume reinigen: " + " oder ".join(r["name"] for r in vacuums) + "?"
+                return "Welcher Roboter soll alle Räume reinigen: " + " oder ".join(r["name"] for r in vacuums) + (" oder beide?" if len(vacuums) == 2 else " oder alle?")
             return None
         if not named and len(plans) > 1:
             # Derselbe Raumname bei mehreren Robotern (z.B. "Flur" oben und unten) → nachfragen
@@ -3023,6 +3028,8 @@ class RobotCore:
             mowers = [r for r in all_robots if r.get("domain") == "lawn_mower"]
             if self._robots_named(query, [r for r in all_robots if r.get("domain") == "vacuum"]) and not self._robots_named(query, mowers):
                 mowers = []               # „Carsten nach Hause“ meint nicht den Mähroboter
+            if re.search(r"saug", q) and not re.search(r"mäh|rasen", q):
+                mowers = []               # „alle Saugroboter nach Hause“ schickte den Mäher heim
             if mowers and chosen is None and (_MOWER_INTENT.search(query) or not [r for r in all_robots if r.get("domain") == "vacuum"]):
                 mower = None
                 for r in mowers:
@@ -4299,6 +4306,9 @@ class RobotCore:
             rename_timer(target["id"], new_label)
             return f"Timer '{old_label}' wurde in '{new_label}' umbenannt."
 
+        if self._TIMER_MOVE.search(q) and (moved := self._move_timer(captured)):
+            return moved
+
         if self._TIMER_CANCEL_PATTERN.search(q):
             return self._cancel_timers(captured)
 
@@ -4324,6 +4334,52 @@ class RobotCore:
         if subject:
             return f"Timer für {subject} auf {duration_label} gestellt. Ich melde mich wenn die Zeit um ist."
         return f"Timer auf {duration_label} gestellt. Ich melde mich wenn die Zeit um ist."
+
+    _TIMER_MOVE = re.compile(r"\b(?:verschieb\w*|verleg\w*|änder\w*|verlänger\w*|verkürz\w*|stell\w*)\b.*\b(?:den|meinen)\s+\w*(?:wecker|timer|alarm)\b"
+                             r"|\b(?:wecker|timer|alarm)\b.*\b(?:verschieb\w*|verleg\w*|verlänger\w*|umstell\w*|später|früher)\b", re.IGNORECASE)
+
+    def _move_timer(self, captured: str) -> str | None:
+        """„Verschieb den Wecker auf sieben“, „verlänger den Timer um 5 Minuten“. Erst der neue, dann
+        ist der alte weg — nie steht am Ende gar kein Wecker."""
+        from app.api.routers.timer import cancel_timer_by_id, get_timer_status, set_timer
+        q = captured.lower()
+        timers = [t for t in (get_timer_status().get("timers") or []) if not t.get("finished")]
+        if not timers:
+            return "Es läuft gerade kein Wecker und kein Timer." if not re.search(r"\bstell", q) else None
+        alarm = "wecker" in q or "alarm" in q
+        fit = [t for t in timers if ("wecker" in str(t.get("label") or "").lower()) == alarm] or timers
+        if len(fit) > 1:
+            fit = [t for t in fit if str(t.get("label") or "").lower() in q] or fit
+        if len(fit) != 1:
+            return "Welchen meinst du: " + " oder ".join(str(t.get("label")) for t in fit[:4]) + "?"
+        old = fit[0]
+        change = re.search(r"\bum\b(?P<x>.*?\b(?:minuten?|stunden?|sekunden?)\b)", q)
+        if change and (delta := self._parse_duration_seconds(change.group("x"))):
+            sign = -1 if re.search(r"früher|verkürz|vor\b", q) else 1
+            seconds = int(old["remaining_seconds"]) + sign * delta
+            if not 0 < seconds <= 86400:
+                return None
+            label = str(old.get("label") or "Timer")
+            if alarm:
+                label = f"Wecker {time_parse_de.now_local() + timedelta(seconds=seconds):%H:%M}"
+            if not set_timer({"duration_seconds": seconds, "label": label}).get("ok"):
+                return None
+            cancel_timer_by_id(old["id"])
+            return f"{label}: noch {self._format_duration(seconds)}."
+        # „auf sieben“ → „um 7 Uhr“
+        text = re.sub(r"\bauf\s+(?=(?:halb|viertel|dreiviertel|\d|ein|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf))", "um ", captured, flags=re.IGNORECASE)
+        if not alarm:
+            return None
+        before = {t["id"] for t in timers}
+        tomorrow = (time_parse_de.now_local() + timedelta(seconds=int(old["remaining_seconds"]))).date() != time_parse_de.now_local().date()
+        if tomorrow and not re.search(r"\b(?:heute|morgen|uhr\s+morgens)\b", text, re.IGNORECASE):
+            text = f"morgen {text}"
+        reply = self._set_alarm_at_clock(text)
+        if not reply:
+            return None
+        if any(t["id"] not in before for t in get_timer_status().get("timers") or []):
+            cancel_timer_by_id(old["id"])
+        return reply.replace("gestellt", "statt vorher " + str(old.get("label") or "").removeprefix("Wecker ") + " gestellt")
 
     def _set_alarm_at_clock(self, captured: str) -> str | None:
         """„Stell einen Wecker auf halb sieben“ / „Weck mich morgen um 7“ → Timer bis dahin."""
@@ -4414,13 +4470,38 @@ class RobotCore:
             return self._light_on_condition(f"{command.rstrip(' .!')}, {cond.group(0).strip()}", person_name)
         return None
 
+    # „Ist das Licht in der Küche an?“ schaltete es ein
+    _LIGHT_STATE_ASK = re.compile(
+        r"^\W*(?:erika\W+)?(?:ist|sind|brennt|brennen|war|waren|leuchtet|leuchten|hast\s+du|habe\s+ich|haben\s+wir)\b"
+        r"|\bob\b.*\b(?:an|aus|brennt)\b.*\b(?:ist|sind)?\W*$", re.IGNORECASE)
+
+    def _light_state(self, captured: str) -> str | None:
+        """Zustand der genannten Lampen; None, wenn keine genannt ist (dann antwortet ein anderer Skill)."""
+        from app.search.providers.homeassistant import HomeAssistantProvider
+        ha = HomeAssistantProvider()
+        lights = ha.get_lights()
+        # Bei Fragen zählen auch Schalter mit dem Raum im Namen, eingeschaltete zuerst
+        words = [w for w in re.findall(r"[a-zäöüß]{3,}", captured.lower()) if w not in ha._LIGHT_STOP]
+        hits = [l for l in lights if any(ha._word_hits_name(w, l["name"]) for w in words)]
+        if not hits:
+            return None
+        on = [" ".join(str(l["name"]).split()) for l in hits if str(l.get("state")).lower() == "on"]
+        named = " ".join(str(min(hits, key=lambda l: len(l["name"] or ""))["name"]).split())
+        if on:
+            return f"Ja, an ist gerade: {', '.join(on[:4])}." if len(on) > 1 else f"{on[0]} ist an."
+        return "Nein, da ist gerade alles aus." if len(hits) > 1 else f"{named} ist aus."
+
     def _try_light_command(self, captured: str, person_name: str | None = None) -> str | None:
         """Führt Lichtbefehl via HA aus und gibt Bestätigungstext zurück oder None."""
+        if self._LIGHT_STATE_ASK.search(captured) and re.search(r"\b(?:licht\w*|lampe\w*)\b", captured, re.IGNORECASE):
+            return self._light_state(captured)
         if not self.LIGHT_COMMAND_PATTERN.search(captured):
             bare = self._bare_light_command(captured)
             if not bare:
                 return None
             captured = bare
+        if self._LIGHT_STATE_ASK.search(captured):
+            return self._light_state(captured)
         # Verneinung („nicht aus“, „auf keinen Fall“) → nichts schalten. Lieber einmal
         # zu vorsichtig als ein Licht gegen den ausdrücklichen Wunsch zu ändern.
         if self._LIGHT_NEGATION.search(captured):

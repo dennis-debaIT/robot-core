@@ -49,7 +49,7 @@ UNKNOWN = ""      # Aktion behauptet, Gegenstand unklar („Butter ist ebenfalls
 
 
 # Nebensätze zählen nicht: „Ich habe sie hinzugefügt, damit du sie nicht vergisst“ bleibt eine Behauptung
-_HEAD = re.compile(r"^(?:(?:gern|gerne|klar|na klar|okay|ok|ja|alles klar|natürlich|super|oh|ach)\b\W*)+")
+_HEAD = re.compile(r"^(?:(?:gern|gerne|klar|na klar|okay|ok|ja|alles klar|natürlich|super|oh|ach|kein problem|keine sorge)\b\W*)+")
 _TAIL = re.compile(r",\s*(?:aber|damit|dann|sonst|denn|weil|sodass|also|dass)\b|\s[–—-]\s|:\s")
 
 
