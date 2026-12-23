@@ -10,38 +10,52 @@ from __future__ import annotations
 
 import re
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime
 from typing import Any
 
 ENGINES = ("google", "bing", "yahoo", "brave")
 ENGINE_TIMEOUT_S = 3
-BUDGET_S = 6.0            # insgesamt — im Gespräch wartet jemand
+HEDGE_S = 1.2             # so lange allein auf eine Suchseite warten
+BUDGET_S = 5.0            # insgesamt — im Gespräch wartet jemand
 PAUSE_S = 15 * 60
 _state: dict[str, list[float]] = {}          # Suchseite → [Fehlschläge in Folge, Pause bis]
 
 
-def _search_engines(query: str, deadline: float) -> list[dict]:
+_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="websuche")
+
+
+def _ask(engine: str, query: str) -> list[dict]:
     from ddgs import DDGS
+    return list(DDGS(timeout=ENGINE_TIMEOUT_S).text(query, region="de-de", safesearch="moderate",
+                                                    max_results=4, backend=engine))
+
+
+def _search_engines(query: str, deadline: float) -> list[dict]:
+    """Erste Suchseite fragen; antwortet sie nicht zügig, die nächste dazunehmen. Der erste Treffer gewinnt."""
+    waiting = [e for e in ENGINES if time.monotonic() >= _state.get(e, [0, 0.0])[1]]
+    running: dict[Any, str] = {}
     errors = []
-    for engine in ENGINES:
-        now = time.monotonic()
-        fails, until = _state.get(engine, [0, 0.0])
-        if now < until:
-            continue
-        if now >= deadline:
-            break
-        try:
-            hits = list(DDGS(timeout=ENGINE_TIMEOUT_S).text(query, region="de-de", safesearch="moderate",
-                                                            max_results=4, backend=engine))
-        except Exception as exc:  # noqa: BLE001 — nächste Suchseite
-            hits = []
-            errors.append(f"{engine}: {type(exc).__name__}")
-        if hits:
-            _state[engine] = [0, 0.0]
-            return hits
-        fails += 1
-        _state[engine] = [0, time.monotonic() + PAUSE_S] if fails >= 2 else [fails, 0.0]
+    while (waiting or running) and time.monotonic() < deadline:
+        if waiting:
+            engine = waiting.pop(0)
+            running[_pool.submit(_ask, engine, query)] = engine
+        left = deadline - time.monotonic()
+        done, _ = wait(running, timeout=min(left, HEDGE_S) if waiting else left, return_when=FIRST_COMPLETED)
+        for fut in done:
+            engine = running.pop(fut)
+            try:
+                hits = fut.result()
+            except Exception as exc:  # noqa: BLE001 — nächste Suchseite
+                hits = []
+                errors.append(f"{engine}: {type(exc).__name__}")
+            if hits:
+                _state[engine] = [0, 0.0]
+                return hits
+            fails = _state.get(engine, [0, 0.0])[0] + 1
+            _state[engine] = [0, time.monotonic() + PAUSE_S] if fails >= 2 else [fails, 0.0]
     from app.audit.service import AuditService
+    errors += [f"{e}: zu langsam" for e in running.values()]
     AuditService().log_warn(source="web", message=f"Websuche ohne Treffer ({query[:80]}): {', '.join(errors) or 'keine Suchseite verfügbar'}")
     return []
 

@@ -147,3 +147,21 @@ def test_blocked_engine_falls_through_and_pauses(monkeypatch, temp_db):
         assert "zweiten Suchseite" in WebProvider().search("Grünkohl")["snippet"]
     # nach zwei Fehlschlägen wird Google eine Weile übersprungen
     assert fake.engines == ["google", "bing", "google", "bing", "bing"]
+
+
+def test_slow_engine_does_not_block(monkeypatch, temp_db):
+    import time
+
+    from app.search.providers import web
+    monkeypatch.setattr(web, "ENGINES", ("google", "bing"))
+    monkeypatch.setattr(web, "_state", {})
+    monkeypatch.setattr(web, "HEDGE_S", 0.1)
+
+    def ask(engine, query):
+        if engine == "google":
+            time.sleep(1)
+        return [{"title": engine, "href": f"https://{engine}", "body": f"Ein ausreichend langer Treffer von {engine} zum Thema."}]
+    monkeypatch.setattr(web, "_ask", ask)
+    t = time.monotonic()
+    hits = web._search_engines("Tesla", time.monotonic() + 3)
+    assert hits[0]["title"] == "bing" and time.monotonic() - t < 0.8

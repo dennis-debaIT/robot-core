@@ -349,7 +349,7 @@ _TOPICS: dict[str, tuple[str, ...]] = {
     "lights": ("licht", "lampe", "leuchte", "beleuchtung"),
     "printer": ("drucker", "druck"),
 }
-PREFETCH_BUDGET_S = 4.0
+PREFETCH_BUDGET_S = 2.0
 
 
 def _vehicle_names() -> list[str]:

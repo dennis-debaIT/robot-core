@@ -180,7 +180,7 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
     if re.search(r"\bakku|batterie|wie geht", low) and facts.get("battery_level") is not None:
         parts.append(f"Dein eigener Akku: {facts['battery_level']} %.")
     if ctx.get("search_context"):
-        parts.append("Das Recherche-Ergebnis steht in der Nachricht. Antworte daraus, ohne SUCHE.")
+        parts.append("Du hast dafür gerade im Internet gesucht, das Ergebnis steht in der Nachricht. Antworte daraus, ohne SUCHE. Sag nicht, du könntest nicht suchen.")
     prev_user = next((str(m.get("content")) for m in reversed(history) if m.get("role") == "user"), "")
     asked = next((str(m.get("content")) for m in reversed(history) if m.get("role") in ("user", "assistant")), "") \
         if history and history[-1].get("role") == "assistant" else ""
