@@ -12,6 +12,10 @@ def _done(args: dict[str, Any], ctx: ToolContext) -> str:
     from app.database.db import get_connection
     from .service import ChoreService
 
+    from app.brain.tool_select import _NOT_DONE
+    if ctx.user_message and (ctx.user_message.rstrip().endswith("?") or _NOT_DONE.search(ctx.user_message)):
+        # „Kannst du mir bei den Hausaufgaben helfen?“ hat Punkte eingetragen
+        return "FEHLER: Niemand hat gesagt, dass eine Aufgabe erledigt ist. Nichts eingetragen. Antworte einfach auf den Satz."
     svc = ChoreService()
     tasks = svc.list_tasks()
     wanted = " ".join(str(args.get("aufgabe") or "").split()).lower()

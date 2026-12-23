@@ -283,6 +283,11 @@ def all_tools(config: dict[str, Any] | None = None) -> list[Tool]:
         tools.append(SENSOR_HISTORY_TOOL)
     except Exception as exc:  # noqa: BLE001
         _audit("warn", f"Werkzeug Verlauf nicht ladbar: {type(exc).__name__}: {exc}")
+    try:
+        from app.brain import command_tool
+        tools.append(command_tool.tool())
+    except Exception as exc:  # noqa: BLE001
+        _audit("warn", f"Werkzeug Befehle nicht ladbar: {type(exc).__name__}: {exc}")
     for m in all_modules():
         provider = getattr(m, "tools", None)
         if provider is None:

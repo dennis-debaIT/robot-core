@@ -34,7 +34,7 @@ _T = {
 TRIGGERS = {k: re.compile(v, re.IGNORECASE) for k, v in _T.items()}
 
 # „die Treppe müsste mal gesaugt werden“ ist noch nicht erledigt (gab sonst einen Punkt)
-_NOT_DONE = re.compile(r"\b(?:muss|müss\w*|soll\w*|könnt\w*|gehört|noch nicht|nicht mehr|wird|werden)\b", re.IGNORECASE)
+_NOT_DONE = re.compile(r"\b(?:muss|müss\w*|soll\w*|könnt\w*|gehört|noch nicht|nicht mehr|wird|werden|helf\w*|hilf\w*|kannst|würdest)\b", re.IGNORECASE)
 
 # „ja bitte“, „gern“, „mach das“ — nimmt Erikas letztes Angebot an
 _YES = re.compile(r"^\W*(?:ja|jo|jep|gern|gerne|ok|okay|klar|bitte|mach|natürlich|unbedingt|auf jeden fall|super)\b"
@@ -55,7 +55,7 @@ def wanted(message: str, history: list[dict[str, Any]] | None = None) -> set[str
     history = history or []
     text = message or ""
     hits = {n for n, rx in TRIGGERS.items() if rx.search(text)}
-    if _NOT_DONE.search(text):
+    if _NOT_DONE.search(text) or text.rstrip().endswith("?"):
         hits.discard("hausaufgabe_erledigt")
     if hits - {"faden_merken", "verlauf_abfragen"}:
         return hits
@@ -110,5 +110,8 @@ def strong(message: str, history: list[dict[str, Any]] | None = None) -> str | N
 def select(tools: list[dict[str, Any]], message: str, history: list[dict[str, Any]] | None = None
            ) -> list[dict[str, Any]]:
     """Schemas: nachschlagen immer, dazu die passenden; unbekannte (neue Module) bleiben dabei."""
+    from app.brain import command_tool
     names = wanted(message, history) | {LOOKUP}
+    if not command_tool.relevant(message):
+        tools = [t for t in tools if (t.get("function") or {}).get("name") != command_tool.NAME]
     return [t for t in tools if (n := (t.get("function") or {}).get("name")) in names or n not in TRIGGERS and n != LOOKUP]

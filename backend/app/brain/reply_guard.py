@@ -132,11 +132,12 @@ class Gate:
     """Gibt nur geprüfte, vollständige Sätze frei."""
 
     def __init__(self, enabled: bool = True, claims: bool = True, offers: bool = True,
-                 drop_claims: bool = False, limit: int = 0) -> None:
+                 drop_claims: bool = False, limit: int = 0, refusals: bool = False) -> None:
         self.enabled = enabled
         self.claims = claims             # False: nur satzweise ausgeben (nach einem Werkzeug)
         self.drop_claims = drop_claims   # nach dem Nachschlagen: behauptete Aktionen einfach weglassen
         self.offers = offers             # False: ungefragte Angebote weglassen
+        self.refusals = refusals         # True: Absage („kann ich nicht“) zurückhalten, es war ein Auftrag
         self.said = False
         self.limit = limit               # ab so vielen Zeichen kein weiterer Satz (0 = ohne)
         self.length = 0
@@ -158,7 +159,7 @@ class Gate:
             if self._unwanted(sentence):
                 self.buffer = rest
                 continue
-            if self.claims and (tool := claim(sentence)) is not None:
+            if self.claims and (tool := self._suspect(sentence)) is not None:
                 self.tool, self.held, self.buffer = tool, sentence + rest, ""
                 return ready
             if self._full(sentence):
@@ -169,6 +170,13 @@ class Gate:
             self.length += len(sentence)
             self.buffer = rest
         return ready
+
+    def _suspect(self, sentence: str) -> str | None:
+        if self.refusals:
+            from app.brain import command_tool
+            if command_tool.refuses(sentence):
+                return command_tool.NAME
+        return claim(sentence)
 
     def _full(self, sentence: str) -> bool:
         """Es wird vorgelesen: lieber zwei Sätze zu Ende als fünf."""
@@ -191,7 +199,7 @@ class Gate:
             rest = ""
         if self.enabled and not rest.strip() and not self.said and self.tool is None:
             return self.dropped.strip()         # lieber ein Angebot als gar keine Antwort
-        if self.enabled and self.claims and self.tool is None and (tool := claim(rest)) is not None:
+        if self.enabled and self.claims and self.tool is None and (tool := self._suspect(rest)) is not None:
             self.tool, self.held = tool, rest
             return ""
         return rest

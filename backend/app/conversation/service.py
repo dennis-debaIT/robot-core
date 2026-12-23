@@ -4,6 +4,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from app.conversation.house_words import is_house_word
 from app.conversation.stopwords_de import STOPWORDS_DE
 from app.conversation.topic_stemming import stem_topic
 from app.database.db import get_connection
@@ -159,7 +160,7 @@ class ConversationService:
         cutoff = (now_utc() - timedelta(days=window_days)).isoformat()
         with get_connection() as conn:
             for topic in topics:
-                if self._is_known_person_name(conn, topic):
+                if self._is_known_person_name(conn, topic) or is_house_word(topic):
                     continue
                 if self._is_known_dislike(conn, person_name, topic):
                     continue

@@ -24,7 +24,18 @@ Format: neueste Einträge oben.
 - Die Klingel erscheint in jeder Display-Ansicht, nicht nur auf der Startseite.
 - Warnungen stehen zusätzlich in `docker logs`.
 
+- **Pläne aus dem Kalender:** „Was machen wir an Weihnachten?“, „Wann sind wir zurück?“ und „Wer kommt mit?“ beantwortet Erika aus dem Kalender und aus erwähnten Reisen. Steht dort nichts, sagt sie das, statt Pläne zu erfinden.
+- **Reisen merken:** Zeitraum und Mitreisende („ich fahre vom 22. bis 24.12. nach Oslo“, „es kommen alle mit“). Vergessen nach Ende; „ich fahre …“ erfährt nur die Person selbst.
+- **Unbekannte Befehle:** Kennt Erika eine Formulierung nicht, schlägt das Sprachmodell den passenden Befehl vor und sie fragt „Meinst du: …?“. Ausgeführt wird erst nach einem Ja. Nicht Übersetzbares steht als „Nicht verstanden“ im Protokoll.
+- **Websuche über mehrere Suchseiten** (`ddgs`: Google, Bing, Yahoo, Brave), weiter ohne Schlüssel und Kosten. DuckDuckGo war regelmäßig gesperrt.
+- **Wetter ohne lange Pause:** Nach 2,5 Sekunden nimmt Erika den letzten Stand oder den zweiten Wetterdienst (Yr.no).
+- „Was kannst du?“ nennt Beispiele mit den eigenen Räumen und Geräten, „was noch?“ weitere.
+
 ### Behoben
+- „Schalte dann auch das Licht im Arbeitszimmer aus“ nach einem Lichtbefehl mit Uhrzeit schaltete sofort statt zur selben Zeit.
+- „Carsten nach Hause“ schickte den Mähroboter heim, wenn einer vorhanden ist. „Nein, doch nicht“ direkt nach dem Losschicken holt den Saugroboter zurück.
+- „Kannst du mir bei den Hausaufgaben helfen?“ trug eine erledigte Aufgabe ein.
+- Räume, Geräte und Befehlswörter gelten nicht mehr als Interessen einer Person.
 - **Saugroboter ohne Namen:** „die Küche muss gesaugt werden“, „das Bad müsste mal gewischt werden“ und „mach die Küche sauber“ schicken den Roboter los, der den Raum kennt. Bei „die Küche ist dreckig“ oder „ich muss noch saugen“ fragt Erika erst. „Schick Carsten“ fragt nach den Räumen, „nach Hause“, „Pause“ und „stopp“ steuern den genannten Roboter.
 - „Ich putze gerade die Küche“, „Küche bitte nicht saugen“ und „die Fenster in der Küche müssen geputzt werden“ starten keinen Roboter mehr.
 - „Die Treppe müsste mal gesaugt werden“ wurde als erledigte Hausaufgabe eingetragen.

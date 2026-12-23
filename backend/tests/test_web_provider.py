@@ -2,12 +2,17 @@ from app.search.providers.web import WebProvider
 
 
 class _FakeDDGS:
-    """Simuliert duckduckgo_search.DDGS — pro Suchanfrage konfigurierbare
+    """Simuliert ddgs.DDGS — pro Suchanfrage konfigurierbare
     Ergebnislisten, damit search() ohne echten Netzwerkzugriff getestet
     werden kann."""
 
     responses: dict[str, list[dict]] = {}
     calls: list[str] = []
+    engines: list[str] = []
+    blocked: set[str] = set()
+
+    def __init__(self, timeout=None):
+        pass
 
     def __enter__(self):
         return self
@@ -15,17 +20,25 @@ class _FakeDDGS:
     def __exit__(self, *args):
         return False
 
-    def text(self, query, region=None, safesearch=None, max_results=4):
+    def text(self, query, region=None, safesearch=None, max_results=4, backend="auto"):
+        self.engines.append(backend)
+        if backend in self.blocked:
+            raise RuntimeError("Ratelimit")
         self.calls.append(query)
         return self.responses.get(query, [])
 
 
 def _install_fake_ddgs(monkeypatch, responses: dict[str, list[dict]]):
-    import duckduckgo_search
+    import sys
+    import types
 
+    from app.search.providers import web
+    monkeypatch.setattr(web, "ENGINES", ("google", "bing"))
+    monkeypatch.setattr(web, "_state", {})
+    _FakeDDGS.engines, _FakeDDGS.blocked = [], set()
     _FakeDDGS.responses = responses
     _FakeDDGS.calls = []
-    monkeypatch.setattr(duckduckgo_search, "DDGS", _FakeDDGS)
+    monkeypatch.setitem(sys.modules, "ddgs", types.SimpleNamespace(DDGS=_FakeDDGS))
     return _FakeDDGS
 
 
@@ -100,7 +113,7 @@ def test_sports_query_still_expands_with_year_and_prefers_current_league_hit(mon
     provider = WebProvider()
     result = provider.search("Tabelle 1. Bundesliga")
 
-    assert len(fake.calls) == 3
+    assert list(dict.fromkeys(fake.calls)) == list(fake.responses)
     assert result is not None
     assert "Bayern München" in result["snippet"]
 
@@ -124,3 +137,13 @@ def test_pick_first_substantial_falls_back_to_first_result_when_all_short():
     best = provider._pick_first_substantial(results)
 
     assert best["href"] == "https://a"
+
+
+def test_blocked_engine_falls_through_and_pauses(monkeypatch, temp_db):
+    hit = [{"title": "T", "href": "https://x", "body": "Ein ausreichend langer Treffer von der zweiten Suchseite."}]
+    fake = _install_fake_ddgs(monkeypatch, {"Grünkohl": hit})
+    fake.blocked = {"google"}
+    for _ in range(3):
+        assert "zweiten Suchseite" in WebProvider().search("Grünkohl")["snippet"]
+    # nach zwei Fehlschlägen wird Google eine Weile übersprungen
+    assert fake.engines == ["google", "bing", "google", "bing", "bing"]

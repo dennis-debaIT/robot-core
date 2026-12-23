@@ -4,6 +4,7 @@ import json
 import random
 import re
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -193,7 +194,8 @@ class RobotCore:
         if not person:
             return []
         lines = []
-        facts = person.get("facts") or []
+        from app.conversation.house_words import clean_facts
+        facts = clean_facts(person.get("facts") or [])
         has_birthday = any(f.get("trait_type") == "birthday" for f in facts)
         for fact in facts:
             tt = fact.get("trait_type", "")
@@ -1222,6 +1224,11 @@ class RobotCore:
                 self._travel_notes[person_name.lower()] = note
         except Exception as exc:  # noqa: BLE001
             self.audit.log_warn(source="threads", message=f"Reise-Erkennung fehlgeschlagen: {type(exc).__name__}: {exc}")
+        try:   # Zeitraum und Mitreisende merken — beantwortet später „wann sind wir zurück?“
+            from app.services import household_plans
+            household_plans.observe(person_name, message)
+        except Exception as exc:  # noqa: BLE001
+            self.audit.log_warn(source="threads", message=f"Reise merken fehlgeschlagen: {type(exc).__name__}: {exc}")
         person = self.profile.get_person(person_name)
         if not person:
             return None
@@ -1300,6 +1307,9 @@ class RobotCore:
                 and person_name
             ):
                 topic_label = interest_signal.get("topic", "").capitalize()
+                from app.conversation.house_words import is_house_word
+                if is_house_word(topic_label):
+                    topic_label = ""
                 # Grüße und Funktionswörter niemals als Interesse promoten
                 _NO_PROMOTE = {
                     "guten", "gute", "hallo", "hello", "moin", "morgen", "abend",
@@ -1516,7 +1526,8 @@ class RobotCore:
 
         profile_facts = []
         if profile:
-            for fact in profile["facts"]:
+            from app.conversation.house_words import clean_facts
+            for fact in clean_facts(profile["facts"]):
                 trait = fact["trait_type"]
                 value = fact["value"]
                 if trait == "person_profile":
@@ -1874,7 +1885,8 @@ class RobotCore:
             from app.brain import tool_select
             from app.brain.tools import last_user_text
             _msgs = payload.get("messages") or []
-            gate = Gate(offers=bool(tool_select.wanted(last_user_text(_msgs), _msgs[1:-1])),
+            from app.brain import command_tool
+            gate = Gate(offers=bool(tool_select.wanted(last_user_text(_msgs), _msgs[1:-1])), refusals=command_tool.relevant(captured),
                         limit=0 if self._COMPLEX_QUESTION.search(captured) else self.SPOKEN_LIMIT)
             try:
                 for fragment in fragments:
@@ -1945,6 +1957,12 @@ class RobotCore:
                     # Satz behauptet etwas, das nur ein Werkzeug kann, und wurde zurückgehalten
                     if tool_calls:
                         rest = gate.held          # der Aufruf kam doch noch
+                    elif gate.tool == command_tool.NAME:
+                        # „Das kann ich nicht“ auf einen Auftrag → in einen bekannten Befehl übersetzen lassen
+                        tool_calls = self._translate_refused(captured, payload, settings)
+                        rest = "" if tool_calls else gate.held
+                        if not tool_calls:
+                            command_tool.note_unknown(captured, person_name)
                     else:
                         tool_calls = self._recover_claimed_action(gate.tool, payload, settings)
                         rest = "" if tool_calls else gate.honest_rest()
@@ -2105,6 +2123,28 @@ class RobotCore:
             self.audit.log_warn(source="assistant.action", message=f"Nachholen fehlgeschlagen: {type(exc).__name__}: {exc}")
             return None
         return [c for c in result.get("tool_calls") or [] if (c.get("function") or {}).get("name") == tool] or None
+
+    def _translate_refused(self, captured: str, payload: dict[str, Any], settings: Any) -> list | None:
+        from app.brain import command_tool
+        chosen = [t for t in payload.get("tools") or [] if (t.get("function") or {}).get("name") == command_tool.NAME]
+        if not chosen:
+            return None
+        try:
+            result = self.llm.generate({**payload, "tools": chosen, "tool_choice": "required"},
+                                       timeout_seconds=settings.llm_timeout_seconds)
+        except Exception as exc:  # noqa: BLE001
+            self.audit.log_warn(source="assistant.action", message=f"Befehl übersetzen fehlgeschlagen: {type(exc).__name__}: {exc}")
+            return None
+        for call in result.get("tool_calls") or []:
+            fn = call.get("function") or {}
+            args = fn.get("arguments")
+            try:
+                args = args if isinstance(args, dict) else json.loads(args or "{}")
+            except ValueError:
+                continue
+            if fn.get("name") == command_tool.NAME and command_tool.recognise(command_tool.clean(args.get("befehl")), self):
+                return [call]
+        return None
 
     def _run_tool_rounds(self, payload: dict[str, Any], llm_result: dict[str, Any],
                          person_name: str | None, settings: Any) -> dict[str, Any]:
@@ -2724,6 +2764,20 @@ class RobotCore:
                 out.append(r)
         return out
 
+    _just_started: dict[str, list[tuple[float, str]]] = {}
+    UNDO_START_S = 180
+    _UNDO = re.compile(r"^\W*(?:erika\W+)?(?:(?:nein|ne|nee|halt|stopp?|moment|oh|ach|sorry|ups|bitte|das\s+war\s+falsch)\W+)*"
+                       r"(?:doch\s+nicht|lieber\s+nicht|nein|nee?|stopp?|halt|abbrechen|abbruch|brich\s+(?:das\s+)?ab|zurück|nicht\s+jetzt)\W*$", re.IGNORECASE)
+
+    def undo_robot_start(self, text: str, person_name: str | None) -> str | None:
+        """„Nein, doch nicht“ direkt nach dem Losschicken → zurück zur Station."""
+        started = [n for at, n in self._just_started.pop((person_name or "").lower(), []) if time.monotonic() - at <= self.UNDO_START_S]
+        if not started or not self._UNDO.search(text or ""):
+            return None
+        for name in started:
+            self._try_robot_command(f"{name} nach Hause", person_name)
+        return f"Alles klar, {' und '.join(started)} {'fährt' if len(started) == 1 else 'fahren'} wieder zur Station."
+
     def _remember_robot_choice(self, person_name: str | None, q: str, kind: str = "choice",
                                robots: list[str] | None = None) -> None:
         import time as _time
@@ -2917,6 +2971,7 @@ class RobotCore:
                 replies.append(_robot_start_failure_speech(r["name"], (res or {}).get("error_kind", "")))
                 continue
             replies.append(f"{r['name']} fährt jetzt los und wird {room_str}{times} {what}.")
+            self._just_started.setdefault((person_name or "").lower(), []).append((time.monotonic(), r["name"]))
         if cond and replies and all(x.startswith("Okay,") for x in replies):
             replies.append("Du findest das unter Aufträge.")
         return " ".join(replies)
@@ -2962,6 +3017,8 @@ class RobotCore:
                 re.IGNORECASE,
             )
             mowers = [r for r in all_robots if r.get("domain") == "lawn_mower"]
+            if self._robots_named(query, [r for r in all_robots if r.get("domain") == "vacuum"]) and not self._robots_named(query, mowers):
+                mowers = []               # „Carsten nach Hause“ meint nicht den Mähroboter
             if mowers and chosen is None and (_MOWER_INTENT.search(query) or not [r for r in all_robots if r.get("domain") == "vacuum"]):
                 mower = None
                 for r in mowers:
@@ -4300,21 +4357,55 @@ class RobotCore:
             fire_at = when.at.astimezone(timezone.utc).isoformat()
             # Zeit-Angabe aus dem Befehl entfernen, damit execute_light_command sauber parsen kann
             clean_cmd = time_parse_de.strip_time_expressions(captured)
-            with get_connection() as conn:
-                conn.execute(
-                    "INSERT INTO reminders(text, fire_at, person_name, light_command, notified, dismissed, created_at) "
-                    "VALUES (?,?,?,?,0,0,?)",
-                    (
-                        f"Lichtbefehl um {hour:02d}:{minute:02d} Uhr",
-                        fire_at,
-                        person_name,
-                        clean_cmd,
-                        datetime.now(timezone.utc).isoformat(),
-                    ),
-                )
+            self._store_light_schedule(f"Lichtbefehl um {hour:02d}:{minute:02d} Uhr", fire_at, person_name, clean_cmd)
             return f"Okay, ich führe den Lichtbefehl {time_parse_de.describe_when(when.at)} aus."
         except Exception:
             return None
+
+    @staticmethod
+    def _store_light_schedule(text: str, fire_at: str, person_name: str | None, command: str) -> None:
+        with get_connection() as conn:
+            conn.execute(
+                "INSERT INTO reminders(text, fire_at, person_name, light_command, notified, dismissed, created_at) "
+                "VALUES (?,?,?,?,0,0,?)",
+                (text, fire_at, person_name, command, datetime.now(timezone.utc).isoformat()))
+
+    LIGHT_CARRY_MIN = 5
+    _LIGHT_CARRY = re.compile(r"\b(?:dann|danach|auch|ebenfalls|gleichzeitig|zur\s+gleichen\s+zeit)\b", re.IGNORECASE)
+    _LIGHT_NOW = re.compile(r"\b(?:jetzt|sofort|gleich\s+jetzt|direkt|schon\s+mal)\b", re.IGNORECASE)
+
+    def _light_like_before(self, captured: str, person_name: str | None) -> str | None:
+        """„Licht im Flur um 23:45 auf 1 %“ — „schalte dann auch das Arbeitszimmer aus“: gleiche
+        Uhrzeit bzw. gleiche Bedingung wie im Satz direkt davor, nicht sofort."""
+        if not self._LIGHT_CARRY.search(captured) or self._LIGHT_NOW.search(captured):
+            return None
+        since = (datetime.now(timezone.utc) - timedelta(minutes=self.LIGHT_CARRY_MIN)).isoformat()
+        with get_connection() as conn:
+            prev = conn.execute(
+                "SELECT message, created_at FROM conversation_messages WHERE role='user'"
+                " AND lower(coalesce(person_name,''))=lower(?) AND created_at >= ? ORDER BY id DESC LIMIT 1",
+                (person_name or "", since)).fetchone()
+            row = conn.execute(
+                "SELECT fire_at, created_at FROM reminders WHERE light_command IS NOT NULL AND notified=0 AND dismissed=0"
+                " AND lower(coalesce(person_name,''))=lower(?) AND created_at >= ? AND fire_at > ? ORDER BY id DESC LIMIT 1",
+                (person_name or "", since, datetime.now(timezone.utc).isoformat())).fetchone()
+            said_since = conn.execute(
+                "SELECT count(*) FROM conversation_messages WHERE role='user' AND lower(coalesce(person_name,''))=lower(?)"
+                " AND created_at >= ?", (person_name or "", row["created_at"])).fetchone()[0] if row else 0
+        if not prev:
+            return None
+        command = " ".join(self._LIGHT_CARRY.sub(" ", re.sub(r"^\W*und\b", " ", captured, flags=re.IGNORECASE)).split())
+        if row:
+            # Der Auftrag muss aus dem Satz direkt davor stammen (der wird kurz danach protokolliert)
+            if said_since == 1:
+                at = datetime.fromisoformat(row["fire_at"]).astimezone()
+                self._store_light_schedule(f"Lichtbefehl um {at:%H:%M} Uhr", row["fire_at"], person_name, command)
+                obj, _ = self._light_phrase(command)
+                return f"Okay, {obj} schalte ich ebenfalls {time_parse_de.describe_when(at)}."
+        cond = re.search(r"\b(?:wenn|sobald|nachdem)\b[^,.!?]*", prev["message"], re.IGNORECASE)
+        if cond and self.LIGHT_COMMAND_PATTERN.search(prev["message"]) and self._ROBOT_DONE.search(cond.group(0)):
+            return self._light_on_condition(f"{command.rstrip(' .!')}, {cond.group(0).strip()}", person_name)
+        return None
 
     def _try_light_command(self, captured: str, person_name: str | None = None) -> str | None:
         """Führt Lichtbefehl via HA aus und gibt Bestätigungstext zurück oder None."""
@@ -4330,6 +4421,8 @@ class RobotCore:
         if self._LIGHT_CONDITION.search(captured):
             # „…wenn Carsten fertig ist“ — nie sofort schalten
             return self._light_on_condition(captured, person_name)
+        if later := self._light_like_before(captured, person_name):
+            return later
         from app.search.providers.homeassistant import HomeAssistantProvider
         return HomeAssistantProvider().execute_light_command(captured)
 

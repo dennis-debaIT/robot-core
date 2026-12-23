@@ -252,7 +252,13 @@ def _gather(sources: list[tuple[str, Callable[[], str | None]]], budget_s: float
         key = prefix + name
         fut.add_done_callback(lambda f, key=key: _last.__setitem__(key, (time.monotonic(), f.result())))
         futures.append((name, fut))
-    wait([f for _, f in futures], timeout=budget_s)
+    # Erst kurz warten; danach nur noch auf Quellen, von denen es keinen brauchbaren Stand gibt
+    first = min(budget_s, MODULE_BUDGET_S)
+    wait([f for _, f in futures], timeout=first)
+    fresh = lambda name: _last.get(prefix + name, (0.0, None))[1] and time.monotonic() - _last[prefix + name][0] <= LATE_MAX_AGE_S  # noqa: E731
+    missing = [f for name, f in futures if not f.done() and not fresh(name)]
+    if missing and budget_s > first:
+        wait(missing, timeout=budget_s - first)
     lines: list[str] = []
     late: list[str] = []
     for name, fut in futures:

@@ -12,8 +12,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.request
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 
@@ -109,6 +111,15 @@ def _weather_card(data: dict[str, Any], location: str, focus_iso: str | None = N
 _FALLBACK_LOCATION = os.environ.get("ROBOT_WEATHER_LOCATION", "Darmstadt")
 
 
+_geo_cache: dict[str, tuple[float, float, str]] = {}
+_last_error = 0.0                 # letzter Netzwerkfehler (monotonic) — „Ort unbekannt“ ist keiner
+
+
+def _note_error() -> None:
+    global _last_error
+    _last_error = time.monotonic()
+
+
 class WeatherProvider:
     GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
     WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
@@ -170,6 +181,7 @@ class WeatherProvider:
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="weather", message=f"Open-Meteo Wetterabfrage fehlgeschlagen ({name}): {type(exc).__name__}: {exc}")
+            _note_error()
             return None
 
         from datetime import datetime as _dt
@@ -324,13 +336,21 @@ class WeatherProvider:
     _DE_WEEKDAY_MAP   = {d.lower(): i for i, d in enumerate(_DE_WEEKDAY_NAMES)}
 
     def search(self, query: str) -> dict[str, Any] | None:
-        from datetime import date, timedelta
-
         settings = _get_weather_settings()
         location = self._extract_location(query) or _get_device_location() or _FALLBACK_LOCATION
-        data = get_weather_display_data(settings, location)
-        if not data or not data.get("current"):
+        if not settings.get("enabled", True):
             return None
+        data, down = get_weather_fast(settings, location)
+        if not data or not data.get("current"):
+            return {"snippet": "Der Wetterdienst antwortet gerade nicht. Frag mich gern in ein paar Minuten noch einmal.",
+                    "title": "Wetter", "url": "", "is_stable": False} if down else None
+        result = self._answer(query, data, location)
+        if result and data.get("stale"):
+            result["snippet"] += f" Das ist der Stand von {_clock(data.get('as_of'))}, der Wetterdienst antwortet gerade nicht."
+        return result
+
+    def _answer(self, query: str, data: dict[str, Any], location: str) -> dict[str, Any] | None:
+        from datetime import date, timedelta
 
         resolved_name = data.get("location", location)
         q = query.lower()
@@ -526,6 +546,8 @@ class WeatherProvider:
         return None
 
     def _geocode(self, location: str) -> tuple[float, float, str] | None:
+        if hit := _geo_cache.get(location.lower()):
+            return hit                    # Orte ziehen nicht um
         # Klammerzusätze entfernen ("Ostenfeld (Husum)" → "Ostenfeld"), dann Varianten versuchen
         cleaned = re.sub(r"\s*\(.*?\)", "", location).strip()
         # Fallback-Orte: Hauptname, dann letztes Wort (z.B. Bezirksstadt), dann Original
@@ -540,6 +562,9 @@ class WeatherProvider:
             seen.add(candidate)
             result = self._geocode_single(candidate)
             if result:
+                if len(_geo_cache) > 200:
+                    _geo_cache.clear()
+                _geo_cache[location.lower()] = result
                 return result
         return None
 
@@ -563,6 +588,7 @@ class WeatherProvider:
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="weather", message=f"Geocoding fehlgeschlagen ({location}): {type(exc).__name__}: {exc}")
+            _note_error()
             return None
 
     def _fetch_weather_forecast(self, lat: float, lon: float, days: int = 8) -> dict | None:
@@ -672,6 +698,7 @@ class YrNoWeatherProvider:
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="weather", message=f"MET Norway (Yr.no) Wetterabfrage fehlgeschlagen ({name}): {type(exc).__name__}: {exc}")
+            _note_error()
             return None
 
         timeseries = (data.get("properties") or {}).get("timeseries") or []
@@ -931,3 +958,81 @@ def get_weather_display_data(settings: dict | None = None, location: str | None 
     if provider == "openweathermap":
         return OpenWeatherMapProvider().get_display_data(settings, location)
     return WeatherProvider().get_display_data(location=location)
+
+
+# ── Im Gespräch: nie lange auf den Wetterdienst warten ───────────────────────
+
+FAST_WAIT_S = 2.5
+SECOND_WAIT_S = 3.0
+DOWN_S = 120                       # nach einem Ausfall so lange gleich den Ersatz nehmen
+FRESH_S = 60
+_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="wetter")
+_recent: dict[str, tuple[float, str, dict]] = {}     # Ort → (monotonic, ISO-UTC, Daten)
+_down_until = 0.0
+
+
+def _clock(as_of: Any) -> str:
+    from datetime import datetime
+    from app.services.situation_service import local_tz
+    try:
+        return f"{datetime.fromisoformat(str(as_of)).astimezone(local_tz()):%H:%M} Uhr"
+    except ValueError:
+        return "vorhin"
+
+
+def _timed(fn: Any, wait_s: float) -> tuple[dict | None, bool]:
+    """(Daten, Dienst gestört?)"""
+    start = time.monotonic()
+    try:
+        data = _pool.submit(fn).result(timeout=wait_s)
+    except Exception:  # noqa: BLE001 — zu langsam oder kaputt
+        return None, True
+    return (data if data and data.get("current") else None), _last_error >= start
+
+
+def _stored(key: str, own: bool, max_age_s: float) -> dict | None:
+    from datetime import date
+    from app.services import last_good
+    data = None
+    hit = _recent.get(key)
+    if hit and time.monotonic() - hit[0] <= max_age_s:
+        data = {**hit[2], "stale": True, "as_of": hit[1]}
+    if data is None:
+        data = last_good.recall(f"weather:{key}", max_age_s) or (last_good.recall("weather:", max_age_s) if own else None)
+    # „heute“ von gestern wäre falsch
+    day = ((data or {}).get("today") or {}).get("iso_date")
+    return data if data and day in (None, date.today().isoformat()) else None
+
+
+def get_weather_fast(settings: dict, location: str) -> tuple[dict | None, bool]:
+    """Wetter mit kurzer Wartezeit: Dienst → letzter Stand (3 h) → zweiter Dienst → letzter Stand
+    (heute). Rückgabe (Daten, alles gestört?)."""
+    global _down_until
+    from datetime import datetime, timezone
+    key = location.strip().lower()
+    own = key == _get_device_location().strip().lower()
+    hit = _recent.get(key)
+    if hit and time.monotonic() - hit[0] < FRESH_S:
+        return hit[2], False
+
+    def keep(data: dict) -> dict:
+        if len(_recent) > 30:
+            _recent.clear()
+        _recent[key] = (time.monotonic(), datetime.now(timezone.utc).isoformat(timespec="seconds"), data)
+        return data
+
+    failed = time.monotonic() < _down_until
+    if not failed:
+        data, failed = _timed(lambda: get_weather_display_data(settings, location), FAST_WAIT_S)
+        if data:
+            return keep(data), False
+        if not failed:
+            return None, False            # Ort unbekannt
+        _down_until = time.monotonic() + DOWN_S
+    if data := _stored(key, own, 3 * 3600):
+        return data, True
+    other = {**settings, "provider": "open_meteo" if settings.get("provider") == "yrno" else "yrno"}
+    data, _ = _timed(lambda: get_weather_display_data(other, location), SECOND_WAIT_S)
+    if data:
+        return keep(data), False
+    return _stored(key, own, 24 * 3600), True

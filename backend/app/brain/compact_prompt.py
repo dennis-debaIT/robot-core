@@ -161,6 +161,16 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
         elif _EARLIER.search(low):
             parts.append(block.strip()[:600])
     family = _FAMILY.search(low)
+    from app.services import household_plans
+    theme = household_plans.is_theme(message) or bool(history) and household_plans.is_theme(
+        " ".join(str(m.get("content")) for m in history[-2:]))
+    try:
+        if line := household_plans.prompt_line(person, theme):
+            parts.append(line)
+    except Exception:  # noqa: BLE001 — ohne Reisen weiter
+        pass
+    if theme:
+        parts.append(household_plans.PLAN_RULE)
     if family and (line := _family(person)):
         parts.append(line)
     from app.services import robot_speech

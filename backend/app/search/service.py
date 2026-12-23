@@ -4,7 +4,7 @@ SearchService — Orchestrator für alle Such-Provider.
 Routing-Logik:
   1. FootballProvider  → strukturierte Daten aus OpenLigaDB (Bundesliga/3. Liga)
   2. WeatherProvider   → Open-Meteo (aktuelles Wetter, kein API-Key)
-  3. WebProvider       → DuckDuckGo (allgemeiner Fallback)
+  3. WebProvider       → Google/Bing über ddgs (allgemeiner Fallback)
 
 Stabile Fakten (historische Daten) werden als Memory-Kandidaten markiert.
 Flüchtige Fakten (Sport, Wetter, News) werden nur für die aktuelle Antwort genutzt.

@@ -1,18 +1,53 @@
 """
-DuckDuckGo Provider — allgemeine Web-Suche als Fallback.
+Allgemeine Web-Suche als Fallback, kostenlos und ohne Schlüssel.
 
-Für Anfragen die kein spezialisierter Provider abdeckt.
+Das Paket ``ddgs`` fragt öffentliche Suchseiten ab. DuckDuckGo allein war regelmäßig gesperrt
+(Ratelimit, Messung 23.12.2026: 0 von 8), deshalb mehrere nacheinander: Google 8/8, Bing 6/8.
+Eine Suchseite, die zweimal nichts liefert, pausiert eine Weile.
 """
 
 from __future__ import annotations
 
 import re
+import time
 from datetime import datetime
 from typing import Any
 
+ENGINES = ("google", "bing", "yahoo", "brave")
+ENGINE_TIMEOUT_S = 3
+BUDGET_S = 6.0            # insgesamt — im Gespräch wartet jemand
+PAUSE_S = 15 * 60
+_state: dict[str, list[float]] = {}          # Suchseite → [Fehlschläge in Folge, Pause bis]
+
+
+def _search_engines(query: str, deadline: float) -> list[dict]:
+    from ddgs import DDGS
+    errors = []
+    for engine in ENGINES:
+        now = time.monotonic()
+        fails, until = _state.get(engine, [0, 0.0])
+        if now < until:
+            continue
+        if now >= deadline:
+            break
+        try:
+            hits = list(DDGS(timeout=ENGINE_TIMEOUT_S).text(query, region="de-de", safesearch="moderate",
+                                                            max_results=4, backend=engine))
+        except Exception as exc:  # noqa: BLE001 — nächste Suchseite
+            hits = []
+            errors.append(f"{engine}: {type(exc).__name__}")
+        if hits:
+            _state[engine] = [0, 0.0]
+            return hits
+        fails += 1
+        _state[engine] = [0, time.monotonic() + PAUSE_S] if fails >= 2 else [fails, 0.0]
+    from app.audit.service import AuditService
+    AuditService().log_warn(source="web", message=f"Websuche ohne Treffer ({query[:80]}): {', '.join(errors) or 'keine Suchseite verfügbar'}")
+    return []
+
 
 class WebProvider:
-    """Allgemeine Web-Suche via DuckDuckGo. Greift immer als letzter Provider."""
+    """Allgemeine Web-Suche (Google, Bing …). Greift immer als letzter Provider."""
 
     _RANK_PATTERN = re.compile(r"\b(\d{1,2})\.\s*(?:platz|rang)\b", re.IGNORECASE)
     _LEAGUE_PATTERN = re.compile(
@@ -39,7 +74,7 @@ class WebProvider:
 
     def search(self, query: str) -> dict[str, Any] | None:
         try:
-            from duckduckgo_search import DDGS
+            import ddgs  # noqa: F401
         except ImportError:
             return None
 
@@ -62,22 +97,13 @@ class WebProvider:
         )
 
         all_results: list[dict] = []
-        try:
-            ddgs = DDGS()
-            for q in queries:
-                try:
-                    raw = list(ddgs.text(q, region="de-de", safesearch="moderate", max_results=4))
-                    all_results.extend(raw)
-                    if len(all_results) >= 8:
-                        break
-                except Exception as exc:
-                    from app.audit.service import AuditService
-                    AuditService().log_warn(source="web", message=f"DuckDuckGo-Suche fehlgeschlagen ({q}): {type(exc).__name__}: {exc}")
-                    continue
-        except Exception as exc:
-            from app.audit.service import AuditService
-            AuditService().log_warn(source="web", message=f"DuckDuckGo-Suche fehlgeschlagen ({query}): {type(exc).__name__}: {exc}")
-            return None
+        deadline = time.monotonic() + BUDGET_S
+        for q in queries:
+            if all_results and time.monotonic() >= deadline:
+                break
+            all_results.extend(_search_engines(q, deadline))
+            if len(all_results) >= 8:
+                break
 
         if not all_results:
             return None
@@ -118,8 +144,12 @@ class WebProvider:
             hint = "HINWEIS: Genaue Platzierung nicht im Snippet — sage dem Nutzer das offen. "
 
         confirmed_str = f"Bestätigte Fakten: {' | '.join(confirmed)}. " if confirmed else ""
+        # Ein Treffer allein verfehlt die Frage oft knapp → zwei weitere kurz dazu
+        extra = "" if is_sports_query else "".join(
+            f" | Weitere Quelle, {r.get('title', '')[:60]}: {str(r.get('body') or '')[:250]}"
+            for r in unique if r is not best and len(str(r.get("body") or "")) > 40)[:600]
         return {
-            "snippet": f"{hint}{confirmed_str}{snippet[:500]}",
+            "snippet": f"{hint}{confirmed_str}{snippet[:500]}{extra}",
             "title": best.get("title", ""),
             "url": best.get("href") or best.get("url", ""),
             "is_stable": False,
@@ -127,8 +157,8 @@ class WebProvider:
 
     @staticmethod
     def _pick_first_substantial(results: list[dict]) -> dict | None:
-        """Für allgemeine (nicht-sportliche) Anfragen: vertraut DuckDuckGos
-        eigener Relevanz-Reihenfolge, statt sie mit Jahres-/Rang-Heuristiken
+        """Für allgemeine (nicht-sportliche) Anfragen: vertraut der
+        Relevanz-Reihenfolge der Suchseite, statt sie mit Jahres-/Rang-Heuristiken
         zu überstimmen — nimmt einfach den ersten Treffer mit brauchbarem
         Snippet."""
         for r in results:
