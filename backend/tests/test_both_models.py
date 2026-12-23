@@ -295,9 +295,9 @@ def _conn(monkeypatch, fails, timeout):
 
 
 def test_hanging_connect_is_retried(monkeypatch):
-    c, tries = _conn(monkeypatch, 1, 8)
+    c, tries = _conn(monkeypatch, 2, 8)
     net_retry._connect(c)
-    assert tries == [1.5, 6.5] and c.timeout == 8 and c.sock.t == 8
+    assert tries == [1.5, 1.5, 5] and c.timeout == 8 and c.sock.t == 8
 
 
 def test_short_timeout_is_kept(monkeypatch):
