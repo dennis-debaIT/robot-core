@@ -14,6 +14,7 @@ from typing import Any
 
 STATE_KEY = "chat_prompt"
 MAX_TOKENS = 200
+LONG_TOKENS = 380          # Geschichten
 HISTORY = 10
 
 RULES = (
@@ -32,8 +33,10 @@ RULES = (
     "zur Verfügung, sag, dass du das gerade nicht kannst. Fehlt eine Angabe wie die Uhrzeit, frag danach.\n"
     "HAUSDATEN: Geht es um Termine, Wetter, Licht, Strom, Autos, Roboter oder Aufgaben und steht es nicht unter "
     "'LAGE', rufe 'nachschlagen' auf, ohne es anzukündigen. Antworte dann genau nach den Daten.\n"
+    "HERKUNFT: Fragt jemand, wer dich gebaut hat oder was du bist: Du bist Erika, ein selbst entwickelter Haushaltsroboter, der zum "
+    "Reden ein KI-Sprachmodell benutzt. Welches Modell oder welche Firma, weißt du nicht.\n"
     "EHRLICH: Erfinde nichts: keine Ergebnisse, Termine, Geräte, Erlebnisse oder Handlungen, auch nicht im "
-    "Scherz. Du bist ein Gerät: Du kannst nichts holen, bringen, tragen, kochen oder trinken und bietest es nicht an. Verstehst du etwas nicht, frag kurz nach."
+    "Scherz. Du bist ein Gerät ohne Augen: Du siehst weder die Person noch Kleidung oder Räume. Du kannst nichts holen, bringen, tragen, kochen oder trinken und bietest es nicht an. Verstehst du etwas nicht, frag kurz nach."
 )
 # Nur bei Fragen — sonst „sucht“ das Modell auch nach „ja, schon zwei Gläser Wasser“
 SEARCH = ("INTERNET: Brauchst du für die Antwort aktuelle Fakten, die nicht unter 'LAGE' stehen (Nachrichten, Ergebnisse, "
@@ -177,6 +180,7 @@ def enabled() -> bool:
 
 
 def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: list[dict[str, Any]]) -> str:
+    from app.brain import tool_select
     from app.brain.local_llm import relevant_situation
     low = (message or "").lower()
     parts = [RULES]
@@ -238,7 +242,7 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
     if re.search(r"\bakku|batterie|wie geht", low) and facts.get("battery_level") is not None:
         parts.append(f"Dein eigener Akku: {facts['battery_level']} %.")
     if ctx.get("search_context"):
-        parts.append("Du hast dafür gerade im Internet gesucht, das Ergebnis steht in der Nachricht. Antworte daraus, ohne SUCHE. Sag nicht, du könntest nicht suchen.")
+        parts.append("Du hast dafür gerade im Internet gesucht, das Ergebnis steht in der Nachricht. Antworte daraus, ohne SUCHE. Fehlt dort das Gefragte und ist es Allgemeinwissen, antworte aus deinem eigenen Wissen, ohne das Ergebnis zu erwähnen. Sag nicht, du könntest nicht suchen.")
     prev_user = next((str(m.get("content")) for m in reversed(history) if m.get("role") == "user"), "")
     asked = next((str(m.get("content")) for m in reversed(history) if m.get("role") in ("user", "assistant")), "") \
         if history and history[-1].get("role") == "assistant" else ""
@@ -247,10 +251,11 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
     brief, _, fetched = str(ctx.get("situation") or "").partition("\nNachgeschlagen zu dieser Frage:\n")
     lines = relevant_situation(brief, "" if answering else f"{message} {prev_user}")
     if not answering:
-        from app.brain import tool_select
         data = (_power_history(message) if tool_select._POWER.search(message) else []) \
-            or [ln for ln in fetched.splitlines() if ln.strip()] or house_data(message, prev_user)
+            or [ln for ln in fetched.splitlines() if ln.strip()] or (house_data(message, prev_user) if tool_select.asks(message) or _AND.match(message or "") else [])
         lines += [ln for ln in data if ln not in lines]
+    if not tool_select.asks(message) and not re.search(r"\b(?:akku|lad\w*|reichweite)\b", low):
+        lines = [ln for ln in lines if not re.match(r"\W*(?:Fahrzeug|Auto)", ln)]      # erzählt vom Auto, fragt nicht danach
     if _SCHOOL.search(low):
         lines = [ln for ln in lines if "Hausaufgaben" not in ln]       # so heißen auch die Aufgaben im Haushalt
     if lines:
@@ -303,4 +308,7 @@ def adapt(payload: dict[str, Any]) -> dict[str, Any]:
     out["messages"] = [{"role": "system", "content": system_prompt(ctx, message, names, history)},
                        *history[-HISTORY:], *tail]
     out["llm_max_tokens"] = min(int(payload.get("llm_max_tokens") or MAX_TOKENS), MAX_TOKENS)
+    if payload.get("llm_long"):
+        out["llm_max_tokens"] = LONG_TOKENS
+        out["messages"][0]["content"] += "\nLÄNGE: Diesmal darf es länger sein: acht bis zehn kurze Sätze mit Anfang, Mitte und Schluss, kindgerecht."
     return out

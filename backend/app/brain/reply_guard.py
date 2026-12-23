@@ -34,6 +34,8 @@ _ROBOT = re.compile(r"\bich\s+(?:schick\w*|send\w*|lass\w*|start\w*)\b.*\b(?:los
                     r"|\b(?:schick|sende|starte)\w*\s+ich\b.*\b(?:los|saug\w*|wisch\w*|robot\w*)\b"
                     r"|\bmacht\s+sich\s+(?:\w+\s+){0,2}(?:dran|daran|ans\s+werk|an\s+die\s+arbeit|auf\s+den\s+weg)\b"
                     r"|\b(?:fährt|legt|startet)\s+(?:jetzt|sofort|gleich|direkt)\b(?:\s+\w+){0,3}\s*(?:los|an)?\W*$")
+# „dann streiche ich den Käse wieder“ — das macht nur ein Skill
+_REMOVE = re.compile(r"\b(?:ich\s+(?:\w+\s+)?(?:streich|lösch|entfern)e?|(?:streich|lösch|entfern)e?\s+ich)\b|\bich\s+hab\w*\b.*\b(?:gestrichen|gelöscht|entfernt)\b")
 _WATCH = re.compile(r"\bich\s+(?:meld\w*\s+mich|sag\w*\s+dir\s+(?:dann\s+)?bescheid|geb\w*\s+dir\s+(?:dann\s+)?bescheid|benachrichtig\w*)\b")
 _PRESENT = re.compile(r"\b(?:ich\s+(?:\w+\s+)?(?:stell|setz|speicher|trag|schalt|dimm|notier|erinner|schreib|leg|füg|merk|mach)(?:e|ere|re)?"
                       r"|(?:stell|setz|speicher|trag|schalt|dimm|notier|erinner|schreib|leg|füg|merk|mach)(?:e|ere)?\s+ich"
@@ -66,6 +68,8 @@ def claim(sentence: str) -> str | None:
         return "nachschlagen"
     if _WATCH.search(low):
         return "erinnern_wenn"
+    if _REMOVE.search(low):
+        return UNKNOWN
     if _ROBOT.search(low):
         return "saugroboter"
     present, perfect = bool(_PRESENT.search(low)), bool(_PERFECT.search(low))
@@ -137,6 +141,11 @@ _PUSHY = re.compile(r"(?:\b(?:soll|kann|könnte|würde|möchtest|willst|magst|ha
                     r".*(?:\btimer\b|erinner|\blicht|lampe|notiz|notier|kalender|einkaufsliste|\bliste\b|fernseher|nachschau|nachseh|eintrag|wetterbericht|dimm)", re.IGNORECASE)
 
 
+# Leere Schlussfloskeln: „Soll ich noch etwas für dich tun?“
+_HOLLOW = re.compile(r"\b(?:soll|kann|darf)\s+ich\s+(?:(?:dir|noch|sonst|heute|jetzt|irgendwie|vielleicht)\s+)*(?:etwas|was|irgendetwas)?\s*(?:anderes\s+)?(?:(?:für\s+dich|noch)\s+)*(?:tun|erledigen|helfen|behilflich\s+sein)\s*\?\W*$"
+                     r"|\bbrauchst\s+du\s+(?:sonst\s+)?(?:noch\s+)?(?:etwas|was)(?:\s+von\s+mir)?\s*\?\W*$|\bsag\s+(?:mir\s+)?einfach\s+bescheid,\s+wenn\s+(?:du|ich)\b[^.!?]*(?:brauchst|kann)\W*$", re.IGNORECASE)
+
+
 def _plain(sentence: str) -> str:
     return " ".join(re.findall(r"\w+", sentence.casefold()))
 
@@ -203,6 +212,8 @@ class Gate:
             return True
         if self.asked and sentence.rstrip().endswith("?") and _plain(sentence) in self.asked:
             self.dropped = self.dropped or sentence
+            return True
+        if self.said and _HOLLOW.search(sentence):
             return True
         if self.drop_claims and claim(sentence) is not None:
             return True

@@ -26,7 +26,7 @@ _MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August
 
 _TIME = re.compile(r"\b(?:wie\s+sp(?:ä|ae|a)t\s+(?:ist\s+es|haben\s+wir)|wie\s*viel\s+uhr\s+(?:ist\s+es|haben\s+wir))\b", re.I)
 _DATE = re.compile(r"\b(?:welche[sr]?\s+(?:datum|tag|wochentag)\s+(?:ist|haben\s+wir)(?:\s+heute)?"
-                   r"|der\s+wievielte\s+ist\s+heute|welches\s+datum\s+haben\s+wir)\b", re.I)
+                   r"|der\s+wievielte\s+ist\s+heute|welches\s+datum\s+haben\s+wir|welcher\s+(?:wochen)?tag\s+war)\b", re.I)
 
 
 # ── Rechnen ───────────────────────────────────────────────────────────────
@@ -231,6 +231,11 @@ def answer(text: str, core: Any) -> str | None:
         return f"Es ist {now_local():%H:%M} Uhr."
     if _DATE.search(text):
         n = now_local()
+        if other := re.search(r"\b(übermorgen|morgen|vorgestern|gestern)\b", text, re.I):
+            from datetime import timedelta
+            word = other.group(1).lower()
+            n += timedelta(days={"morgen": 1, "übermorgen": 2, "gestern": -1, "vorgestern": -2}[word])
+            return f"{word.capitalize()} {'war' if 'gestern' in word else 'ist'} {_WEEKDAYS[n.weekday()]}, der {n.day}. {_MONTHS[n.month - 1]}."
         return f"Heute ist {_WEEKDAYS[n.weekday()]}, der {n.day}. {_MONTHS[n.month - 1]} {n.year}."
     for fn in (math_answer, lights_answer, fuel_answer, waste_answer):
         reply = fn(text)

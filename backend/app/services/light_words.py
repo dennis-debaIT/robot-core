@@ -11,6 +11,8 @@ _SWITCH = re.compile(r"\b(?:knips|knipse|knipst|klick|klicke|zünde?)\b", _I)
 def plain(text: str) -> str:
     """Nur wenn der Satz wirklich ein Schaltbefehl ist; „die Birnen sind reif“ bleibt, wie es ist."""
     t = text or ""
+    if re.search(r"\b(?:licht\w*|lampe\w*|beleuchtung)\b", t, _I):
+        t = re.sub(r"\b(?:auf\s+)?(?:etwas\s+|ganz\s+|schön\s+)?gemütlich\b", "auf 30 Prozent", t, flags=_I)      # „Licht auf gemütlich“
     if not re.search(r"\b(?:an|aus|ein|heller|dunkler|dimm\w*|\d+\s*(?:%|prozent))\b", t, _I):
         return t
     if not (_SWITCH.search(t) or re.search(r"\b(?:mach|schalt|dreh|dimm|stell)\w*\b", t, _I)):

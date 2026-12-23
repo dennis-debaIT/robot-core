@@ -154,4 +154,6 @@ def calm(payload: dict[str, Any]) -> dict[str, Any]:
     Gespräch — Ansagen sollen weiter abwechslungsreich klingen."""
     if not isinstance(payload.get("context"), dict):
         return payload
+    if payload.get("llm_long"):
+        return {**payload, "temperature": 0.6}
     return {**payload, "temperature": 0.3, "llm_max_tokens": min(int(payload.get("llm_max_tokens") or 100), 100)}

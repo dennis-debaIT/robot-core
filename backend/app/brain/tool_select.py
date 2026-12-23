@@ -60,6 +60,8 @@ def wanted(message: str, history: list[dict[str, Any]] | None = None) -> set[str
     hits = {n for n, rx in TRIGGERS.items() if rx.search(text)}
     if _NOT_DONE.search(text) or text.rstrip().endswith("?"):
         hits.discard("hausaufgabe_erledigt")
+    if re.search(r"\bwas\s+(?:alles\s+)?brauch\w*\b|\bbrauch\w*\s+(?:ich|wir|man)\b.*\?", text, re.IGNORECASE):
+        hits.discard("einkaufsliste_hinzufuegen")      # „was brauche ich dafür?“ ist eine Frage
     if _TAKE_OFF.search(text):
         hits.discard("einkaufsliste_hinzufuegen")      # „streich die Milch“ setzte sie auf die Liste
     if hits - {"faden_merken", "verlauf_abfragen"}:
@@ -81,6 +83,17 @@ _WATCH = re.compile(r"\b(?:bescheid|meld\w*\s+dich|erinner\w*)\b.*\b(?:wenn|soba
 _DARK = re.compile(r"\b(?:dunkel|finster)\b.*\b(?:hier|im|in der)\b|\bzu\s+(?:dunkel|hell)\b", re.IGNORECASE)
 _POWER = re.compile(r"\bwie\s*viel\w*\b.*\b(?:strom|energie|kwh)\b.*\b(?:letzte\w*|gestern|vorgestern|woche|monat)\b", re.IGNORECASE)
 _CLOCK = re.compile(r"\bum\s+(?:halb\s+|viertel\s+\w+\s+)?\w+|\b\d{1,2}:\d{2}\b|\bin\s+\w+\s+(?:minuten?|stunden?)\b", re.IGNORECASE)
+
+
+# Sätze ohne Fragezeichen kommen aus der Spracherkennung oft vor: „brauche ich morgen einen Schirm“
+_ASKS = re.compile(r"\?\s*$|^\W*(?:erika\W+)?(?:(?:und|oder|aber|ja|also)\s+)?(?:wie\w*|was|wer|wen|wem|wo\w*|wann|warum|welch\w*|gibt|ist|sind|war|hat|hast|habe|haben|kann|kannst|"
+                   r"brauch\w*|muss|müssen|soll\w*|darf|steht|stehen|kommt|läuft|wird|werden|geht|lohnt|regnet|scheint|lädt|reicht|zeig\w*|sag\w*|nenn\w*|lies|such\w*|find\w*|schau\w*|erzähl\w*)\b"
+                   r"|\b(?:wissen|nachsehen|nachschauen|sag\s+mir)\b", re.IGNORECASE)
+
+
+def asks(message: str) -> bool:
+    """Will die Person etwas wissen (oder erzählt sie nur)?"""
+    return bool(_ASKS.search(message or ""))
 
 
 def strong(message: str, history: list[dict[str, Any]] | None = None) -> str | None:
@@ -121,7 +134,10 @@ def select(tools: list[dict[str, Any]], message: str, history: list[dict[str, An
            ) -> list[dict[str, Any]]:
     """Schemas: nachschlagen immer, dazu die passenden; unbekannte (neue Module) bleiben dabei."""
     from app.brain import command_tool
-    names = wanted(message, history) | {LOOKUP}
+    names = wanted(message, history)
+    # „Er hat mein Auto kaputt gefahren“: Akkustand und Standort haben da nichts verloren
+    if asks(message) or names & READ_ONLY or _YES.match(message or "") or command_tool.relevant(message):
+        names.add(LOOKUP)
     if not command_tool.relevant(message):
         tools = [t for t in tools if (t.get("function") or {}).get("name") != command_tool.NAME]
     return [t for t in tools if (n := (t.get("function") or {}).get("name")) in names or n not in TRIGGERS and n != LOOKUP]

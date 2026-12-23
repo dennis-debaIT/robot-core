@@ -365,6 +365,8 @@ def topics_for(message: str) -> list[str]:
     text = f" {' '.join(str(message or '').lower().split())} "
     found = [area for area, words in _TOPICS.items()
              if any(f" {w}" in text or text.startswith(w) for w in words)]
+    if "weather" in found and re.search(r"\b(?:mir|uns|ihr|ihm)\s+ist\b|\bist\s+(?:mir|uns)\b", text):
+        found.remove("weather")         # „mir ist kalt“
     if "chores" in found and re.search(r"hausaufgabe\w*\b.*\b(?:helf|hilf|erklär)|\b(?:helf|hilf|erklär)\w*\b.*hausaufgabe", text):
         found.remove("chores")          # Schule, nicht die Aufgaben im Haushalt
     try:

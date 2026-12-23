@@ -22,6 +22,7 @@ formuliert ist. Die Skills bleiben der schnelle Weg davor.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
@@ -110,6 +111,9 @@ def _when(dt: datetime) -> str:
 
 # ------------------------------------------------------- Kern-Werkzeuge
 
+_EVERY = re.compile(r"\b(?:jede[nrs]?|täglich|wöchentlich|monatlich|immer|montags|dienstags|mittwochs|donnerstags|freitags|samstags|sonntags)\b", re.IGNORECASE)
+
+
 def _reminder(args: dict[str, Any], ctx: ToolContext) -> str:
     from app.database.db import get_connection
     text = " ".join(str(args.get("text") or "").split())[:200]
@@ -128,7 +132,9 @@ def _reminder(args: dict[str, Any], ctx: ToolContext) -> str:
             (text, at.astimezone(timezone.utc).isoformat(), for_whom, now.isoformat()),
         )
     who = f" für {for_whom}" if for_whom else ""
-    return f"OK: Erinnerung „{text}“{who} {_when(at)} angelegt."
+    once = " Wiederholen kann ich Erinnerungen noch nicht, das ist nur die nächste." \
+        if _EVERY.search(ctx.user_message or "") else ""
+    return f"OK: Erinnerung „{text}“{who} {_when(at)} angelegt.{once}"
 
 
 def _timer(args: dict[str, Any], ctx: ToolContext) -> str:

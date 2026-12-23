@@ -42,7 +42,7 @@ def _connect(self: http.client.HTTPSConnection) -> None:
             try:
                 _original(self)
                 break
-            except TimeoutError:
+            except (TimeoutError, ConnectionResetError):
                 # Nicht self.close(): das setzt den Zustand der laufenden Anfrage zurück („ResponseNotReady“)
                 stuck, self.sock = self.sock, None
                 if stuck is not None:

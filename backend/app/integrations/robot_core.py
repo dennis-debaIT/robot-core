@@ -347,6 +347,13 @@ class RobotCore:
         re.IGNORECASE,
     )
 
+    @classmethod
+    def _tells_story(cls, message: str, prev: list[str]) -> bool:
+        """„Erzähl mir eine Gutenachtgeschichte“ (auch „noch eine“) darf länger werden als zwei Sätze."""
+        ask = re.compile(r"\b(?:erzähl\w*|lies|les\w*|schreib\w*|kennst|noch)\b", re.IGNORECASE)
+        return bool(cls._STORY.search(message) and ask.search(message)
+                    or re.match(r"\W*(?:bitte\s+)?noch\s+(?:eine?|mal)\b", message, re.IGNORECASE) and prev and cls._STORY.search(prev[-1]))
+
     @staticmethod
     def _dynamic_max_tokens(message: str, base: int) -> int:
         """Erhöht max_tokens für komplexe/lange Fragen."""
@@ -1351,7 +1358,7 @@ class RobotCore:
         search_context: str | None = None
         if self.search.needs_search(captured) and not self._answer_from_own_data(captured) \
                 and not self._local_only() and not self._answers_followup(captured, person_name) \
-                and not household_people.named(captured):
+                and not household_people.named(captured) and not self._PERSONAL.search(captured) and not self._COMMON.search(captured):
             query = self.search.extract_query(captured)
             # Pronomen/Verweisworte ("danach", "das") → Thema aus vorheriger Nutzernachricht
             if self.search.is_reference_query(query):
@@ -1613,6 +1620,17 @@ class RobotCore:
     _STATUS_SKILLS = frozenset({"vehicle", "pv", "robot", "home_status", "places", "summary", "calendar"})
     _REMIND_ME = re.compile(r"\b(?:erinner\w*\s+(?:mich|uns)|(?:mich|uns)\b.{0,60}\berinner\w*|weck\w*\s+mich)\b", re.IGNORECASE)
 
+    _TOPIC_WEATHER = re.compile(r"\b(?:wetter|regen\w*|regnet|schirm|schnee|temperatur)\b", re.IGNORECASE)
+    _TOPIC_OTHER = re.compile(r"\b(?:kalender|termine?|steht\s+an|vor|anziehen|jacke|unternehmen|aufgaben|müll\w*)\b", re.IGNORECASE)
+
+    @classmethod
+    def _two_topics(cls, text: str) -> bool:
+        """„Was steht im Kalender, und brauche ich einen Schirm?“ — feste Antworten kennen nur eine
+        Hälfte. Das Sprachmodell bekommt beide Datensätze und beantwortet beides."""
+        halves = re.split(r"\b(?:und|sowie)\b", text, maxsplit=1)
+        return len(halves) == 2 and any(cls._TOPIC_WEATHER.search(a) and cls._TOPIC_OTHER.search(b)
+                                        for a, b in (halves, halves[::-1]))
+
     def _dispatch_skills(self, ctx: SkillContext) -> tuple[str | None, str, Any | None]:
         """Iteriert die Skill-Registry (app/skills/), gibt (reply, reason, extra)
         des ersten Treffers zurück, oder (None, "", None) wenn nichts passt.
@@ -1626,9 +1644,9 @@ class RobotCore:
         wird unten in chat()/stream_chat() weiterhin exakt so sequenziert."""
         from app.skills.registry import get_skills
         self._take_reply_card()  # Karte eines früheren Aufrufs nicht weiterreichen
-        later = bool(self._NOTIFY_LATER.search(ctx.message or ""))
+        later = bool(self._NOTIFY_LATER.search(ctx.message or "")) or self._two_topics(ctx.message or "")
         for skill in get_skills():
-            if later and skill.name in self._STATUS_SKILLS:
+            if later and skill.name in (self._STATUS_SKILLS | {"plans"}):
                 continue
             if not skill.can_handle(ctx):
                 continue
@@ -1870,6 +1888,9 @@ class RobotCore:
                 "decision": {"should_respond": True, "response_reason": "llm", "candidates": []},
                 "proposed_memories": proposed_memories,
             })
+            prev = [str(m.get("content")) for m in (payload.get("messages") or [])[1:-1] if m.get("role") == "user"][-1:]
+            if self._tells_story(captured, prev):
+                payload["llm_long"] = True
             full_reply = ""
             spoken_text = ""        # was wirklich ausgegeben wurde (satzweise geprüft)
             # Nur die ersten paar Zeichen zurückhalten, um auf den SUCHE:-Marker zu
@@ -1889,7 +1910,7 @@ class RobotCore:
             _msgs = payload.get("messages") or []
             from app.brain import command_tool
             gate = Gate(offers=bool(tool_select.wanted(last_user_text(_msgs), _msgs[1:-1])), refusals=command_tool.relevant(captured),
-                        limit=0 if self._COMPLEX_QUESTION.search(captured) else self.SPOKEN_LIMIT,
+                        limit=0 if self._COMPLEX_QUESTION.search(captured) or payload.get("llm_long") else self.SPOKEN_LIMIT,
                         asked=[str(m.get("content")) for m in _msgs[1:-1] if m.get("role") == "assistant"][-4:])
             try:
                 for fragment in fragments:
@@ -2593,11 +2614,19 @@ class RobotCore:
         new, n = re.subn(rf"\b(?:am\s+)?{self._WHEN}\b", when, prev, count=1, flags=re.IGNORECASE)
         return new if n else f"{prev.rstrip(' ?!.')} {when}?"
 
+    _PERSONAL = re.compile(r"\b(?:mir|uns|ihr|ihm)\s+ist\b|\bist\s+(?:mir|uns)\b|\bich\s+(?:friere|schwitze)\b|\bwas\s+(?:denkst|hältst|meinst)\s+du\b|\bwie\s+findest\s+du\b"
+                           r"|\bmagst\s+du\b|^\W*und\s+(?:über|von|bei|wenn)\b", re.IGNORECASE)
+    # Allgemeinwissen: Die Websuche lieferte zu „Was ist ein Vulkan?“ einen Aufsatz über Eisvulkane
+    _COMMON = re.compile(r"\bwas\s+(?:ist|sind)\s+(?:denn\s+|eigentlich\s+)*(?:ein|eine|die\s+hauptstadt|der\s+unterschied)\b|\bwie\s+funktionier\w+\s+(?:ein|eine)\b", re.IGNORECASE)
+    _STORY = re.compile(r"\b(?:geschichte|märchen|gutenachtgeschichte|gedicht)\b", re.IGNORECASE)
+
     def _try_template_search(self, query: str, person_name: str | None = None) -> tuple[str | None, Any]:
         """Versucht Football/Wetter/Kalender-Anfragen ohne LLM zu beantworten."""
         if self._answers_followup(query, person_name):
             return None, None
         query = self._expand_followup(query, person_name)
+        if self._PERSONAL.search(query) or self._two_topics(query):
+            return None, None       # „mir ist kalt“ will kein Wetter, „was denkst du über Fußball“ keine Tabelle
         if self._REMIND_ME.search(query) or self._NOTIFY_LATER.search(query):
             return None, None       # „Erinnere mich morgen an die Koffer“ ist keine Kalenderfrage
         from app.search.providers.football import FootballProvider
@@ -3580,6 +3609,10 @@ class RobotCore:
             reply += " Wie viel davon auf den gefragten Zeitraum fällt, weiß ich nicht."
         return reply
 
+    _VEHICLE_ASKED = re.compile(r"\?\s*$|^\W*(?:erika\W+)?(?:und\s+)?(?:wie|was|wo|wann|ist|sind|wird|hat|haben|lädt|reicht|kann|zeig\w*|sag\w*|status|alle)\b"
+                                r"|akku|ladestand|reichweite|batterie|geladen|\blädt\b|am\s+laden|tankstand|status", re.IGNORECASE)
+    _VEHICLE_TROUBLE = re.compile(r"\b(?:kaputt\w*|unfall\w*|beule\w*|kratzer|schaden|beschädigt|werkstatt|tüv|verkauf\w*|gekauft|kaufen|gestohlen|geklaut|gewaschen|waschen|abgeschleppt|panne)\b", re.IGNORECASE)
+
     def _try_vehicle_query(self, captured: str) -> str | None:
         wants_odometer = bool(self._ODOMETER_PATTERN.search(captured)) and (
             "stand" in captured.lower() or "laufleistung" in captured.lower()
@@ -3589,6 +3622,9 @@ class RobotCore:
         if re.search(r"\b(?:dein\w*|hast\s+du)\b", captured, re.IGNORECASE) \
                 and not self._VEHICLE_CONTEXT_PATTERN.search(captured):
             return None   # „Wie ist dein Akkustand?“ meint Erika, nicht das Auto
+        # „Er hat mein Auto kaputt gefahren“ erzählt etwas, fragt aber nicht nach dem Akku
+        if not wants_odometer and not self._VEHICLE_ASKED.search(captured) or self._VEHICLE_TROUBLE.search(captured):
+            return None
         try:
             from app.modules.vehicles.service import VehicleService
             from app.services.integration_config_service import IntegrationConfigService
