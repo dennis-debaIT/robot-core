@@ -62,7 +62,29 @@ def deliver(person: str, sender: str | None, text: str) -> None:
                                                      title=f"💬 {f'{sender} an ' if sender else 'An '}{person}")
 
 
+# „Sag allen, dass das Essen fertig ist“, „Mach eine Durchsage: Essen ist fertig“
+_EVERYONE = re.compile(_START + r"(?:an\s+)?(?:uns\s+)?(?:allen?|jedem|der\s+(?:ganzen\s+)?familie)(?:\s+anderen)?" + _REST, _I)
+_ANNOUNCE = re.compile(r"^\W*(?:erika\W+)?(?:(?:bitte|kannst\s+du)\s+)*(?:mach\w*\s+)?(?:bitte\s+)?(?:eine\s+)?durchsage\s*(?:,?\s*(?P<dass>dass)\s+|\s*[,:]\s*)(?P<text>\S.*)$", _I)
+
+
+def everyone(text: str) -> str | None:
+    q = " ".join((text or "").split())
+    m = _EVERYONE.match(q) or _ANNOUNCE.match(q)
+    if not m or q.endswith("?"):
+        return None
+    body = m["text"].strip(" „“\"'")
+    return main_clause(body) if m["dass"] else body[:1].upper() + body[1:] + ("" if body[-1:] in ".!?" else ".")
+
+
 def _handle(ctx: SkillContext):
+    if text := everyone(ctx.message):
+        others = [n for n in ctx.core._person_names() if n.lower() != (ctx.person_name or "").lower()]
+        if not others:
+            return None, None
+        for name in others:
+            deliver(name, ctx.person_name, text)
+        listed = others[0] if len(others) == 1 else ", ".join(others[:-1]) + f" und {others[-1]}"
+        return f"Ist unterwegs an {listed}: „{text}“", None
     hit = parse(ctx.message, ctx.core._person_names(), ctx.person_name)
     if not hit:
         return None, None

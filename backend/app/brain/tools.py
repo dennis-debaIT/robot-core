@@ -114,11 +114,20 @@ def _when(dt: datetime) -> str:
 _EVERY = re.compile(r"\b(?:jede[nrs]?|täglich|wöchentlich|monatlich|immer|montags|dienstags|mittwochs|donnerstags|freitags|samstags|sonntags)\b", re.IGNORECASE)
 
 
+def _says_when(text: str) -> bool:
+    from app.services import time_parse_de as tp
+    when = tp.parse_when(text)
+    return bool(when.unsupported or when.at is not None or when.daypart or tp.parse_duration_seconds(text)
+                or re.search(r"\b(?:gleich|nachher|später|bald|mittags?|abends?|früh|morgens)\b|\d", text, re.IGNORECASE))
+
+
 def _reminder(args: dict[str, Any], ctx: ToolContext) -> str:
     from app.database.db import get_connection
     text = " ".join(str(args.get("text") or "").split())[:200]
     if not text:
         return "FEHLER: Text der Erinnerung fehlt."
+    if re.search(r"erinner", ctx.user_message or "", re.IGNORECASE) and not _says_when(ctx.user_message):
+        return "FEHLER: Die Person hat keine Uhrzeit genannt. Frag, wann du erinnern sollst."      # sonst erfindet das Modell eine
     at = parse_local_datetime(args.get("zeitpunkt"))
     now = datetime.now(timezone.utc)
     if at < now - timedelta(minutes=1):

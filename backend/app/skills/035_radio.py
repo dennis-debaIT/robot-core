@@ -23,6 +23,7 @@ _NEGATED = re.compile(r"\b(?:kein\w*|nicht\w*|nie)\b")
 # „sorg mal für ein bisschen Musik in der Küche“, „mach Musik an“ → Lieblingssender
 _MUSIC = re.compile(_LEAD + r"(?:spiel|mach|sorg|leg|schalt)\w*\s+(?:(?:mal|bitte|mir|uns|doch|wieder)\s+)*(?:für\s+)?"
                     r"(?:(?:ein\s+bisschen|ein\s+wenig|etwas|ne\s+runde|die)\s+)?(?:musik|mucke)(?P<rest>.*)$")
+_WHICH = re.compile(r"^(?:erika\W+)?(?:welche|was\s+für)\s+(?:radio)?sender\s+(?:kennst|hast|gibt|kannst|kann)\b")
 _ARTIST = re.compile(_LEAD + r"spiel\w*\s+(?:(?:mal|bitte|mir|uns|doch)\s+)*(?:was|etwas|musik|lieder|songs?|ein\s+lied|das\s+lied|den\s+song)\s+(?:von|mit)\s+\S.*$")
 _GENERIC = {"musik", "etwas", "etwas musik", "was", "lied", "ein lied", "das lied", "lieder", "song", "weiter"}
 _ROOM = re.compile(r"\s+(?P<room>(?:in|im|auf)\s+(?:der\s+|dem\s+|den\s+)?[\wäöüß][\wäöüß ]*)$")
@@ -117,6 +118,10 @@ def _handle(ctx: SkillContext):
         p: tuple[str, str, str] | None = ("stop", "", "")
     else:
         p = parse(ctx.message)
+    if _WHICH.search(_clean(ctx.message)):
+        favs = [str(f.get("name")) for f in service.config().get("favorites") or [] if isinstance(f, dict) and f.get("name")]
+        known = f"Deine Lieblingssender sind {', '.join(favs[:6])}. " if favs else ""
+        return f"{known}Andere suche ich dir auch, sag zum Beispiel: Spiel Radio Bob.", None
     if not p or p[0] == "play_fav" and _ARTIST.match(_clean(ctx.message)):
         if _ARTIST.match(_clean(ctx.message)):
             return "Einzelne Lieder oder Künstler kann ich nicht abspielen, nur Radiosender. Sag zum Beispiel: Spiel Radio.", None

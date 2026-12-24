@@ -31,6 +31,7 @@ _QUESTION_START = re.compile(r"^\s*(wer|wann|wie|was|welche\w*|hat|hast|habt|ist
 _NEGATION = re.compile(r"\b(nicht|noch nicht|kein|keine|muss noch|müssen noch|sollte?|vergessen)\b")
 _CHORE_WORD = re.compile(r"hausaufgab|haushaltsaufgab|\bämtli")
 _RANKING = re.compile(r"\b(wer|stand|punkte\w*|rangliste|führt|vorne|gewinnt|liegt)\b")
+_POINTS_WEEK = re.compile(r"^\W*wer\s+(?:hat|führt)\b.*\b(?:punkte\w*)\b(?!.*\b(?:liga|tabelle|verein|spiel\w*)\b)")
 _LIST = re.compile(r"\b(welche|was für|liste|zeig|nenn)\w*\b")
 _DUE = re.compile(r"\b(fällig\w*|überfällig\w*|ansteh\w*|zu tun|dran)\b")
 _POINTS_PERSON = re.compile(r"wie\s*viele?\s+punkte\s+(hat|habe|haben)\s+(\w+)")
@@ -247,7 +248,7 @@ def handle_text(text: str, speaker: str | None) -> str | None:
             return _person_points_reply(svc, name, pid)
     if _WHO_LAST.search(low) and (reply := _last_done_reply(svc, text)):
         return reply
-    if _CHORE_WORD.search(low):
+    if _CHORE_WORD.search(low) or _POINTS_WEEK.search(low):
         if _RANKING.search(low):
             named = _named_person(low, persons)
             if named and "punkte" in low:

@@ -61,7 +61,21 @@ def _eta_reply(query: str) -> str | None:
     return " ".join(parts)
 
 
+_WHO_CLEANS = re.compile(r"^\W*(?:erika\W+)?(?:wer|welcher\s+(?:saug)?roboter)\s+(?:ist\s+)?(?:saugt|wischt|putzt|mäht|fährt|arbeitet|unterwegs)\s*(?:gerade|jetzt|denn|noch|im\s+moment|\s)*\W*$", re.IGNORECASE)
+
+
+def _who_cleans() -> str:
+    from app.services.integration_config_service import IntegrationConfigService
+    from app.services.robot_service import RobotService
+    doing = {"cleaning": "saugt", "mowing": "mäht", "returning": "fährt zurück", "paused": "macht Pause"}
+    out = [f"{r['name']} {doing[s]}" for r in RobotService().list_robots_with_config(IntegrationConfigService().get_config())
+           if (s := str(r.get("state") or "").lower()) in doing]
+    return " und ".join(out) + "." if out else "Gerade ist kein Roboter unterwegs."
+
+
 def _handle(ctx: SkillContext):
+    if _WHO_CLEANS.match(ctx.message or ""):
+        return _who_cleans(), None
     try:
         eta = _eta_reply(ctx.captured)
     except Exception:  # noqa: BLE001 — dann normale Roboter-Antwort

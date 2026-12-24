@@ -65,6 +65,16 @@ einführt. Stand 24.12.2026. Einrichtung des eigenen PCs: `EIGENER_PC_LLM.md`.
 | „Kannst du singen?“ → Radio | gilt nicht als Hausbefehl | `command_tool._INFO` |
 | „Licht aus“ ohne Raum: mal eine Lampe, mal alle | Rückfrage nach dem Raum | Skill 039 |
 
+### Folgesätze
+Beide Modelle verlieren bei kurzen Folgesätzen den Bezug. Deshalb merkt sich Erika ihren letzten Satz (`last_reply`).
+
+| Beobachtet | Lösung | Wo |
+|---|---|---|
+| „etwas dunkler“, „wieder aus“, „und im Esszimmer auch“ nach einem Lichtbefehl: „kann ich nicht“ | bezieht sich auf das zuletzt genannte Licht | Skill 034 |
+| „doch lieber um 8“ → zweite Erinnerung, alter Wecker blieb | verschiebt statt verdoppelt | `004.change_time` |
+| „stopp“ nach dem Losschicken traf den parkenden Mäher | meint den zuletzt gestarteten, sonst den fahrenden Roboter | `undo_robot_start`, `_BARE_ROBOT_STOP` |
+| Erinnerung ohne Uhrzeit: Modell erfand eine | Werkzeug lehnt ab, Modell fragt nach | `tools._says_when` |
+
 ### Erfundenes
 | Beobachtet | Lösung | Wo |
 |---|---|---|
@@ -76,6 +86,7 @@ einführt. Stand 24.12.2026. Einrichtung des eigenen PCs: `EIGENER_PC_LLM.md`.
 | „genau 50 Jahre her“ aus altem Webtext | Hinweis beim Suchergebnis | `search/service.py` |
 | **Spieltermin erfunden** („Bayern am 26.12. gegen Wolfsburg“) | Spielplan wird immer nachgesehen | `search/service.py`, `providers/football.py` |
 | „Auf der Einkaufsliste steht nichts“, obwohl etwas draufsteht | Liste wird vorgelesen, nie vom Modell beantwortet | Skill 145 |
+| „Wer ist zu Hause?“ → Lied von Adel Tawil | Personen aus Home Assistant | Skill 016 |
 | Uhrzeit in New York = Uhrzeit zu Hause | Zeitzone des Ortes | Skill 055 |
 | Monatsverbrauch aus einem Tag | Summe wird mitgegeben, mit Hinweis auf fehlende Tage | `_power_history` |
 | Nebensächliches Detail ist falsch („Föhlchen“) | Regel „unsicher → weglassen“. **Hilft nur teilweise**, Modellgrenze | `RULES` |
@@ -129,14 +140,14 @@ Zum Vergleich gibt es den langen Prompt noch: `system_state` `chat_prompt` = `la
 
 ## 7. Testen
 
-- **Testlauf:** 365 Dialoge durch den ganzen Ablauf, auf einer Kopie der Datenbank, ohne zu schalten. Er liegt im Ordner
+- **Testlauf:** 415 Dialoge durch den ganzen Ablauf, auf einer Kopie der Datenbank, ohne zu schalten. Er liegt im Ordner
   `modelltest/` und **nicht im Repo**, weil die Dialoge Daten eines echten Haushalts enthalten.
   `bash modelltest/run.sh <Name> "#0-60" QWEN`, Gegenprobe mit `GROQ`.
 - „DURCHGEFALLEN“ heißt nur, dass ein Prüfwort fehlte („dreihundertdreißig“ statt 330). Immer selbst lesen.
 - Antworten schwanken. Bei wichtigen Sätzen dreimal laufen lassen.
 - Neue Sätze zuerst testen, dann beheben: Bekannte Sätze zeigen nur, dass nichts kaputtging.
 - **Automatische Tests ohne Modell:** `backend/tests/test_both_models.py`, `test_everyday_round4.py`,
-  `test_everyday_round5.py`, `test_home_llm.py`, `test_shared_llm.py`.
+  `test_everyday_round5.py` bis `round7`, `test_home_llm.py`, `test_shared_llm.py`.
 - Unverstandene Befehle aus dem Alltag stehen im Protokoll unter `chat.unverstanden`.
 
 ## 8. Selbst trainieren?

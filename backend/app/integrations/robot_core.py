@@ -2647,7 +2647,7 @@ class RobotCore:
     _PERSONAL = re.compile(r"\b(?:mir|uns|ihr|ihm)\s+ist\b|\bist\s+(?:mir|uns)\b|\bich\s+(?:friere|schwitze)\b|\bwas\s+(?:denkst|hältst|meinst)\s+du\b|\bwas\s+ist\s+(?:besser|schöner|leckerer)\b|\bwie\s+findest\s+du\b"
                            r"|\bmagst\s+du\b|^\W*und\s+(?:über|von|bei|wenn)\b", re.IGNORECASE)
     # Allgemeinwissen: Die Websuche lieferte zu „Was ist ein Vulkan?“ einen Aufsatz über Eisvulkane
-    _COMMON = re.compile(r"\bwas\s+(?:ist|sind)\s+(?:denn\s+|eigentlich\s+)*(?:ein|eine|die\s+hauptstadt|der\s+unterschied)\b|\bwie\s+funktionier\w+\s+(?:ein|eine)\b|\bjemand\b|\bwie\s+weit\s+ist\s+(?:der|die|das)\s+(?:3d-?\s?)?(?:druck\w*|wäsche|essen)\b", re.IGNORECASE)
+    _COMMON = re.compile(r"\bwas\s+(?:ist|sind)\s+(?:denn\s+|eigentlich\s+)*(?:ein|eine|die\s+hauptstadt|der\s+unterschied)\b|\bwie\s+funktionier\w+\s+(?:ein|eine)\b|\bjemand\b|\bwas\s+(?:war|ist)\s+(?:gestern|heute|hier|da|denn)\s+(?:\w+\s+)?los\b|\bwie\s+weit\s+ist\s+(?:der|die|das)\s+(?:3d-?\s?)?(?:druck\w*|wäsche|essen)\b", re.IGNORECASE)
     # „Wie weit ist der nächste weg?“ (nach Sternen): ohne das Gespräch davor sucht das Internet Unsinn
     _VAGUE = re.compile(r"\bwie\s+(?:weit|groß|alt|hoch|lang)\s+ist\s+(?:denn\s+)?(?:der|die|das)\s+(?:nächste|erste|zweite|andere|letzte|größte|kleinste)\w*(?:\s+(?:denn|weg|entfernt|davon))*\W*$", re.IGNORECASE)
     _NOT_DATES = re.compile(r"\b(?:im\s+(?:fernseh\w*|tv|kino|radio)|zu\s+(?:essen|trinken|mittag))\b", re.IGNORECASE)
@@ -2832,16 +2832,25 @@ class RobotCore:
                 out.append(r)
         return out
 
-    _just_started: dict[str, list[tuple[float, str]]] = {}
+    _just_started: dict[str, list[tuple]] = {}
+    _BARE_ROBOT_STOP = re.compile(r"^\W*(?:(?:bitte|jetzt|sofort)\s+)*(?:stopp?\w*|halt|anhalten|pause|pausier\w*|abbrechen|aufhören|hör\s+auf|zurück|nach\s+hause)(?:\s+(?:bitte|jetzt|sofort))*\W*$", re.IGNORECASE)
     UNDO_START_S = 180
     _UNDO = re.compile(r"^\W*(?:erika\W+)?(?:(?:nein|ne|nee|halt|stopp?|moment|oh|ach|sorry|ups|bitte|das\s+war\s+falsch)\W+)*"
                        r"(?:doch\s+nicht|lieber\s+nicht|nein|nee?|stopp?|halt|abbrechen|abbruch|brich\s+(?:das\s+)?ab|zurück|nicht\s+jetzt)\W*$", re.IGNORECASE)
 
     def undo_robot_start(self, text: str, person_name: str | None) -> str | None:
         """„Nein, doch nicht“ direkt nach dem Losschicken → zurück zur Station."""
-        started = [n for at, n in self._just_started.pop((person_name or "").lower(), []) if time.monotonic() - at <= self.UNDO_START_S]
-        if not started or not self._UNDO.search(text or ""):
+        # Erst beim „stopp“ verbrauchen: Ein Satz dazwischen ließ es den falschen Roboter treffen
+        key = (person_name or "").lower()
+        entries = [x for x in self._just_started.get(key, []) if time.monotonic() - x[0] <= self.UNDO_START_S]
+        fresh = [x for x in entries if len(x) < 3]          # drittes Feld: seitdem wurde etwas anderes gesagt
+        started = [x[1] for x in fresh or entries]
+        if started and not self._UNDO.search(text or ""):
+            self._just_started[key] = [(x[0], x[1], True) for x in entries]
             return None
+        if not started or not fresh and not re.search(r"\b(?:stopp?|halt|abbrechen|abbruch|zurück)\b", text or "", re.IGNORECASE):
+            return None                 # ein „nein“ gilt inzwischen etwas anderem
+        self._just_started.pop(key, None)
         for name in started:
             self._try_robot_command(f"{name} nach Hause", person_name)
         return f"Alles klar, {' und '.join(started)} {'fährt' if len(started) == 1 else 'fahren'} wieder zur Station."
@@ -3071,6 +3080,16 @@ class RobotCore:
             all_robots = svc.list_robots_with_config(full_cfg)
 
             q = query.lower()
+            if chosen is None and self._BARE_ROBOT_STOP.match(query):
+                # „stopp“ ohne Namen meint den, der gerade fährt — nie den parkenden Mäher
+                active = [r for r in all_robots if str(r.get("state") or "").lower() in ("cleaning", "mowing", "returning", "paused")]
+                if not active:
+                    return None
+                if len(active) > 1:
+                    names = " oder ".join(str(r["name"]) for r in active)
+                    return f"Welchen meinst du: {names}? Sag zum Beispiel: {active[0]['name']} stopp."
+                query = f"{active[0]['name']} {query}"
+                q = query.lower()
 
             # ── Mähroboter-Pfad ─────────────────────────────────────────────
             _MOWER_INTENT = re.compile(
@@ -3646,9 +3665,24 @@ class RobotCore:
 
     _VEHICLE_ASKED = re.compile(r"\?\s*$|^\W*(?:erika\W+)?(?:und\s+)?(?:wie|was|wo|wann|ist|sind|wird|hat|haben|lädt|reicht|kann|zeig\w*|sag\w*|status|alle)\b"
                                 r"|akku|ladestand|reichweite|batterie|geladen|\blädt\b|am\s+laden|tankstand|status", re.IGNORECASE)
-    _VEHICLE_TROUBLE = re.compile(r"\b(?:kaputt\w*|unfall\w*|beule\w*|kratzer|schaden|beschädigt|werkstatt|tüv|verkauf\w*|gekauft|kaufen|gestohlen|geklaut|gewaschen|waschen|abgeschleppt|panne|abgeschlossen|verriegelt|kostet\w*|gekostet|kosten)\b"
+    _VEHICLE_TROUBLE = re.compile(r"\b(?:kaputt\w*|unfall\w*|beule\w*|kratzer|schaden|beschädigt|werkstatt|tüv|verkauf\w*|gekauft|kaufen|gestohlen|geklaut|gewaschen|waschen|abgeschleppt|panne|diesel|benzin|sprit\w*|abgeschlossen|verriegelt|kostet\w*|gekostet|kosten)\b"
                                   # „Wo steht das Auto?“ bekam den Akkustand; der Standort steht in den nachgeschlagenen Daten
                                   r"|\bwo\s+(?:steht|ist|parkt|hab\w*)\b", re.IGNORECASE)
+
+    @staticmethod
+    def _range_at(v: dict[str, Any], text: str) -> str | None:
+        """„Wie weit komme ich mit 80 Prozent?“ → aus dem jetzigen Stand hochgerechnet."""
+        m = re.search(r"\b(?:bei|mit)\s+(\d{1,3})\s*(?:%|prozent)", text, re.IGNORECASE)
+        if not m or not re.search(r"reichweite|\bweit\b|kilometer|\bkm\b", text, re.IGNORECASE):
+            return None
+        try:
+            now, km = float((v.get("battery") or {}).get("state")), float((v.get("range") or {}).get("state"))
+        except (TypeError, ValueError):
+            return None
+        want = int(m.group(1))
+        if now < 10 or not 0 < want <= 100:
+            return None
+        return f"Bei {want} Prozent wären es ungefähr {round(km / now * want)} Kilometer. Gerade sind es {round(now)} Prozent und {round(km)} Kilometer."
 
     def _try_vehicle_query(self, captured: str) -> str | None:
         wants_odometer = bool(self._ODOMETER_PATTERN.search(captured)) and (
@@ -3690,13 +3724,15 @@ class RobotCore:
             # Alle Fahrzeuge wenn explizit gefragt oder nur eines vorhanden
             if target is None and ("alle" in q or "fahrzeuge" in q or len(vehicles) == 1):
                 self._set_vehicle_card(vehicles)
+                if len(vehicles) == 1 and (at := self._range_at(vehicles[0], captured)):
+                    return at
                 return self._format_vehicles_reply(vehicles)
 
             if target is None:
                 target = vehicles[0]
 
             self._set_vehicle_card([target])
-            return self._format_vehicle_reply(target)
+            return self._range_at(target, captured) or self._format_vehicle_reply(target)
         except Exception as exc:
             self.audit.log_warn(source="ha", message=f"Fahrzeugabfrage fehlgeschlagen: {type(exc).__name__}: {exc}")
             return None
@@ -3746,8 +3782,9 @@ class RobotCore:
         if consumption:
             return consumption
         house_battery = bool(self._HOUSE_BATTERY.search(captured))
-        if not house_battery and not self._PV_QUERY_PATTERN.search(captured):
-            return None
+        if not house_battery and (not self._PV_QUERY_PATTERN.search(captured)
+                                  or re.search(r"\b(?:woche|monat|jahr|gestern|vorgestern)\b", captured, re.IGNORECASE)):
+            return None                # Zeiträume rechnet die Strombilanz
         try:
             from app.services.pv_service import PvService
             from app.services.integration_config_service import IntegrationConfigService
@@ -4059,6 +4096,10 @@ class RobotCore:
                 content = raw
             if title and content:
                 svc.create(title=title, content=content, person_id=person_id)
+                if content == title and re.match(r"(?:ich|wir|er|sie|es)\s", content, re.IGNORECASE):
+                    from importlib import import_module
+                    said = import_module("app.skills.017_tell_person").main_clause(content)      # „ich keine Oliven mag“
+                    return f"Notiert: {said}" if not said.startswith("Es geht") else f"Notiert: {content}"
                 return f"Notiert: {content}" if content.startswith(title) else f"Notiert: {title} — {content}"
             return None
 
@@ -4138,7 +4179,7 @@ class RobotCore:
             for r in rows:
                 try:
                     fire = datetime.fromisoformat(r["fire_at"]).astimezone()
-                    parts.append(f"{r['text']} um {fire.strftime('%H:%M')} Uhr")
+                    parts.append(f"{r['text']} {time_parse_de.describe_when(fire)}")
                 except Exception:
                     parts.append(r["text"])
             return "Deine Erinnerungen: " + ", ".join(parts) + "."

@@ -91,7 +91,7 @@ _NOT_BUY = re.compile(_ABSTRACT.pattern + r"|\b(?:witz\w*|tipps?|idee\w*|rat|ant
 _NOTE = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:schreib|notier|merk)\w*\s+(?:(?:dir|mir|uns|bitte|mal)\s+)*(?:auf\b|:|,?\s*dass\b)", re.IGNORECASE)
 _WATCH = re.compile(r"\b(?:bescheid|meld\w*\s+dich|erinner\w*)\b.*\b(?:wenn|sobald)\b|\b(?:wenn|sobald)\b.*\b(?:bescheid|meld\w*\s+dich)\b", re.IGNORECASE)
 _DARK = re.compile(r"\b(?:dunkel|finster)\b.*\b(?:hier|im|in der)\b|\bzu\s+(?:dunkel|hell)\b", re.IGNORECASE)
-_POWER = re.compile(r"\bwie\s*viel\w*\b.*\b(?:strom|energie|kwh)\b.*\b(?:letzte\w*|diese\w*|gestern|vorgestern|woche|monat)\b", re.IGNORECASE)
+_POWER = re.compile(r"\bwie\s*viel\w*\b.*\b(?:strom|energie|kwh|solar\w*|pv\S*|sonne)\b.*\b(?:letzte\w*|diese\w*|gestern|vorgestern|woche|monat)\b", re.IGNORECASE)
 _CLOCK = re.compile(r"\bum\s+(?:halb\s+|viertel\s+\w+\s+)?\w+|\b\d{1,2}:\d{2}\b|\bin\s+\w+\s+(?:minuten?|stunden?)\b", re.IGNORECASE)
 
 
@@ -126,6 +126,8 @@ def strong(message: str, history: list[dict[str, Any]] | None = None) -> str | N
     short = len(text.split()) <= 6 and _MORE.match(text) and "?" not in text
     if short and re.search(r"einkaufsliste", said, re.IGNORECASE) and (re.search(r"\bauch\b", text, re.IGNORECASE) or len(text.split()) <= 3):
         return "einkaufsliste_hinzufuegen"
+    if len(text.split()) <= 6 and _CLOCK.search(text) and "?" not in text and "?" in said and re.search(r"erinner", said, re.IGNORECASE):
+        return "erinnerung_setzen"          # „Wann soll ich dich erinnern?“ — „morgen um 10“
     if short and _CLOCK.search(text) and re.search(r"erinner", f"{said} {before}", re.IGNORECASE):
         return "erinnerung_setzen"
     if _YES.match(text) and "?" in said:

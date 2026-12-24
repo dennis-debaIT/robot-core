@@ -108,7 +108,8 @@ def _power(text: str) -> str | None:
     # nie beides, das zählt doppelt.
     rows = _power_history(text)
     days = [r for r in rows if re.match(r"\s*(?:Mo|Di|Mi|Do|Fr|Sa|So)\w*\s+\d", r)]
-    rows = [r for r in rows if re.match(r"\s*(?:Summe|Gesamt|Zusammen)", r, re.IGNORECASE)][:1] or days
+    rows = [r for r in rows if re.match(r"\s*(?:Summe|Gesamt|Zusammen|Strom vom)", r, re.IGNORECASE)][:1] or days
+    gap = re.search(r"nur für (\d+) von (\d+) Tagen", rows[0]) if rows else None
 
     def total(label: str) -> float | None:
         vals = [re.search(label + r"\s+([\d.]*\d(?:,\d+)?)\s*kWh", r) for r in rows]
@@ -118,11 +119,16 @@ def _power(text: str) -> str | None:
     if used is None:
         return None
     de = lambda x: f"{x:.1f}".replace(".", ",").removesuffix(",0")  # noqa: E731
-    when = "Vorgestern" if "vorgestern" in text.lower() else "Gestern" if "gestern" in text.lower() else "Letzte Woche"
+    low = text.lower()
+    when = "Vorgestern" if "vorgestern" in low else "Gestern" if "gestern" in low else "Diesen Monat" if re.search(r"diese\w* monat", low) \
+        else "Letzten Monat" if "monat" in low else "Diese Woche" if re.search(r"diese\w* woche", low) else "Letzte Woche"
+    note = f" Daten habe ich nur für {gap[1]} von {gap[2]} Tagen." if gap else ""
+    if pv is not None and re.search(r"solar|\bpv|photovoltaik|\bsonne", low) and "verbrauch" not in low:
+        return f"{when} hat die Solaranlage {de(pv)} Kilowattstunden geliefert.{note}"
     out = f"{when} habt ihr {de(used)} Kilowattstunden verbraucht"
     if grid is not None:
         out += f", davon {de(grid)} aus dem Netz"
-    return out + "." + (f" Die Solaranlage hat {de(pv)} Kilowattstunden geliefert." if pv is not None else "")
+    return out + "." + (f" Die Solaranlage hat {de(pv)} Kilowattstunden geliefert." if pv is not None else "") + note
 
 
 def _handle(ctx: SkillContext):

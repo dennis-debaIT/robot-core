@@ -94,6 +94,38 @@ def change_timer(text: str, said: str, core) -> str | None:
 _NEW_TIME = re.compile(r"\b(?:draus|daraus|doch|lieber|besser|verschieb\w*|änder\w*|verleg\w*)\b", _I)
 
 
+def change_time(text: str, said: str, person: str | None, core) -> str | None:
+    """„doch lieber um 8“ nach dem Wecker, „nein, in zwei Stunden“ nach einer Erinnerung. Vorher blieb der alte stehen."""
+    from app.services import time_parse_de as tp
+    alarm = re.match(r"Wecker\b.*\bgestellt", said)
+    if not alarm and not re.match(r"(?:Erinnerung\b.*angelegt|Ich erinnere dich)", said):
+        return None
+    when, seconds = tp.parse_when(text), tp.parse_duration_seconds(text)
+    if when.unsupported or when.at is None and not seconds:
+        return None
+    if alarm:
+        rest = " ".join(_HINT.sub(" ", re.sub(r"[.!,]", " ", text)).split())
+        return core._move_timer(f"verschieb den Wecker {rest}") if when.at is not None else None
+    from app.database.db import get_connection
+    with get_connection() as conn:
+        row = conn.execute("SELECT id, text, fire_at FROM reminders WHERE notified=0 AND dismissed=0 AND light_command IS NULL AND created_at>=? "
+                           "AND lower(coalesce(person_name,''))=lower(?) ORDER BY id DESC LIMIT 1",
+                           ((datetime.now(timezone.utc) - WITHIN).isoformat(), person or "")).fetchone()
+        if not row:
+            return None
+        now = tp.now_local()
+        at = now + timedelta(seconds=seconds) if when.at is None else when.at
+        if when.at is not None and not re.search(r"\b(?:heute|(?:über)?morgen|\w+tag|mittwoch|sonnabend|\d{1,2}\.\s*\d)", text, _I):        # nur die Uhrzeit geändert → Tag bleibt
+            old = datetime.fromisoformat(row["fire_at"]).astimezone(now.tzinfo)
+            # „um 11“ am anderen Tag ist 11 Uhr, nicht die nächste passende Uhrzeit von jetzt aus
+            if old.date() != now.date():
+                at = tp.parse_when(text, old.replace(hour=0, minute=0, second=0, microsecond=0)).at or at.replace(year=old.year, month=old.month, day=old.day)
+        if at <= now:
+            return None
+        conn.execute("UPDATE reminders SET fire_at=? WHERE id=?", (at.astimezone(timezone.utc).isoformat(), row["id"]))
+    return f"Okay, ich erinnere dich {tp.describe_when(at)} an: {row['text']}."
+
+
 def _handle(ctx: SkillContext):
     text = ctx.message or ""
     if len(text.split()) <= 10 and re.search(r"\d", text) and _NEW_TIME.search(text) and "?" not in text \
@@ -101,6 +133,8 @@ def _handle(ctx: SkillContext):
         return "Einen eingetragenen Termin kann ich nicht ändern. Den musst du im Kalender selbst verschieben.", None
     if len(text.split()) > 12 or text.rstrip().endswith("?"):
         return None, None
+    if len(text.split()) <= 7 and _HINT.search(text) and (moved := change_time(text, last_reply(ctx.person_name), ctx.person_name, ctx.core)):
+        return moved, None
     is_undo = _UNDO.search(text)
     if not is_undo and not _OTHER.match(text):
         return None, None

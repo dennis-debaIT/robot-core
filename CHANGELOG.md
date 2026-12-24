@@ -37,6 +37,9 @@ Format: neueste Einträge oben.
 - **Licht:** „alle Lichter aus“ über das Sprachmodell schaltete höchstens zwölf Lampen, jetzt alle. Ohne Raum fragt Erika nach. „Licht aus und erzähl mir …“ macht beides.
 - **Behoben:** „Ich brauche ein Rezept“ landet nicht mehr auf der Einkaufsliste, „Wetter an Silvester“ sucht keinen Ort namens Silvester, Erika behauptet keine Terminänderungen mehr.
 - **Geteiltes Sprachmodell aus dem Support-Portal** freigeben, einschalten und für alle anhalten. Der Besitzer kann es an seinem Gerät jederzeit abschalten.
+- **Folgesätze:** „etwas dunkler“, „wieder aus“, „und im Esszimmer auch“, „doch lieber um 8“ (verschiebt Wecker und Erinnerung statt einen zweiten anzulegen).
+- **Neu:** „Wer ist zu Hause?“, „Sag allen, dass das Essen fertig ist“, „Wer saugt gerade?“, Reichweite bei 80 Prozent, Solarertrag und Verbrauch für Woche und Monat, Lichtfarben („Licht im Flur blau“).
+- **Behoben:** „stopp“ schickt nie mehr den parkenden Mähroboter los, Erinnerungen ohne Uhrzeit bekommen keine erfundene, Dieselpreis nennt nicht den Akku des Autos.
 - **Behoben:** Uhrzeit in anderen Städten, „Heizung wärmer“ meint nicht das Auto, Einkaufsliste wird nie mehr falsch als leer gemeldet, keine erfundenen Spieltermine, Monatsverbrauch, „Was steht am 27. an?“, bis zu 15 Sekunden Warten auf Fußballdaten.
 - Verhalten der Sprachmodelle und Anleitung zum Modellwechsel: `docs/SPRACHMODELL_VERHALTEN.md`.
 - **Groq-Ersatzkette:** Ist das Tageskontingent des Hauptmodells aufgebraucht, übernimmt zuerst gpt-oss-120b, dann gpt-oss-20b. Gesperrte Modelle werden erst nach der genannten Wartezeit wieder gefragt.

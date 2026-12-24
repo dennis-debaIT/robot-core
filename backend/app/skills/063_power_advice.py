@@ -12,6 +12,7 @@ _I = re.IGNORECASE
 _ASK = re.compile(r"\blohnt\b|\bsinnvoll\b|\b(?:guter|richtiger|günstiger)\s+(?:zeitpunkt|moment)\b|\bsoll(?:te)?\s+ich\b.*\b(?:jetzt|gerade|schon|lieber)\b"
                   r"|\b(?:genug|reicht)\b.*\b(?:sonne|solar\w*|pv|strom)\b", _I)
 _DEVICE = re.compile(r"\b(?P<d>waschmaschine|trockner|spülmaschine|geschirrspüler|backofen)\b|\b(?P<car>(?:auto|wagen|{cars})\b.*\blad\w*|lad\w*\b.*\b(?:auto|wagen|{cars}))\b".replace("{cars}", "e-auto"), _I)
+_NIGHT = re.compile(r"\b(?:heute\s+)?(?:abend\w*|nacht\w*)\b", _I)
 _LATER = re.compile(r"\b(?:morgen|übermorgen|später|nachher|abends?|nachts?|wochenende|kaufen|\w+tags?)\b", _I)
 
 
@@ -83,6 +84,8 @@ def _handle(ctx: SkillContext):
     cfg = IntegrationConfigService().get_config() or {}
     cars = [str(v.get("label") or "") for v in ((cfg.get("vehicles") or {}).get("items") or []) if isinstance(v, dict)]
     kind = wants(ctx.message, cars)
+    if not kind and (cfg.get("pv") or {}).get("enabled") and _NIGHT.search(ctx.message) and wants(_NIGHT.sub("jetzt", ctx.message), cars):
+        return "Abends kommt der Strom aus dem Netz oder dem Hausakku. Mit eigenem Sonnenstrom geht es besser tagsüber.", None
     if not kind or not (cfg.get("pv") or {}).get("enabled"):
         return None, None
     from app.modules.pv.router import get_pv_state
