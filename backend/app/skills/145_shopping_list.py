@@ -9,7 +9,7 @@ from app.skills.base import Skill, SkillContext
 
 _I = re.IGNORECASE
 _LIST = r"(?:einkaufsliste|einkaufszettel|liste|zettel)"
-_READ = re.compile(rf"\bwas\s+(?:steht|ist|haben\s+wir)\b.*\b{_LIST}\b|\b(?:lies|lese|sag|zeig|nenn)\w*\b.*\b(?:einkaufsliste|einkaufszettel)\b"
+_READ = re.compile(rf"\bwas\s+(?:steht|ist|haben\s+wir|hab\w*\s+ich|brauch\w*\s+(?:wir|ich))\b.*\b{_LIST}\b|\b(?:lies|lese|sag|zeig|nenn)\w*\b.*\b(?:einkaufsliste|einkaufszettel)\b"
                    r"|\bwas\s+(?:muss|müssen|soll|sollen)\s+(?:ich|wir)\s+(?:noch\s+|alles\s+|heute\s+)*(?:ein)?kaufen\b"
                    rf"|\bist\s+(?:noch\s+)?(?:was|etwas)\s+auf\s+der\s+{_LIST}\b", _I)
 _REMOVE = re.compile(rf"\b(?:streich\w*|lösch\w*|entfern\w*|nimm|nehm\w*)\s+(?:(?:bitte|mal|doch|wieder)\s+)*(?P<x>.+?)\s+(?:wieder\s+)?(?:von|aus|vom)\s+(?:der\s+|dem\s+)?{_LIST}\b"
@@ -32,10 +32,30 @@ def items_to_remove(text: str) -> list[str]:
     return out
 
 
+# „streich die Milch“, wenn gerade von der Liste die Rede war
+_SHORT = re.compile(r"^\W*(?:(?:und|bitte|dann|ok|okay)\W+)*(?:streich|lösch|entfern|nimm)\w*\s+(?!alle\b)(?P<x>[\wäöüß -]{2,40}?)(?:\s+(?:wieder|bitte|runter|weg|raus|davon))*\W*$", _I)
+
+
+# „Was steht alles drauf?“
+_WHAT_ON = re.compile(r"^\W*(?:und\s+)?was\s+(?:steht|ist|haben\s+wir)\s+(?:(?:da|denn|jetzt|alles|noch|schon)\s+)*(?:drauf|darauf)\W*$", _I)
+
+
+def _about_list(ctx: SkillContext) -> bool:
+    from importlib import import_module
+    return bool(re.search(r"einkaufsliste", import_module("app.skills.004_never_mind").last_reply(ctx.person_name), _I))
+
+
+def _short_remove(ctx: SkillContext) -> list[str]:
+    m = _SHORT.match(ctx.message or "")
+    if not m or _OTHER.search(ctx.message) or re.search(r"\b(?:timer|wecker|erinnerung\w*|termin\w*|licht\w*|auftrag)\b", m["x"], _I):
+        return []
+    return items_to_remove(f"streich {m['x']} von der Liste") if _about_list(ctx) else []
+
+
 def _handle(ctx: SkillContext):
     text = ctx.message
-    remove = items_to_remove(text)
-    if not remove and not (_READ.search(text) and not _OTHER.search(text)):
+    remove = items_to_remove(text) or _short_remove(ctx)
+    if not remove and not (_READ.search(text) and not _OTHER.search(text)) and not (_WHAT_ON.match(text or "") and _about_list(ctx)):
         return None, None
     from app.services.sync_service import delete_item, list_items
     items = [i for i in list_items() or [] if str(i.get("text") or "").strip()]

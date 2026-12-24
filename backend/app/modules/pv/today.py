@@ -285,7 +285,8 @@ def energy_summary(config: dict[str, Any], first: date, last: date, ha: Any = No
     day = first
     while day <= last:
         e = energy_for_day(config, day, ha, now, states)
-        if e:
+        # Vor der Einrichtung liefert Home Assistant lauter Nullen: das sind fehlende Daten, kein Verbrauch von 0
+        if e and any(float(e.get(k) or 0) for k in total):
             rows.append(f"{_WD[day.weekday()]} {day:%d.%m.%Y}{' (bis jetzt)' if e.get('partial_day') else ''}: "
                         f"Verbrauch {_n(e['house_kwh'])} kWh, PV {_n(e.get('pv_kwh') or 0)} kWh, "
                         f"Netzbezug {_n(e.get('import_kwh') or 0)} kWh, Einspeisung {_n(e.get('export_kwh') or 0)} kWh"

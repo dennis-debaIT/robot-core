@@ -36,6 +36,8 @@ Format: neueste Einträge oben.
 - **Mehr ohne Sprachmodell:** Einheiten umrechnen, „Wer hat zuletzt …?“ bei Hausaufgaben, Hausakku, „Was hast du gesagt?“. Fahrzeiten werden aus der Entfernung geschätzt.
 - **Licht:** „alle Lichter aus“ über das Sprachmodell schaltete höchstens zwölf Lampen, jetzt alle. Ohne Raum fragt Erika nach. „Licht aus und erzähl mir …“ macht beides.
 - **Behoben:** „Ich brauche ein Rezept“ landet nicht mehr auf der Einkaufsliste, „Wetter an Silvester“ sucht keinen Ort namens Silvester, Erika behauptet keine Terminänderungen mehr.
+- **Geteiltes Sprachmodell aus dem Support-Portal** freigeben, einschalten und für alle anhalten. Der Besitzer kann es an seinem Gerät jederzeit abschalten.
+- **Behoben:** Uhrzeit in anderen Städten, „Heizung wärmer“ meint nicht das Auto, Einkaufsliste wird nie mehr falsch als leer gemeldet, keine erfundenen Spieltermine, Monatsverbrauch, „Was steht am 27. an?“, bis zu 15 Sekunden Warten auf Fußballdaten.
 - Verhalten der Sprachmodelle und Anleitung zum Modellwechsel: `docs/SPRACHMODELL_VERHALTEN.md`.
 - **Groq-Ersatzkette:** Ist das Tageskontingent des Hauptmodells aufgebraucht, übernimmt zuerst gpt-oss-120b, dann gpt-oss-20b. Gesperrte Modelle werden erst nach der genannten Wartezeit wieder gefragt.
 - **Hängende Verbindungen** (Wetter, Fußball, Sprachmodell) werden nach 1,5 s neu aufgebaut.

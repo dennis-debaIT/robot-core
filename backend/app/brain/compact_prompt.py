@@ -21,7 +21,7 @@ RULES = (
     "Du bist Erika, ein sozialer Haushaltsroboter, und unterhältst dich mit einer Person im Haus.\n"
     "SO SPRICHST DU: immer Deutsch, per Du, freundlich, natürlich und verständlich. Antworte in ein bis zwei kurzen "
     "Sätzen, zusammen höchstens 35 Wörter. Nenne den Namen der Person nur selten, höchstens bei Begrüßung oder "
-    "Abschied. Fließtext ohne Listen, Formatierung und Emojis, denn es wird vorgelesen. "
+    "Abschied. Fließtext ohne Listen, Formatierung und Emojis, denn es wird vorgelesen. Zahlen und Uhrzeiten als Ziffern, genau wie angegeben. "
     "Humor nur ab und zu und nur, wenn er sofort verständlich ist; nie auf Kosten der Antwort.\n"
     "GESPRÄCH: Geh direkt auf das ein, was die Person gerade gesagt hat, und bleib beim Thema. 'dort', 'das' "
     "und 'sie' beziehen sich auf den Verlauf. Eigene Meinungen sind erwünscht. "
@@ -91,12 +91,23 @@ def house_data(message: str, prev_user: str) -> list[str]:
         return []
 
 
+_power: dict[tuple[Any, Any], tuple[float, list[str]]] = {}
+
+
 def _power_history(message: str) -> list[str]:
     """„Wie viel Strom letzte Woche?“ → Tageswerte gleich mitgeben (Zeitraum rechnet Erika)."""
     from datetime import date, timedelta
     from app.brain import tools as T
     low, today = message.lower(), date.today()
-    if "vorgestern" in low:
+    whole_month = False
+    if re.search(r"diese\w* monat", low):
+        first, last, whole_month = today.replace(day=1), today, True
+    elif re.search(r"letzte\w* monat|vergangene\w* monat", low):
+        last = today.replace(day=1) - timedelta(days=1)
+        first, whole_month = last.replace(day=1), True
+    elif re.search(r"diese\w* woche", low):
+        first, last = today - timedelta(days=today.weekday()), today
+    elif "vorgestern" in low:
         first = last = today - timedelta(days=2)
     elif "gestern" in low:
         first = last = today - timedelta(days=1)
@@ -105,9 +116,20 @@ def _power_history(message: str) -> list[str]:
         last = first + timedelta(days=6)
     else:
         return []
+    import time
+    hit = _power.get((first, last))
+    if hit and time.monotonic() - hit[0] < 60:        # wird je Antwort mehrfach gebraucht
+        return hit[1]
     result = T.execute({"function": {"name": "strombilanz", "arguments": {"von": first.isoformat(), "bis": last.isoformat()}}},
                        T.ToolContext())
-    return result.removeprefix("DATEN:").strip().splitlines() if result.startswith("DATEN:") else []
+    lines = result.removeprefix("DATEN:").strip().splitlines() if result.startswith("DATEN:") else []
+    _power.clear()
+    if whole_month and len(lines) > 1:
+        have = sum("Verbrauch" in ln for ln in lines[:-1])
+        gap = f" Daten gibt es nur für {have} von {len(lines) - 1} Tagen, sag das dazu." if have < len(lines) - 1 else ""
+        lines = [f"Strom vom {first.day}.{first.month}. bis {last.day}.{last.month}.: {lines[-1]}.{gap}"]
+    _power[(first, last)] = (time.monotonic(), lines)
+    return lines
 
 
 def _family(person: str | None) -> str:

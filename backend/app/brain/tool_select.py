@@ -91,7 +91,7 @@ _NOT_BUY = re.compile(_ABSTRACT.pattern + r"|\b(?:witz\w*|tipps?|idee\w*|rat|ant
 _NOTE = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:schreib|notier|merk)\w*\s+(?:(?:dir|mir|uns|bitte|mal)\s+)*(?:auf\b|:|,?\s*dass\b)", re.IGNORECASE)
 _WATCH = re.compile(r"\b(?:bescheid|meld\w*\s+dich|erinner\w*)\b.*\b(?:wenn|sobald)\b|\b(?:wenn|sobald)\b.*\b(?:bescheid|meld\w*\s+dich)\b", re.IGNORECASE)
 _DARK = re.compile(r"\b(?:dunkel|finster)\b.*\b(?:hier|im|in der)\b|\bzu\s+(?:dunkel|hell)\b", re.IGNORECASE)
-_POWER = re.compile(r"\bwie\s*viel\w*\b.*\b(?:strom|energie|kwh)\b.*\b(?:letzte\w*|gestern|vorgestern|woche|monat)\b", re.IGNORECASE)
+_POWER = re.compile(r"\bwie\s*viel\w*\b.*\b(?:strom|energie|kwh)\b.*\b(?:letzte\w*|diese\w*|gestern|vorgestern|woche|monat)\b", re.IGNORECASE)
 _CLOCK = re.compile(r"\bum\s+(?:halb\s+|viertel\s+\w+\s+)?\w+|\b\d{1,2}:\d{2}\b|\bin\s+\w+\s+(?:minuten?|stunden?)\b", re.IGNORECASE)
 
 

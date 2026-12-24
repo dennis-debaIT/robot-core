@@ -26,7 +26,7 @@ _MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August
 
 _TIME = re.compile(r"\b(?:wie\s+sp(?:ä|ae|a)t\s+(?:ist\s+es|haben\s+wir)|wie\s*viel\s+uhr\s+(?:ist\s+es|haben\s+wir))\b", re.I)
 _DATE = re.compile(r"\b(?:welche[sr]?\s+(?:datum|tag|wochentag)\s+(?:ist|haben\s+wir)(?:\s+heute)?"
-                   r"|der\s+wievielte\s+ist\s+heute|welches\s+datum\s+haben\s+wir|welcher\s+(?:wochen)?tag\s+war)\b", re.I)
+                   r"|der\s+wievielte\s+ist\s+heute|was\s+ist\s+(?:heute|morgen)\s+für\s+ein\s+(?:wochen)?tag|was\s+für\s+ein(?:en)?\s+tag\s+(?:ist|haben\s+wir)|welches\s+datum\s+haben\s+wir|welcher\s+(?:wochen)?tag\s+war)\b", re.I)
 
 
 # ── Rechnen ───────────────────────────────────────────────────────────────

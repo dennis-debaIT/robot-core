@@ -373,6 +373,12 @@ def period(text: str, today: date) -> tuple[date, date, str, bool] | None:
         return monday + timedelta(days=7), monday + timedelta(days=13), "nächste Woche", False
     if re.search(r"diese\w? woche", low):
         return today, monday + timedelta(days=6), "diese Woche", False
+    if m := re.search(r"\bam\s+(\d{1,2})\.(?!\s*\d)(?!\s*(?:jan|feb|mär|apr|mai|jun|jul|aug|sep|okt|nov|dez|advent|geburtstag))", low):
+        # „Was steht am 27. an?“ → der nächste 27.
+        for ahead in range(0, 62):
+            d = today + timedelta(days=ahead)
+            if d.day == int(m.group(1)):
+                return d, d, _day(d, today), True
     if d := single_day(text, today):
         return d, d, _day(d, today), bool(re.search(r"\d", low))
     return None

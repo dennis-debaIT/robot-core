@@ -149,6 +149,22 @@ _HOLLOW = re.compile(r"\b(?:soll|kann|darf)\s+ich\s+(?:(?:dir|noch|sonst|heute|j
                      r"|\bbrauchst\s+du\s+(?:sonst\s+)?(?:noch\s+)?(?:etwas|was)(?:\s+von\s+mir)?\s*\?\W*$|\bsag\s+(?:mir\s+)?einfach\s+bescheid,\s+wenn\s+(?:du|ich)\b[^.!?]*(?:brauchst|kann)\W*$", re.IGNORECASE)
 
 
+WEB = "websuche"
+_NO_DATA = re.compile(r"\b(?:das|dies|es|dazu|davon|darüber)\s+(?:weiß|kann)\s+ich\s+(?:\w+\s+){0,4}(?:nicht|nichts)\b|\bich\s+(?:weiß|kann)\s+(?:es|das|dir\s+das)?\s*(?:\w+\s+){0,3}nicht\s+(?:genau\s+)?(?:sagen|beantworten|wissen)\b"
+                      r"|\bliegen\s+mir\s+(?:\w+\s+){0,4}(?:keine|nicht)\b|\bfehlen\s+mir\b.*\b(?:daten|informationen|angaben)\b|\bhabe\s+ich\s+(?:\w+\s+){0,3}keine\s+(?:\w+\s+)?(?:daten|informationen|angaben)\b", re.IGNORECASE)
+# Fragen nach dem eigenen Haus oder der Person kann das Internet nicht beantworten
+_PRIVATE = re.compile(r"\b(?:ich|mein\w*|mir|mich|wir|uns|unser\w*|du|dein\w*|dir|dich|hier|haus\w*|zuhause|jemand|auto|roboter|licht\w*|tür\w*|küche|bad|flur|wäsche|maschine|post|paket\w*|"
+                      r"termin\w*|kalender|timer|wecker|liste|heute\s+abend\s+essen)\b", re.IGNORECASE)
+_WISSEN = re.compile(r"^\W*(?:erika\W+)?(?:und\s+)?(?:wer|wann|wie|was|wo|welch\w*|gibt|ist|sind|hat|haben|läuft|warum)\b", re.IGNORECASE)
+
+
+def web_question(text: str) -> bool:
+    """Frage nach der Welt draußen: Weiß das Modell nichts, sucht Erika gleich selbst."""
+    from app.services import household_people
+    t = " ".join((text or "").split())
+    return 3 <= len(t.split()) <= 20 and bool(_WISSEN.search(t)) and not _PRIVATE.search(t) and not household_people.named(t)
+
+
 def _plain(sentence: str) -> str:
     return " ".join(re.findall(r"\w+", sentence.casefold()))
 
@@ -158,8 +174,9 @@ class Gate:
 
     def __init__(self, enabled: bool = True, claims: bool = True, offers: bool = True,
                  drop_claims: bool = False, limit: int = 0, refusals: bool = False,
-                 asked: list[str] | None = None) -> None:
+                 asked: list[str] | None = None, web: bool = False) -> None:
         self.enabled = enabled
+        self.web = web                   # Wissensfrage: „weiß ich nicht“ zurückhalten, dann wird gesucht
         self.claims = claims             # False: nur satzweise ausgeben (nach einem Werkzeug)
         self.drop_claims = drop_claims   # nach dem Nachschlagen: behauptete Aktionen einfach weglassen
         self.offers = offers             # False: ungefragte Angebote weglassen
@@ -187,7 +204,7 @@ class Gate:
             if self._unwanted(sentence):
                 self.buffer = rest
                 continue
-            if self.claims and (tool := self._suspect(sentence)) is not None:
+            if (self.claims or self.web) and (tool := self._suspect(sentence)) is not None:
                 self.tool, self.held, self.buffer = tool, sentence + rest, ""
                 return ready
             if self._full(sentence):
@@ -200,6 +217,10 @@ class Gate:
         return ready
 
     def _suspect(self, sentence: str) -> str | None:
+        if self.web and not self.said and _NO_DATA.search(sentence):
+            return WEB
+        if not self.claims:
+            return None
         if self.refusals:
             from app.brain import command_tool
             if command_tool.refuses(sentence):
@@ -232,7 +253,7 @@ class Gate:
             rest = ""
         if self.enabled and not rest.strip() and not self.said and self.tool is None:
             return self.dropped.strip()         # lieber ein Angebot als gar keine Antwort
-        if self.enabled and self.claims and self.tool is None and (tool := self._suspect(rest)) is not None:
+        if self.enabled and (self.claims or self.web) and self.tool is None and (tool := self._suspect(rest)) is not None:
             self.tool, self.held = tool, rest
             return ""
         return rest

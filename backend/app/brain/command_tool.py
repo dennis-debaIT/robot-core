@@ -39,6 +39,8 @@ def relevant(text: str, robots: list[str] | None = None) -> bool:
     t = text or ""
     if _INFO.search(t) or not _ASK.search(t):
         return False
+    if re.search(r"\b(?:wenn|sobald|falls|bevor|nachdem)\b", t, _I):
+        return False                # Bedingung ginge verloren: „erst los, wenn wir weg sind“ wurde „sauge Wohnzimmer“
     if _THING.search(t):
         return True
     return any(re.search(rf"\b{re.escape(w)}", _norm(t)) for n in (robots if robots is not None else _robot_names())
@@ -138,7 +140,7 @@ _BACK_HOME = re.compile(r"\b(?:zurück|hol\w*|raus|weg|nach\s+hause|heim|stopp\w
 _KIND = (
     (re.compile(r"\b(?:licht\w*|lampe\w*)\b", _I), re.compile(r"licht|lampe|leucht|funzel|birne|dunkel|hell|dimm|finster|\balles\s+aus\b|gemütlich|\bstrahler", _I)),
     (re.compile(r"\bradio\b|^\W*spiel", _I), re.compile(r"radio|musik|sender|lied|song|spiel|hören|laut|sound|mucke|\bfm\b", _I)),
-    (re.compile(r"\bauto\b", _I), re.compile(r"auto|wagen|lad|heiz|klima|{cars}", _I)),
+    (re.compile(r"\bauto\b", _I), re.compile(r"auto|wagen|\blad|\bheiz\w*\s+(?:\w+\s+)?vor\b|{cars}", _I)),
     (re.compile(r"\bszene\b", _I), re.compile(r"szene|stimmung|licht|gemütlich|abend|romant|{scenes}", _I)),
 )
 

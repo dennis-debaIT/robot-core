@@ -1927,12 +1927,12 @@ class RobotCore:
                 payload, timeout_seconds=settings.llm_timeout_seconds
             )
             tool_calls = None
-            from app.brain.reply_guard import Gate, cut_off, raw_call
+            from app.brain.reply_guard import WEB, Gate, cut_off, raw_call, web_question
             from app.brain import tool_select
             from app.brain.tools import last_user_text
             _msgs = payload.get("messages") or []
             from app.brain import command_tool
-            gate = Gate(offers=bool(tool_select.wanted(last_user_text(_msgs), _msgs[1:-1])), refusals=command_tool.relevant(captured),
+            gate = Gate(offers=bool(tool_select.wanted(last_user_text(_msgs), _msgs[1:-1])), refusals=command_tool.relevant(captured), web=web_question(captured) and not self._local_only(),
                         limit=0 if self._COMPLEX_QUESTION.search(captured) or payload.get("llm_long") else self.SPOKEN_LIMIT,
                         asked=[str(m.get("content")) for m in _msgs[1:-1] if m.get("role") == "assistant"][-4:])
             try:
@@ -2000,7 +2000,10 @@ class RobotCore:
                     yield self._sse_event("delta", {"text": ready})
             if not is_search:
                 rest = gate.finish()
-                if gate.tool is not None:
+                if gate.tool == WEB and not tool_calls:
+                    # „Das weiß ich leider nicht“ auf eine Wissensfrage → nachsehen statt fragen, ob sie nachsehen soll
+                    is_search, rest, full_reply = True, "", f"{self._SEARCH_MARKER} {self.search.extract_query(captured)}"
+                elif gate.tool is not None:
                     # Satz behauptet etwas, das nur ein Werkzeug kann, und wurde zurückgehalten
                     if tool_calls:
                         rest = gate.held          # der Aufruf kam doch noch
@@ -2027,7 +2030,8 @@ class RobotCore:
                     for piece in self._stream_delta_pieces(rest):
                         yield self._sse_event("delta", {"text": piece})
                         self._store_reply_text(spoken_text, done=False)
-                full_reply = spoken_text
+                if not is_search:
+                    full_reply = spoken_text
 
             if tool_calls and not is_search:
                 spoken = full_reply.strip()
@@ -2237,7 +2241,7 @@ class RobotCore:
                             person_name: str | None, settings: Any, already_spoken: str = "") -> Any:
         """Stream-Variante: führt Werkzeuge aus, streamt die Antwort danach.
         Gibt (per ``yield from``) den zusätzlich gesprochenen Text zurück."""
-        from app.brain.reply_guard import Gate, cut_off
+        from app.brain.reply_guard import WEB, Gate, cut_off, web_question
         from app.brain import tools as T
         ctx = T.ToolContext(person_name=person_name, core=self,
                             user_message=T.last_user_text(payload.get("messages") or []))
@@ -2263,7 +2267,8 @@ class RobotCore:
             marker_len = len(self._SEARCH_MARKER)
             peek, peeking, searching = "", True, False
             # satzweise, damit kein halber Satz am Ende steht; nach reinem Nachschlagen ist keine Aktion passiert
-            gate = Gate(claims=False, drop_claims=T.only_lookups(results))
+            gate = Gate(claims=False, drop_claims=T.only_lookups(results), web=T.only_lookups(results) and not already_spoken
+                        and not self._local_only() and web_question(ctx.user_message))
             try:
                 _provider, fragments, _fb = self.llm.stream_generate(
                     follow, timeout_seconds=settings.llm_timeout_seconds)
@@ -2302,6 +2307,8 @@ class RobotCore:
                     if peek:
                         yield self._sse_event("delta", {"text": peek})
             rest = gate.finish()
+            if gate.tool == WEB and not calls and not searching:
+                return f"{self._SEARCH_MARKER} {self.search.extract_query(ctx.user_message)}"   # Hausdaten halfen nicht
             if rest and not searching and not (text.strip() and cut_off(rest)):
                 text += rest
                 yield self._sse_event("delta", {"text": rest})
@@ -2640,7 +2647,7 @@ class RobotCore:
     _PERSONAL = re.compile(r"\b(?:mir|uns|ihr|ihm)\s+ist\b|\bist\s+(?:mir|uns)\b|\bich\s+(?:friere|schwitze)\b|\bwas\s+(?:denkst|hältst|meinst)\s+du\b|\bwas\s+ist\s+(?:besser|schöner|leckerer)\b|\bwie\s+findest\s+du\b"
                            r"|\bmagst\s+du\b|^\W*und\s+(?:über|von|bei|wenn)\b", re.IGNORECASE)
     # Allgemeinwissen: Die Websuche lieferte zu „Was ist ein Vulkan?“ einen Aufsatz über Eisvulkane
-    _COMMON = re.compile(r"\bwas\s+(?:ist|sind)\s+(?:denn\s+|eigentlich\s+)*(?:ein|eine|die\s+hauptstadt|der\s+unterschied)\b|\bwie\s+funktionier\w+\s+(?:ein|eine)\b", re.IGNORECASE)
+    _COMMON = re.compile(r"\bwas\s+(?:ist|sind)\s+(?:denn\s+|eigentlich\s+)*(?:ein|eine|die\s+hauptstadt|der\s+unterschied)\b|\bwie\s+funktionier\w+\s+(?:ein|eine)\b|\bjemand\b|\bwie\s+weit\s+ist\s+(?:der|die|das)\s+(?:3d-?\s?)?(?:druck\w*|wäsche|essen)\b", re.IGNORECASE)
     # „Wie weit ist der nächste weg?“ (nach Sternen): ohne das Gespräch davor sucht das Internet Unsinn
     _VAGUE = re.compile(r"\bwie\s+(?:weit|groß|alt|hoch|lang)\s+ist\s+(?:denn\s+)?(?:der|die|das)\s+(?:nächste|erste|zweite|andere|letzte|größte|kleinste)\w*(?:\s+(?:denn|weg|entfernt|davon))*\W*$", re.IGNORECASE)
     _NOT_DATES = re.compile(r"\b(?:im\s+(?:fernseh\w*|tv|kino|radio)|zu\s+(?:essen|trinken|mittag))\b", re.IGNORECASE)
@@ -3376,7 +3383,7 @@ class RobotCore:
     )
     _VEHICLE_CLIMATE_PATTERN = re.compile(
         r"\b" + _CAR_WORDS + r"\b.{0,40}\b(?:vor(?:heizen|klimatisieren|kühlen|wärmen)|klima(?:anlage)?\s+(?:an|ein|einschalten|anschalten|starten|anmachen))\b"
-        r"|\b(?:heiz|heize|kühl|kühle|wärm|wärme)\w*\s+(?:das|den|mein\w*)\s+" + _CAR_WORDS + r"\b.{0,30}\bvor\b"
+        r"|\b(?:heiz|heize|kühl|kühle|wärm|wärme)\w*\s+(?:(?:mal|bitte|doch|schon)\s+)*(?:das|den|mein\w*)\s+" + _CAR_WORDS + r"\b.{0,30}\bvor\b"
         r"|\b(?:mach\w*|heiz\w*)\b.{0,25}\b" + _CAR_WORDS + r"\b.{0,20}\bwarm\b|\b" + _CAR_WORDS + r"\b.{0,30}\b(?:warm|kühl)\s*(?:machen|laufen)\b"
         r"|\bklima(?:anlage)?\b.{0,30}\b" + _CAR_WORDS + r"\b.{0,20}\b(?:an|ein|einschalten|anschalten|starten|anmachen)\b"
         r"|\b(?:schalte?|mach|starte?)\b.{0,10}\bklima(?:anlage)?\b.{0,20}\b(?:im|vom|beim)\s+" + _CAR_WORDS + r"\b",
@@ -3639,7 +3646,9 @@ class RobotCore:
 
     _VEHICLE_ASKED = re.compile(r"\?\s*$|^\W*(?:erika\W+)?(?:und\s+)?(?:wie|was|wo|wann|ist|sind|wird|hat|haben|lädt|reicht|kann|zeig\w*|sag\w*|status|alle)\b"
                                 r"|akku|ladestand|reichweite|batterie|geladen|\blädt\b|am\s+laden|tankstand|status", re.IGNORECASE)
-    _VEHICLE_TROUBLE = re.compile(r"\b(?:kaputt\w*|unfall\w*|beule\w*|kratzer|schaden|beschädigt|werkstatt|tüv|verkauf\w*|gekauft|kaufen|gestohlen|geklaut|gewaschen|waschen|abgeschleppt|panne)\b", re.IGNORECASE)
+    _VEHICLE_TROUBLE = re.compile(r"\b(?:kaputt\w*|unfall\w*|beule\w*|kratzer|schaden|beschädigt|werkstatt|tüv|verkauf\w*|gekauft|kaufen|gestohlen|geklaut|gewaschen|waschen|abgeschleppt|panne|abgeschlossen|verriegelt|kostet\w*|gekostet|kosten)\b"
+                                  # „Wo steht das Auto?“ bekam den Akkustand; der Standort steht in den nachgeschlagenen Daten
+                                  r"|\bwo\s+(?:steht|ist|parkt|hab\w*)\b", re.IGNORECASE)
 
     def _try_vehicle_query(self, captured: str) -> str | None:
         wants_odometer = bool(self._ODOMETER_PATTERN.search(captured)) and (

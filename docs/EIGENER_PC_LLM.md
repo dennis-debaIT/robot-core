@@ -46,8 +46,11 @@ Erika → LM Studio. Der PC braucht keine Portfreigabe, und niemand außer der e
 
 - Bereitstellen: Admin → Sprachmodell → „Dieses Modell anderen Erikas bereitstellen“.
 - Nutzen: Admin → Sprachmodell → „Sprachmodell vom Sync-Server“ (zuerst oder nur als Ersatz).
-- Freigeben: Support-Übersicht des Sync-Servers → Gerät → „Geteiltes Sprachmodell“ → Freigeben.
-  Wer es einschaltet, erscheint dort als „möchte Sprachmodell“.
+- Freigeben: Support-Übersicht des Sync-Servers → Gerät → „Geteiltes Sprachmodell“ → „Freigeben und einschalten“.
+  Das Gerät schaltet sich dann selbst ein. Der Besitzer sieht das in seinem Admin; stellt er es auf „Aus“, bleibt
+  es aus. Ist das Gerät offline oder veraltet, wird es nachgeholt. „Sperren und ausschalten“ macht es rückgängig.
+- Alle anhalten: Support-Übersicht → bereitstellende Erika → „Dienst für alle anhalten“.
+- Wer den Dienst selbst einschaltet, erscheint in der Übersicht als „möchte Sprachmodell“.
 - 300 Anfragen pro Tag und Gerät. Auf der Karte läuft immer nur eine fremde Anfrage; ist sie nach
   3 Sekunden nicht frei, antwortet das externe Modell der anfragenden Erika.
 - Ist der PC aus, übernimmt ebenfalls das externe Modell; nach 60 Sekunden wird wieder gefragt.

@@ -3,8 +3,8 @@ from app.skills.base import Skill, SkillContext
 
 EXPECTED_ORDER = [
     "emergency", "two_commands", "never_mind", "confirm_command", "repeat", "runtime_question", "capabilities", "places", "tell_person", "birthday", "household_person", "person_knowledge", "light_schedule", "radio", "voice_volume", "which_light", "light_command",
-    "scene", "countdown", "convert", "plans", "calendar", "power_advice", "vehicle_command", "vehicle", "pv", "conversation_summary", "summary",
-    "wake_up", "reminder", "note", "timer", "robot", "shopping_list", "shopping", "waste_done",
+    "scene", "world_time", "countdown", "convert", "plans", "calendar_change", "calendar", "power_advice", "vehicle_command", "vehicle", "pv", "conversation_summary", "summary",
+    "wake_up", "reminder", "note", "timer", "robot_condition", "robot", "shopping_list", "shopping", "waste_done",
 ]
 
 try:  # Plus-Skill — fehlt im Community-Build (backend/Dockerfile)

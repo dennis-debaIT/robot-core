@@ -348,7 +348,7 @@ _TOPICS: dict[str, tuple[str, ...]] = {
     "liga": ("fußball", "fussball", "bundesliga", "liga", "spielt", "spiel ", "anpfiff", "tabelle", "verein",
              "gewonnen", "verloren", "unentschieden", "ergebnis", "tor ", "tore"),
     "lights": ("licht", "lampe", "leuchte", "beleuchtung"),
-    "printer": ("drucker", "druck"),
+    "printer": ("drucker", "druck", "3d-druck", "3d druck"),
 }
 PREFETCH_BUDGET_S = 2.0
 

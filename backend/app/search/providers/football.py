@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import re
+import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone, timedelta
 from typing import Any
@@ -65,6 +67,7 @@ class FootballProvider:
     # vermeidet einen zusätzlichen Sondierungs-Request bei jeder Anfrage.
     _season_cache: dict[str, tuple[float, int]] = {}
     _SEASON_CACHE_TTL = 3600  # 1h
+    _down_until = 0.0         # Dienst nicht erreichbar → so lange gleich den letzten Stand nehmen
 
     # Erkennungsmuster für Fußball-Anfragen
     _PATTERN = re.compile(
@@ -103,7 +106,9 @@ class FootballProvider:
         if self._PATTERN.search(query):
             return True
         if self._NEXT_MATCH_PATTERN.search(query):
-            return self.detect_team_in_query(query) is not None
+            # Fehlt eine Liga in der Vereinsliste (Ausfall beim Abruf), trotzdem im Spielplan nachsehen
+            return self.detect_team_in_query(query) is not None or bool(
+                re.search(r"\b(?i:wann|gegen\s+wen)\s+(?i:spielt|spielen)\s+(?:(?i:der|die|das)\s+)?(?-i:[A-ZÄÖÜ1])", query))
         # Auch handeln wenn ein bekannter Vereinsname im Query vorkommt
         team = self.detect_team_in_query(query)
         return team is not None
@@ -253,7 +258,7 @@ class FootballProvider:
             if not raw or raw.get("season") != self._resolve_season_year():
                 return None
             age = datetime.now(timezone.utc) - datetime.fromisoformat(raw["cached_at"])
-            if raw.get("partial") and age.total_seconds() > 3600:
+            if raw.get("partial") and age.total_seconds() > 600:
                 return None
             return raw.get("keywords") if age.days <= 7 else None
         except Exception:
@@ -284,7 +289,7 @@ class FootballProvider:
             with get_connection() as conn:
                 if missing:
                     # Liga gerade nicht abrufbar (16.12.: nur 3. Liga im Cache, eine Woche lang
-                    # kein Darmstadt/Bayern) → alte Einträge behalten, in einer Stunde neu versuchen
+                    # kein Darmstadt/Bayern) → alte Einträge behalten, in zehn Minuten neu versuchen
                     old = (read_state(conn, _TEAMS_CACHE_KEY) or {}).get("keywords") or {}
                     for kw, info in old.items():
                         if (info or {}).get("league_id") in missing:
@@ -645,7 +650,7 @@ class FootballProvider:
         return self._get_list(f"getbltable/{league_id}/{season_year}", timeout=6)
 
     def _fetch_matchdata(self, league_id: str, season_year: int) -> list[dict] | None:
-        return self._get_list(f"getmatchdata/{league_id}/{season_year}", timeout=8, slim=_slim_match)
+        return self._get_list(f"getmatchdata/{league_id}/{season_year}", timeout=6, slim=_slim_match)
 
     def _get_list(self, path: str, timeout: float, slim=None) -> list[dict] | None:
         """Holt eine Liste von OpenLigaDB. Erfolg → als „letzter guter Stand"
@@ -653,6 +658,9 @@ class FootballProvider:
         setzen, damit die Antwort sagt, von wann die Daten sind."""
         key = _LASTGOOD_PREFIX + path
         try:
+            # Gerade erst ausgefallen: nicht je Liga erneut volle Zeit warten (gemessen: 15 s bis zur Antwort)
+            if time.monotonic() < FootballProvider._down_until:
+                raise TimeoutError("Pause nach Ausfall")
             from app.services.health_service import mark_attempt, mark_success
             mark_attempt("football")
             req = urllib.request.Request(f"{self.BASE}/{path}", headers={"User-Agent": "robot-core/0.2"})
@@ -671,8 +679,12 @@ class FootballProvider:
                     pass
             return data
         except Exception as exc:
+            paused = time.monotonic() < FootballProvider._down_until
+            if not paused and isinstance(exc, OSError) and not isinstance(exc, urllib.error.HTTPError):
+                FootballProvider._down_until = time.monotonic() + 60
             from app.audit.service import AuditService
-            AuditService().log_warn(source="football", message=f"openligadb.de nicht erreichbar ({path.split('/')[0]}): {type(exc).__name__}: {exc}")
+            if not paused:
+                AuditService().log_warn(source="football", message=f"openligadb.de nicht erreichbar ({path.split('/')[0]}): {type(exc).__name__}: {exc}")
         try:
             from app.database.db import get_connection, read_state
             with get_connection() as conn:

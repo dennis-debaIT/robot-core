@@ -48,6 +48,7 @@ einführt. Stand 24.12.2026. Einrichtung des eigenen PCs: `EIGENER_PC_LLM.md`.
 | „Milch steht auf der Liste“ ohne Aufruf | Satz zurückhalten, Aktion nachholen oder weglassen | `reply_guard.claim`, `Gate` |
 | „Ich schaue mal nach“, dann nichts | gilt als Behauptung, das Nachschlagen wird ausgeführt | `_LOOKING` |
 | „Ich habe den Termin auf 16 Uhr geändert“, „spreche ab jetzt leiser“ | als Behauptung erkannt; für beides gibt es ehrliche feste Antworten | `_CHANGED`, Skills 004, 036 |
+| „Sobald du die Uhrzeit nennst, verschiebe ich den Termin“ | feste ehrliche Antwort, Erika kann nur eintragen | Skill 059 |
 | „Ich schicke den Roboter los“, keiner fährt | erkannt; Hinweis, dass ein Raum fehlt | `_ROBOT` |
 | „Ich bringe dir ein Glas Wasser“ | Satz fällt weg | `_BODY` |
 | Eindeutiger Auftrag, Modell redet nur | Werkzeug wird verlangt (`tool_choice: required`) | `tool_select.strong` |
@@ -59,6 +60,8 @@ einführt. Stand 24.12.2026. Einrichtung des eigenen PCs: `EIGENER_PC_LLM.md`.
 | „Ich brauche ein Rezept“ → Einkaufsliste | Liste abstrakter Wörter | `_ABSTRACT` |
 | „Er hat mein Auto kaputt gefahren“ → Akkustand | Nachschlagen nur, wenn gefragt wird | `tool_select.asks` |
 | „Heiz den Backofen vor“ → „Licht Küche an“ | Vorschlag muss zum Gesagten passen | `command_tool.fits` |
+| „Heizung wärmer“ → „Heize das Auto vor“ | Auto nur bei Auto oder „heiz … vor“ | `command_tool._KIND` |
+| „Erst los, wenn wir weg sind“ → sofort saugen (Gemma), „auf 15 Uhr?“ (Groq) | ehrliche feste Antwort | Skill 138 |
 | „Kannst du singen?“ → Radio | gilt nicht als Hausbefehl | `command_tool._INFO` |
 | „Licht aus“ ohne Raum: mal eine Lampe, mal alle | Rückfrage nach dem Raum | Skill 039 |
 
@@ -71,12 +74,18 @@ einführt. Stand 24.12.2026. Einrichtung des eigenen PCs: `EIGENER_PC_LLM.md`.
 | Pläne, Termine, Familienbräuche | Pläne nur aus Kalender und Gemerktem; `_BODY` | `services/household_plans.py` |
 | Zahlen in Ansagen | jede Zahl muss in den Angaben stehen | Ansagen-Prüfung |
 | „genau 50 Jahre her“ aus altem Webtext | Hinweis beim Suchergebnis | `search/service.py` |
+| **Spieltermin erfunden** („Bayern am 26.12. gegen Wolfsburg“) | Spielplan wird immer nachgesehen | `search/service.py`, `providers/football.py` |
+| „Auf der Einkaufsliste steht nichts“, obwohl etwas draufsteht | Liste wird vorgelesen, nie vom Modell beantwortet | Skill 145 |
+| Uhrzeit in New York = Uhrzeit zu Hause | Zeitzone des Ortes | Skill 055 |
+| Monatsverbrauch aus einem Tag | Summe wird mitgegeben, mit Hinweis auf fehlende Tage | `_power_history` |
 | Nebensächliches Detail ist falsch („Föhlchen“) | Regel „unsicher → weglassen“. **Hilft nur teilweise**, Modellgrenze | `RULES` |
 
 ### Gesprächsführung
 | Beobachtet | Lösung | Wo |
 |---|---|---|
 | Antwort auf Erikas Frage wird als neue Frage behandelt | Hinweis „antwortet auf deine Frage …“, kein Nachschlagen | `system_prompt` (`answering`) |
+| „Das weiß ich nicht. Soll ich nachsehen?“ | bei Fragen über die Welt sucht Erika sofort selbst | `reply_guard.web_question`, `WEB` |
+| „vierzehn Uhr“, „drei Komma fünf“ | Regel „Ziffern, genau wie angegeben“ | `RULES` |
 | Ständig „Soll ich einen Timer stellen?“ | ungefragte Angebote fallen weg | `_PUSHY`, `_HOLLOW` |
 | Dieselbe Rückfrage zweimal | wörtliche Wiederholung fällt weg | `Gate.asked` |
 | Reiseziel in jeder Antwort | nur, bis es einmal erwähnt wurde | `system_prompt` |
@@ -120,7 +129,7 @@ Zum Vergleich gibt es den langen Prompt noch: `system_state` `chat_prompt` = `la
 
 ## 7. Testen
 
-- **Testlauf:** 315 Dialoge durch den ganzen Ablauf, auf einer Kopie der Datenbank, ohne zu schalten. Er liegt im Ordner
+- **Testlauf:** 365 Dialoge durch den ganzen Ablauf, auf einer Kopie der Datenbank, ohne zu schalten. Er liegt im Ordner
   `modelltest/` und **nicht im Repo**, weil die Dialoge Daten eines echten Haushalts enthalten.
   `bash modelltest/run.sh <Name> "#0-60" QWEN`, Gegenprobe mit `GROQ`.
 - „DURCHGEFALLEN“ heißt nur, dass ein Prüfwort fehlte („dreihundertdreißig“ statt 330). Immer selbst lesen.
@@ -155,6 +164,7 @@ Dafür bräuchte man:
 
 ## 10. Offen
 
+- Saugroboter unter einer Bedingung losschicken und Termine ändern oder löschen: Erika sagt ehrlich, dass sie es nicht kann.
 - Wiederkehrende Erinnerungen („jeden Montag“) fehlen; Erika sagt das ehrlich.
 - Fernsehprogramm: Die freie Websuche liefert nur Verweise auf Programmseiten.
 - Erfundene Nebensätze bei Allgemeinwissen, besonders bei Gemma 12B.

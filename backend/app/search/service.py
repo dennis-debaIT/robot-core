@@ -54,6 +54,8 @@ class SearchService:
             r"|(?:wie\s+viele?|wieviele?)\s+punkte\s+hat"
             r"|wer\s+(?:führt|ist)\s+(?:die\s+)?(?:tabelle|liga|bundesliga)"
             r"|(?:wer|welche[rs]?)\s+(?:ist|steht)\s+(?:auf\s+)?platz\s*\d"
+            # Ohne Daten erfand Gemma Gegner und Datum
+            r"|(?:wann|gegen\s+wen)\s+(?:spielt|spielen)\s+(?!(?:wir|ich|ihr|sie|er|die\s+kinder)\b)\w+"
             r"|3\.\s*liga|2\.\s*bundesliga|1\.\s*bundesliga)\b",
             re.IGNORECASE,
         ),

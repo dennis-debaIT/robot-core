@@ -19,6 +19,11 @@ TABLE = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _no_pause(monkeypatch):
+    monkeypatch.setattr(FootballProvider, "_down_until", 0.0)
+
+
 def _ok(payload):
     def fake(req, timeout=0):
         return io.BytesIO(json.dumps(payload).encode())
