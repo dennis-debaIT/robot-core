@@ -172,6 +172,7 @@ Dafür bräuchte man:
 | 22.12.2026 | ein kurzer Prompt für alle Modelle, Werkzeugauswahl, Satzprüfung; eigener PC mit Gemma 4 12B |
 | 23.12.2026 | Ersatzkette bei Groq, unbekannte Befehle mit Rückfrage, Fragen schalten nie, geteilter Dienst über den Sync-Server |
 | 24.12.2026 | feste Notfalltexte, Umrechnen, Fahrzeit, Licht ohne Raum, „alle Lichter“ ohne Zwölfer-Grenze, Behauptungen übers Ändern |
+| 24.12.2026 | Folgefragen auf Meldungen (`009_robot_followup`): „Was für ein Fehler? Wie ist der Status?“ meint den gemeldeten Roboter. Robotergrund kommt aus `robot_status.py`, nennt ihn das Modell in der Meldung nicht, gilt der feste Satz. „Waschbrett reinigen“ ist eine Statusmeldung: still im Verlauf, kein Push. „Status der Waschmaschine“ beantwortet Erika nicht mehr mit ihrem eigenen Akku. |
 
 ## 10. Offen
 

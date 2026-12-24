@@ -1496,6 +1496,15 @@ class RobotCore:
         self._log_message("assistant", sanitized_reply, person_name)
         self._log_event("display_status", {"status": "responding"})
 
+    _OWN_STATE_WORDS = set("""wie ist war was der die das dein deine deiner status lage zustand gerätezustand geraetezustand gerät geraet system aktuell aktuelle
+        aktueller aktuellen gerade jetzt denn so und hallo hey erika bitte mal sag mir zeig du bist geht es dir bei von vom des im moment allgemein allgemeine
+        gib einen kurz kurzen steht sieht aus heute""".split())
+
+    def _asks_own_state(self, message: str) -> bool:
+        """„Status der Waschmaschine“ und „Lage in der Welt“ meinen nicht Erika."""
+        words = re.findall(r"[\wäöüß]+", message.casefold())
+        return all(w in self._OWN_STATE_WORDS for w in words)
+
     def _try_answer_runtime_question(self, message: str) -> str | None:
         status = self.get_status()
         if self.BATTERY_QUESTION_PATTERN.search(message) and not self._VEHICLE_CONTEXT_PATTERN.search(message):
@@ -1511,9 +1520,7 @@ class RobotCore:
             return f"Ein Update läuft gerade. Aktueller Stand: {update_status}."
         if self.DISPLAY_QUESTION_PATTERN.search(message):
             return f"Mein Display steht gerade auf {status['display_status']}."
-        if self.DEVICE_STATE_QUESTION_PATTERN.search(message) and any(
-            token in message.casefold() for token in ("gerät", "geraet", "erika", "lage", "status")
-        ):
+        if self.DEVICE_STATE_QUESTION_PATTERN.search(message) and self._asks_own_state(message):
             state = {"ready": "bereit", "busy": "beschäftigt", "error": "gestört", "updating": "beim Update",
                      "offline": "offline"}.get(str(status['device']['effective_state']), status['device']['effective_state'])
             display = {"responding": "läuft", "offline": "ist nicht erreichbar"}.get(
@@ -2728,7 +2735,6 @@ class RobotCore:
         try:
             from app.services.robot_service import RobotService
             from app.services.integration_config_service import IntegrationConfigService
-            from app.services.summary_service import _translate_robot_state
             cfg = IntegrationConfigService().get_config() or {}
             svc = RobotService()
             robots = svc.list_robots_with_config(cfg)
@@ -2744,48 +2750,8 @@ class RobotCore:
                     break
             targets = [matched] if matched else robots
 
-            _ACTIVE_STATES = {"cleaning", "sweeping", "mopping", "sweeping_and_mopping",
-                              "mowing", "cutting", "edgecut", "spot", "auto", "cruising"}
-
-            parts = []
-            for r in targets:
-                name = r["name"]
-                state_raw = (r.get("state") or "unknown").lower()
-                state_de = _translate_robot_state(state_raw)
-                battery = r.get("battery")
-                extras = r.get("extras", {})
-
-                line = f"{name} {state_de}"
-                if battery is not None:
-                    try:
-                        line += f" ({int(float(battery))} % Akku)"
-                    except (ValueError, TypeError):
-                        pass
-
-                # Fehler
-                error = (extras.get("fehler", {}).get("state") or "").strip().lower()
-                if error and error not in {"kein fehler", "no_error", "none", "ok", "", "unknown"}:
-                    if state_raw == "error":   # sonst „hat einen Fehler — Fehler: …“
-                        line = f"{name} meldet einen Fehler: {svc._translate_error_state(error)}"
-                        if battery is not None:
-                            try:
-                                line += f" ({int(float(battery))} % Akku)"
-                            except (ValueError, TypeError):
-                                pass
-                    else:
-                        line += f" — Fehler: {svc._translate_error_state(error)}"
-
-                # Gereinigte Fläche nur bei aktivem Reinigen (nicht bei Trocknen, Laden etc.)
-                if state_raw in _ACTIVE_STATES:
-                    area = extras.get("total_cleaned_area", {}).get("state")
-                    if area:
-                        try:
-                            line += f", bisher {round(float(area))} m² gereinigt"
-                        except (ValueError, TypeError):
-                            pass
-
-                parts.append(line)
-
+            from app.services import robot_status
+            parts = [robot_status.line(svc, r) for r in targets]
             if not parts:
                 return None
             return ". ".join(parts) + "."

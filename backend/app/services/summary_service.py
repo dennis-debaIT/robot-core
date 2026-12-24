@@ -549,10 +549,10 @@ _ROBOT_STATE_DE: dict[str, str] = {
     "edge":                "reinigt Kanten",
     "moving":              "ist unterwegs",
     # Dreame / Roborock erweitert
-    "washing":             "reinigt Wischpad",
-    "drying":              "trocknet Wischpad",
+    "washing":             "reinigt das Wischpad",
+    "drying":              "trocknet das Wischpad",
     "self_cleaning":       "reinigt sich selbst",
-    "self_drying":         "trocknet Wischpad",
+    "self_drying":         "trocknet das Wischpad",
     "charging_completed":  "ist voll geladen",
     "charge":              "lädt",
     "sleep":               "schläft",

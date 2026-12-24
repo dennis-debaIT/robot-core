@@ -421,6 +421,13 @@ class NotificationService:
         self._send_push(title, message, channel=channel, person=person)
         return notif_id
 
+    def create_quiet_note(self, message: str, entity_id: str | None = None, title: str = "Erika") -> int:
+        """Nur zum Nachlesen im Verlauf: kein Push, keine Ansage, gilt schon als gelesen."""
+        with get_connection() as conn:
+            notif_id = self._create_notification(conn, None, message, entity_id, title=title, quiet=True)
+            conn.execute("UPDATE notifications SET read=1 WHERE id=?", (notif_id,))
+        return notif_id
+
     def _entities_with_enabled_rules(self) -> set[str]:
         """Entity-IDs, für die bereits eine aktive Benachrichtigungsregel
         existiert — genutzt vom Roboter-Status-Insight, um Roboter nicht

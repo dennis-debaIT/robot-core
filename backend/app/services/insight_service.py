@@ -92,9 +92,8 @@ class InsightService:
             try:
                 entries = self._check_robot_status(config)
                 for entry in entries:
-                    self.notifications.create_manual_notification(
-                        entry["message"], entity_id=entry["entity_id"], title=entry["title"]
-                    )
+                    send = self.notifications.create_quiet_note if entry.get("note") else self.notifications.create_manual_notification
+                    send(entry["message"], entity_id=entry["entity_id"], title=entry["title"])
                     fired.append({"kind": "robot_status", "message": entry["message"], "entity_id": entry["entity_id"]})
             except Exception as exc:
                 self._log_error("robot_status", exc)
@@ -590,7 +589,9 @@ class InsightService:
                 continue
 
             raw_state = robot.get("state") or ""
-            severity = self._robot_severity(robot_service, entity_id, raw_state, config)
+            from app.services import robot_status
+            why = robot_status.cause(robot_service, robot)
+            severity = "note" if why and why["care"] else self._robot_severity(robot_service, entity_id, raw_state, config)
             if severity is None:
                 continue  # nicht eindeutig klassifiziert -> nicht proaktiv melden
 
@@ -602,22 +603,36 @@ class InsightService:
             with get_connection() as conn:
                 write_state(conn, state_key, severity)
 
-            if severity not in ("warning", "error"):
+            if severity == "note" and last_severity == "error":
+                continue  # Fehler erledigt, die Statusmeldung allein ist keine zweite Meldung wert
+            if severity not in ("warning", "error", "note"):
                 continue  # nur neue Probleme melden, nicht die Rückkehr zu ok
 
             label = robot.get("name") or entity_id
-            translated = robot_service._translate_error_state(raw_state)
+            translated = why["text"] if why else robot_service._translate_error_state(raw_state)
             prompt = (
-                f"Roboter-Beobachtung: {label} meldet einen neuen Problemzustand: '{translated}'. "
+                (f"Roboter-Beobachtung: {label} ist mit seiner Runde fertig. Statusmeldung, kein Fehler und keine Störung: '{translated}'. "
+                 if why and why["care"] else
+                 f"Roboter-Beobachtung: {label} meldet einen neuen Problemzustand: '{translated}'. ")
+                + "Nenne genau diesen Grund und erfinde keine Folgen dazu. "
                 "Formuliere daraus eine kurze, natürliche Meldung "
                 "(max. 1 Satz, kein Markdown, keine Anführungszeichen, auf Deutsch)."
             )
             fallback = f"{label}: {translated}."
             history_key = f"robot_status:{entity_id}"
             message = self._llm_narrate(prompt, history_key) or fallback
-            results.append({"entity_id": entity_id, "title": f"🤖 {label}", "message": message})
+            if why and (not self._names_cause(message, translated)
+                        or why["care"] and re.search(r"fehler|störung|defekt|problem", message, re.IGNORECASE)):
+                message = fallback      # „braucht eine kleine Pause“ verschwieg den Grund
+            results.append({"entity_id": entity_id, "title": f"🤖 {label}", "message": message,
+                            **({"note": True} if severity == "note" else {})})
 
         return results
+
+    @staticmethod
+    def _names_cause(message: str, cause: str) -> bool:
+        stems = [w[:5].lower() for w in re.findall(r"[A-Za-zÄÖÜäöüß]{5,}", cause) if w.lower() not in ("sollte", "einem", "einer", "werden")]
+        return not stems or any(s in message.lower() for s in stems)
 
     @staticmethod
     def _robot_severity(robot_service: Any, entity_id: str, raw_state: str, config: dict[str, Any]) -> str | None:

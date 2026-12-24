@@ -15,6 +15,8 @@ class RobotService:
     _NO_ERROR_STATES = {"kein fehler", "no_error", "none", "ok", "", "unknown", "unavailable"}
     _OK_STATUS_STATES = {"mowing", "docked", "charging", "idle", "paused", "returning", "returning_to_charge", "edgecut"}
     _WARN_ERROR_STATES = {"rain_delay", "rain_delayed"}
+    # Steht im Fehler-Sensor, ist aber eine Statusmeldung: fertig, bitte Waschbrett reinigen
+    _STATUS_NOTES = {"clean_mop_pad"}
     _CRITICAL_ERROR_STATES = {
         "lifted",
         "lifted_during_mowing",
@@ -79,6 +81,15 @@ class RobotService:
         "obstacle": "Hindernis erkannt",
         "lifted_during_mowing": "Angehoben während Mähens",
         "dust_bag_full": "Staubbeutel voll",
+        "clean_mop_pad": "Das Waschbrett für das Wischpad sollte gereinigt werden",
+        "drop": "Räder hängen in der Luft",
+        "route": "Weg versperrt",
+        "brush": "Hauptbürste klemmt",
+        "side_brush": "Seitenbürste klemmt",
+        "mop_removed": "Wischpad fehlt",
+        "water_tank_dry": "Frischwassertank leer",
+        "robot_stuck_on_obstacle": "Hängt an einem Hindernis fest",
+        "timeout_finding_home": "Findet die Ladestation nicht",
         # Statuswerte von Saugrobotern — ohne Übersetzung landeten Rohwerte
         # wie 'completed' wörtlich in Meldungen ("Carsten meldet 'completed'")
         "completed": "Fertig",
@@ -145,6 +156,8 @@ class RobotService:
     def _severity_for_state(self, entity_id: str, raw_state: str, config: dict[str, Any] | None = None) -> str:
         normalized = self._normalize_error_state(raw_state)
         rules = self._robot_state_rules(config, entity_id)
+        if normalized in self._STATUS_NOTES:
+            return "ok"
         if normalized in rules["no_error"]:
             return "hidden"
         if normalized in rules["warn"]:
@@ -324,6 +337,7 @@ class RobotService:
                     "domain": entity_id.split(".")[0],
                     "name": name,
                     "state": robot_state,
+                    "base_state": state.get("state", "unknown"),
                     "battery": battery,
                     "extras": extras,
                     "last_changed": state.get("last_changed", ""),
@@ -709,6 +723,8 @@ class RobotService:
                     "name": attrs.get("friendly_name", key),
                     "last_changed": sensor_data.get("last_changed", ""),
                 }
+                if key in ("fehler", "error") and attrs.get("description"):
+                    extras[key]["description"] = str(attrs["description"])   # Klartext des Geräts
                 break
         return extras
 
@@ -746,6 +762,8 @@ class RobotService:
         rules = self._robot_state_rules(config, entity_id)
         error_extra = extras.get("fehler") or extras.get("error") or {}
         error_state = self._normalize_error_state(error_extra.get("state") or "")
+        if error_state in self._STATUS_NOTES:
+            return robot_state
         if error_state in rules["warn"]:
             return error_state
         if error_state in rules["critical"]:

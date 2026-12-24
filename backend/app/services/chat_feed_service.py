@@ -121,7 +121,7 @@ def history(person_name: str | None, limit: int = 60, before: str | None = None)
     return {"items": items, "has_more": len(conv) >= limit or len(feed) >= limit}
 
 
-def recent_for_prompt(minutes: int = 30, max_items: int = 2) -> list[dict[str, str]]:
+def recent_for_prompt(minutes: int = 120, max_items: int = 2) -> list[dict[str, str]]:
     """Frische Meldungen (für den Gesprächskontext), älteste zuerst."""
     cutoff = (_now() - timedelta(minutes=minutes)).isoformat()
     with get_connection() as conn:
