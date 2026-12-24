@@ -26,7 +26,7 @@ _ASK = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:mach|schalt|stell|schick|fa
                   r"|\b(?:kannst|könntest|würdest|magst|willst)\s+du\b|\bich\s+(?:möchte|will|hätte\s+gern\w*|brauche)\b|\bbitte\b"
                   r"|\b(?:soll|sollte|müsste|muss|könnte|darf)\w*\s+(?:\w+\s+){0,6}(?:werden|mal|wieder|los|an|aus)\b", _I)
 _INFO = re.compile(r"^\W*(?:erika\W+)?(?:wie|was|wer|wo|wann|warum|wieso|welch\w*|ist|sind|hat|haben|läuft|gibt)\b"
-                   r"|\bsagen\b.*\b(?:ob|wie|was|wann|wo|warum)\b|\b(?:erzähl|erklär|witz|rezept|geschichte|empfehl|tipp|idee)\w*\b", _I)
+                   r"|\bsagen\b.*\b(?:ob|wie|was|wann|wo|warum)\b|\b(?:erzähl|erklär|sing|gedicht|witz|rezept|geschichte|empfehl|tipp|idee)\w*\b", _I)
 # „Das kann ich leider nicht“ — die Absage, nicht „ich kann nicht glauben, dass …“
 _REFUSE = re.compile(r"\b(?:das|dies\w*|dir\s+dabei|dabei|\w+)\s+kann\s+ich\s+(?:(?:dir|dabei|leider|gerade|derzeit|aktuell|im\s+moment|momentan|noch|so|selbst|direkt|hier)\s+)*nicht\b"
                      r"|\bich\s+kann\b[^.!?]*\bnicht\b[^.!?]*\b(?:steuern|schalten|starten|ausführen|machen|tun|bedienen|losschicken|abspielen|übernehmen|einstellen|regeln)\b"

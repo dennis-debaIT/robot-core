@@ -323,6 +323,11 @@ class WeatherProvider:
             return [found[0]]
         if re.search(r"\b(?:nächsten|kommenden|paar|die|den)\s+(?:paar\s+)?tagen?\b|\btage\s+(?:so|über)\b", q):
             return [today + timedelta(days=i) for i in range(1, 4)]
+        if re.search(r"weihnacht|heilig\s?abend|feiertag|s[iy]lvester|neujahr|\bostern|pfingst", q):
+            from app.services.household_plans import period
+            if hit := period(q, today):         # „Silvester das Wetter“ wurde zu „Silvesterberg“
+                a, b = max(hit[0], today), hit[1]
+                return [a + timedelta(days=i) for i in range(max(0, min((b - a).days, 6)) + 1)]
         if re.search(r"\bwochenende\b", q):
             if today.weekday() == 6:
                 return [today]
@@ -526,6 +531,8 @@ class WeatherProvider:
         "woche", "tag", "tage", "tagen", "jacke", "schirm", "regenschirm", "mütze", "handschuhe",
         "vorhersage", "aussichten", "prognose", "grad", "luftfeuchtigkeit", "sonne", "gewitter",
         "hier", "bei", "uns", "zuhause", "daheim", "nächste", "nächsten", "kommende", "kommenden",
+        "weihnachten", "weihnachtstag", "weihnachtsfeiertag", "heiligabend", "feiertag", "feiertage", "silvester", "sylvester",
+        "neujahr", "ostern", "ostersonntag", "ostermontag", "pfingsten",
         "eigentlich", "ungefähr", "etwa", "denn", "was", "wann", "welches", "welche",
     ])
 

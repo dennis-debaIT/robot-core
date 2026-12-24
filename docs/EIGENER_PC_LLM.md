@@ -37,6 +37,8 @@ Ungeeignet: qwen3.5-4b und ministral-3-8b (rufen Werkzeuge ungefragt auf).
 
 Code: `backend/app/brain/home_llm.py`, `compact_prompt.py`, `tool_select.py`, `reply_guard.py`
 
+Eigenheiten der Modelle, Anpassungen und Anleitung zum Wechsel: `SPRACHMODELL_VERHALTEN.md`.
+
 ## Das Modell anderen Erikas bereitstellen
 
 Weg: andere Erika → Sync-Server (`/llm/chat`) → bestehende Fernwartungs-Verbindung der bereitstellenden

@@ -48,6 +48,11 @@ _MORE = re.compile(r"^\W*(?:ach|und|auch|oder|um|am|ab|für|doch|nein|lieber|ehe
 _TAKE_OFF = re.compile(r"\b(?:streich|lösch|entfern|nimm|nehm)\w*\b.*\b(?:von|vom|aus|runter|weg)\b", re.IGNORECASE)
 
 
+# „Ich brauche ein Rezept“ ist nichts zum Einkaufen
+_ABSTRACT = re.compile(r"\b(?:rezept\w*|anleitung\w*|vorschl[aä]g\w*|empfehlung\w*|meinung\w*|erklärung\w*|übersetzung\w*|inspiration|motivation|ablenkung|unterhaltung|"
+                       r"gesellschaft|namen?|adresse|nummer|arzt|urlaub|schlaf|trost|umarmung)\b", re.IGNORECASE)
+
+
 def _last(messages: list[dict[str, Any]], role: str) -> str:
     return next((str(m.get("content") or "") for m in reversed(messages or []) if m.get("role") == role), "")
 
@@ -62,6 +67,8 @@ def wanted(message: str, history: list[dict[str, Any]] | None = None) -> set[str
         hits.discard("hausaufgabe_erledigt")
     if re.search(r"\bwas\s+(?:alles\s+)?brauch\w*\b|\bbrauch\w*\s+(?:ich|wir|man)\b.*\?", text, re.IGNORECASE):
         hits.discard("einkaufsliste_hinzufuegen")      # „was brauche ich dafür?“ ist eine Frage
+    if _ABSTRACT.search(text) and "liste" not in text.lower():
+        hits.discard("einkaufsliste_hinzufuegen")
     if _TAKE_OFF.search(text):
         hits.discard("einkaufsliste_hinzufuegen")      # „streich die Milch“ setzte sie auf die Liste
     if hits - {"faden_merken", "verlauf_abfragen"}:
@@ -72,12 +79,15 @@ def wanted(message: str, history: list[dict[str, Any]] | None = None) -> set[str
         text = _last(history, "user")
     else:
         return hits
-    return hits | {n for n, rx in TRIGGERS.items() if rx.search(text)}
+    more = {n for n, rx in TRIGGERS.items() if rx.search(text)}
+    if _ABSTRACT.search(text) and "liste" not in text.lower():
+        more.discard("einkaufsliste_hinzufuegen")      # „… ein Rezept für Rotkohl“ — „für sechs Personen“
+    return hits | more
 
 
 _BUY = re.compile(r"^\W*(?:ach\s+|erika\W+)?(?:wir|ich)\s+brauch\w*\s+(?:noch\s+|wieder\s+|auch\s+|mal\s+)*(?P<x>\w.*)$"
                   r"|\bauf\s+die\s+(?:einkaufs)?liste\b", re.IGNORECASE)
-_NOT_BUY = re.compile(r"\b(?:witz\w*|tipps?|idee\w*|rat|antwort\w*|info\w*|wetter|zeit|hilfe|ruhe|pause|urlaub|geld|dich|euch|nicht\w*|kein\w*|licht|schlaf|mehr|termin|länger|\d+\s*(?:min|stund|tag)\w*)\b|\?", re.IGNORECASE)
+_NOT_BUY = re.compile(_ABSTRACT.pattern + r"|\b(?:witz\w*|tipps?|idee\w*|rat|antwort\w*|info\w*|wetter|zeit|hilfe|ruhe|pause|urlaub|geld|dich|euch|nicht\w*|kein\w*|licht|schlaf|mehr|termin|länger|\d+\s*(?:min|stund|tag)\w*)\b|\?", re.IGNORECASE)
 _NOTE = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:schreib|notier|merk)\w*\s+(?:(?:dir|mir|uns|bitte|mal)\s+)*(?:auf\b|:|,?\s*dass\b)", re.IGNORECASE)
 _WATCH = re.compile(r"\b(?:bescheid|meld\w*\s+dich|erinner\w*)\b.*\b(?:wenn|sobald)\b|\b(?:wenn|sobald)\b.*\b(?:bescheid|meld\w*\s+dich)\b", re.IGNORECASE)
 _DARK = re.compile(r"\b(?:dunkel|finster)\b.*\b(?:hier|im|in der)\b|\bzu\s+(?:dunkel|hell)\b", re.IGNORECASE)

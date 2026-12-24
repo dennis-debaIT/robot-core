@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from app.brain.tools import Tool, ToolContext
@@ -49,7 +50,8 @@ def _switch(args: dict[str, Any], ctx: ToolContext) -> str:
             targets.extend(h for h in hits if h not in targets)
     brightness = args.get("helligkeit_prozent")
     done, failed = [], []
-    for light in targets[:12]:
+
+    def switch(light: dict[str, Any]) -> bool:
         payload: dict[str, Any] = {"entity_id": light["entity_id"], "service": service}
         if service == "turn_on" and brightness is not None and light.get("supports_brightness"):
             try:
@@ -57,16 +59,21 @@ def _switch(args: dict[str, Any], ctx: ToolContext) -> str:
             except (TypeError, ValueError):
                 pass
         try:
-            ok = svc.control_light(payload).get("success")
+            return bool(svc.control_light(payload).get("success"))
         except Exception:  # noqa: BLE001
-            ok = False
-        (done if ok else failed).append(light["name"])
+            return False
+
+    # Früher nur die ersten zwölf: bei „alle Lichter aus“ blieb der Rest an, ohne dass Erika es sagte
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for light, ok in zip(targets, pool.map(switch, targets)):
+            (done if ok else failed).append(str(light["name"]).strip())
     if ctx.core is not None and hasattr(ctx.core, "_set_lights_display_intent"):
         ctx.core._set_lights_display_intent()
     verb = {"turn_on": "eingeschaltet", "turn_off": "ausgeschaltet", "toggle": "umgeschaltet"}[service]
     parts = []
     if done:
-        parts.append(f"OK: {verb}: " + ", ".join(done))
+        # Es wird vorgelesen: ab fünf Lampen die Anzahl statt aller Namen
+        parts.append(f"OK: {verb}: " + (", ".join(done) if len(done) < 5 else f"{len(done)} Lichter"))
     if failed:
         parts.append("FEHLER bei: " + ", ".join(failed))
     return "; ".join(parts) + "."

@@ -91,8 +91,14 @@ def change_timer(text: str, said: str, core) -> str | None:
     return f"Timer{f' für {label}' if named else ''} auf {core._format_duration(seconds)} gestellt."
 
 
+_NEW_TIME = re.compile(r"\b(?:draus|daraus|doch|lieber|besser|verschieb\w*|änder\w*|verleg\w*)\b", _I)
+
+
 def _handle(ctx: SkillContext):
     text = ctx.message or ""
+    if len(text.split()) <= 10 and re.search(r"\d", text) and _NEW_TIME.search(text) and "?" not in text \
+            and re.match(r"Termin\b.*eingetragen", last_reply(ctx.person_name)):
+        return "Einen eingetragenen Termin kann ich nicht ändern. Den musst du im Kalender selbst verschieben.", None
     if len(text.split()) > 12 or text.rstrip().endswith("?"):
         return None, None
     is_undo = _UNDO.search(text)

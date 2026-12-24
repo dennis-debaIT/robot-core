@@ -44,6 +44,20 @@ def split(text: str, core) -> tuple[str, str] | None:
     return None
 
 
+_TALK = re.compile(r"^(?:erzähl|erklär|sag|nenn|lies|sing|wie|was|wer|wo|wann|warum|welch|gib\s+mir|kennst|weißt)\w*\b", _I)
+
+
+def then_talk(text: str, core) -> tuple[str, str] | None:
+    """„Mach das Licht aus und erzähl mir was über Sterne“ → Befehl und Gesprächsteil."""
+    if len(text or "") > 200:
+        return None
+    for m in _JOIN.finditer(text or ""):
+        a, b = text[:m.start()].strip(" ,"), text[m.end():].strip()
+        if _TALK.match(b) and len(b.split()) >= 3 and not _WHOLE.search(a) and not re.search(r"\bbescheid\b", b, _I) and kind(a, core):
+            return a, b
+    return None
+
+
 def _handle(ctx: SkillContext):
     parts = split(ctx.message, ctx.core)
     if not parts:

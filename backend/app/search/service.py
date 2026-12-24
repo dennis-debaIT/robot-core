@@ -266,7 +266,8 @@ class SearchService:
         return (
             f"[{source} — {kind}]: {result.snippet} "
             f"(Quelle: {result.title or result.url}) "
-            f"Beantworte die Frage auf Basis dieser Information — fasse sie kurz und natürlich zusammen."
+            f"Beantworte die Frage auf Basis dieser Information — fasse sie kurz und natürlich zusammen. "
+            f"Angaben wie 'vor 50 Jahren' oder 'heute' stammen vom Tag des Textes: lass sie weg."
         )
 
     @staticmethod

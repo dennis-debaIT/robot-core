@@ -1,0 +1,161 @@
+# Sprachmodell: Verhalten, Anpassungen, Modellwechsel
+
+Was wir über die Modelle gelernt haben, was dafür in Erika gebaut wurde und wie man ein neues Modell
+einführt. Stand 24.12.2026. Einrichtung des eigenen PCs: `EIGENER_PC_LLM.md`.
+
+**Pflege:** Zeigt ein Modell ein neues Fehlverhalten, hier eintragen: Satz, was es tat, Lösung, Datei.
+
+## 1. Grundsätze
+
+1. **Das Modell formuliert, Erika weiß und handelt.** Zahlen, Termine, Schalten und Notfälle kommen aus Code.
+2. **Nur so oft fragen wie nötig.** Ein eindeutiger Befehl geht nie übers Modell (≈ 0,05 statt 1 Sekunde).
+3. **Jede Änderung muss mit dem eigenen Modell und mit Groq funktionieren.** Keine Sonderwege je Modell,
+   außer den technischen in Abschnitt 5.
+4. **Nichts behaupten, was nicht geschehen ist.** Das prüft Code, nicht der Prompt.
+5. **Abwechslung ist gewollt** bei Ansagen und Rückfragen. Feste Texte nur bei Befehlen, Daten und Notfällen.
+
+## 2. Weg eines Satzes
+
+| Schritt | Datei (`backend/app/…`) | Aufgabe |
+|---|---|---|
+| 1. Skills in Dateireihenfolge | `skills/001…175` | Befehle und Datenfragen ohne Modell |
+| 2. Websuche nötig? | `search/service.py`, `robot_core._prepare_chat` | sucht vorab, Ergebnis kommt in die Nachricht |
+| 3. Wetter, Fußball, Kalender | `robot_core._try_template_search` | feste Antwort aus Daten |
+| 4. Prompt bauen | `brain/compact_prompt.py` | fester Regelteil, danach nur Passendes zum Satz |
+| 5. Werkzeuge wählen | `brain/tool_select.py` | 0 bis 4 statt 15; `strong()` erzwingt eines |
+| 6. Modell wählen | `brain/llm_client.py` (`LLMRouter`) | eigener PC → Groq → Ersatzmodelle, dazu der geteilte Dienst |
+| 7. Antwort prüfen | `brain/reply_guard.py` (`Gate`) | satzweise, bevor gesprochen wird |
+| 8. Unbekannter Befehl | `brain/command_tool.py` | Modell übersetzt, Erika fragt „Meinst du …?“ |
+
+## 3. Modelle im Vergleich
+
+| Modell | Stärken | Schwächen |
+|---|---|---|
+| **gemma-4-12b-it-qat** (eigener PC) | bestes lokales Ergebnis, ruft Werkzeuge zuverlässig auf, freundlich | erfindet Zusätze im zweiten Satz; schwach bei Nummern, Einheiten, Entfernungen; schreibt Werkzeugaufrufe selten als Text; schreibt Zahlen gern aus |
+| qwen/qwen3.5-9b | schneller, weniger Speicher | behauptet Aktionen, rutscht selten in andere Schriften |
+| Groq qwen3.8-27b (Kunden) | schnell (≈ 0,45 s), knapp, natürlicher | 100 Anfragen pro Tag; vereinzelt falsche Grammatik („einen Käsespätzle“) |
+| Groq gpt-oss-120b (1. Ersatz) | verlässlich | kennt `reasoning_effort: none` nicht, braucht `low` |
+| Groq gpt-oss-20b (2. Ersatz) | noch brauchbar | ruft Werkzeuge auch ohne Angebot auf |
+| google/gemma-4-e4b | klein, schnell | 55 bis 56 von 62 |
+| qwen3.5-4b, ministral-3-8b | – | rufen Werkzeuge ungefragt auf: ungeeignet |
+| qwen3.5 0,8B/2B auf dem Gerät | läuft ohne PC und Internet | freies Gespräch unbrauchbar, nur Notersatz |
+
+## 4. Fehlverhalten und Lösung
+
+### Behaupten statt handeln
+| Beobachtet | Lösung | Wo |
+|---|---|---|
+| „Milch steht auf der Liste“ ohne Aufruf | Satz zurückhalten, Aktion nachholen oder weglassen | `reply_guard.claim`, `Gate` |
+| „Ich schaue mal nach“, dann nichts | gilt als Behauptung, das Nachschlagen wird ausgeführt | `_LOOKING` |
+| „Ich habe den Termin auf 16 Uhr geändert“, „spreche ab jetzt leiser“ | als Behauptung erkannt; für beides gibt es ehrliche feste Antworten | `_CHANGED`, Skills 004, 036 |
+| „Ich schicke den Roboter los“, keiner fährt | erkannt; Hinweis, dass ein Raum fehlt | `_ROBOT` |
+| „Ich bringe dir ein Glas Wasser“ | Satz fällt weg | `_BODY` |
+| Eindeutiger Auftrag, Modell redet nur | Werkzeug wird verlangt (`tool_choice: required`) | `tool_select.strong` |
+
+### Falsche Werkzeuge
+| Beobachtet | Lösung | Wo |
+|---|---|---|
+| Mit 15 Werkzeugen wird keines sicher benutzt | nur passende anbieten | `tool_select.select` |
+| „Ich brauche ein Rezept“ → Einkaufsliste | Liste abstrakter Wörter | `_ABSTRACT` |
+| „Er hat mein Auto kaputt gefahren“ → Akkustand | Nachschlagen nur, wenn gefragt wird | `tool_select.asks` |
+| „Heiz den Backofen vor“ → „Licht Küche an“ | Vorschlag muss zum Gesagten passen | `command_tool.fits` |
+| „Kannst du singen?“ → Radio | gilt nicht als Hausbefehl | `command_tool._INFO` |
+| „Licht aus“ ohne Raum: mal eine Lampe, mal alle | Rückfrage nach dem Raum | Skill 039 |
+
+### Erfundenes
+| Beobachtet | Lösung | Wo |
+|---|---|---|
+| **Notruf „einshundert elf“** bei Brustschmerzen | fester Text mit 112; bei Gesundheitsthemen stehen die richtigen Nummern im Prompt | Skill 001, `_HEALTH` |
+| 20 °C = „etwa sechzig“ Fahrenheit | Umrechnung im Code | Skill 057 |
+| Gleiche Strecke: 2 Stunden (Gemma), 20 Minuten (Groq) | Entfernung aus Koordinaten, das Modell formuliert nur | `services/drive_time.py` |
+| Pläne, Termine, Familienbräuche | Pläne nur aus Kalender und Gemerktem; `_BODY` | `services/household_plans.py` |
+| Zahlen in Ansagen | jede Zahl muss in den Angaben stehen | Ansagen-Prüfung |
+| „genau 50 Jahre her“ aus altem Webtext | Hinweis beim Suchergebnis | `search/service.py` |
+| Nebensächliches Detail ist falsch („Föhlchen“) | Regel „unsicher → weglassen“. **Hilft nur teilweise**, Modellgrenze | `RULES` |
+
+### Gesprächsführung
+| Beobachtet | Lösung | Wo |
+|---|---|---|
+| Antwort auf Erikas Frage wird als neue Frage behandelt | Hinweis „antwortet auf deine Frage …“, kein Nachschlagen | `system_prompt` (`answering`) |
+| Ständig „Soll ich einen Timer stellen?“ | ungefragte Angebote fallen weg | `_PUSHY`, `_HOLLOW` |
+| Dieselbe Rückfrage zweimal | wörtliche Wiederholung fällt weg | `Gate.asked` |
+| Reiseziel in jeder Antwort | nur, bis es einmal erwähnt wurde | `system_prompt` |
+| „Was war deine letzte Antwort?“ → Netflix-Serie | letzter Satz wird wiederholt | Skill 006 |
+| „Wie weit ist der nächste?“ sucht zusammenhanglos | keine Websuche ohne eigenes Thema | `_VAGUE` |
+| Namen aus dem Haushalt in Suchmaschinen | werden nie gesucht | `services/household_people.py` |
+| Fünf Sätze werden vorgelesen | Grenze rund 300 Zeichen, ganze Sätze | `Gate.limit` |
+
+## 5. Technische Eigenheiten
+
+| Thema | Einstellung | Grund |
+|---|---|---|
+| Nachdenken | `reasoning_effort: none`; bei gpt-oss `low`; sonst wird der passende Wert gelernt | sonst ist das Antwortbudget verbraucht, bevor etwas gesagt wird |
+| Temperatur | eigener PC 0,3 im Gespräch, 0,6 bei Geschichten; Groq nach Persönlichkeit | höhere Werte: erfundene Wörter |
+| Länge | 100 Tokens (PC), 200 (Groq), 380 (Geschichte) | wird vorgelesen |
+| Kontext | 8192 Tokens, `parallel` 1 | sonst läuft eine 12-GB-Karte über: 6 statt 0,7 s |
+| Grafikkarte | Modell **ganz** in den Grafikspeicher | bei 56 % nur 25 statt 97 Tokens/s |
+| Prompt-Reihenfolge | fester Teil zuerst, Wechselndes danach | der Server verwendet den Anfang wieder |
+| Verlauf | 10 Nachrichten, beginnt mit „user“ | manche Modelle verlangen das |
+| Langsam oder aus | nach 3 langsamen Antworten 10 Minuten Groq | Karte belegt (Spiel, Video) |
+| Limit erreicht | Modell pausiert für die genannte Zeit | spart Wartezeit |
+
+## 6. Neues Modell einführen
+
+1. **Laden:** ganz in den Grafikspeicher, 8192 Kontext. Muss Werkzeugaufrufe beherrschen.
+2. **Eintragen:** Admin → Sprachmodell → „Sprachmodell auf eigenem PC“. Kein Code nötig.
+3. **Technik zuerst:** Kommt Text? Kommen Denktexte mit? Kommt ein Werkzeugaufruf richtig an oder als Text
+   (`reply_guard.raw_call`)? Dann Abschnitt 5 anpassen.
+4. **Testlauf** mit unverändertem Prompt (Abschnitt 7) und mit dem Ergebnis des alten Modells vergleichen.
+5. **Fehler einordnen**, in dieser Reihenfolge beheben:
+   1. Eindeutiger Befehl oder reine Daten → Skill, hilft allen Modellen.
+   2. Falsches oder fehlendes Werkzeug → `tool_select`.
+   3. Behauptung oder Floskel → `reply_guard`.
+   4. Erst dann der Prompt. Jede neue Regel verdrängt andere: danach alles neu testen.
+6. **Gegenprobe mit Groq**, da die Kunden dieses Modell nutzen.
+7. **Übernehmen**, wenn es mindestens so viele Dialoge besteht, das erste Wort im Mittel unter 1 Sekunde kommt
+   und kein Fehler bei Notfall, Schalten oder Behauptungen auftritt.
+
+Kleinere Modelle brauchen mehr Fertiges aus Code, größere profitieren kaum von längeren Regeln.
+Zum Vergleich gibt es den langen Prompt noch: `system_state` `chat_prompt` = `lang`.
+
+## 7. Testen
+
+- **Testlauf:** 315 Dialoge durch den ganzen Ablauf, auf einer Kopie der Datenbank, ohne zu schalten. Er liegt im Ordner
+  `modelltest/` und **nicht im Repo**, weil die Dialoge Daten eines echten Haushalts enthalten.
+  `bash modelltest/run.sh <Name> "#0-60" QWEN`, Gegenprobe mit `GROQ`.
+- „DURCHGEFALLEN“ heißt nur, dass ein Prüfwort fehlte („dreihundertdreißig“ statt 330). Immer selbst lesen.
+- Antworten schwanken. Bei wichtigen Sätzen dreimal laufen lassen.
+- Neue Sätze zuerst testen, dann beheben: Bekannte Sätze zeigen nur, dass nichts kaputtging.
+- **Automatische Tests ohne Modell:** `backend/tests/test_both_models.py`, `test_everyday_round4.py`,
+  `test_everyday_round5.py`, `test_home_llm.py`, `test_shared_llm.py`.
+- Unverstandene Befehle aus dem Alltag stehen im Protokoll unter `chat.unverstanden`.
+
+## 8. Selbst trainieren?
+
+Noch nicht nötig: Fast alle Fehler ließen sich ohne Training beheben, und das gilt dann für jedes Modell.
+Ein trainiertes Modell müsste bei jedem Wechsel neu trainiert werden.
+
+Sinnvoll wäre es für **Tonfall** und **weglassen, was unsicher ist**. Nicht für Fakten, Hausdaten oder Befehle.
+Dafür bräuchte man:
+
+- etwa 500 bis 1.000 gute Beispiele aus Prompt (wie `compact_prompt` ihn baut), Werkzeugen und gewünschter Antwort;
+  die Zahl ist ein Richtwert, nicht gemessen
+- Beispiele ohne echte Namen und mit Zustimmung der Personen; Antworten anderer Anbieter nur, wenn deren Bedingungen das erlauben
+- ein LoRA-Training auf der Originalversion des Modells, danach umwandeln für LM Studio
+- den Testlauf aus Abschnitt 7 als Prüfung, mit Dialogen, die **nicht** im Training waren
+
+## 9. Verlauf
+
+| Datum | Schritt |
+|---|---|
+| 21.12.2026 | kleines Modell auf dem Gerät (0,8B/2B) getestet und wieder zum Ersatz gemacht |
+| 22.12.2026 | ein kurzer Prompt für alle Modelle, Werkzeugauswahl, Satzprüfung; eigener PC mit Gemma 4 12B |
+| 23.12.2026 | Ersatzkette bei Groq, unbekannte Befehle mit Rückfrage, Fragen schalten nie, geteilter Dienst über den Sync-Server |
+| 24.12.2026 | feste Notfalltexte, Umrechnen, Fahrzeit, Licht ohne Raum, „alle Lichter“ ohne Zwölfer-Grenze, Behauptungen übers Ändern |
+
+## 10. Offen
+
+- Wiederkehrende Erinnerungen („jeden Montag“) fehlen; Erika sagt das ehrlich.
+- Fernsehprogramm: Die freie Websuche liefert nur Verweise auf Programmseiten.
+- Erfundene Nebensätze bei Allgemeinwissen, besonders bei Gemma 12B.
+- Nichts davon wurde bisher auf einem Raspberry Pi 5 gemessen.

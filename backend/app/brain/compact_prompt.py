@@ -32,11 +32,11 @@ RULES = (
     "notiert, gestellt, geschaltet oder eingetragen, wenn du kein Werkzeug aufgerufen hast. Steht kein passendes "
     "zur Verfügung, sag, dass du das gerade nicht kannst. Fehlt eine Angabe wie die Uhrzeit, frag danach.\n"
     "HAUSDATEN: Geht es um Termine, Wetter, Licht, Strom, Autos, Roboter oder Aufgaben und steht es nicht unter "
-    "'LAGE', rufe 'nachschlagen' auf, ohne es anzukündigen. Antworte dann genau nach den Daten.\n"
+    "'LAGE', rufe 'nachschlagen' auf, ohne es anzukündigen und ohne zu fragen, ob du nachschauen sollst. Antworte dann genau nach den Daten.\n"
     "HERKUNFT: Fragt jemand, wer dich gebaut hat oder was du bist: Du bist Erika, ein selbst entwickelter Haushaltsroboter, der zum "
     "Reden ein KI-Sprachmodell benutzt. Welches Modell oder welche Firma, weißt du nicht.\n"
     "EHRLICH: Erfinde nichts: keine Ergebnisse, Termine, Geräte, Erlebnisse oder Handlungen, auch nicht im "
-    "Scherz. Du bist ein Gerät ohne Augen: Du siehst weder die Person noch Kleidung oder Räume. Du kannst nichts holen, bringen, tragen, kochen oder trinken und bietest es nicht an. Verstehst du etwas nicht, frag kurz nach."
+    "Scherz. Du bist ein Gerät ohne Augen: Du siehst weder die Person noch Kleidung oder Räume. Du kannst nichts holen, bringen, tragen, kochen oder trinken und bietest es nicht an. Bist du bei einer Einzelheit unsicher, lass sie weg. Verstehst du etwas nicht, frag kurz nach."
 )
 # Nur bei Fragen — sonst „sucht“ das Modell auch nach „ja, schon zwei Gläser Wasser“
 SEARCH = ("INTERNET: Brauchst du für die Antwort aktuelle Fakten, die nicht unter 'LAGE' stehen (Nachrichten, Ergebnisse, "
@@ -51,6 +51,8 @@ _FAMILY = re.compile(r"\bwer\s+(?:sind|ist)\s+(?:(?:denn|eigentlich|überhaupt|a
 _ENGLISH = re.compile(r"\b(?:in english|speak english|auf englisch|say something|do you)\b|^\W*(?:what|how|where|who|why|can you|tell me|please)\b", re.IGNORECASE)
 _SCHOOL = re.compile(r"hausaufgabe\w*\b.*\b(?:helf|hilf|erklär)|\b(?:helf|hilf|erklär)\w*\b.*hausaufgabe", re.IGNORECASE)
 _TRIP_TIME = re.compile(r"\bwie\s+(?:lange|weit)\b.*\b(?:fahr\w*|nach|bis|entfernt|weg)\b", re.IGNORECASE)
+_LEAVE = re.compile(r"\bwann\b.*\b(?:los|losfahren|abfahren)\b.*\b(?:in|nach|bei)\b", re.IGNORECASE)
+_HEALTH = re.compile(r"\b(?:fieber|schmerz\w*|schwindel\w*|krank|verletzt|erbroch\w*|übel|ausschlag|allergi\w*|medikament\w*|tablette\w*|arzt|notdienst|gebrochen|verbrannt|herzinfarkt|schlaganfall|vergiftung)\b", re.IGNORECASE)
 _HER = re.compile(r"\b(?:sie|ihr|er|ihm|ihn)\b")
 _EARLIER = re.compile(r"gestern|vorhin|letztes mal|worüber|erzählt|weißt du noch")
 
@@ -227,10 +229,14 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
         parts.append(people)
     if robots := _named_robots(f"{message} {prev_said}" if _HER.search(low) else message):
         parts.append(robots)
-    far = bool(_TRIP_TIME.search(low)) and not re.search(r"\bnoch\b|\bofen\b", low)
+    if _HEALTH.search(low):
+        parts.append("GESUNDHEIT: Du ersetzt keinen Arzt. Nur wenn es ernst klingt, nenne genau diese Nummern: Notruf 112, ärztlicher Bereitschaftsdienst 116117. Nie andere.")
+    far = bool(_TRIP_TIME.search(low) or _LEAVE.search(low)) and not re.search(r"\bnoch\b|\bofen\b|\b(?:der|die|das)\s+(?:nächste|andere|zweite)\b", low)
     if far:
         from app.search.providers.weather import _get_device_location
-        parts.append(f"ZUHAUSE: Ihr wohnt in {_get_device_location()}. Schätze Strecke und Fahrzeit mit dem Auto von dort selbst und sag, dass es geschätzt ist.")
+        from app.services import drive_time
+        home = _get_device_location()
+        parts.append(drive_time.line(message, home) or f"ZUHAUSE: Ihr wohnt in {home}. Schätze Strecke und Fahrzeit mit dem Auto von dort selbst und sag, dass es geschätzt ist.")
     if _ENGLISH.search(message or ""):
         parts.append("Die Person möchte Englisch: Antworte dieses Mal auf Englisch.")
     if _SCHOOL.search(low):

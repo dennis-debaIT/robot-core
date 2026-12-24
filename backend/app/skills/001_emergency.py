@@ -1,0 +1,56 @@
+"""Notfälle: fester Text, nie vom Sprachmodell.
+
+Auf „Mir ist schwindelig und ich habe Brustschmerzen“ nannte Gemma als Notruf „einshundert elf“
+(24.12.2026). Nummern und erste Schritte stehen deshalb hier, für jedes Modell gleich."""
+from __future__ import annotations
+
+import re
+
+from app.skills.base import Skill, SkillContext
+
+_I = re.IGNORECASE
+# Wissensfrage, Film, Vergangenheit oder Entwarnung ist kein Notfall. Im Zweifel lieber einmal zu oft.
+_CALM = re.compile(r"^\W*(?:erika\W+)?(?:was\s+(?:ist|sind|bedeutet|heißt)\s+(?!zu\s+tun)|wie\s+(?:entsteh\w*|häufig)|woran|wer\s+hat|erzähl\w*|erklär\w*)\b"
+                   r"|\b(?:im|einem?|der|die)\s+(?:film|serie|krimi)\b|\bdamals\b|\bfrüher\b|\b(?:hatte|war|waren)\b(?!.*\b(?:gerade|eben|jetzt)\b)"
+                   r"|\bkeine?\s+(?:brust)?schmerz\w*|\bnicht\s+(?:mehr\s+)?(?:bewusstlos|ohnmächtig)\b|\bprobealarm\b", _I)
+_LIFE = re.compile(r"\bbrustschmerz\w*|\bschmerz\w*\s+(?:in|auf)\s+der\s+brust\b|\bbrust\s+(?:tut|schmerzt)\b|\bherzinfarkt\b|\bschlaganfall\b|\bbewusstlos\w*|\bohnmächtig\b"
+                   r"|\b(?:keine|kaum(?:\s+noch)?)\s+luft\b|\b(?:atmet|atme)\s+(?:nicht|kaum)\b|\bnicht\s+(?:mehr\s+)?atmen\b|\berstick\w*|\bblutet\s+(?:sehr\s+)?stark\b|\bstark\s+blutet\b"
+                   r"|\bvergiftet\b|\b(?:tabletten?|reiniger|spülmittel|knopfzelle|batterie|putzmittel|waschmittel)\b.*\b(?:verschluckt|getrunken|gegessen)\b"
+                   r"|\b(?:ruf|hol)\w*\s+(?:(?:bitte|schnell|sofort|mir|uns)\s+)*(?:(?:einen|den)\s+)?(?:notarzt|krankenwagen|rettungswagen|notruf|hilfe)\b", _I)
+_GAS = re.compile(r"\b(?:riecht|stinkt)\b.*\bnach\s+(?:erd)?gas\b|\bgasgeruch\b", _I)
+_FIRE = re.compile(r"^\W*(?:hilfe\W+)?(?:es|hier)\s+brennt\s*(?:hier|(?:bei\s+uns|in\s+(?:der|dem)|im)\s+\w+)?\W*$|\b(?:küche|wohnung|haus|dachstuhl|zimmer|keller|garage|weihnachtsbaum|tannenbaum|adventskranz|pfanne|akku)\s+brennt\b"
+                   r"|^\W*(?:hilfe\W+)?feuer\W*$|\bfeuer\s+(?:in\s+der|im)\s+(?!kamin|ofen|garten|grill)\w+", _I)
+_SAD = re.compile(r"\b(?:will|möchte|mag)\s+nicht\s+mehr\s+leben\b|\b(?:mich|mir)\s+(?:selbst\s+)?(?:umbringen|das\s+leben\s+nehmen|etwas\s+antun)\b|\bselbstmord\b|\bsuizid\w*", _I)
+
+LIFE = ("Das kann ein Notfall sein: Ruf bitte sofort die 112 an, oder bitte jemanden, das zu tun. "
+        "Sag, wo ihr seid und was passiert ist, und bleibt zusammen, bis Hilfe da ist. Ich kann nicht selbst anrufen.")
+GAS = ("Achtung: Kein Feuer, keinen Schalter und keinen Stecker anfassen. Mach die Fenster auf, geht alle nach draußen "
+       "und ruft erst dort die 112 an.")
+FIRE = ("Bring dich und die anderen sofort in Sicherheit, mach die Türen hinter euch zu und ruf von draußen die 112 an. "
+        "Brennendes Fett nie mit Wasser löschen.")
+SAD = ("Das tut mir sehr leid, und ich bin froh, dass du es sagst. Bitte sprich jetzt mit einem Menschen: Die Telefonseelsorge ist Tag und Nacht "
+       "kostenlos da, unter 0800 1110111. Bist du in akuter Gefahr, ruf die 112 an.")
+
+
+def answer(text: str) -> str | None:
+    t = " ".join((text or "").split())
+    if _SAD.search(t) and not re.search(r"\b(?:film|serie|buch|krimi)\b|^\W*was\s+ist\b", t, _I):
+        return SAD
+    if len(t) > 200:
+        return None
+    if _CALM.search(t):
+        return None
+    if _GAS.search(t):
+        return GAS
+    if _FIRE.search(t):
+        return FIRE
+    if _LIFE.search(t) and not re.search(r"\b(?:lachen|langeweile|reifen|ballon|handy|auto)\b", t, _I):
+        return LIFE
+    return None
+
+
+def _handle(ctx: SkillContext):
+    return answer(ctx.message), None
+
+
+SKILL = Skill(name="emergency", reason="core_direct_answer", can_handle=lambda ctx: True, handle=_handle)

@@ -2,8 +2,8 @@ from app.skills import registry as mod
 from app.skills.base import Skill, SkillContext
 
 EXPECTED_ORDER = [
-    "two_commands", "never_mind", "confirm_command", "runtime_question", "capabilities", "places", "tell_person", "birthday", "household_person", "person_knowledge", "light_schedule", "radio", "light_command",
-    "scene", "countdown", "plans", "calendar", "power_advice", "vehicle_command", "vehicle", "pv", "conversation_summary", "summary",
+    "emergency", "two_commands", "never_mind", "confirm_command", "repeat", "runtime_question", "capabilities", "places", "tell_person", "birthday", "household_person", "person_knowledge", "light_schedule", "radio", "voice_volume", "which_light", "light_command",
+    "scene", "countdown", "convert", "plans", "calendar", "power_advice", "vehicle_command", "vehicle", "pv", "conversation_summary", "summary",
     "wake_up", "reminder", "note", "timer", "robot", "shopping_list", "shopping", "waste_done",
 ]
 

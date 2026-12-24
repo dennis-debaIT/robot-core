@@ -340,7 +340,7 @@ _TOPICS: dict[str, tuple[str, ...]] = {
     "chores": ("hausaufgabe", "aufgabe", "putzen", "aufräumen", "erledigen"),
     "vehicles": ("auto", "wagen", "fahrzeug", "akku vom", "reichweite", "laden", "geladen", "tank", "steht der",
                  "steht das", "wo ist der", "wo ist das", "geparkt"),
-    "pv": ("pv", "solar", "photovoltaik", "einspeis", "strom", "hausakku"),
+    "pv": ("pv", "solar", "photovoltaik", "einspeis", "strom", "hausakku", "mit der sonne", "von der sonne"),
     "robots": ("roboter", "sauger", "saugt", "saugen", "putzt", "krümel"),
     "timer": ("timer", "wecker", "wie lange noch"),
     "reminders": ("erinner",),

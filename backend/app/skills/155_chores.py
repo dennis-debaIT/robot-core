@@ -206,6 +206,29 @@ def _due_reply(svc) -> str:
     return "Fällig: " + ", ".join(parts) + "."
 
 
+# „Wer hat die Treppe zuletzt gesaugt?“, „Wann wurde das Katzenklo gemacht?“
+_WHO_LAST = re.compile(r"^\W*(?:erika\W+)?(?:wer\s+hat|wann\s+(?:wurde|haben|hat|habe))\b")
+
+
+def _last_done_reply(svc, text: str) -> str | None:
+    task = match_task(text, svc.list_tasks())
+    if not task:
+        return None
+    from app.database.db import get_connection
+    from app.services.situation_service import now_local
+    with get_connection() as conn:
+        row = conn.execute("SELECT p.name, c.completed_at FROM chore_completions c JOIN persons p ON p.id=c.person_id "
+                           "WHERE c.task_id=? ORDER BY c.completed_at DESC LIMIT 1", (task["id"],)).fetchone()
+    if not row:
+        return f"„{task['name']}“ hat bei mir noch niemand eingetragen."
+    now = now_local()
+    done = datetime.fromisoformat(str(row["completed_at"]).replace("Z", "+00:00"))
+    done = (done if done.tzinfo else done.replace(tzinfo=timezone.utc)).astimezone(now.tzinfo)
+    days = (now.date() - done.date()).days
+    when = "heute" if days == 0 else "gestern" if days == 1 else f"vor {days} Tagen, am {done.day}.{done.month}."
+    return f"„{task['name']}“ hat zuletzt {row['name']} erledigt, {when.rstrip('.')}."
+
+
 def handle_text(text: str, speaker: str | None) -> str | None:
     svc = _service()
     if svc is None:
@@ -222,6 +245,8 @@ def handle_text(text: str, speaker: str | None) -> str | None:
         if who in persons:  # nur bekannte Personen — „Wie viele Punkte hat Bayern“ bleibt Fußball
             pid, name = persons[who]
             return _person_points_reply(svc, name, pid)
+    if _WHO_LAST.search(low) and (reply := _last_done_reply(svc, text)):
+        return reply
     if _CHORE_WORD.search(low):
         if _RANKING.search(low):
             named = _named_person(low, persons)

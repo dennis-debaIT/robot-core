@@ -36,6 +36,9 @@ _ROBOT = re.compile(r"\bich\s+(?:schick\w*|send\w*|lass\w*|start\w*)\b.*\b(?:los
                     r"|\b(?:fährt|legt|startet)\s+(?:jetzt|sofort|gleich|direkt)\b(?:\s+\w+){0,3}\s*(?:los|an)?\W*$")
 # „dann streiche ich den Käse wieder“ — das macht nur ein Skill
 _REMOVE = re.compile(r"\b(?:ich\s+(?:\w+\s+)?(?:streich|lösch|entfern)e?|(?:streich|lösch|entfern)e?\s+ich)\b|\bich\s+hab\w*\b.*\b(?:gestrichen|gelöscht|entfernt)\b")
+# „Ich habe den Termin auf 16 Uhr geändert“ — ändern und verschicken kann nur ein Skill
+_CHANGED = re.compile(r"\b(?:ich\s+hab(?:e)?|hab(?:e)?\s+ich)\b.*\b(?:geändert|verschoben|verlegt|umgestellt|angerufen|abgeschickt|verschickt|gesendet|bestellt|gebucht|reserviert|storniert|abgesagt)\b"
+                      r"|\bich\s+(?:werde|spreche|rede)\b.*\b(?:leiser|lauter|langsamer|schneller)\b")
 _WATCH = re.compile(r"\bich\s+(?:meld\w*\s+mich|sag\w*\s+dir\s+(?:dann\s+)?bescheid|geb\w*\s+dir\s+(?:dann\s+)?bescheid|benachrichtig\w*)\b")
 _PRESENT = re.compile(r"\b(?:ich\s+(?:\w+\s+)?(?:stell|setz|speicher|trag|schalt|dimm|notier|erinner|schreib|leg|füg|merk|mach)(?:e|ere|re)?"
                       r"|(?:stell|setz|speicher|trag|schalt|dimm|notier|erinner|schreib|leg|füg|merk|mach)(?:e|ere)?\s+ich"
@@ -68,7 +71,7 @@ def claim(sentence: str) -> str | None:
         return "nachschlagen"
     if _WATCH.search(low):
         return "erinnern_wenn"
-    if _REMOVE.search(low):
+    if _REMOVE.search(low) or _CHANGED.search(low):
         return UNKNOWN
     if _ROBOT.search(low):
         return "saugroboter"

@@ -32,6 +32,11 @@ Format: neueste Einträge oben.
 - „Wie viele Tage noch bis …?“, Sonnenauf- und -untergang, „Ich muss morgen früh raus“ (bietet Wecken an), längere Gutenachtgeschichten.
 - **Behoben:** Fragen nach dem Licht schalten nicht mehr, „überall aus außer im Flur“ lässt den Flur an, „alle Saugroboter nach Hause“ meint nicht den Mähroboter, Erzähltes über Auto oder Kälte löst keinen Akkustand und kein Wetter aus.
 - **Sprachmodell als Dienst des Sync-Servers** (Standard aus): Eine Erika mit Modell auf dem eigenen PC kann es bereitstellen, andere nutzen es über den Sync-Server, wenn der Betreiber das Gerät freigibt. Kein direkter Zugriff auf den PC, keine gespeicherten Texte, Tageslimit je Gerät. Siehe `docs/EIGENER_PC_LLM.md`.
+- **Notfälle mit festem Text:** Brustschmerzen, Atemnot, Gasgeruch, Feuer und Krisen beantwortet Erika sofort mit den richtigen Nummern, nie das Sprachmodell.
+- **Mehr ohne Sprachmodell:** Einheiten umrechnen, „Wer hat zuletzt …?“ bei Hausaufgaben, Hausakku, „Was hast du gesagt?“. Fahrzeiten werden aus der Entfernung geschätzt.
+- **Licht:** „alle Lichter aus“ über das Sprachmodell schaltete höchstens zwölf Lampen, jetzt alle. Ohne Raum fragt Erika nach. „Licht aus und erzähl mir …“ macht beides.
+- **Behoben:** „Ich brauche ein Rezept“ landet nicht mehr auf der Einkaufsliste, „Wetter an Silvester“ sucht keinen Ort namens Silvester, Erika behauptet keine Terminänderungen mehr.
+- Verhalten der Sprachmodelle und Anleitung zum Modellwechsel: `docs/SPRACHMODELL_VERHALTEN.md`.
 - **Groq-Ersatzkette:** Ist das Tageskontingent des Hauptmodells aufgebraucht, übernimmt zuerst gpt-oss-120b, dann gpt-oss-20b. Gesperrte Modelle werden erst nach der genannten Wartezeit wieder gefragt.
 - **Hängende Verbindungen** (Wetter, Fußball, Sprachmodell) werden nach 1,5 s neu aufgebaut.
 - „Etwas dunkler“ dimmt jetzt, statt ein ausgeschaltetes Licht einzuschalten. Erinnerungen anderer Personen stehen nicht mehr in der eigenen Zusammenfassung.

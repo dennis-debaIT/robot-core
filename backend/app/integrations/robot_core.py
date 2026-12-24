@@ -1358,8 +1358,10 @@ class RobotCore:
         search_context: str | None = None
         if self.search.needs_search(captured) and not self._answer_from_own_data(captured) \
                 and not self._local_only() and not self._answers_followup(captured, person_name) \
-                and not household_people.named(captured) and not self._PERSONAL.search(captured) and not self._COMMON.search(captured):
+                and not household_people.named(captured) and not self._PERSONAL.search(captured) and not self._COMMON.search(captured) and not self._VAGUE.search(captured):
             query = self.search.extract_query(captured)
+            if self._NOT_DATES.search(captured):
+                query = "TV Programm heute Abend 20:15" if re.search(r"fernseh|\btv\b", captured, re.IGNORECASE) else captured
             # Pronomen/Verweisworte ("danach", "das") → Thema aus vorheriger Nutzernachricht
             if self.search.is_reference_query(query):
                 prev = self._get_last_user_message(person_name)
@@ -1798,6 +1800,24 @@ class RobotCore:
             result["card"] = topic_card
         return result
 
+    def _stream_two(self, parts: tuple[str, str], person_name: str | None, client_id: str | None) -> Any:
+        """Erst der Befehl, dann der Gesprächsteil — für den Zuhörer eine Antwort."""
+        first = ""
+        for event in self.stream_chat(parts[0], person_name, client_id):
+            if event.startswith("event: done"):
+                first = str(json.loads(event.split("data: ", 1)[1]).get("reply") or "").strip()
+            else:
+                yield event
+        yield self._sse_event("delta", {"text": " "})
+        for event in self.stream_chat(parts[1], person_name, client_id):
+            if event.startswith("event: done"):
+                done = json.loads(event.split("data: ", 1)[1])
+                done["reply"] = f"{first} {done.get('reply') or ''}".strip()
+                self._store_reply_text(done["reply"], done=True)
+                event = self._sse_event("done", done)
+            if not event.startswith("event: meta"):
+                yield event
+
     def stream_chat(self, message: str, person_name: str | None = None, client_id: str | None = None) -> Any:
         from app.services.person_resolve import resolve_person_name
         person_name = resolve_person_name(person_name)   # App-Konto „Dennis Baum“ → Person „Dennis“
@@ -1806,6 +1826,9 @@ class RobotCore:
         self._save_evening_recap_response(captured, person_name)
         ctx = SkillContext(message=message, captured=captured, person_name=person_name, core=self,
                            client_id=client_id)
+        from importlib import import_module
+        if parts := import_module("app.skills.003_two_commands").then_talk(message, self):
+            return self._stream_two(parts, person_name, client_id)
         direct_reply, reason, extra = self._dispatch_skills(ctx)
 
         if direct_reply is not None:
@@ -2614,10 +2637,13 @@ class RobotCore:
         new, n = re.subn(rf"\b(?:am\s+)?{self._WHEN}\b", when, prev, count=1, flags=re.IGNORECASE)
         return new if n else f"{prev.rstrip(' ?!.')} {when}?"
 
-    _PERSONAL = re.compile(r"\b(?:mir|uns|ihr|ihm)\s+ist\b|\bist\s+(?:mir|uns)\b|\bich\s+(?:friere|schwitze)\b|\bwas\s+(?:denkst|hältst|meinst)\s+du\b|\bwie\s+findest\s+du\b"
+    _PERSONAL = re.compile(r"\b(?:mir|uns|ihr|ihm)\s+ist\b|\bist\s+(?:mir|uns)\b|\bich\s+(?:friere|schwitze)\b|\bwas\s+(?:denkst|hältst|meinst)\s+du\b|\bwas\s+ist\s+(?:besser|schöner|leckerer)\b|\bwie\s+findest\s+du\b"
                            r"|\bmagst\s+du\b|^\W*und\s+(?:über|von|bei|wenn)\b", re.IGNORECASE)
     # Allgemeinwissen: Die Websuche lieferte zu „Was ist ein Vulkan?“ einen Aufsatz über Eisvulkane
     _COMMON = re.compile(r"\bwas\s+(?:ist|sind)\s+(?:denn\s+|eigentlich\s+)*(?:ein|eine|die\s+hauptstadt|der\s+unterschied)\b|\bwie\s+funktionier\w+\s+(?:ein|eine)\b", re.IGNORECASE)
+    # „Wie weit ist der nächste weg?“ (nach Sternen): ohne das Gespräch davor sucht das Internet Unsinn
+    _VAGUE = re.compile(r"\bwie\s+(?:weit|groß|alt|hoch|lang)\s+ist\s+(?:denn\s+)?(?:der|die|das)\s+(?:nächste|erste|zweite|andere|letzte|größte|kleinste)\w*(?:\s+(?:denn|weg|entfernt|davon))*\W*$", re.IGNORECASE)
+    _NOT_DATES = re.compile(r"\b(?:im\s+(?:fernseh\w*|tv|kino|radio)|zu\s+(?:essen|trinken|mittag))\b", re.IGNORECASE)
     _STORY = re.compile(r"\b(?:geschichte|märchen|gutenachtgeschichte|gedicht)\b", re.IGNORECASE)
 
     def _try_template_search(self, query: str, person_name: str | None = None) -> tuple[str | None, Any]:
@@ -2627,6 +2653,8 @@ class RobotCore:
         query = self._expand_followup(query, person_name)
         if self._PERSONAL.search(query) or self._two_topics(query):
             return None, None       # „mir ist kalt“ will kein Wetter, „was denkst du über Fußball“ keine Tabelle
+        if self._NOT_DATES.search(query):
+            return None, None       # „Was gibt es heute im Fernsehen?“ ist keine Kalenderfrage
         if self._REMIND_ME.search(query) or self._NOTIFY_LATER.search(query):
             return None, None       # „Erinnere mich morgen an die Koffer“ ist keine Kalenderfrage
         from app.search.providers.football import FootballProvider
@@ -3617,7 +3645,7 @@ class RobotCore:
         wants_odometer = bool(self._ODOMETER_PATTERN.search(captured)) and (
             "stand" in captured.lower() or "laufleistung" in captured.lower()
             or bool(self._VEHICLE_CONTEXT_PATTERN.search(captured)))
-        if not wants_odometer and not self._VEHICLE_QUERY_PATTERN.search(captured):
+        if not wants_odometer and not self._VEHICLE_QUERY_PATTERN.search(captured) or self._HOUSE_BATTERY.search(captured):
             return None
         if re.search(r"\b(?:dein\w*|hast\s+du)\b", captured, re.IGNORECASE) \
                 and not self._VEHICLE_CONTEXT_PATTERN.search(captured):
@@ -3675,6 +3703,7 @@ class RobotCore:
         re.IGNORECASE,
     )
 
+    _HOUSE_BATTERY = re.compile(r"\bhaus(?:akku|batterie|speicher)\w*|\b(?:akku|batterie|speicher)\s+(?:vom|des|im)\s+haus\w*|\b(?:strom|batterie|solar|pv-?)speicher\w*", re.IGNORECASE)
     _CONSUMPTION_PATTERN = re.compile(
         r"\b(?:verbraucht|verbrauch|(?:strom|energie|haus|tages|gesamt)verbrauch)\b", re.IGNORECASE)
     _TODAY_PATTERN = re.compile(
@@ -3707,7 +3736,8 @@ class RobotCore:
         consumption = self._try_consumption_today(captured)
         if consumption:
             return consumption
-        if not self._PV_QUERY_PATTERN.search(captured):
+        house_battery = bool(self._HOUSE_BATTERY.search(captured))
+        if not house_battery and not self._PV_QUERY_PATTERN.search(captured):
             return None
         try:
             from app.services.pv_service import PvService
@@ -3720,6 +3750,10 @@ class RobotCore:
             if not sensors.get("daily") and not sensors.get("power"):
                 return None
             state = PvService().get_state(sensors)
+            if house_battery:
+                level = (state.get("battery") or {}).get("value")
+                return (f"Der Hausakku steht bei {self._pct(level)}." if level not in (None, "unavailable", "unknown")
+                        else "Zu einem Hausakku habe ich keine Daten.")
             daily = state.get("daily") or {}
             power = state.get("power") or {}
             daily_val = daily.get("value")
@@ -3998,7 +4032,7 @@ class RobotCore:
             # Einkaufsliste gehört zum Einkaufs-Skill, nicht in die Notizen
             if re.search(r"einkaufs(?:liste|zettel)", captured, re.IGNORECASE):
                 return None
-            raw = re.sub(r"^[\s,:;\-–]*(?:bitte\b[\s,]*)?(?:dass\s+)?", "", m.group(1), flags=re.IGNORECASE)
+            raw = re.sub(r"^[\s,:;\-–]*(?:(?:bitte|mal|doch|mir|dir)\b[\s,]*)*(?:dass\s+)?", "", m.group(1), flags=re.IGNORECASE)
             raw = raw.strip().rstrip(".,!?")
             if re.fullmatch(r"(?:(?:das|dies|es|bitte|mal|doch|auch|noch|jetzt|gut|einfach|für\s+mich|alles)\s*)+",
                             raw, re.IGNORECASE):
