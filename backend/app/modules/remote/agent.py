@@ -139,10 +139,18 @@ def _sync_auth() -> str:
         return ""
 
 
+def _can_share_llm() -> bool:
+    try:
+        from app.brain import home_llm
+        return bool(home_llm.load().get("enabled"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _shares_llm() -> bool:
     try:
         from app.brain import shared_llm
-        return shared_llm.load()["share"]
+        return shared_llm.load()["share"] and _can_share_llm()
     except Exception:  # noqa: BLE001
         return False
 
@@ -200,6 +208,7 @@ def _hello() -> dict[str, Any]:
         "edition": edition,
         "targets": list(TARGETS),
         "llm": _shares_llm(),
+        "llm_can": _can_share_llm(),
         "llm_use": _llm_use(),
     }
 
@@ -298,7 +307,7 @@ async def _session() -> None:
             nonlocal told
             while True:
                 await asyncio.sleep(PING_S)
-                if not _enabled() or _shares_llm() != hello["llm"]:
+                if not _enabled() or _shares_llm() != hello["llm"] or _can_share_llm() != hello["llm_can"]:
                     await ws.close()          # neu anmelden mit geänderter Angabe
                     return
                 await ws.send(json.dumps({"type": "ping"}))
@@ -321,6 +330,10 @@ async def _session() -> None:
                     from app.brain import shared_llm
                     told = await asyncio.to_thread(shared_llm.set_from_operator, msg.get("use"))
                     await ws.send(json.dumps({"type": "llm_use", "answer": True, **told}))
+                elif msg.get("type") == "llm_share":
+                    from app.brain import shared_llm
+                    hello["llm"] = await asyncio.to_thread(shared_llm.share_from_operator, msg.get("on"))
+                    await ws.send(json.dumps({"type": "llm_share", "on": hello["llm"]}))
                 elif msg.get("type") == "llm" and msg.get("sid") and hello["llm"]:
                     t = asyncio.create_task(_llm_stream(str(msg["sid"]), hello["device_id"]))
                     streams.add(t)

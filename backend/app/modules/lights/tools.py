@@ -24,6 +24,10 @@ def _switch(args: dict[str, Any], ctx: ToolContext) -> str:
         return ("FEHLER: Die Person will das erst unter einer Bedingung („wenn …“) — nicht sofort geschaltet. "
                 "Sag ihr, dass Erika Licht nur zu einer Uhrzeit oder „wenn <Saugroboter> fertig ist“ "
                 "selbst schalten kann, und dass sie es so formulieren soll.")
+    # „Ist irgendwo noch Licht an?“: das Modell schaltete daraufhin alles aus
+    if ctx.user_message and re.match(r"^\W*(?:erika\W+)?(?:und\s+)?(?:ist|sind|brennt|brennen|war|waren|welche\w*|wo|wie|warum|wieso|wer|was|hab\w*|leuchtet)\b", ctx.user_message, re.IGNORECASE) \
+            and ctx.user_message.rstrip().endswith("?"):
+        return "FEHLER: Das war eine Frage, kein Auftrag, nichts geschaltet. Beantworte sie."
     action = str(args.get("aktion") or "").strip().lower()
     service = {"an": "turn_on", "ein": "turn_on", "aus": "turn_off", "umschalten": "toggle"}.get(action)
     if not service:
@@ -38,6 +42,10 @@ def _switch(args: dict[str, Any], ctx: ToolContext) -> str:
     if not wanted:
         return "FEHLER: Welche Lichter? Verfügbar: " + ", ".join(l["name"] for l in lights)
     if any(w in {"alle", "alles", "alle lichter"} for w in wanted):
+        # „Es ist so dunkel hier“: das Modell wählte „alle“, obwohl das niemand gesagt hatte
+        if service == "turn_on" and ctx.user_message and not re.search(
+                r"\b(?:all\w*|überall|ganze\w*|sämtliche\w*|jede\w*|komplett\w*|lichter|lampen|ja|gern\w*|ok\w*|bitte)\b", ctx.user_message, re.IGNORECASE):
+            return "FEHLER: Von allen Lichtern war nicht die Rede, nichts geändert. Frag, in welchem Raum das Licht angehen soll."
         targets = [l for l in lights if not l.get("is_group")] or lights
     else:
         targets = []

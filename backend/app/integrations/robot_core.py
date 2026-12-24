@@ -1258,6 +1258,12 @@ class RobotCore:
         return row["message"] if row else None
 
     @staticmethod
+    def _weather_facts(messages: list[dict[str, Any]]) -> str:
+        """Alles, woraus eine Wetterzahl stammen darf: Prompt, Gespräch und die Wetterdaten."""
+        from app.services.situation_service import lookup
+        return "\n".join([str(m.get("content")) for m in messages] + list(lookup(["weather"]) or [])) or " "
+
+    @staticmethod
     def _local_only() -> bool:
         """Nur lokales Sprachmodell: auch keine Websuche — die Frage bliebe sonst nicht im Haus."""
         try:
@@ -1941,7 +1947,8 @@ class RobotCore:
             from app.brain import command_tool
             gate = Gate(offers=bool(tool_select.wanted(last_user_text(_msgs), _msgs[1:-1])), refusals=command_tool.relevant(captured), web=web_question(captured) and not self._local_only(),
                         limit=0 if self._COMPLEX_QUESTION.search(captured) or payload.get("llm_long") else self.SPOKEN_LIMIT,
-                        asked=[str(m.get("content")) for m in _msgs[1:-1] if m.get("role") == "assistant"][-4:])
+                        asked=[str(m.get("content")) for m in _msgs[1:-1] if m.get("role") == "assistant"][-4:],
+                        facts=lambda: self._weather_facts(_msgs))
             try:
                 for fragment in fragments:
                     if isinstance(fragment, ToolCalls):
@@ -2079,11 +2086,15 @@ class RobotCore:
                     captured, search_payload.get("llm_max_tokens", settings.llm_max_tokens)
                 )
                 full_reply = ""
+                for key in ("tools", "tool_choice"):        # die Recherche ist da, jetzt wird nur noch geantwortet
+                    search_payload.pop(key, None)
                 provider, fragments, used_fallback = self.llm.stream_generate(
                     search_payload, timeout_seconds=settings.llm_timeout_seconds
                 )
                 try:
                     for fragment in fragments:
+                        if isinstance(fragment, ToolCalls):
+                            continue
                         full_reply += fragment
                         for piece in self._stream_delta_pieces(fragment):
                             yield self._sse_event("delta", {"text": piece})
@@ -2719,6 +2730,7 @@ class RobotCore:
     ROBOT_COMMAND_PATTERN = re.compile(
         r"\b(?:schick(?:e)?|send[e]?|lass|fahr(?:e)?|starte?|reinig(?:e|en|t)?|saug(?:e|en|t)?|wisch(?:e|en|t)?|putz(?:e|en|t)?|säubern?|säubere|schick\s+los"
         r"|mäh(?:en|e)?|mow|leg\s+los|soll\s+(?:mähen|saugen|wischen|reinigen|starten|loslegen|nach\s+hause|pausieren)"
+        r"|\w*gekleckert|\w*gekrümelt|verschüttet|ausgekippt|sauerei"
         r"|schick\s+\w+\s+nach\s+hause|fahr\s+\w+\s+(?:nach\s+hause|zur\s+basis)"
         # „muss gesaugt werden“, „ist dreckig“, „muss doppelt …“ — was davon ein Auftrag ist,
         # entscheidet robot_speech.intent()
@@ -3137,7 +3149,7 @@ class RobotCore:
         re.IGNORECASE,
     )
     _TIMER_REMAINING_PATTERN = re.compile(
-        r"\bwie\s+lang[e]?\s+(?:noch|dauert)\b"
+        r"\bwie\s+lang[e]?\s+(?:noch|dauer(?:t|n)|brauch(?:t|en)|müssen|muss)\b"
         r"|\bnoch\s+wie\s+lang[e]?\b"
         r"|\bwie\s+viel\s+zeit\b"
         r"|\bnoch\s+(?:wie\s+lang[e]?|viel\s+zeit)\b"
@@ -4156,7 +4168,7 @@ class RobotCore:
 
             # Erinnerungstext: alles nach "an", "daran," oder "dass" bis zum Satzende
             text_match = re.search(
-                r'\b(?:erinner[e]?\s+mich|erinnerung)\b.{0,60}?\b(?:daran|ans|an|dass)\b\s*,?\s*(?:dass\s+)?(.+?)\s*(?:[.!?](?=\s|$)|$)',
+                r'\b(?:erinner[e]?\s+(?:mich|uns)|erinnerung)\b.{0,60}?\b(?:daran|ans|an|dass)\b\s*,?\s*(?:dass\s+)?(.+?)\s*(?:[.!?](?=\s|$)|$)',
                 captured, re.IGNORECASE
             )
             reminder_text = text_match.group(1).strip() if text_match else ""
@@ -4252,6 +4264,10 @@ class RobotCore:
             if any(w in self._TIMER_LABEL_BLACKLIST or self._number_from_word(w) is not None for w in words):
                 continue
             return candidate.capitalize()
+        # „Timer Nudeln 9 Minuten“
+        m = re.match(r"^\W*(?:[Ee]rika\W+)?[Tt]imer\s+([A-ZÄÖÜ][a-zäöüß]{2,})\s+(?=\S)", text)
+        if m and m[1].lower() not in self._TIMER_LABEL_BLACKLIST and self._number_from_word(m[1].lower()) is None:
+            return m[1]
         return None
 
     _TIMER_ORDINALS = {"ersten": 0, "erste": 0, "zweiten": 1, "zweite": 1, "dritten": 2, "dritte": 2}

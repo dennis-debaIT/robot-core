@@ -163,3 +163,18 @@ def test_provider_never_uses_itself(temp_db):
     from app.brain import shared_llm as SL
     SL.save(share=True)
     assert SL.set_from_operator("zuerst")["use"] == "aus" and SL.load()["share"]
+
+
+def test_only_the_portal_switches_sharing(giver, monkeypatch):
+    from unittest.mock import MagicMock
+    from app.api.routers import system
+    monkeypatch.setattr(system, "get_core", MagicMock())
+    assert shared_llm.share_from_operator(True) is True and shared_llm.load()["share"]
+    system.save_llm_shared({"share": False})                            # am Gerät wirkungslos
+    assert shared_llm.load()["share"] and system.get_llm_shared()["share"]
+    home_llm.save(False, "http://127.0.0.1:1", "gemma")
+    assert system.get_llm_shared()["share"] is False
+    assert shared_llm.share_from_operator(True) is False                # ohne eigenes Modell nichts zu teilen
+    home_llm.save(True, "http://127.0.0.1:1", "gemma")
+    shared_llm.save("zuerst")
+    assert shared_llm.share_from_operator(True) is False and shared_llm.share_from_operator("ja") is False

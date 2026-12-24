@@ -210,7 +210,7 @@ def robot_answer(text: str, core: Any) -> str | None:
 
 
 _LIGHTS_ON_ASK = re.compile(r"\b(?:welche\s+(?:lichter|lampen)\s+(?:sind|brennen)(?:\s+\w+)?\s*(?:an|eingeschaltet|aus)?"
-                            r"|(?:brennt|ist)\s+(?:noch\s+)?(?:irgendwo\s+)?licht\s+an)\b", re.I)
+                            r"|(?:brennt|ist)\s+(?:(?:noch|irgendwo|überall|gerade|denn|hier)\s+)*licht(?:\s+an|(?=\W*$)))\b", re.I)
 
 
 def lights_answer(text: str) -> str | None:

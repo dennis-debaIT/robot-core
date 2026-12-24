@@ -52,9 +52,21 @@ def _short_remove(ctx: SkillContext) -> list[str]:
     return items_to_remove(f"streich {m['x']} von der Liste") if _about_list(ctx) else []
 
 
+# „Eier hab ich schon“ — nur, wenn sie noch offen auf der Liste stehen
+_HAVE = re.compile(r"^\W*(?:(?:ach|oh|und|die|den|das)\W+)*(?P<x>[\wäöüß-]+(?:\s+[\wäöüß-]+)?)\s+(?:hab|habe|haben)\s+(?:ich|wir)\s+(?:(?:doch|ja|auch)\s+)*(?:schon|noch|bereits|gekauft|besorgt|geholt)"
+                   r"(?:\s+(?:gekauft|besorgt|geholt|da|zu\s*hause|genug))*\W*$", _I)
+
+
+def _have(text: str) -> list[str]:
+    from app.services.sync_service import list_items
+    m = _HAVE.match(text or "")
+    key = _ART.sub("", m["x"]).strip().casefold() if m else ""
+    return [str(i["text"]).strip() for i in (list_items() or []) if not i.get("checked") and str(i.get("text") or "").strip().casefold() == key] if key else []
+
+
 def _handle(ctx: SkillContext):
     text = ctx.message
-    remove = items_to_remove(text) or _short_remove(ctx)
+    remove = items_to_remove(text) or _short_remove(ctx) or _have(text)
     if not remove and not (_READ.search(text) and not _OTHER.search(text)) and not (_WHAT_ON.match(text or "") and _about_list(ctx)):
         return None, None
     from app.services.sync_service import delete_item, list_items

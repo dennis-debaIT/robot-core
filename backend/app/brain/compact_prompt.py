@@ -53,6 +53,9 @@ _SCHOOL = re.compile(r"hausaufgabe\w*\b.*\b(?:helf|hilf|erklär)|\b(?:helf|hilf|
 _TRIP_TIME = re.compile(r"\bwie\s+(?:lange|weit)\b.*\b(?:fahr\w*|nach|bis|entfernt|weg)\b", re.IGNORECASE)
 _LEAVE = re.compile(r"\bwann\b.*\b(?:los|losfahren|abfahren)\b.*\b(?:in|nach|bei)\b", re.IGNORECASE)
 _HEALTH = re.compile(r"\b(?:fieber|schmerz\w*|schwindel\w*|krank|verletzt|erbroch\w*|übel|ausschlag|allergi\w*|medikament\w*|tablette\w*|arzt|notdienst|gebrochen|verbrannt|herzinfarkt|schlaganfall|vergiftung)\b", re.IGNORECASE)
+# „Was koche ich an Weihnachten?“ — sonst: „Davon weiß ich leider nichts“
+_IDEAS = re.compile(r"\bwas\s+(?:koche?n?|backe?n?|schenke?n?|unternehmen|esse?n?|grille?n?)\s+(?:ich|wir)\b"
+                    r"|\bwas\s+(?:soll\w*|kann|können|könnt\w*)\s+(?:ich|wir)\b.*\b(?:kochen|backen|schenken|unternehmen|essen|grillen|machen)\b", re.IGNORECASE)
 _HER = re.compile(r"\b(?:sie|ihr|er|ihm|ihn)\b")
 _EARLIER = re.compile(r"gestern|vorhin|letztes mal|worüber|erzählt|weißt du noch")
 
@@ -241,7 +244,7 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
             parts.append(line)
     except Exception:  # noqa: BLE001 — ohne Reisen weiter
         pass
-    if theme:
+    if theme and not _IDEAS.search(low):        # „Was koche ich an Weihnachten?“ fragt nicht nach Plänen
         parts.append(household_plans.PLAN_RULE)
     if family and (line := _family(person)):
         parts.append(line)
@@ -259,6 +262,10 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
         from app.services import drive_time
         home = _get_device_location()
         parts.append(drive_time.line(message, home) or f"ZUHAUSE: Ihr wohnt in {home}. Schätze Strecke und Fahrzeit mit dem Auto von dort selbst und sag, dass es geschätzt ist.")
+    if re.search(r"\bwas\s+(?:war|ist)\s+(?:heute|gestern)\s+(?:\w+\s+)?(?:los|passiert)\b|\bwas\s+hast\s+du\s+(?:heute|gestern)\b.*\b(?:gemacht|erlebt)\b", low):
+        parts.append("Erzähle nur, was unter 'LAGE' oder im Gespräch steht. Steht dort nichts dazu, sag, dass du vom Tag nichts Besonderes mitbekommen hast, und frag, wie er war.")
+    if _IDEAS.search(low):
+        parts.append("Die Person sucht eine Idee: Nenne gleich zwei konkrete Vorschläge, ohne zu sagen, dass du etwas nicht weißt.")
     if _ENGLISH.search(message or ""):
         parts.append("Die Person möchte Englisch: Antworte dieses Mal auf Englisch.")
     if _SCHOOL.search(low):

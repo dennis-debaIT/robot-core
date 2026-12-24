@@ -22,6 +22,12 @@ _FIRE = re.compile(r"^\W*(?:hilfe\W+)?(?:es|hier)\s+brennt\s*(?:hier|(?:bei\s+un
                    r"|^\W*(?:hilfe\W+)?feuer\W*$|\bfeuer\s+(?:in\s+der|im)\s+(?!kamin|ofen|garten|grill)\w+", _I)
 _SAD = re.compile(r"\b(?:will|möchte|mag)\s+nicht\s+mehr\s+leben\b|\b(?:mich|mir)\s+(?:selbst\s+)?(?:umbringen|das\s+leben\s+nehmen|etwas\s+antun)\b|\bselbstmord\b|\bsuizid\w*", _I)
 
+_SMOKE = re.compile(r"\b(?:rauch|feuer|brand)melder\b.*\b(?:piep\w*|pieps\w*|heult|schrillt|geht\s+(?:gerade\s+)?los|schlägt\s+(?:alarm|an)|alarm)\b|\bpiep\w*\b.*\brauchmelder\b", _I)
+_PHARMACY = re.compile(r"\bapotheke\w*\b.*\b(?:notdienst|nachtdienst|dienst|noch\s+(?:auf|offen|geöffnet))\b|\b(?:notdienst|nachtdienst)\b.*\bapotheke\w*|\bapothekennotdienst\b|\bnotapotheke\b", _I)
+
+SMOKE = ("Piept er laut und ohne Pause, geht alle sofort nach draußen, macht die Türen hinter euch zu und ruft die 112 an. "
+         "Piept er nur ab und zu ganz kurz, ist meist die Batterie leer.")
+PHARMACY = "Die Notdienst-Apotheke in eurer Nähe nennt dir die Nummer 0800 0022833, kostenlos aus dem Festnetz. Im Internet steht sie auf aponet.de."
 LIFE = ("Das kann ein Notfall sein: Ruf bitte sofort die 112 an, oder bitte jemanden, das zu tun. "
         "Sag, wo ihr seid und was passiert ist, und bleibt zusammen, bis Hilfe da ist. Ich kann nicht selbst anrufen.")
 GAS = ("Achtung: Kein Feuer, keinen Schalter und keinen Stecker anfassen. Mach die Fenster auf, geht alle nach draußen "
@@ -38,6 +44,10 @@ def answer(text: str) -> str | None:
         return SAD
     if len(t) > 200:
         return None
+    if _PHARMACY.search(t):
+        return PHARMACY
+    if _SMOKE.search(t) and not re.search(r"\b(?:kauf\w*|test\w*|wenn|probealarm|gestern)\b", t, _I):
+        return SMOKE
     if _CALM.search(t):
         return None
     if _GAS.search(t):

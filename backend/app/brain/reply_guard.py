@@ -8,6 +8,7 @@ Werkzeugaufruf doch noch, wird der Text freigegeben; sonst entscheidet der Aufru
 from __future__ import annotations
 
 import re
+from typing import Callable
 
 _OBJ = (
     ("einkaufsliste_hinzufuegen", r"einkaufsliste|einkaufszettel|\bliste\b"),
@@ -149,11 +150,25 @@ _HOLLOW = re.compile(r"\b(?:soll|kann|darf)\s+ich\s+(?:(?:dir|noch|sonst|heute|j
                      r"|\bbrauchst\s+du\s+(?:sonst\s+)?(?:noch\s+)?(?:etwas|was)(?:\s+von\s+mir)?\s*\?\W*$|\bsag\s+(?:mir\s+)?einfach\s+bescheid,\s+wenn\s+(?:du|ich)\b[^.!?]*(?:brauchst|kann)\W*$", re.IGNORECASE)
 
 
+# Gradzahlen fürs Wetter, die in keinen Daten stehen („in Oslo sind es minus 5 Grad“)
+_DEGREES = re.compile(r"(\d{1,2})(?:[.,]\d+)?\s*(?:°|grad\b)", re.IGNORECASE)
+_OUTSIDE = re.compile(r"\b(?:wetter|draußen|temperatur\w*|kalt|kälter|warm|wärmer|mild|eisig|frostig|sonnig|bewölkt|regen\w*|schnee\w*)\b", re.IGNORECASE)
+_NOT_OUTSIDE = re.compile(r"\b(?:ofen\w*|backofen|wasser\w*|wasch\w*|fieber|körper\w*|heizung|raum\w*|zimmer\w*|kühlschrank|back\w*|brat\w*|koch\w*|ideal\w*|zwischen|durchschnitt\w*|üblich\w*|meist\w*|normalerweise|etwa|gefriert)\b", re.IGNORECASE)
+NO_WEATHER = "Wie das Wetter dort gerade ist, weiß ich leider nicht."
+
+
+def invented_degrees(sentence: str, facts: str) -> bool:
+    if not facts or not _OUTSIDE.search(sentence) or _NOT_OUTSIDE.search(sentence):
+        return False
+    known = set(re.findall(r"(?<!\d)(\d{1,2})(?=(?:[.,]\d+)?\s*(?:°|grad\b|bis\b|[–-]\s*-?\d))", facts, re.IGNORECASE))
+    return any(n not in known for n in _DEGREES.findall(sentence))
+
+
 WEB = "websuche"
 _NO_DATA = re.compile(r"\b(?:das|dies|es|dazu|davon|darüber)\s+(?:weiß|kann)\s+ich\s+(?:\w+\s+){0,4}(?:nicht|nichts)\b|\bich\s+(?:weiß|kann)\s+(?:es|das|dir\s+das)?\s*(?:\w+\s+){0,3}nicht\s+(?:genau\s+)?(?:sagen|beantworten|wissen)\b"
                       r"|\bliegen\s+mir\s+(?:\w+\s+){0,4}(?:keine|nicht)\b|\bfehlen\s+mir\b.*\b(?:daten|informationen|angaben)\b|\bhabe\s+ich\s+(?:\w+\s+){0,3}keine\s+(?:\w+\s+)?(?:daten|informationen|angaben)\b", re.IGNORECASE)
 # Fragen nach dem eigenen Haus oder der Person kann das Internet nicht beantworten
-_PRIVATE = re.compile(r"\b(?:ich|mein\w*|mir|mich|wir|uns|unser\w*|du|dein\w*|dir|dich|hier|haus\w*|zuhause|jemand|auto|roboter|licht\w*|tür\w*|küche|bad|flur|wäsche|maschine|post|paket\w*|"
+_PRIVATE = re.compile(r"\b(?:ich|mein\w*|mir|mich|wir|uns|unser\w*|du|dein\w*|dir|dich|hier|haus\w*|zuhause|jemand|auto|\w*roboter|\w*sauger|licht\w*|tür\w*|küche|bad|flur|wäsche|maschine|post|paket\w*|"
                       r"termin\w*|kalender|timer|wecker|liste|heute\s+abend\s+essen)\b", re.IGNORECASE)
 _WISSEN = re.compile(r"^\W*(?:erika\W+)?(?:und\s+)?(?:wer|wann|wie|was|wo|welch\w*|gibt|ist|sind|hat|haben|läuft|warum)\b", re.IGNORECASE)
 
@@ -174,7 +189,9 @@ class Gate:
 
     def __init__(self, enabled: bool = True, claims: bool = True, offers: bool = True,
                  drop_claims: bool = False, limit: int = 0, refusals: bool = False,
-                 asked: list[str] | None = None, web: bool = False) -> None:
+                 asked: list[str] | None = None, web: bool = False, facts: Callable[[], str] | None = None) -> None:
+        self.facts = facts               # liefert den Text, aus dem Wetterzahlen stammen dürfen
+        self.no_weather = False
         self.enabled = enabled
         self.web = web                   # Wissensfrage: „weiß ich nicht“ zurückhalten, dann wird gesucht
         self.claims = claims             # False: nur satzweise ausgeben (nach einem Werkzeug)
@@ -237,6 +254,9 @@ class Gate:
         if self.asked and sentence.rstrip().endswith("?") and _plain(sentence) in self.asked:
             self.dropped = self.dropped or sentence
             return True
+        if self.facts and _DEGREES.search(sentence) and invented_degrees(sentence, self.facts()):
+            self.no_weather = True
+            return True
         if self.said and _HOLLOW.search(sentence):
             return True
         if self.drop_claims and claim(sentence) is not None:
@@ -252,7 +272,7 @@ class Gate:
         if self.enabled and rest.strip() and (self._unwanted(rest) or self._full(rest)):
             rest = ""
         if self.enabled and not rest.strip() and not self.said and self.tool is None:
-            return self.dropped.strip()         # lieber ein Angebot als gar keine Antwort
+            return self.dropped.strip() or (NO_WEATHER if self.no_weather else "")         # lieber ein Angebot als gar keine Antwort
         if self.enabled and (self.claims or self.web) and self.tool is None and (tool := self._suspect(rest)) is not None:
             self.tool, self.held = tool, rest
             return ""

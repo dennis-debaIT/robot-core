@@ -44,12 +44,13 @@ Eigenheiten der Modelle, Anpassungen und Anleitung zum Wechsel: `SPRACHMODELL_VE
 Weg: andere Erika → Sync-Server (`/llm/chat`) → bestehende Fernwartungs-Verbindung der bereitstellenden
 Erika → LM Studio. Der PC braucht keine Portfreigabe, und niemand außer der eigenen Erika erreicht ihn.
 
-- Bereitstellen: Admin → Sprachmodell → „Dieses Modell anderen Erikas bereitstellen“.
+- Bereitstellen, Freigeben, Anhalten: nur im Support-Portal des Sync-Servers. Auf der bereitstellenden Erika gibt es
+  dafür keinen Schalter, ihr Admin zeigt es nur an. Der Server meldet ihr über die Fernwartungs-Verbindung `llm_share`.
 - Nutzen: Admin → Sprachmodell → „Sprachmodell vom Sync-Server“ (zuerst oder nur als Ersatz).
 - Freigeben: Support-Übersicht des Sync-Servers → Gerät → „Geteiltes Sprachmodell“ → „Freigeben und einschalten“.
   Das Gerät schaltet sich dann selbst ein. Der Besitzer sieht das in seinem Admin; stellt er es auf „Aus“, bleibt
   es aus. Ist das Gerät offline oder veraltet, wird es nachgeholt. „Sperren und ausschalten“ macht es rückgängig.
-- Alle anhalten: Support-Übersicht → bereitstellende Erika → „Dienst für alle anhalten“.
+- Alle anhalten: Support-Übersicht → Feld „Sprachmodell-Dienst“ ganz oben → „Dienst für alle anhalten“.
 - Wer den Dienst selbst einschaltet, erscheint in der Übersicht als „möchte Sprachmodell“.
 - 300 Anfragen pro Tag und Gerät. Auf der Karte läuft immer nur eine fremde Anfrage; ist sie nach
   3 Sekunden nicht frei, antwortet das externe Modell der anfragenden Erika.

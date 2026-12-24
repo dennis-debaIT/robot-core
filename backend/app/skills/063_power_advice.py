@@ -10,6 +10,7 @@ from app.skills.base import Skill, SkillContext
 
 _I = re.IGNORECASE
 _ASK = re.compile(r"\blohnt\b|\bsinnvoll\b|\b(?:guter|richtiger|günstiger)\s+(?:zeitpunkt|moment)\b|\bsoll(?:te)?\s+ich\b.*\b(?:jetzt|gerade|schon|lieber)\b"
+                  r"|\b(?:kann|könnte|darf)\s+(?:ich|man|wir)\b.*\b(?:jetzt|gerade|schon)\b.*\b(?:an(?:machen|stellen|schmeißen|werfen|schalten)|starten|laufen\s+lassen|laden)\b"
                   r"|\b(?:genug|reicht)\b.*\b(?:sonne|solar\w*|pv|strom)\b", _I)
 _DEVICE = re.compile(r"\b(?P<d>waschmaschine|trockner|spülmaschine|geschirrspüler|backofen)\b|\b(?P<car>(?:auto|wagen|{cars})\b.*\blad\w*|lad\w*\b.*\b(?:auto|wagen|{cars}))\b".replace("{cars}", "e-auto"), _I)
 _NIGHT = re.compile(r"\b(?:heute\s+)?(?:abend\w*|nacht\w*)\b", _I)
@@ -77,8 +78,43 @@ def wants(text: str, cars: list[str] = ()) -> str | None:
     return None if not m else "auto" if m["car"] else "geraet"
 
 
+# „Reicht der Speicher über die Nacht?“ meint den Hausakku; Gemma sprach von großen Dateien
+_BATTERY = re.compile(r"\b(?:reicht|hält|schafft)\b.{0,30}\b(?:speicher|hausakku|stromspeicher|hausbatterie|batterie|akku\s+vom\s+haus)\b.*\b(?:nacht|abend|morgen|früh)\b"
+                      r"|\bwie\s+lange\b.*\b(?:reicht|hält|schafft)\b.*\b(?:speicher|hausakku|stromspeicher|hausbatterie)\b", _I)
+
+
+def overnight(state: dict) -> str | None:
+    try:
+        level = float((state.get("battery") or {}).get("value"))
+    except (TypeError, ValueError):
+        return None
+    try:
+        house = f", das Haus braucht im Moment {round(float((state.get('house_consumption') or {}).get('value')) / 10) * 10} Watt"
+    except (TypeError, ValueError):
+        house = ""
+    if level <= 15:
+        return f"Nicht mehr lange, der Hausakku ist nur noch zu {round(level)} Prozent voll{house}. Danach kommt der Strom aus dem Netz."
+    return f"Der Hausakku ist zu {round(level)} Prozent voll{house}. " + (
+        "Ob das bis morgen früh reicht, hängt davon ab, was nachts noch läuft." if level >= 50 else "Für die ganze Nacht wird das vermutlich nicht reichen.")
+
+
+_PRICE = re.compile(r"^\W*(?:erika\W+)?was\s+(?:kostet|zahlen\s+wir\s+für)\s+(?:(?:gerade|aktuell|jetzt|bei\s+uns|uns|eigentlich|denn)\s+)*(?:der|den|die|eine?)?\s*(?:strom|kilowattstunde(?:\s+strom)?)\b[^,]{0,25}$"
+                    r"|\bwie\s+(?:hoch|teuer)\s+ist\s+(?:(?:gerade|aktuell|bei\s+uns|unser|der|denn)\s+)*strom(?:preis)?\b", _I)
+
+
 def _handle(ctx: SkillContext):
     from app.services.integration_config_service import IntegrationConfigService
+    if _PRICE.search(ctx.message or ""):
+        try:
+            ct = float((((IntegrationConfigService().get_config() or {}).get("energy") or {}).get("tariffs") or {}).get("grid_price_ct") or 0)
+        except (TypeError, ValueError):
+            ct = 0
+        return (f"Hinterlegt sind {f'{ct:.2f}'.rstrip('0').rstrip('.').replace('.', ',')} Cent pro Kilowattstunde aus dem Netz." if ct else None), None
+    if _BATTERY.search(ctx.message or "") and ((IntegrationConfigService().get_config() or {}).get("pv") or {}).get("enabled"):
+        from app.modules.pv.router import get_pv_state
+        state = (get_pv_state() or {}).get("state") or {}
+        if not _too_old(state) and (said := overnight(state)):
+            return said, None
     if not _ASK.search(ctx.message):
         return None, None
     cfg = IntegrationConfigService().get_config() or {}

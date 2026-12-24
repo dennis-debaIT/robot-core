@@ -106,7 +106,7 @@ def _handle(ctx: SkillContext):
         from app.services.homeassistant_service import HomeAssistantService
         return sun(text, HomeAssistantService().get_state("sun.sun"), now), None
     m = _ASK.search(text)
-    if not m:
+    if not m or m["that"] and re.search(r"\b(?:dauer\w*|brauch\w*|koch\w*|back\w*|reicht|hält)\b", text, _I):   # „wie lange dauert das?“ (Rezept)
         return None, None
     where = m["x"] or ""
     if not where:

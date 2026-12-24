@@ -140,14 +140,14 @@ Zum Vergleich gibt es den langen Prompt noch: `system_state` `chat_prompt` = `la
 
 ## 7. Testen
 
-- **Testlauf:** 415 Dialoge durch den ganzen Ablauf, auf einer Kopie der Datenbank, ohne zu schalten. Er liegt im Ordner
+- **Testlauf:** rund 540 Dialoge durch den ganzen Ablauf, auf einer Kopie der Datenbank, ohne zu schalten. Er liegt im Ordner
   `modelltest/` und **nicht im Repo**, weil die Dialoge Daten eines echten Haushalts enthalten.
   `bash modelltest/run.sh <Name> "#0-60" QWEN`, Gegenprobe mit `GROQ`.
 - „DURCHGEFALLEN“ heißt nur, dass ein Prüfwort fehlte („dreihundertdreißig“ statt 330). Immer selbst lesen.
 - Antworten schwanken. Bei wichtigen Sätzen dreimal laufen lassen.
 - Neue Sätze zuerst testen, dann beheben: Bekannte Sätze zeigen nur, dass nichts kaputtging.
 - **Automatische Tests ohne Modell:** `backend/tests/test_both_models.py`, `test_everyday_round4.py`,
-  `test_everyday_round5.py` bis `round7`, `test_home_llm.py`, `test_shared_llm.py`.
+  `test_everyday_round5.py` bis `round8`, `test_home_llm.py`, `test_shared_llm.py`.
 - Unverstandene Befehle aus dem Alltag stehen im Protokoll unter `chat.unverstanden`.
 
 ## 8. Selbst trainieren?
@@ -173,6 +173,8 @@ Dafür bräuchte man:
 | 23.12.2026 | Ersatzkette bei Groq, unbekannte Befehle mit Rückfrage, Fragen schalten nie, geteilter Dienst über den Sync-Server |
 | 24.12.2026 | feste Notfalltexte, Umrechnen, Fahrzeit, Licht ohne Raum, „alle Lichter“ ohne Zwölfer-Grenze, Behauptungen übers Ändern |
 | 24.12.2026 | Folgefragen auf Meldungen (`009_robot_followup`): „Was für ein Fehler? Wie ist der Status?“ meint den gemeldeten Roboter. Robotergrund kommt aus `robot_status.py`, nennt ihn das Modell in der Meldung nicht, gilt der feste Satz. „Waschbrett reinigen“ ist eine Statusmeldung: still im Verlauf, kein Push. „Status der Waschmaschine“ beantwortet Erika nicht mehr mit ihrem eigenen Akku. |
+| 24.12.2026 | Runde 8 mit gut 110 neuen Alltagssätzen (`test_everyday_round8.py`). **Bremsen fürs Modell:** Eine Frage schaltet nie Licht („Ist irgendwo noch Licht an?“ schaltete alles aus), „alle Lichter an“ nur, wenn die Person es so sagt („Es ist so dunkel hier“ schaltete 19 Lampen ein), Gradzahlen fürs Wetter ohne Beleg fallen weg (`reply_guard.invented_degrees`), nach einer Websuche keine Werkzeuge mehr (Absturz). **Neu aus Daten:** `137_robot_facts` (letzte Fahrt, Zuständigkeit, Station, Wartung), `062_dry_hours` (trockene Stunden, Regenende, Nachtfrost), `013_privacy`, Hausakku über Nacht, Strompreis, Rauchmelder, Notdienst-Apotheke. **Prompt:** nur zwei kurze Zusätze bei Bedarf: Ideen sofort nennen („Was koche ich an Weihnachten?“), keinen Tagesablauf erfinden. |
+| 24.12.2026 | Bereitstellen des Modells steuert nur noch das Support-Portal (`llm_share`), der Schalter im Admin ist weg |
 
 ## 10. Offen
 

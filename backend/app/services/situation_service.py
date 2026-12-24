@@ -334,7 +334,7 @@ def lookup(areas: list[str] | None = None, budget_s: float = LOOKUP_BUDGET_S) ->
 # Wortanfang). Fahrzeugnamen aus der Konfiguration kommen dazu.
 _TOPICS: dict[str, tuple[str, ...]] = {
     "weather": ("wetter", "regen", "regnet", "schirm", "temperatur", "grad", "wind", "sonne", "schnee",
-                "frost", "kalt", "warm", "jacke", "gewitter", "sturm"),
+                "frost", "kalt", "warm", "jacke", "gewitter", "sturm", "spazier", "wander", "draußen"),
     "calendar": ("termin", "kalender", "steht an", "stehen an", "vor mir", "geplant", "verabredung"),
     "waste": ("müll", "tonne", "abfall", "abfuhr", "biotonne", "restmüll", "gelber sack"),
     "chores": ("hausaufgabe", "aufgabe", "putzen", "aufräumen", "erledigen"),

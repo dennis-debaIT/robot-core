@@ -487,6 +487,11 @@ class HomeAssistantProvider:
         except Exception:  # noqa: BLE001
             pass
         q = query.lower()
+        # „übermorgen“ läuft wie ein genannter Wochentag, nur mit eigener Überschrift
+        after_next = bool(re.search(r"\bübermorgen\b", q))
+        if after_next:
+            from datetime import date, timedelta
+            q = re.sub(r"\bübermorgen\b", self._WEEKDAYS[(date.today() + timedelta(days=2)).weekday()], q)
         next_week = bool(re.search(r"\b(?:nächste\w?|kommende\w?)\s+woche\b", q))
         data = self.get_display_data(days=14, selected_calendars=selected) if next_week \
             else self.get_display_data(selected_calendars=selected)
@@ -514,11 +519,11 @@ class HomeAssistantProvider:
         if wd and not focus_tomorrow and not re.search(r"\bheute\b", q):
             # „Welche Termine habe ich am Samstag?“ — nur dieser Tag (in den nächsten 7 Tagen)
             day = next((d for d in days if str(d.get("weekday") or "").lower() == wd), None)
-            label = wd[:1].upper() + wd[1:]
-            snippet = (self.calendar_snippet([{**day, "label": "heute"}], "today").replace("Heute:", f"Am {label}:", 1)
-                       if day else f"Am {label} sind keine Termine eingetragen.")
+            label = "Übermorgen" if after_next else f"Am {wd[:1].upper()}{wd[1:]}"
+            snippet = (self.calendar_snippet([{**day, "label": "heute"}], "today").replace("Heute:", f"{label}:", 1)
+                       if day else f"{label} sind keine Termine eingetragen.")
             if day and snippet.startswith("Heute stehen"):
-                snippet = f"Am {label} sind keine Termine eingetragen."
+                snippet = f"{label} sind keine Termine eingetragen."
         else:
             snippet = self.calendar_snippet(days, focus)
         card = None

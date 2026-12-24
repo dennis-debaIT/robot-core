@@ -95,7 +95,9 @@ class FootballProvider:
     )
     _TABLE_PATTERN = re.compile(r"\b(tabelle\w*|platz|punkte\w*|aufstieg|abstieg|meister)\b", re.IGNORECASE)
 
-    _NOT_FOOTBALL = re.compile(r"\b(?:ich|wir|du)\b.{0,30}\bfu(?:ß|ss)ball\s+(?:spielen|gespielt|trainieren)\b",
+    _NOT_FOOTBALL = re.compile(r"\b(?:ich|wir|du)\b.{0,30}\bfu(?:ß|ss)ball\s+(?:spielen|gespielt|trainieren)\b"
+                               # „Wie lange fährt man nach Berlin?“ ist keine Frage nach Union Berlin
+                               r"|\bwie\s+(?:lange|weit)\b.{0,40}\b(?:nach|bis|von)\b|\b(?:fahr\w*|fährt|flieg\w*|fliegt|flug|zug|bahn|stau|reise\w*|angekommen|wohn\w*|hotel\w*|urlaub)\b",
                                re.IGNORECASE)
     _NEXT_MATCH_PATTERN = re.compile(r"\b(?:gegen\s+wen|wann\s+spiel\w*|nächste[sn]?\s+spiel\w*|anpfiff|spielt\s+\w+\s+als\s+nächstes)\b",
                                      re.IGNORECASE)

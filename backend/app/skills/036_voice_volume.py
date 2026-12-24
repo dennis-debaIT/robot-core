@@ -8,7 +8,7 @@ import re
 from app.skills.base import Skill, SkillContext
 
 _ASK = re.compile(r"^\W*(?:erika\W+)?(?:(?:kannst|könntest|würdest)\s+du\s+|bitte\s+|mach\w*\s+|sprich\s+|red\w*\s+|stell\w*\s+|dich\s+|mal\s+|etwas\s+|ein\s+bisschen\s+|ein\s+wenig\s+|noch\s+)*"
-                  r"(?:lauter|leiser)(?:\s+(?:bitte|sprechen|reden|machen|stellen|werden))*\W*$", re.IGNORECASE)
+                  r"(?:lauter|leiser|flüster\w*)(?:\s+(?:bitte|sprechen|reden|machen|stellen|werden))*\W*$", re.IGNORECASE)
 
 
 def _handle(ctx: SkillContext):

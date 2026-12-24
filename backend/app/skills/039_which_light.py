@@ -14,6 +14,12 @@ _I = re.IGNORECASE
 _CMD = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:(?:kannst|könntest|würdest)\s+du\s+)?(?:(?:mach|schalt|knips|dreh)\w*\s+)?(?:(?:bitte|mal|doch|jetzt|wieder)\s+)*(?:das\s+)?licht\s+"
                   r"(?:(?:bitte|mal|doch|jetzt|wieder)\s+)*(?P<act>aus|an|ein)(?:schalten|machen|knipsen)?(?:\s+bitte)?\W*$", _I)
 _ALL = re.compile(r"^\W*(?:(?:ja|na)\W+)?(?:bitte\s+)?(?:alle\w*|überall|im\s+ganzen\s+haus)(?:\s+(?:lichter|lampen|bitte|aus|an))*\W*$", _I)
+# „Es ist so dunkel hier“: Gemma schaltete daraufhin alle Lichter im Haus ein
+_DARK = re.compile(r"^\W*(?:(?:puh|oh|man|mensch|boah|erika|bei\s+uns)\W+)*(?:(?:hier|es)\s+(?:ist|wird)(?:\s+es)?|(?:ist|wird)\s+(?:es\s+)?hier|(?:im|in\s+der|in\s+dem)\s+(?P<r1>[\wäöüß-]+)\s+ist\s+es)\s+"
+                   r"(?:(?:hier|aber|so|ganz|viel|zu|echt|ziemlich|sehr|mir|mal|wieder|schon|doch)\s+)*(?:dunkel|duster|finster)(?:\s+(?:hier|im\s+(?P<r2>[\wäöüß-]+)|in\s+der\s+(?P<r3>[\wäöüß-]+)))?\W*$"
+                   r"|^\W*ich\s+(?:seh|sehe|kann)\s+(?:hier\s+)?(?:gar\s+)?nichts(?:\s+(?:sehen|mehr))?\W*$", _I)
+# nach „Eingeschaltet: Flur, Küche.“
+_THOSE_OFF = re.compile(r"^\W*(?:(?:ok|okay|gut|ja|dann|bitte)\W+)*(?:mach|schalt)\w*\s+(?:(?:die|das|es|sie|alle\w*|bitte|mal|doch|wieder)\s+)+aus(?:\s+bitte)?\W*$", _I)
 TTL_S = 90
 _open: dict[str, tuple[float, str]] = {}
 _lock = threading.Lock()
@@ -42,6 +48,25 @@ def _handle(ctx: SkillContext):
             ha = HomeAssistantProvider()
             if ha._find_lights(text.lower(), ha.get_lights()):
                 return ha.execute_light_command(f"Licht {re.sub(r'[.!,]', '', text)} {act}"), None
+    if (dark := _DARK.match(text)) and "?" not in text:
+        ha = HomeAssistantProvider()
+        lights = ha.get_lights()
+        room = dark["r1"] or dark["r2"] or dark["r3"] or ""
+        if room and ha._find_lights(room.lower(), lights):
+            return ha.execute_light_command(f"Licht {room} an"), None
+        if lights and room.lower() not in ("garten", "wald", "winter", "keller"):
+            with _lock:
+                _open[who] = (time.monotonic(), "an")
+            return "In welchem Raum soll ich das Licht einschalten?", None
+        return None, None
+    if _THOSE_OFF.match(text):
+        from importlib import import_module
+        if re.match(r"Eingeschaltet\b", import_module("app.skills.004_never_mind").last_reply(ctx.person_name)):
+            ha = HomeAssistantProvider()
+            lit = _lit(ha.get_lights())[0]
+            for x in lit:
+                ha.call_service(x["entity_id"].split(".")[0], "turn_off", {"entity_id": x["entity_id"]})
+            return (f"Licht {' und '.join(str(x['name']).strip() for x in lit)} aus." if lit else "Es brennt gerade nirgends Licht."), None
     m = _CMD.match(text)
     if not m:
         return None, None

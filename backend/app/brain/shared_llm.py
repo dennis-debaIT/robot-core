@@ -6,7 +6,8 @@ Zwei Rollen, beide Standard aus:
   „zuerst“ = vor dem externen Anbieter, „ersatz“ = erst, wenn dieser nicht antwortet. Die Texte
   des Gesprächs gehen dabei an den Sync-Server und an den PC des Anbieters.
 * **Bereitstellen** (``share``): Diese Erika beantwortet solche Anfragen mit dem Modell auf dem
-  eigenen PC (home_llm). Wer fragen darf, entscheidet der Sync-Server (Freigabe je Gerät).
+  eigenen PC (home_llm). Ob sie das tut und wer fragen darf, bestimmt allein das Support-Portal
+  des Sync-Servers; am Gerät selbst gibt es dafür keinen Schalter.
 
 Ausweis ist die Geräte-Bindung der Fernwartung; der Schlüssel des Servers wird geprüft (Pinning).
 Inhalte fremder Anfragen werden nie protokolliert.
@@ -82,6 +83,23 @@ def set_from_operator(use: Any) -> dict[str, str]:
         except Exception:  # noqa: BLE001
             pass
     return {"use": cfg["use"], "by": cfg["by"]}
+
+
+def share_from_operator(on: Any) -> bool:
+    """Bereitstellen ein- oder ausschalten, nur aus dem Support-Portal. Rückgabe: was jetzt gilt."""
+    from app.brain import home_llm
+    cfg = load()
+    want = on is True and bool(home_llm.load().get("enabled")) and cfg["use"] == "aus"
+    if want != cfg["share"]:
+        save(share=want)
+        try:
+            from app.audit.service import AuditService
+            AuditService().log(action="llm.shared_updated", target_type="llm_config", actor_type="remote", actor_id="support-portal",
+                               summary=f"Bereitstellen des Sprachmodells im Support-Portal {'ein' if want else 'aus'}geschaltet.",
+                               details={"share": want}, level="info")
+        except Exception:  # noqa: BLE001
+            pass
+    return want
 
 
 # ------------------------------------------------------------- Nutzen

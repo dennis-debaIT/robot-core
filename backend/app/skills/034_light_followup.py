@@ -9,7 +9,7 @@ from importlib import import_module
 from app.skills.base import Skill, SkillContext
 
 _I = re.IGNORECASE
-_SAID = re.compile(r"^Licht (?P<n>.+?) (?P<act>an|aus|auf \d+\s?%|(?:an|auf)\b.*)\.$")
+_SAID = re.compile(r"^Licht (?P<n>.+?) (?P<act>an|aus|auf \d+\s?%|(?:an|auf)\b.*|etwas (?:heller|dunkler))\.$")
 _COLOR = r"(?:rot|grün|blau|gelb|orange|lila|violett|pink|magenta|türkis|weiß|warmweiß|kaltweiß)"
 _FILL = r"(?:(?:und|bitte|jetzt|dann|mal|doch|noch|es|das|licht|etwas|bisschen|ein|mach\w*|stell\w*|wieder|nun|viel|lieber|auch)\s+)*"
 _STEP = re.compile(rf"^\W*{_FILL}(?P<x>heller|dunkler)(?:\s+bitte)?\W*$", _I)
