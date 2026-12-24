@@ -145,3 +145,21 @@ def test_caller_gone_frees_the_card(giver):
     shared_llm.serve(ASK, send)
     assert shared_llm._slot.acquire(blocking=False)
     shared_llm._slot.release()
+
+
+def test_operator_switches_on_but_owner_decides(temp_db):
+    from app.brain import shared_llm as SL
+    assert SL.set_from_operator("zuerst") == {"use": "zuerst", "by": "betreiber"}
+    assert SL.set_from_operator("aus") == {"use": "aus", "by": "betreiber"}
+    assert SL.set_from_operator("zuerst")["use"] == "zuerst"
+    SL.save("aus")                                                      # Besitzer schaltet ab
+    assert SL.set_from_operator("zuerst") == {"use": "aus", "by": "besitzer"}
+    SL.save("ersatz")                                                   # selbst eingeschaltet
+    assert SL.set_from_operator("aus") == {"use": "ersatz", "by": "besitzer"} == SL.set_from_operator("zuerst")
+    assert SL.set_from_operator("quatsch")["use"] == "ersatz"
+
+
+def test_provider_never_uses_itself(temp_db):
+    from app.brain import shared_llm as SL
+    SL.save(share=True)
+    assert SL.set_from_operator("zuerst")["use"] == "aus" and SL.load()["share"]

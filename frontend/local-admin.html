@@ -8093,6 +8093,7 @@
         : !s.allowed ? 'Angefragt — wartet auf die Freigabe durch den Betreiber. Bis dahin antwortet das externe Modell.'
         : !s.online ? 'Freigegeben, aber das Modell ist gerade nicht online — das externe Modell übernimmt.'
         : `✓ Bereit — heute ${s.used} von ${s.limit} Anfragen genutzt`;
+      if (d.by === 'betreiber' && d.use !== 'aus') st.textContent += ' · Vom Betreiber eingeschaltet. Stellst du es auf „Aus“, bleibt es aus.';
     }
 
     async function loadSharedLlm() {

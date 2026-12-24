@@ -147,6 +147,15 @@ def _shares_llm() -> bool:
         return False
 
 
+def _llm_use() -> dict[str, str]:
+    try:
+        from app.brain import shared_llm
+        cfg = shared_llm.load()
+        return {"use": cfg["use"], "by": cfg["by"]}
+    except Exception:  # noqa: BLE001
+        return {"use": "aus", "by": ""}
+
+
 async def _llm_stream(sid: str, device_id: str) -> None:
     """Anfrage an das geteilte Sprachmodell (app/brain/shared_llm.py). Kein Tunnel: Der Server
     bekommt nur die Antwort auf genau diese Anfrage."""
@@ -191,6 +200,7 @@ def _hello() -> dict[str, Any]:
         "edition": edition,
         "targets": list(TARGETS),
         "llm": _shares_llm(),
+        "llm_use": _llm_use(),
     }
 
 
@@ -282,13 +292,19 @@ async def _session() -> None:
         state.update(connected=True, since=time.time(), last_error="")
         streams: set[asyncio.Task] = set()
 
+        told = hello.get("llm_use")
+
         async def pinger() -> None:
+            nonlocal told
             while True:
                 await asyncio.sleep(PING_S)
                 if not _enabled() or _shares_llm() != hello["llm"]:
                     await ws.close()          # neu anmelden mit geänderter Angabe
                     return
                 await ws.send(json.dumps({"type": "ping"}))
+                if (now := await asyncio.to_thread(_llm_use)) != told:
+                    told = now            # am Gerät geändert → das Portal zeigt es an
+                    await ws.send(json.dumps({"type": "llm_use", **now}))
 
         ping_task = asyncio.create_task(pinger())
         try:
@@ -301,6 +317,10 @@ async def _session() -> None:
                     t = asyncio.create_task(_pipe_stream(str(msg["sid"]), msg["target"], hello["device_id"]))
                     streams.add(t)
                     t.add_done_callback(streams.discard)
+                elif msg.get("type") == "llm_use":
+                    from app.brain import shared_llm
+                    told = await asyncio.to_thread(shared_llm.set_from_operator, msg.get("use"))
+                    await ws.send(json.dumps({"type": "llm_use", "answer": True, **told}))
                 elif msg.get("type") == "llm" and msg.get("sid") and hello["llm"]:
                     t = asyncio.create_task(_llm_stream(str(msg["sid"]), hello["device_id"]))
                     streams.add(t)

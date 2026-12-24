@@ -42,16 +42,17 @@ def load() -> dict[str, Any]:
     except Exception:  # noqa: BLE001
         cfg = {}
     cfg = cfg if isinstance(cfg, dict) else {}
-    return {"use": cfg.get("use") if cfg.get("use") in USE else "aus", "share": cfg.get("share") is True}
+    return {"use": cfg.get("use") if cfg.get("use") in USE else "aus", "share": cfg.get("share") is True,
+            "by": cfg.get("by") if cfg.get("by") in ("besitzer", "betreiber") else ""}
 
 
-def save(use: str | None = None, share: bool | None = None) -> dict[str, Any]:
+def save(use: str | None = None, share: bool | None = None, by: str = "besitzer") -> dict[str, Any]:
     from app.database.db import get_connection, write_state
     cfg = load()
     if use is not None:
         if use not in USE:
             raise ValueError("Unbekannte Einstellung")
-        cfg["use"] = use
+        cfg.update(use=use, by=by)
     if share is not None:
         cfg["share"] = bool(share)
     if cfg["share"] and cfg["use"] != "aus":
@@ -60,6 +61,27 @@ def save(use: str | None = None, share: bool | None = None) -> dict[str, Any]:
         write_state(conn, STATE_KEY, cfg)
     _pause.update(until=0.0, reason="")
     return cfg
+
+
+def set_from_operator(use: Any) -> dict[str, str]:
+    """Ein- oder Ausschalten aus dem Support-Portal. Hat der Besitzer den Dienst selbst abgeschaltet,
+    bleibt er aus; was er selbst eingeschaltet hat, schaltet das Portal nicht ab (es sperrt nur)."""
+    cfg = load()
+    change = None
+    if use == "zuerst" and cfg["use"] == "aus" and cfg["by"] != "besitzer" and not cfg["share"]:
+        change = "zuerst"
+    elif use == "aus" and cfg["use"] != "aus" and cfg["by"] == "betreiber":
+        change = "aus"
+    if change:
+        cfg = save(change, by="betreiber")
+        try:
+            from app.audit.service import AuditService
+            AuditService().log(action="llm.shared_updated", target_type="llm_config", actor_type="remote", actor_id="support-portal",
+                               summary=f"Sprachmodell vom Sync-Server vom Betreiber {'eingeschaltet' if change != 'aus' else 'ausgeschaltet'}.",
+                               details={"use": change}, level="info")
+        except Exception:  # noqa: BLE001
+            pass
+    return {"use": cfg["use"], "by": cfg["by"]}
 
 
 # ------------------------------------------------------------- Nutzen
