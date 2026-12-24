@@ -58,7 +58,7 @@ def _handle(ctx: SkillContext):
             with _lock:
                 _open[who] = (time.monotonic(), "an")
             return "In welchem Raum soll ich das Licht einschalten?", None
-        return None, None
+        return (None if lights else "Licht kann ich hier leider nicht einschalten, bei mir ist keins eingerichtet."), None
     if _THOSE_OFF.match(text):
         from importlib import import_module
         if re.match(r"Eingeschaltet\b", import_module("app.skills.004_never_mind").last_reply(ctx.person_name)):

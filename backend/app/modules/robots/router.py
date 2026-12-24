@@ -32,6 +32,17 @@ def robot_command(entity_id: str, body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.post("/ha/robots/{entity_id}/care")
+def robot_care_reset(entity_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Wartung zurücksetzen: ``{"parts": ["filter"]}`` oder ``{"parts": "all"}``."""
+    from app.services import robot_care
+    from app.services.integration_config_service import IntegrationConfigService
+    res = robot_care.reset_by_id(IntegrationConfigService().get_config(), entity_id, body.get("parts"))
+    if not res["ok"]:
+        raise HTTPException(status_code=400, detail=res["error"])
+    return res
+
+
 @router.post("/ha/dreame/clean_segments")
 def dreame_clean_segments(body: dict[str, Any]) -> dict[str, Any]:
     try:

@@ -278,6 +278,8 @@ class HomeAssistantProvider:
 
         q = query.lower()
         lights = self.get_lights()
+        if not lights:
+            return None                 # sonst hieß es „Alle Lichter aus.“, obwohl es keine gibt
 
         # "alle Lichter" — vor Multi-Split prüfen
         # „überall aus außer im Flur“ schaltete sonst nur den Flur aus

@@ -654,17 +654,16 @@ def save_llm_home(payload: dict[str, Any]) -> dict[str, Any]:
 @router.get("/llm/shared", dependencies=[Depends(require_admin)])
 def get_llm_shared() -> dict[str, Any]:
     """Sprachmodell als Dienst des Sync-Servers, siehe app/brain/shared_llm.py."""
-    from app.brain import home_llm, shared_llm
+    from app.brain import shared_llm
     cfg = shared_llm.load()
-    return {**cfg, "share": cfg["share"] and bool(home_llm.load().get("enabled")),
-            "server": shared_llm.server_status() if cfg["use"] != "aus" else {}}
+    return {**cfg, "server": shared_llm.server_status() if cfg["use"] != "aus" else {}}
 
 
 @router.put("/llm/shared", dependencies=[Depends(require_admin)])
 def save_llm_shared(payload: dict[str, Any]) -> dict[str, Any]:
     from app.brain import shared_llm
     try:
-        cfg = shared_llm.save(payload.get("use"))           # Bereitstellen schaltet nur das Support-Portal
+        cfg = shared_llm.save(payload.get("use"))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if cfg["use"] != "aus":

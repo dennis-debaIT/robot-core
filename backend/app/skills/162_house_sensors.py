@@ -113,7 +113,10 @@ def _handle(ctx: SkillContext):
     from app.services.homeassistant_service import HomeAssistantService
     states = HomeAssistantService().get_states()
     if not states:
-        return None, None
+        from app.services import equipment
+        if equipment.home_assistant() == "weg":
+            return "Home Assistant antwortet gerade nicht, deshalb kann ich das nicht sagen.", None
+        states = []
     return climate(text, states) or doors(text, states), None
 
 

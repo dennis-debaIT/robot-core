@@ -747,11 +747,9 @@
               <button type="button" onclick="loadHomeLlm()" class="secondary btn-sm">Aktualisieren</button>
               <span id="home-llm-status" style="font-size:0.78rem;color:var(--muted);"></span>
             </div>
-            <div id="shared-llm-share-row" style="display:none;margin-top:12px;font-size:0.78rem;color:var(--muted);">
-              Dieses Modell beantwortet auch Anfragen anderer Erikas. Gesteuert wird das nur im Support-Portal des Sync-Servers.</div>
           </section>
 
-          <section class="module-card" id="shared-llm-card">
+          <section class="module-card">
             <div class="section-copy">
               <div class="section-title">Sprachmodell vom Sync-Server</div>
               <div class="section-text">Erika nutzt das Sprachmodell des Betreibers. Gesprächstexte gehen dabei an den Sync-Server
@@ -8085,8 +8083,6 @@
     function _renderSharedLlm(d) {
       const st = document.getElementById('shared-llm-status'), s = d.server || {};
       document.getElementById('shared-llm-use').value = d.use || 'aus';
-      document.getElementById('shared-llm-share-row').style.display = d.share ? 'block' : 'none';
-      document.getElementById('shared-llm-card').style.display = d.share ? 'none' : '';
       st.textContent = d.use === 'aus' ? '' : s.error ? s.error
         : !s.allowed ? 'Angefragt — wartet auf die Freigabe durch den Betreiber. Bis dahin antwortet das externe Modell.'
         : !s.online ? 'Freigegeben, aber das Modell ist gerade nicht online — das externe Modell übernimmt.'

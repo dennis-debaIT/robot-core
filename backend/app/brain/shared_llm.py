@@ -1,22 +1,16 @@
-"""Sprachmodell als Dienst des Sync-Servers.
+"""Sprachmodell als Dienst des Sync-Servers, Standard aus.
 
-Zwei Rollen, beide Standard aus:
-
-* **Nutzen** (``use``): Diese Erika fragt über den Sync-Server das Modell einer anderen Erika.
-  „zuerst“ = vor dem externen Anbieter, „ersatz“ = erst, wenn dieser nicht antwortet. Die Texte
-  des Gesprächs gehen dabei an den Sync-Server und an den PC des Anbieters.
-* **Bereitstellen** (``share``): Diese Erika beantwortet solche Anfragen mit dem Modell auf dem
-  eigenen PC (home_llm). Ob sie das tut und wer fragen darf, bestimmt allein das Support-Portal
-  des Sync-Servers; am Gerät selbst gibt es dafür keinen Schalter.
+Diese Erika fragt über den Sync-Server das Modell des Betreibers. „zuerst“ = vor dem externen Anbieter,
+„ersatz“ = erst, wenn dieser nicht antwortet. Die Texte des Gesprächs gehen dabei an den Sync-Server und
+an den PC des Betreibers. Bereitgestellt wird das Modell nie von einer Erika, sondern vom Modell-Anschluss
+neben LM Studio (``tools/modell-anschluss``); wer fragen darf, bestimmt das Support-Portal.
 
 Ausweis ist die Geräte-Bindung der Fernwartung; der Schlüssel des Servers wird geprüft (Pinning).
-Inhalte fremder Anfragen werden nie protokolliert.
 """
 from __future__ import annotations
 
 import http.client
 import json
-import threading
 import time
 from typing import Any
 from urllib.parse import urlsplit
@@ -26,13 +20,9 @@ USE = ("aus", "zuerst", "ersatz")
 TIMEOUT_SECONDS = 20
 FAIL_PAUSE_S = 60           # nicht erreichbar oder PC aus
 DENIED_PAUSE_S = 600        # nicht freigegeben, Tageslimit
-MAX_TOKENS = 400
-BUSY_WAIT_S = 3.0           # eigene Gespräche und fremde Anfragen teilen sich eine Karte
 FIELDS = ("messages", "tools", "tool_choice", "temperature", "stream")
 
 _pause = {"until": 0.0, "reason": ""}
-_slot = threading.BoundedSemaphore(1)
-served = {"requests": 0, "since": time.time()}
 
 
 def load() -> dict[str, Any]:
@@ -43,21 +33,17 @@ def load() -> dict[str, Any]:
     except Exception:  # noqa: BLE001
         cfg = {}
     cfg = cfg if isinstance(cfg, dict) else {}
-    return {"use": cfg.get("use") if cfg.get("use") in USE else "aus", "share": cfg.get("share") is True,
+    return {"use": cfg.get("use") if cfg.get("use") in USE else "aus",
             "by": cfg.get("by") if cfg.get("by") in ("besitzer", "betreiber") else ""}
 
 
-def save(use: str | None = None, share: bool | None = None, by: str = "besitzer") -> dict[str, Any]:
+def save(use: str | None = None, by: str = "besitzer") -> dict[str, Any]:
     from app.database.db import get_connection, write_state
     cfg = load()
     if use is not None:
         if use not in USE:
             raise ValueError("Unbekannte Einstellung")
         cfg.update(use=use, by=by)
-    if share is not None:
-        cfg["share"] = bool(share)
-    if cfg["share"] and cfg["use"] != "aus":
-        raise ValueError("Bereitstellen und Nutzen geht nicht gleichzeitig")
     with get_connection() as conn:
         write_state(conn, STATE_KEY, cfg)
     _pause.update(until=0.0, reason="")
@@ -69,7 +55,7 @@ def set_from_operator(use: Any) -> dict[str, str]:
     bleibt er aus; was er selbst eingeschaltet hat, schaltet das Portal nicht ab (es sperrt nur)."""
     cfg = load()
     change = None
-    if use == "zuerst" and cfg["use"] == "aus" and cfg["by"] != "besitzer" and not cfg["share"]:
+    if use == "zuerst" and cfg["use"] == "aus" and cfg["by"] != "besitzer":
         change = "zuerst"
     elif use == "aus" and cfg["use"] != "aus" and cfg["by"] == "betreiber":
         change = "aus"
@@ -84,25 +70,6 @@ def set_from_operator(use: Any) -> dict[str, str]:
             pass
     return {"use": cfg["use"], "by": cfg["by"]}
 
-
-def share_from_operator(on: Any) -> bool:
-    """Bereitstellen ein- oder ausschalten, nur aus dem Support-Portal. Rückgabe: was jetzt gilt."""
-    from app.brain import home_llm
-    cfg = load()
-    want = on is True and bool(home_llm.load().get("enabled")) and cfg["use"] == "aus"
-    if want != cfg["share"]:
-        save(share=want)
-        try:
-            from app.audit.service import AuditService
-            AuditService().log(action="llm.shared_updated", target_type="llm_config", actor_type="remote", actor_id="support-portal",
-                               summary=f"Bereitstellen des Sprachmodells im Support-Portal {'ein' if want else 'aus'}geschaltet.",
-                               details={"share": want}, level="info")
-        except Exception:  # noqa: BLE001
-            pass
-    return want
-
-
-# ------------------------------------------------------------- Nutzen
 
 def _connect(timeout: float) -> http.client.HTTPSConnection:
     from app.modules.remote import agent
@@ -192,60 +159,3 @@ def client(when: str) -> Any:
             raise RateLimitError(f"Status {resp.status}")
 
     return SharedClient(config={"api_url": "sync-server", "api_key": "", "model": "geteiltes Modell"}, home=True)
-
-
-# ------------------------------------------------------------- Bereitstellen
-
-def clean_request(body: Any) -> dict[str, Any] | None:
-    """Nur erlaubte Felder; Modell, Länge und Denkmodus bestimmt der Anbieter."""
-    if not isinstance(body, dict) or not isinstance(body.get("messages"), list) or not body["messages"]:
-        return None
-    out = {k: body[k] for k in FIELDS if body.get(k) is not None}
-    try:
-        out["max_tokens"] = max(1, min(int(body.get("max_tokens") or MAX_TOKENS), MAX_TOKENS))
-        out["temperature"] = max(0.0, min(float(body.get("temperature") or 0.3), 1.0))
-    except (TypeError, ValueError):
-        return None
-    out["stream"] = bool(body.get("stream"))
-    out["reasoning_effort"] = "none"
-    return out
-
-
-def serve(raw: str, send: Any) -> None:
-    """Beantwortet eine Anfrage vom Sync-Server. ``send(str)`` = Steuerung, ``send(bytes)`` = Antwort."""
-    from urllib import request
-    from app.brain import home_llm
-
-    def refuse(status: int = 503) -> None:
-        send(json.dumps({"status": status}))
-
-    cfg = home_llm.load()
-    if not load()["share"] or not cfg.get("enabled") or time.monotonic() < home_llm._slow["until"] or not home_llm.status(cfg)[0]:
-        return refuse()
-    try:
-        body = clean_request(json.loads(raw))
-    except ValueError:
-        body = None
-    if body is None:
-        return refuse(400)
-    if not _slot.acquire(timeout=BUSY_WAIT_S):
-        return refuse()
-    started = False
-    try:
-        body["model"] = cfg["model"]
-        req = request.Request(f"{cfg['url']}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
-        with request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:  # noqa: S310
-            send(json.dumps({"status": 200}))
-            started = True
-            served["requests"] += 1
-            if body["stream"]:
-                for line in resp:
-                    send(line)
-            else:
-                send(resp.read())
-        send(json.dumps({"end": True}))
-    except (OSError, http.client.HTTPException, ValueError):
-        if not started:
-            refuse()
-    finally:
-        _slot.release()

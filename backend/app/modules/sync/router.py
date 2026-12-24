@@ -310,6 +310,19 @@ def app_robots_preview(body: dict[str, Any]) -> dict[str, Any]:
     return erika_relay.eta_preview(IntegrationConfigService().get_config(), body)
 
 
+@router.post("/app/robots/care")
+def app_robots_care(body: dict[str, Any]) -> dict[str, Any]:
+    """Wartung zurücksetzen: {entity_id, parts: ["filter"] | "all"}"""
+    from app.modules.sync import erika_relay
+    from app.services import robot_care
+    from app.services.integration_config_service import IntegrationConfigService
+    res = robot_care.reset_by_id(IntegrationConfigService().get_config(), str(body.get("entity_id") or ""), body.get("parts"))
+    if not res["ok"]:
+        raise HTTPException(status_code=400, detail=res["error"])
+    erika_relay.schedule_robots_push()
+    return res
+
+
 @router.get("/app/chat/history")
 def app_chat_history(person_name: str | None = None, limit: int = 60, before: str | None = None) -> dict[str, Any]:
     """Gemeinsamer Verlauf: eigene Gespräche + Erikas eigene Meldungen."""

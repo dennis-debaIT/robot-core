@@ -116,8 +116,8 @@ def _power(text: str) -> str | None:
         found = [float(m.group(1).replace(".", "").replace(",", ".")) for m in vals if m]
         return sum(found) if found else None
     used, grid, pv = total("Verbrauch"), total("Netzbezug"), total("PV")
-    if used is None:
-        return None
+    if used is None and pv is None:
+        return "Für diesen Zeitraum habe ich keine Stromdaten." if any("keine Aufzeichnungen" in r for r in _power_history(text)) else None
     de = lambda x: f"{x:.1f}".replace(".", ",").removesuffix(",0")  # noqa: E731
     low = text.lower()
     when = "Vorgestern" if "vorgestern" in low else "Gestern" if "gestern" in low else "Diesen Monat" if re.search(r"diese\w* monat", low) \
@@ -125,6 +125,8 @@ def _power(text: str) -> str | None:
     note = f" Daten habe ich nur für {gap[1]} von {gap[2]} Tagen." if gap else ""
     if pv is not None and re.search(r"solar|\bpv|photovoltaik|\bsonne", low) and "verbrauch" not in low:
         return f"{when} hat die Solaranlage {de(pv)} Kilowattstunden geliefert.{note}"
+    if used is None:
+        return f"Euren Verbrauch kenne ich nicht, dafür ist kein Stromzähler eingerichtet. {when} hat die Solaranlage {de(pv)} Kilowattstunden geliefert.{note}"
     out = f"{when} habt ihr {de(used)} Kilowattstunden verbraucht"
     if grid is not None:
         out += f", davon {de(grid)} aus dem Netz"

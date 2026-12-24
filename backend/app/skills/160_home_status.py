@@ -218,6 +218,8 @@ def lights_answer(text: str) -> str | None:
         return None
     from app.search.providers.homeassistant import HomeAssistantProvider
     lights = HomeAssistantProvider().get_lights()
+    if not lights:
+        return "Lichter sind bei mir nicht eingerichtet, das kann ich nicht sehen."
     groups = [l for l in lights if l.get("is_group")] or lights
     on = [l["name"] for l in groups if str(l.get("state")).lower() == "on"]
     if not on:

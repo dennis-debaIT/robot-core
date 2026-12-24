@@ -2822,7 +2822,7 @@ class RobotCore:
         key = (person_name or "").lower()
         entries = [x for x in self._just_started.get(key, []) if time.monotonic() - x[0] <= self.UNDO_START_S]
         fresh = [x for x in entries if len(x) < 3]          # drittes Feld: seitdem wurde etwas anderes gesagt
-        started = [x[1] for x in fresh or entries]
+        started = list(dict.fromkeys(x[1] for x in fresh or entries))
         if started and not self._UNDO.search(text or ""):
             self._just_started[key] = [(x[0], x[1], True) for x in entries]
             return None
@@ -2888,6 +2888,23 @@ class RobotCore:
         # "Bad" passt auch zu "Badezimmer", "Küche" zu "Küchen…"
         return bool(n) and re.search(r"\b" + n + r"(?:\w*)?\b", q) is not None
 
+    def _whole_house(self, q: str, vacuums: list[dict[str, Any]], named: list[dict[str, Any]], wish: str,
+                     resumed: bool, svc: Any, person_name: str | None) -> str | None:
+        """Saugroboter ohne eingerichtete Räume (andere Marke, frisch angeschlossen): Er kann nur alles reinigen."""
+        from app.services import robot_speech
+        if self._ROBOT_COND_PATTERN.search(q):
+            return "Zu einer bestimmten Zeit kann ich nur Räume reinigen lassen, und die sind noch nicht eingerichtet."
+        if len(named or vacuums) > 1:
+            self._remember_robot_choice(person_name, q)
+            return "Welcher Roboter soll fahren: " + " oder ".join(r["name"] for r in vacuums) + "?"
+        robot = (named or vacuums)[0]
+        extra = [w for w in robot_speech.leftover(q, [robot["name"]]) if w not in ("alles", "alle", "räume", "wohnung", "haus", "ganze", "ganzen", "überall")]
+        if not resumed and (wish == "offer" or extra):
+            self._remember_robot_choice(person_name, q, "offer", [robot["entity_id"]])
+            return f"Einzelne Räume sind für {robot['name']} noch nicht eingerichtet. Soll er alles reinigen?"
+        svc.command(robot["entity_id"], "start")
+        return f"{robot['name']} fährt jetzt los und reinigt alles."
+
     def _vacuum_command(self, q: str, vacuums: list[dict[str, Any]], vacuum_configs: dict[str, Any],
                         svc: Any, person_name: str | None, resumed: list[str] | None = None) -> str | None:
         """Räume → passender Roboter (auch ohne Namen), Reinigungsart und Durchgänge
@@ -2915,6 +2932,8 @@ class RobotCore:
             q, all_rooms, self._person_names(), bool(named), bool(self._VACUUM_TIMES.search(q)))
         if wish is None:
             return None
+        if not any((c or {}).get("rooms") for c in vacuum_configs.values()):
+            return self._whole_house(q, vacuums, named, wish, bool(resumed), svc, person_name)
         plans: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
         for r in (named or vacuums):
             rooms = (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or []

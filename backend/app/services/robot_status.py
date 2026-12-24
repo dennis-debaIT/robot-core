@@ -34,26 +34,6 @@ def last_run(robot: dict[str, Any]) -> tuple[datetime, str] | None:
     return max(runs) if runs else None
 
 
-_PARTS = (("filter", "Filter"), ("main_brush", "Hauptbürste"), ("side_brush", "Seitenbürste"), ("mop_pad", "Wischpads"),
-          ("sensor_dirty", "Sensoren (reinigen)"), ("wheel_dirty", "Räder (reinigen)"))
-
-
-def upkeep(robot: dict[str, Any]) -> list[str]:
-    """Was bald fällig ist (höchstens 10 % Rest). Ohne eigene Sensoren leer."""
-    from app.services.homeassistant_service import HomeAssistantService
-    slug = robot.get("sensor_slug") or robot["entity_id"].partition(".")[2]
-    states = {s.get("entity_id"): s.get("state") for s in HomeAssistantService().get_states() or []}
-    out = []
-    for key, label in _PARTS:
-        try:
-            left = float(states[f"sensor.{slug}_{key}_left"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if left <= 10:
-            out.append(label if left <= 0 else f"{label} (noch {round(left)} %)")
-    return out
-
-
 def cause(svc: Any, robot: dict[str, Any]) -> dict[str, Any] | None:
     """Aktueller Fehler oder Hinweis: ``text`` (kurz), ``advice`` (Text des Geräts), ``care`` (Statusmeldung, kein Fehler)."""
     extras = robot.get("extras") or {}
@@ -94,3 +74,30 @@ def line(svc: Any, robot: dict[str, Any]) -> str:
         except (KeyError, TypeError, ValueError):
             pass
     return out
+
+
+def short(svc: Any, robot: dict[str, Any]) -> dict[str, str]:
+    """Für App und Widget: ``status_text`` (kurz, deutsch), ``status_kind`` (error, note, active, ok, offline), ``status_detail``."""
+    state = str(robot.get("state") or "unknown").lower()
+    why = cause(svc, robot)
+    base = str(robot.get("base_state") or "").lower()
+    text = _SHORT.get(state) or _SHORT.get(base) or ""
+    if not text:
+        from app.services.summary_service import _translate_robot_state
+        text = _translate_robot_state(state)
+        text = text[:1].upper() + text[1:]
+    if base == "unavailable" or state in ("unavailable", "unknown"):
+        return {"status_text": "Nicht erreichbar", "status_kind": "offline", "status_detail": why["text"] if why and not why["care"] else ""}
+    if why and not why["care"]:
+        return {"status_text": why["text"], "status_kind": "error", "status_detail": why["advice"]}
+    if state == "error":
+        return {"status_text": "Störung", "status_kind": "error", "status_detail": ""}
+    if why:
+        return {"status_text": text, "status_kind": "note", "status_detail": why["text"]}
+    return {"status_text": text, "status_kind": "active" if state in _ACTIVE or base in _ACTIVE else "ok", "status_detail": ""}
+
+
+_SHORT = {"docked": "In der Station", "charging": "Lädt", "charging_completed": "Geladen", "drying": "Trocknet das Wischpad", "washing": "Wäscht das Wischpad",
+          "cleaning": "Reinigt", "sweeping": "Saugt", "mopping": "Wischt", "sweeping_and_mopping": "Saugt und wischt", "returning": "Fährt zurück",
+          "returning_to_wash": "Fährt zum Waschen", "paused": "Pause", "idle": "Bereit", "sleeping": "Bereit", "mowing": "Mäht", "cutting": "Mäht", "edgecut": "Mäht die Kante",
+          "auto_emptying": "Leert den Staubbehälter", "building": "Erstellt eine Karte", "rain_delay": "Wartet auf trockenes Wetter", "home": "In der Station"}

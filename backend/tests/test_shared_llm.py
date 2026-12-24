@@ -82,69 +82,9 @@ def test_reserve_only_when_external_fails(net):
     assert _both() == ("vom Dienst", "shared", "vom Dienst")
 
 
-def test_not_both_roles(temp_db):
-    shared_llm.save("zuerst")
-    with pytest.raises(ValueError):
-        shared_llm.save(share=True)
+def test_unknown_setting(temp_db):
     with pytest.raises(ValueError):
         shared_llm.save("quatsch")
-
-
-# ------------------------------------------------------------- Bereitstellen
-
-def test_request_is_cleaned():
-    c = shared_llm.clean_request
-    out = c({"messages": [{"role": "user", "content": "x"}], "model": "anderes", "max_tokens": 9999, "temperature": 7, "url": "http://x"})
-    assert out == {"messages": [{"role": "user", "content": "x"}], "max_tokens": 400, "temperature": 1.0, "stream": False, "reasoning_effort": "none"}
-    assert c({"messages": []}) is None and c("x") is None and c({"messages": [1], "max_tokens": "viel"}) is None
-
-
-@pytest.fixture
-def giver(temp_db, monkeypatch):
-    calls = []
-    monkeypatch.setattr(home_llm, "status", lambda cfg=None, start_load=True: (True, ""))
-    home_llm.save(True, "http://127.0.0.1:1", "gemma")
-    home_llm._slow.update(count=0, until=0.0)
-
-    def urlopen(req, timeout=0):
-        calls.append(json.loads(req.data))
-        return io.BytesIO(b"data: a\n\ndata: [DONE]\n\n")
-    monkeypatch.setattr("urllib.request.urlopen", urlopen)
-    return calls
-
-
-ASK = json.dumps({"messages": [{"role": "user", "content": "geheim"}], "stream": True, "model": "fremd"})
-
-
-def test_serves_only_when_shared(giver, caplog):
-    out = []
-    shared_llm.serve(ASK, out.append)
-    assert out == ['{"status": 503}'] and not giver
-    shared_llm.save(share=True)
-    out.clear()
-    shared_llm.serve(ASK, out.append)
-    assert out[0] == '{"status": 200}' and b"".join(o for o in out if isinstance(o, bytes)).startswith(b"data: a") and out[-1] == '{"end": true}'
-    assert giver[0]["model"] == "gemma" and "geheim" not in caplog.text
-
-
-def test_busy_card_refuses_instead_of_queueing(giver, monkeypatch):
-    shared_llm.save(share=True)
-    monkeypatch.setattr(shared_llm, "BUSY_WAIT_S", 0.05)
-    out = []
-    with shared_llm._slot:
-        shared_llm.serve(ASK, out.append)
-    assert out == ['{"status": 503}'] and not giver
-
-
-def test_caller_gone_frees_the_card(giver):
-    shared_llm.save(share=True)
-
-    def send(part):
-        if isinstance(part, bytes):
-            raise OSError("weg")
-    shared_llm.serve(ASK, send)
-    assert shared_llm._slot.acquire(blocking=False)
-    shared_llm._slot.release()
 
 
 def test_operator_switches_on_but_owner_decides(temp_db):
@@ -159,22 +99,8 @@ def test_operator_switches_on_but_owner_decides(temp_db):
     assert SL.set_from_operator("quatsch")["use"] == "ersatz"
 
 
-def test_provider_never_uses_itself(temp_db):
-    from app.brain import shared_llm as SL
-    SL.save(share=True)
-    assert SL.set_from_operator("zuerst")["use"] == "aus" and SL.load()["share"]
-
-
-def test_only_the_portal_switches_sharing(giver, monkeypatch):
-    from unittest.mock import MagicMock
-    from app.api.routers import system
-    monkeypatch.setattr(system, "get_core", MagicMock())
-    assert shared_llm.share_from_operator(True) is True and shared_llm.load()["share"]
-    system.save_llm_shared({"share": False})                            # am Gerät wirkungslos
-    assert shared_llm.load()["share"] and system.get_llm_shared()["share"]
-    home_llm.save(False, "http://127.0.0.1:1", "gemma")
-    assert system.get_llm_shared()["share"] is False
-    assert shared_llm.share_from_operator(True) is False                # ohne eigenes Modell nichts zu teilen
-    home_llm.save(True, "http://127.0.0.1:1", "gemma")
-    shared_llm.save("zuerst")
-    assert shared_llm.share_from_operator(True) is False and shared_llm.share_from_operator("ja") is False
+def test_old_provider_flag_is_ignored(temp_db):
+    from app.database.db import get_connection, write_state
+    with get_connection() as conn:
+        write_state(conn, shared_llm.STATE_KEY, {"use": "aus", "share": True})
+    assert "share" not in shared_llm.load() and shared_llm.set_from_operator("zuerst")["use"] == "zuerst"

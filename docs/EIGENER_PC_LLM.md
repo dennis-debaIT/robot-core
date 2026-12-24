@@ -41,11 +41,14 @@ Eigenheiten der Modelle, Anpassungen und Anleitung zum Wechsel: `SPRACHMODELL_VE
 
 ## Das Modell anderen Erikas bereitstellen
 
-Weg: andere Erika → Sync-Server (`/llm/chat`) → bestehende Fernwartungs-Verbindung der bereitstellenden
-Erika → LM Studio. Der PC braucht keine Portfreigabe, und niemand außer der eigenen Erika erreicht ihn.
+Weg: andere Erika → Sync-Server (`/llm/chat`) → Modell-Anschluss auf dem PC → LM Studio. Keine Erika ist beteiligt.
+Der Anschluss (`tools/modell-anschluss`) baut die Verbindung selbst auf, der PC braucht keine Portfreigabe.
 
-- Bereitstellen, Freigeben, Anhalten: nur im Support-Portal des Sync-Servers. Auf der bereitstellenden Erika gibt es
-  dafür keinen Schalter, ihr Admin zeigt es nur an. Der Server meldet ihr über die Fernwartungs-Verbindung `llm_share`.
+- Starten: „Erika-Modell starten.cmd“ öffnet LM Studio und den Anschluss. Kein Autostart. Ohne geladenes Modell meldet er
+  sich beim Server als nicht bereit, dann antwortet das externe Modell der fragenden Erika.
+- Einrichten: Ordner auf den PC kopieren, einmal starten. Die Prüfsumme aus `kennung.txt` wird auf dem Sync-Server
+  hinterlegt (`llm_share.set_connector`). Der Schlüssel selbst bleibt, für den Windows-Benutzer verschlüsselt, auf dem PC.
+- Steuern: nur im Support-Portal des Sync-Servers.
 - Nutzen: Admin → Sprachmodell → „Sprachmodell vom Sync-Server“ (zuerst oder nur als Ersatz).
 - Freigeben: Support-Übersicht des Sync-Servers → Gerät → „Geteiltes Sprachmodell“ → „Freigeben und einschalten“.
   Das Gerät schaltet sich dann selbst ein. Der Besitzer sieht das in seinem Admin; stellt er es auf „Aus“, bleibt
@@ -53,9 +56,9 @@ Erika → LM Studio. Der PC braucht keine Portfreigabe, und niemand außer der e
 - Alle anhalten: Support-Übersicht → Feld „Sprachmodell-Dienst“ ganz oben → „Dienst für alle anhalten“.
 - Wer den Dienst selbst einschaltet, erscheint in der Übersicht als „möchte Sprachmodell“.
 - 300 Anfragen pro Tag und Gerät. Auf der Karte läuft immer nur eine fremde Anfrage; ist sie nach
-  3 Sekunden nicht frei, antwortet das externe Modell der anfragenden Erika.
+  5 Sekunden nicht frei, antwortet das externe Modell der anfragenden Erika.
 - Ist der PC aus, übernimmt ebenfalls das externe Modell; nach 60 Sekunden wird wieder gefragt.
 - Gesprächstexte gehen an den Sync-Server und an diesen PC. Gespeichert wird nur die Zahl der Anfragen.
   Wer das nutzt, sollte das wissen, bevor er es einschaltet.
 
-Code: `backend/app/brain/shared_llm.py`, `backend/app/modules/remote/agent.py`, Sync-Server `app/routers/llm_share.py`.
+Code: `backend/app/brain/shared_llm.py`, `tools/modell-anschluss/anschluss.py`, Sync-Server `app/routers/llm_share.py`.

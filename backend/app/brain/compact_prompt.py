@@ -128,8 +128,11 @@ def _power_history(message: str) -> list[str]:
     lines = result.removeprefix("DATEN:").strip().splitlines() if result.startswith("DATEN:") else []
     _power.clear()
     if whole_month and len(lines) > 1:
-        have = sum("Verbrauch" in ln for ln in lines[:-1])
+        have = sum("kWh" in ln for ln in lines[:-1])
         gap = f" Daten gibt es nur für {have} von {len(lines) - 1} Tagen, sag das dazu." if have < len(lines) - 1 else ""
+        if have == 0:
+            _power[(first, last)] = (time.monotonic(), ["Für diesen Zeitraum gibt es keine Aufzeichnungen."])
+            return _power[(first, last)][1]
         lines = [f"Strom vom {first.day}.{first.month}. bis {last.day}.{last.month}.: {lines[-1]}.{gap}"]
     _power[(first, last)] = (time.monotonic(), lines)
     return lines

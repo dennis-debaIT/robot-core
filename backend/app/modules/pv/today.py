@@ -163,8 +163,11 @@ def day_bounds(day: date) -> tuple[datetime, datetime]:
 
 
 def energy_for_day(config: dict[str, Any], day: date, ha: Any = None, now: datetime | None = None,
-                   states: list[dict] | None = None) -> dict[str, Any] | None:
-    """Strombilanz eines Kalendertags (lokal). Heute: bis jetzt."""
+                   states: list[dict] | None = None, pv_only: bool = False) -> dict[str, Any] | None:
+    """Strombilanz eines Kalendertags (lokal). Heute: bis jetzt. ``pv_only``: auch ohne Stromzähler,
+    dann fehlt ``house_kwh``."""
+    from app.services.equipment import energy_config
+    config = energy_config(config) or {}
     pv_cfg = config.get("pv") or {}
     if not pv_cfg.get("enabled"):
         return None
@@ -204,6 +207,8 @@ def energy_for_day(config: dict[str, Any], day: date, ha: Any = None, now: datet
     imp, exp = vals["import"], vals["export"]
     if (imp is None or exp is None) and sensors.get("grid"):
         neg, pos = _integrate_signed(ha, sensors["grid"], start, min(end, now))   # negativ = Bezug
+        if pv_cfg.get("only_meter"):            # ohne Solaranlage gibt es nur Bezug, egal wie der Zähler zählt
+            neg, pos = neg + pos, 0.0
         imp = neg if imp is None else imp
         exp = pos if exp is None else exp
         result["estimated"] = True
@@ -222,13 +227,17 @@ def energy_for_day(config: dict[str, Any], day: date, ha: Any = None, now: datet
     if "house_kwh" not in result and imp is not None:
         house = (pv or 0.0) + imp - (exp or 0.0) - ((charge or 0.0) - (discharge or 0.0))
         result["house_kwh"] = round(max(0.0, house), 2)
-    return result if result.get("house_kwh") is not None else None
+    if result.get("house_kwh") is None and not (pv_only and pv is not None):
+        return None
+    return result
 
 
 def today_energy(config: dict[str, Any], ha: Any = None, now: datetime | None = None,
                  use_cache: bool = True) -> dict[str, Any] | None:
     """{house_kwh, pv_kwh, import_kwh, export_kwh, battery_charge_kwh,
     battery_discharge_kwh, estimated} für heute oder None (5 Min. Cache)."""
+    from app.services.equipment import energy_config
+    config = energy_config(config) or {}
     if not (config.get("pv") or {}).get("enabled"):
         return None
     sensors = (config.get("pv") or {}).get("sensors") or {}
@@ -255,10 +264,10 @@ def consumption_reply(e: dict[str, Any], when: str = "Heute") -> str:
     so_far = " bisher" if e.get("partial_day", when == "Heute") else ""
     text = f"{when} habt ihr{so_far} etwa {_n(house)} Kilowattstunden Strom verbraucht."
     imp = e.get("import_kwh")
-    if imp is not None and house > 0:
+    if imp is not None and house > 0 and e.get("pv_kwh") is not None:
         own = max(0.0, house - imp)
         if own >= 0.05:
-            text += f" Davon kamen {_n(imp)} aus dem Netz und {_n(own)} von der PV-Anlage und dem Akku."
+            text += f" Davon kamen {_n(imp)} aus dem Netz und {_n(own)} von der PV-Anlage{' und dem Akku' if e.get('battery_discharge_kwh') is not None else ''}."
         else:
             text += " Alles davon kam aus dem Netz."
     exp = e.get("export_kwh")
@@ -281,12 +290,21 @@ def energy_summary(config: dict[str, Any], first: date, last: date, ha: Any = No
         from app.services.homeassistant_service import HomeAssistantService
         ha = HomeAssistantService().provider
     states = ha._get("/states") or []
+    from app.services.equipment import energy_config
+    solar = not ((energy_config(config) or {}).get("pv") or {}).get("only_meter")
     rows, total = [], {"house_kwh": 0.0, "pv_kwh": 0.0, "import_kwh": 0.0, "export_kwh": 0.0}
-    day = first
+    day, no_meter = first, False
     while day <= last:
-        e = energy_for_day(config, day, ha, now, states)
+        e = energy_for_day(config, day, ha, now, states, pv_only=True)
         # Vor der Einrichtung liefert Home Assistant lauter Nullen: das sind fehlende Daten, kein Verbrauch von 0
-        if e and any(float(e.get(k) or 0) for k in total):
+        if e and e.get("house_kwh") is None and e.get("pv_kwh"):
+            no_meter = True
+            rows.append(f"{_WD[day.weekday()]} {day:%d.%m.%Y}{' (bis jetzt)' if e.get('partial_day') else ''}: PV {_n(e['pv_kwh'])} kWh")
+            total["pv_kwh"] += float(e["pv_kwh"])
+        elif e and not solar and e.get("house_kwh"):
+            rows.append(f"{_WD[day.weekday()]} {day:%d.%m.%Y}{' (bis jetzt)' if e.get('partial_day') else ''}: Verbrauch {_n(e['house_kwh'])} kWh")
+            total["house_kwh"] += float(e["house_kwh"])
+        elif e and any(float(e.get(k) or 0) for k in total):
             rows.append(f"{_WD[day.weekday()]} {day:%d.%m.%Y}{' (bis jetzt)' if e.get('partial_day') else ''}: "
                         f"Verbrauch {_n(e['house_kwh'])} kWh, PV {_n(e.get('pv_kwh') or 0)} kWh, "
                         f"Netzbezug {_n(e.get('import_kwh') or 0)} kWh, Einspeisung {_n(e.get('export_kwh') or 0)} kWh"
@@ -296,7 +314,13 @@ def energy_summary(config: dict[str, Any], first: date, last: date, ha: Any = No
         else:
             rows.append(f"{day:%d.%m.%Y}: keine Daten")
         day += timedelta(days=1)
-    if len(rows) > 1:
+    if not any("kWh" in r for r in rows):
+        return "Für diesen Zeitraum gibt es keine Aufzeichnungen."
+    if no_meter:
+        rows.append(f"Summe: PV {_n(total['pv_kwh'])} kWh. Verbrauch unbekannt, es ist kein Stromzähler eingerichtet.")
+    elif not solar:
+        rows.append(f"Summe: Verbrauch {_n(total['house_kwh'])} kWh")
+    elif len(rows) > 1:
         rows.append(f"Summe: Verbrauch {_n(total['house_kwh'])} kWh, PV {_n(total['pv_kwh'])} kWh, "
                     f"Netzbezug {_n(total['import_kwh'])} kWh, Einspeisung {_n(total['export_kwh'])} kWh")
     return "\n".join(rows)

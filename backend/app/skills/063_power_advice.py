@@ -18,7 +18,7 @@ _LATER = re.compile(r"\b(?:morgen|übermorgen|später|nachher|abends?|nachts?|wo
 
 
 def advice(state: dict, car: bool) -> str | None:
-    """Antwort aus den Messwerten (W, Netz: + = Einspeisung). None, wenn etwas Wichtiges fehlt."""
+    """Antwort aus den Messwerten (W, Netz: + = Einspeisung). None, wenn die Anlage nichts meldet."""
     def num(key: str) -> float | None:
         entry = state.get(key) or {}
         try:
@@ -31,7 +31,8 @@ def advice(state: dict, car: bool) -> str | None:
 
     power, house, grid, battery = num("power"), num("house_consumption"), num("grid"), num("battery")
     if power is None or grid is None and house is None:
-        return None
+        return None if power is None else "Die Solaranlage liefert gerade nichts, der Strom käme aus dem Netz." if power < 50 \
+            else f"Die Anlage liefert gerade {watt(power)}. Wie viel das Haus davon schon braucht, weiß ich nicht, dafür fehlt der Stromzähler."
     over = grid if grid is not None else power - house
     need = 1400 if car else 800
     if over >= need:
@@ -102,8 +103,46 @@ _PRICE = re.compile(r"^\W*(?:erika\W+)?was\s+(?:kostet|zahlen\s+wir\s+für)\s+(?
                     r"|\bwie\s+(?:hoch|teuer)\s+ist\s+(?:(?:gerade|aktuell|bei\s+uns|unser|der|denn)\s+)*strom(?:preis)?\b", _I)
 
 
+_NOW = re.compile(r"^\W*(?:erika\W+)?wie\s*viel\s+strom\s+(?:verbrauchen|brauchen|ziehen)\s+wir\s+(?:(?:gerade|jetzt|aktuell|im\s+moment|momentan)\W*)+$|^\W*wie\s+hoch\s+ist\s+(?:gerade\s+|der\s+|unser\s+)*(?:strom)?verbrauch(?:\s+(?:gerade|jetzt|aktuell))?\W*$", _I)
+
+
+def current_use(cfg: dict) -> str | None:
+    """Mit Solaranlage aus deren Werten, sonst vom Zähler allein."""
+    from app.services import equipment
+    de = lambda x: f"{round(x / 1000, 1):g} Kilowatt".replace(".", ",") if x >= 1000 else f"{round(x / 10) * 10:g} Watt"  # noqa: E731
+    if equipment.solar(cfg):
+        from app.modules.pv.router import get_pv_state
+        state = (get_pv_state() or {}).get("state") or {}
+        if _too_old(state):
+            return None
+        try:
+            house = float((state.get("house_consumption") or {}).get("value"))
+        except (TypeError, ValueError):
+            return None
+        try:
+            grid = float((state.get("grid") or {}).get("value"))
+        except (TypeError, ValueError):
+            return f"Gerade braucht das Haus {de(house)}."
+        if grid >= 0:
+            return f"Gerade braucht das Haus {de(house)}, alles aus eigenem Strom."
+        return f"Gerade braucht das Haus {de(house)}, " + ("alles davon aus dem Netz." if -grid >= house * 0.97 else f"davon {de(-grid)} aus dem Netz.")
+    if not (grid_id := equipment.meter(cfg)):
+        return None
+    from app.services.homeassistant_service import HomeAssistantService
+    s = HomeAssistantService().get_state(grid_id) or {}
+    try:
+        value = abs(float(s.get("state")))
+    except (TypeError, ValueError):
+        return "Der Stromzähler meldet sich gerade nicht."
+    if str((s.get("attributes") or {}).get("unit_of_measurement") or "W").lower() == "kw":
+        value *= 1000
+    return f"Gerade braucht das Haus {de(value)}."
+
+
 def _handle(ctx: SkillContext):
     from app.services.integration_config_service import IntegrationConfigService
+    if _NOW.match(ctx.message or ""):
+        return current_use(IntegrationConfigService().get_config() or {}), None
     if _PRICE.search(ctx.message or ""):
         try:
             ct = float((((IntegrationConfigService().get_config() or {}).get("energy") or {}).get("tariffs") or {}).get("grid_price_ct") or 0)
@@ -121,7 +160,9 @@ def _handle(ctx: SkillContext):
     cars = [str(v.get("label") or "") for v in ((cfg.get("vehicles") or {}).get("items") or []) if isinstance(v, dict)]
     kind = wants(ctx.message, cars)
     if not kind and (cfg.get("pv") or {}).get("enabled") and _NIGHT.search(ctx.message) and wants(_NIGHT.sub("jetzt", ctx.message), cars):
-        return "Abends kommt der Strom aus dem Netz oder dem Hausakku. Mit eigenem Sonnenstrom geht es besser tagsüber.", None
+        from app.services import equipment
+        source = "aus dem Netz oder dem Hausakku" if equipment.house_battery(cfg) else "aus dem Netz"
+        return f"Abends kommt der Strom {source}. Mit eigenem Sonnenstrom geht es besser tagsüber.", None
     if not kind or not (cfg.get("pv") or {}).get("enabled"):
         return None, None
     from app.modules.pv.router import get_pv_state

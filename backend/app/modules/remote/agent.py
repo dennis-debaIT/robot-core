@@ -139,22 +139,6 @@ def _sync_auth() -> str:
         return ""
 
 
-def _can_share_llm() -> bool:
-    try:
-        from app.brain import home_llm
-        return bool(home_llm.load().get("enabled"))
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def _shares_llm() -> bool:
-    try:
-        from app.brain import shared_llm
-        return shared_llm.load()["share"] and _can_share_llm()
-    except Exception:  # noqa: BLE001
-        return False
-
-
 def _llm_use() -> dict[str, str]:
     try:
         from app.brain import shared_llm
@@ -162,27 +146,6 @@ def _llm_use() -> dict[str, str]:
         return {"use": cfg["use"], "by": cfg["by"]}
     except Exception:  # noqa: BLE001
         return {"use": "aus", "by": ""}
-
-
-async def _llm_stream(sid: str, device_id: str) -> None:
-    """Anfrage an das geteilte Sprachmodell (app/brain/shared_llm.py). Kein Tunnel: Der Server
-    bekommt nur die Antwort auf genau diese Anfrage."""
-    import websockets
-    from app.brain import shared_llm
-    loop = asyncio.get_running_loop()
-    try:
-        async with websockets.connect(f"{SERVER_URL}/remote/stream/{sid}", ssl=_ssl_context(), open_timeout=10,
-                                      max_size=2 ** 20) as ws:
-            _check_pin(ws)
-            await ws.send(json.dumps({"device_id": device_id}))
-            raw = await asyncio.wait_for(ws.recv(), 15)
-
-            def send(part: str | bytes) -> None:
-                # wirft, wenn die Gegenseite weg ist → das Modell hört auf zu rechnen
-                asyncio.run_coroutine_threadsafe(ws.send(part), loop).result(20)
-            await asyncio.to_thread(shared_llm.serve, raw if isinstance(raw, str) else raw.decode(), send)
-    except Exception as exc:  # noqa: BLE001
-        log.debug("Geteiltes Sprachmodell: %s", type(exc).__name__)
 
 
 def _hello() -> dict[str, Any]:
@@ -207,8 +170,6 @@ def _hello() -> dict[str, Any]:
         "version": (os.environ.get("GIT_HASH") or "dev")[:12],
         "edition": edition,
         "targets": list(TARGETS),
-        "llm": _shares_llm(),
-        "llm_can": _can_share_llm(),
         "llm_use": _llm_use(),
     }
 
@@ -307,8 +268,8 @@ async def _session() -> None:
             nonlocal told
             while True:
                 await asyncio.sleep(PING_S)
-                if not _enabled() or _shares_llm() != hello["llm"] or _can_share_llm() != hello["llm_can"]:
-                    await ws.close()          # neu anmelden mit geänderter Angabe
+                if not _enabled():
+                    await ws.close()
                     return
                 await ws.send(json.dumps({"type": "ping"}))
                 if (now := await asyncio.to_thread(_llm_use)) != told:
@@ -330,14 +291,6 @@ async def _session() -> None:
                     from app.brain import shared_llm
                     told = await asyncio.to_thread(shared_llm.set_from_operator, msg.get("use"))
                     await ws.send(json.dumps({"type": "llm_use", "answer": True, **told}))
-                elif msg.get("type") == "llm_share":
-                    from app.brain import shared_llm
-                    hello["llm"] = await asyncio.to_thread(shared_llm.share_from_operator, msg.get("on"))
-                    await ws.send(json.dumps({"type": "llm_share", "on": hello["llm"]}))
-                elif msg.get("type") == "llm" and msg.get("sid") and hello["llm"]:
-                    t = asyncio.create_task(_llm_stream(str(msg["sid"]), hello["device_id"]))
-                    streams.add(t)
-                    t.add_done_callback(streams.discard)
         finally:
             ping_task.cancel()
 

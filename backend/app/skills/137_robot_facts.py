@@ -48,7 +48,10 @@ def _handle(ctx: SkillContext):
         for r in named or robots:
             if hit := robot_status.last_run(r):
                 out.append(f"{r['name']} ist zuletzt {when(hit[0], now)} losgefahren und hat {hit[1]} geschafft.")
-        return (" ".join(out) or None), None
+        if not out:
+            names = " und ".join(r["name"] for r in named or robots)
+            return f"Wann zuletzt gefahren wurde, {'meldet' if len(named or robots) == 1 else 'melden'} {names} mir nicht.", None
+        return " ".join(out), None
     if who and not named:
         conf = (cfg.get("robots") or {}).get("vacuum_configs") or {}
         hits = [(r["name"], str(x["name"])) for r in robots for x in (conf.get(r["entity_id"]) or {}).get("rooms") or []
@@ -57,7 +60,11 @@ def _handle(ctx: SkillContext):
             wet = robot_speech.mode_words(text)[1]
             can = [r["name"] for r in robots if any(("mop" if wet else "sweep") in str(m.get("key")) for m in (conf.get(r["entity_id"]) or {}).get("modes") or [])]
             what = "wischen" if wet else "saugen"
+            if not can:
+                return "Das weiß ich nicht, für die Saugroboter sind noch keine Reinigungsarten eingerichtet.", None
             return (f"{' und '.join(can)} {'kann' if len(can) == 1 else 'können'} {what}." if can and mop else None), None
+        if about and re.search(r"\bzuständig\b", text, _I) and not any((conf.get(r["entity_id"]) or {}).get("rooms") for r in robots):
+            return "Für die Saugroboter sind noch keine Räume eingerichtet. Das geht im Admin unter Roboter.", None
         if not hits or not (about or re.search(r"\bzuständig\b", text, _I)):
             return None, None
         names = list(dict.fromkeys(n for n, _ in hits))
@@ -70,8 +77,19 @@ def _handle(ctx: SkillContext):
                     else f"Ja, {' und '.join(r['name'] for r in named or robots)} stehen in der Station."), None
         return "Nein. " + ". ".join(robot_status.line(svc, r) for r in away) + ".", None
     if care:
-        parts = [f"{r['name']}: {', '.join(due)}" for r in named or robots if (due := robot_status.upkeep(r))]
-        return (f"Fällig oder bald fällig ist bei {'; bei '.join(parts)}." if parts else "Im Moment meldet keiner etwas Fälliges."), None
+        from app.services import robot_care
+        known = {r["name"]: [p for p in robot_care.of_robot(svc, r) if robot_care.note(p) or p["due"]] for r in named or robots}
+        parts = []
+        for name, rows in known.items():
+            due = [p["label"] + (f" ({n})" if (n := robot_care.note(p)) else "") for p in rows if p["due"]]
+            if due:
+                parts.append(f"{name}: {', '.join(due)}")
+        if parts:
+            return f"Zu warten ist bei {'; bei '.join(parts)}. Sag mir einfach, wenn du etwas davon erledigt hast.", None
+        silent = [n for n, rows in known.items() if not rows]
+        if len(silent) == len(known):
+            return f"Einen Wartungsstand {'meldet' if len(silent) == 1 else 'melden'} {' und '.join(silent)} mir nicht.", None
+        return "Im Moment meldet keiner etwas Fälliges.", None
     return None, None
 
 

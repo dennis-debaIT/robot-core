@@ -116,9 +116,23 @@ def robots_snapshot(cfg: dict[str, Any]) -> dict[str, Any]:
     vacuum_cfgs = ((cfg.get("robots") or {}).get("vacuum_configs") or {})
     out = []
     robot_service = RobotService()
+    from app.services import robot_care, robot_status
+    from app.services.homeassistant_service import HomeAssistantService
+    states = HomeAssistantService().get_states() or []
     for r in robot_service.list_robots_with_config(cfg):
         item = {k: r.get(k) for k in keep}
         extras = r.get("extras") or {}
+        try:
+            # Fertige Sätze für App und Widget, damit dort nichts Englisches steht und ein Hinweis kein Fehler ist
+            item.update(robot_status.short(robot_service, r))
+            why = robot_status.cause(robot_service, r)      # auch ältere Apps zeigen „error“ unverändert an
+            item.pop("error", None)
+            if why and not why["care"]:
+                item["error"] = why["text"]
+            item["care"] = [{k: p[k] for k in ("key", "label", "left", "due")} | {"note": robot_care.note(p), "can_reset": bool(p["button"])}
+                            for p in robot_care.of_robot(robot_service, r, states)]
+        except Exception:  # noqa: BLE001 — ältere Felder reichen der App auch
+            pass
         err = next((v.get("state") for k, v in extras.items()
                     if k in ("error", "fehler") and isinstance(v, dict)), None)
         if err and str(err).lower() not in ("no_error", "kein fehler", "none", "ok", "unknown", "unavailable"):
@@ -446,6 +460,13 @@ def execute_command(cmd: dict[str, Any], cfg: dict[str, Any], active: set[str]) 
         if "robots" not in active:
             return {"ok": False, "error": "Bereich aus"}
         return {"ok": True, "preview": eta_preview(cfg, payload)}
+    if ctype == "robot_care":
+        if "robots" not in active:
+            return {"ok": False, "error": "Bereich aus"}
+        from app.services import robot_care
+        res = robot_care.reset_by_id(cfg, str(payload.get("entity_id") or ""), payload.get("parts"))
+        schedule_robots_push()
+        return res
     if ctype == "robot_command":
         if "robots" not in active:
             return {"ok": False, "error": "Bereich aus"}

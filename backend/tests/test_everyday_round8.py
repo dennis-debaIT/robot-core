@@ -22,7 +22,7 @@ def _states():
     run = lambda h, area: {"timestamp": (datetime.now() - timedelta(hours=h)).timestamp(), "cleaning_time": "31 min", "cleaned_area": f"{area} m²"}  # noqa: E731
     return [s("vacuum.putz_blitz", "docked", friendly_name="Putz Blitz", battery_level=62), s("sensor.putz_blitz_state", "charging"),
             s("sensor.putz_blitz_cleaning_history", "x", a=run(50, 16), b=run(60, 9), c=run(1, 0)),
-            s("sensor.putz_blitz_filter_left", "4"), s("sensor.putz_blitz_main_brush_left", "52"), s("sensor.putz_blitz_sensor_dirty_left", "0"),
+            s("sensor.putz_blitz_filter_left", "4", unit_of_measurement="%"), s("sensor.putz_blitz_main_brush_left", "52", unit_of_measurement="%"), s("sensor.putz_blitz_sensor_dirty_left", "0", unit_of_measurement="%"),
             s("vacuum.berta", "cleaning", friendly_name="Berta", battery_level=80), s("sensor.berta_state", "sweeping"),
             s("sensor.berta_total_cleaned_area", "34993"), s("sensor.berta_cleaned_area", "12")]
 
@@ -50,7 +50,7 @@ def test_robot_facts(core):
     assert "Putz Blitz" in ask("Wann wurde zuletzt gesaugt?")
     assert ask("Welcher Roboter ist für die Küche zuständig?") == "Für die Küche ist Putz Blitz zuständig."
     assert ask("Sind alle Saugroboter in der Station?").startswith("Nein. Berta") and ask("Ist Putz Blitz in der Station?").startswith("Ja")
-    assert ask("Muss bei den Robotern was gewartet werden?") == "Fällig oder bald fällig ist bei Putz Blitz: Filter (noch 4 %), Sensoren (reinigen)."
+    assert ask("Muss bei den Robotern was gewartet werden?") == "Zu warten ist bei Putz Blitz: Filter (noch 4 %), Sensoren (fällig). Sag mir einfach, wenn du etwas davon erledigt hast."
     for other in ("Wann muss ich den Filter wechseln?", "Wer macht heute die Küche?", "Wann ist Oma zuletzt gefahren?", "Sind alle zu Hause?", "Wer saugt gerade?"):
         assert ask(other) is None, other
 

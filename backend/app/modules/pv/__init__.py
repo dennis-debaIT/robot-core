@@ -51,7 +51,8 @@ def normalize_config(pv: dict[str, Any]) -> dict[str, Any]:
 
 
 def _tools(config: dict[str, Any]) -> list:
-    if not (config.get("pv") or {}).get("enabled"):
+    from app.services.equipment import energy_config
+    if not energy_config(config):               # ein Stromzähler ohne Solaranlage genügt
         return []
     from app.brain.history_tools import ENERGY_TOOL
     return [ENERGY_TOOL]
