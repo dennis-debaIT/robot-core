@@ -93,7 +93,8 @@ def short(svc: Any, robot: dict[str, Any]) -> dict[str, str]:
     if state == "error":
         return {"status_text": "Störung", "status_kind": "error", "status_detail": ""}
     if why:
-        return {"status_text": text, "status_kind": "note", "status_detail": why["text"]}
+        return {"status_text": text, "status_kind": "note",
+                "status_detail": "Waschbrett reinigen" if why["code"] == "clean_mop_pad" else why["text"]}
     return {"status_text": text, "status_kind": "active" if state in _ACTIVE or base in _ACTIVE else "ok", "status_detail": ""}
 
 

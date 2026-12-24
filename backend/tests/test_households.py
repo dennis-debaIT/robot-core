@@ -191,7 +191,8 @@ def test_app_gets_plain_german_and_care(home):
     home.states += [S("lawn_mower.rudi", "unavailable", friendly_name="Rudi"), S("sensor.rudi_fehler", "battery_temperature_error")]
     rows = {r["name"]: r for r in erika_relay.robots_snapshot({})["robots"]}
     a, b, c = rows["Putz Blitz"], rows["Berta"], rows["Rudi"]
-    assert (a["status_text"], a["status_kind"]) == ("Trocknet das Wischpad", "note") and "Waschbrett" in a["status_detail"]
+    assert (a["status_text"], a["status_kind"]) == ("Trocknet das Wischpad", "note") and a["status_detail"] == "Waschbrett reinigen"
+    assert "error" not in a and "Akku" in c["error"] and "error" not in b            # ältere Apps zeigen das unverändert
     assert (b["status_text"], b["status_kind"]) == ("In der Station", "ok") and c["status_kind"] == "offline" and "Akku" in c["status_detail"]
     assert a["care"][0] == {"key": "filter", "label": "Filter", "left": 4, "due": True, "note": "noch 4 %", "can_reset": True} and b["care"][0]["note"] == "noch 63 Stunden"
     res = robot_care.reset_by_id({}, "vacuum.putz_blitz", ["filter"])

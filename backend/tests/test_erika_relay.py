@@ -254,7 +254,7 @@ def test_robots_snapshot_has_rooms_modes_eta(relay, monkeypatch):
     assert [m["key"] for m in vac["modes"]] == ["sweeping", "mopping"] and vac["default_mode"] == "sweeping"
     assert vac["eta"]["remaining_min"] == 25 and vac["eta"]["rooms"][1] == {"room": "Küche", "status": "running"}
     assert vac["map_camera"] == "camera.krumel_map" and "error" not in vac
-    assert mower["error"] == "battery_temperature_error" and "rooms" not in mower and "eta" not in mower
+    assert mower["error"].startswith("Akku-Temperatur") and mower["status_kind"] == "error" and "rooms" not in mower and "eta" not in mower
     assert erika_relay._robots_any_active(snap) is True
 
 

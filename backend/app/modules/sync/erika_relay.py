@@ -126,7 +126,6 @@ def robots_snapshot(cfg: dict[str, Any]) -> dict[str, Any]:
             # Fertige Sätze für App und Widget, damit dort nichts Englisches steht und ein Hinweis kein Fehler ist
             item.update(robot_status.short(robot_service, r))
             why = robot_status.cause(robot_service, r)      # auch ältere Apps zeigen „error“ unverändert an
-            item.pop("error", None)
             if why and not why["care"]:
                 item["error"] = why["text"]
             item["care"] = [{k: p[k] for k in ("key", "label", "left", "due")} | {"note": robot_care.note(p), "can_reset": bool(p["button"])}
@@ -135,7 +134,7 @@ def robots_snapshot(cfg: dict[str, Any]) -> dict[str, Any]:
             pass
         err = next((v.get("state") for k, v in extras.items()
                     if k in ("error", "fehler") and isinstance(v, dict)), None)
-        if err and str(err).lower() not in ("no_error", "kein fehler", "none", "ok", "unknown", "unavailable"):
+        if err and "status_kind" not in item and str(err).lower() not in ("no_error", "kein fehler", "none", "ok", "unknown", "unavailable"):
             item["error"] = err
         vc = vacuum_cfgs.get(r.get("entity_id")) or {}
         if vc:
