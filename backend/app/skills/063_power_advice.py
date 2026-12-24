@@ -9,8 +9,8 @@ import re
 from app.skills.base import Skill, SkillContext
 
 _I = re.IGNORECASE
-_ASK = re.compile(r"\blohnt\b|\bsinnvoll\b|\b(?:guter|richtiger|günstiger)\s+(?:zeitpunkt|moment)\b|\bsoll(?:te)?\s+ich\b.*\b(?:jetzt|gerade|schon|lieber)\b"
-                  r"|\b(?:kann|könnte|darf)\s+(?:ich|man|wir)\b.*\b(?:jetzt|gerade|schon)\b.*\b(?:an(?:machen|stellen|schmeißen|werfen|schalten)|starten|laufen\s+lassen|laden)\b"
+_ASK = re.compile(r"\blohnt\b|\bsinnvoll\b|\b(?:guter|richtiger|günstiger)\s+(?:zeitpunkt|moment)\b|\bsoll(?:te)?\s+ich\b.*\b(?:jetzt|gerade|schon|lieber|laden|anmachen|anstellen)\b"
+                  r"|\b(?:kann|könnte|darf)\s+(?:ich|man|wir)\b.*\b(?:an(?:machen|stellen|schmeißen|werfen|schalten)|starten|laufen\s+lassen|laden)\b"
                   r"|\b(?:genug|reicht)\b.*\b(?:sonne|solar\w*|pv|strom)\b", _I)
 _DEVICE = re.compile(r"\b(?P<d>waschmaschine|trockner|spülmaschine|geschirrspüler|backofen)\b|\b(?P<car>(?:auto|wagen|{cars})\b.*\blad\w*|lad\w*\b.*\b(?:auto|wagen|{cars}))\b".replace("{cars}", "e-auto"), _I)
 _NIGHT = re.compile(r"\b(?:heute\s+)?(?:abend\w*|nacht\w*)\b", _I)
@@ -106,6 +106,78 @@ _PRICE = re.compile(r"^\W*(?:erika\W+)?was\s+(?:kostet|zahlen\s+wir\s+für)\s+(?
 _NOW = re.compile(r"^\W*(?:erika\W+)?wie\s*viel\s+strom\s+(?:verbrauchen|brauchen|ziehen)\s+wir\s+(?:(?:gerade|jetzt|aktuell|im\s+moment|momentan)\W*)+$|^\W*wie\s+hoch\s+ist\s+(?:gerade\s+|der\s+|unser\s+)*(?:strom)?verbrauch(?:\s+(?:gerade|jetzt|aktuell))?\W*$", _I)
 
 
+_SAVED = re.compile(r"\bheute\b.*\b(?:strom|geld|solar\w*)\b.*\bgespart\b|\b(?:strom|geld|solar\w*)\b.*\bheute\b.*\bgespart\b", _I)
+_BILL = re.compile(r"\b(?:was|wie\s*viel)\s+(?:kostet|zahlen|kosten|hat)\b.*\bstrom\b.*\bmonat\b", _I)
+
+
+def _price(cfg: dict) -> float:
+    try:
+        return float(((cfg.get("energy") or {}).get("tariffs") or {}).get("grid_price_ct") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _de(x: float, n: int = 1) -> str:
+    return f"{x:.{n}f}".replace(".", ",")
+
+
+def saved(cfg: dict) -> str | None:
+    """Selbst genutzter Sonnenstrom von heute mal Strompreis."""
+    from app.modules.pv.today import today_energy
+    from app.services import equipment
+    if not equipment.solar(cfg):
+        return None
+    e = today_energy(cfg) or {}
+    if e.get("pv_kwh") is None or not equipment.feeds_in(cfg):
+        return "Das kann ich nicht ausrechnen, dafür brauche ich Solaranlage und Stromzähler."
+    own = max(0.0, float(e["pv_kwh"]) - float(e.get("export_kwh") or 0))
+    if own < 0.1:
+        return "Heute noch nichts, die Solaranlage hat bisher kaum Strom geliefert."
+    cost = f", das sind rund {_de(own * _price(cfg) / 100, 2)} Euro" if _price(cfg) else ""
+    return f"Heute habt ihr etwa {_de(own)} Kilowattstunden eigenen Sonnenstrom genutzt{cost}."
+
+
+def bill(text: str, cfg: dict) -> str | None:
+    """„Was kostet uns der Strom im Monat?“ — bisher aus dem Netz bezogen mal Preis, ohne Grundgebühr."""
+    from app.brain.compact_prompt import _power_history
+    from app.services import equipment
+    if not equipment.meter(cfg):
+        return None
+    last = bool(re.search(r"\bletzte\w*\s+monat\b", text, _I))
+    rows = _power_history("letzten monat" if last else "diesen monat")
+    line = next((r for r in rows if "Summe" in r), "")
+    m = re.search(r"Netzbezug\s+([\d.,]+)\s*kWh", line) or re.search(r"Verbrauch\s+([\d.,]+)\s*kWh", line)
+    if not m:
+        return "Für diesen Zeitraum habe ich keine Stromdaten."
+    kwh = float(m[1].rstrip(".,").replace(".", "").replace(",", "."))
+    if kwh < 0.5:
+        return "Für diesen Zeitraum habe ich keine Stromdaten."
+    gap = re.search(r"nur für (\d+) von (\d+) Tagen", line)
+    if not _price(cfg):
+        return f"{'Letzten' if last else 'Diesen'} Monat waren es {_de(kwh, 0)} Kilowattstunden aus dem Netz. Einen Strompreis habe ich nicht hinterlegt."
+    return (f"{'Letzten Monat' if last else 'Diesen Monat bisher'} {_de(kwh, 0)} Kilowattstunden aus dem Netz, das sind rund {_de(kwh * _price(cfg) / 100, 0)} Euro ohne Grundgebühr."
+            + (f" Daten habe ich nur für {gap[1]} von {gap[2]} Tagen." if gap else ""))
+
+
+_FEEDS = re.compile(r"\bspeis\w*\b.*\b(?:anlage|strom|netz|wir)\b.*\bein\W*$", _I)
+
+
+def feeding(cfg: dict) -> str | None:
+    from app.services import equipment
+    if not equipment.feeds_in(cfg):
+        return None
+    from app.modules.pv.router import get_pv_state
+    state = (get_pv_state() or {}).get("state") or {}
+    try:
+        grid = float((state.get("grid") or {}).get("value"))
+    except (TypeError, ValueError):
+        return None
+    if _too_old(state):
+        return None
+    amount = f"{abs(grid) / 1000:.1f} Kilowatt".replace(".", ",") if abs(grid) >= 1000 else f"{round(abs(grid) / 10) * 10} Watt"
+    return f"Ja, gerade gehen {amount} ins Netz." if grid > 20 else f"Nein, gerade kommen {amount} aus dem Netz." if grid < -20 else "Nein, im Moment gleicht es sich aus."
+
+
 def current_use(cfg: dict) -> str | None:
     """Mit Solaranlage aus deren Werten, sonst vom Zähler allein."""
     from app.services import equipment
@@ -141,6 +213,12 @@ def current_use(cfg: dict) -> str | None:
 
 def _handle(ctx: SkillContext):
     from app.services.integration_config_service import IntegrationConfigService
+    if _SAVED.search(ctx.message or ""):
+        return saved(IntegrationConfigService().get_config() or {}), None
+    if _BILL.search(ctx.message or ""):
+        return bill(ctx.message, IntegrationConfigService().get_config() or {}), None
+    if _FEEDS.search(ctx.message or ""):
+        return feeding(IntegrationConfigService().get_config() or {}), None
     if _NOW.match(ctx.message or ""):
         return current_use(IntegrationConfigService().get_config() or {}), None
     if _PRICE.search(ctx.message or ""):

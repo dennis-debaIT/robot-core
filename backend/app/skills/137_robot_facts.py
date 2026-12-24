@@ -14,6 +14,7 @@ _LAST = re.compile(r"\bwann\b.*\b(?:zuletzt|letzte[sn]?\s+mal|das\s+letzte\s+mal
 _CLEANED = re.compile(r"^\W*wann\s+(?:wurde|ist)\s+(?:(?:hier|denn|eigentlich|das\s+letzte\s+mal|zuletzt)\s+)*(?:gesaugt|gewischt|geputzt|gereinigt)(?:\s+worden)?\W*$"
                       r"|^\W*(?:hat|wurde)\s+(?:(?:heute|hier|schon|denn|eigentlich)\s+)+(?:jemand\s+)?(?:gesaugt|gewischt)(?:\s+worden)?\W*$", _I)
 _WHO = re.compile(r"\b(?:welcher|wer)\b.*\b(?:zuständig|macht|saugt|wischt|reinigt|putzt|fährt|kann)\b", _I)
+_CAN = re.compile(r"\b(?:kann|können)\b.*\b(?:wischen|saugen)\W*$", _I)
 _HOME = re.compile(r"\b(?:sind|stehen|steht|ist)\b.*\b(?:station|basis|zu\s*hause|ladestation|daheim|zurück)\b", _I)
 _CARE = re.compile(r"\b(?:gewartet|wartung\w*|verschleiß\w*|filter|bürste\w*|austauschen|ausgetauscht|wechseln|gewechselt|sauber\s*gemacht)\b", _I)
 
@@ -27,7 +28,8 @@ def when(at: datetime, now: datetime) -> str:
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
     last, who, home, care = _LAST.search(text) or _CLEANED.match(text), _WHO.search(text), _HOME.search(text), _CARE.search(text)
-    if not (last or who or home or care) or len(text.split()) > 14 or re.search(r"\b(?:ich|wir|erinner\w*|auto)\b", text, _I):
+    can_do = _CAN.search(text) and text.endswith("?")
+    if not (last or who or home or care or can_do) or len(text.split()) > 14 or re.search(r"\b(?:ich|wir|erinner\w*|auto)\b", text, _I):
         return None, None
     try:
         from app.services.integration_config_service import IntegrationConfigService
@@ -52,6 +54,17 @@ def _handle(ctx: SkillContext):
             names = " und ".join(r["name"] for r in named or robots)
             return f"Wann zuletzt gefahren wurde, {'meldet' if len(named or robots) == 1 else 'melden'} {names} mir nicht.", None
         return " ".join(out), None
+    if can_do and not who:
+        conf, wet = (cfg.get("robots") or {}).get("vacuum_configs") or {}, bool(re.search(r"wischen", text, _I))
+        if not about:
+            return None, None
+        out = []
+        for r in named or robots:
+            keys = [str(m.get("key")) for m in (conf.get(r["entity_id"]) or {}).get("modes") or []]
+            if keys:
+                ok = any(("mop" if wet else "sweep") in k for k in keys)
+                out.append(f"{r['name']} kann {'auch ' if ok and wet else ''}{'' if ok else 'nicht '}{'wischen' if wet else 'saugen'}")
+        return (". ".join(out) + "." if out else "Das weiß ich nicht, für die Saugroboter sind noch keine Reinigungsarten eingerichtet."), None
     if who and not named:
         conf = (cfg.get("robots") or {}).get("vacuum_configs") or {}
         hits = [(r["name"], str(x["name"])) for r in robots for x in (conf.get(r["entity_id"]) or {}).get("rooms") or []

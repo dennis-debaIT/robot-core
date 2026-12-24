@@ -3146,6 +3146,7 @@
 
   // ── DISPLAY STATE POLLING ─────────────────────────────────
   let _lightsAutoReturnTimer = null;
+  let _camerasAutoReturnTimer = null;
   let _lastStateMode = null;
   let _backendOffline = false;
 
@@ -3172,6 +3173,13 @@
         if (_modeChanged && !document.getElementById('notes-overlay')) toggleNotesOverlay();
       } else if (state.mode === 'shopping') {
         if (_modeChanged && _navMode !== 'sync' && _enabledModules.sync) navTo('sync');
+      } else if (state.mode === 'cameras') {
+        // „Zeig mir die Haustür“ → Kameras öffnen, nach einer Minute zurück
+        if (_modeChanged && _enabledModules.cameras && _navMode !== 'cameras') {
+          navTo('cameras');
+          clearTimeout(_camerasAutoReturnTimer);
+          _camerasAutoReturnTimer = setTimeout(() => { if (_navMode === 'cameras') navTo('home'); }, 60000);
+        }
       } else if (state.mode === 'lights' && !_modeChanged) {
         if (_navMode === 'lights') refreshLightsView();
       } else if (state.mode === 'lights') {

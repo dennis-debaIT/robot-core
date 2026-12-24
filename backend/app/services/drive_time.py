@@ -31,20 +31,28 @@ def _span(minutes: int) -> str:
     return " ".join(x for x in (hours, f"{m} Minuten" if m else "") if x)
 
 
-def line(message: str, home: str) -> str:
+def trip(message: str, home: str) -> tuple[str, int, int] | None:
+    """(Ziel, Straßenkilometer, Minuten) von zu Hause, geschätzt."""
     m = _PLACE.search(message or "")
     if not m or not home or m["x"].lower() == home.lower():
-        return ""
+        return None
     try:
         from app.search.providers.weather import WeatherProvider
         provider = WeatherProvider()
         a, b = provider._geocode(home), provider._geocode(m["x"])
     except Exception:  # noqa: BLE001 — ohne Netz schätzt das Modell
-        return ""
+        return None
     if not a or not b:
-        return ""
+        return None
     air = _air_km(a[:2], b[:2])
     if not 1 < air <= MAX_KM:
+        return None
+    return (m["x"], *estimate(air))
+
+
+def line(message: str, home: str) -> str:
+    hit = trip(message, home)
+    if not hit:
         return ""
-    km, minutes = estimate(air)
-    return f"FAHRT: Von {home} nach {m['x']} sind es mit dem Auto etwa {km} Kilometer, geschätzt {_span(minutes)}. Nenne genau diese Werte und dass es geschätzt ist."
+    place, km, minutes = hit
+    return f"FAHRT: Von {home} nach {place} sind es mit dem Auto etwa {km} Kilometer, geschätzt {_span(minutes)}. Nenne genau diese Werte und dass es geschätzt ist."

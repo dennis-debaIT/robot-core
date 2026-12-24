@@ -177,11 +177,13 @@ Dafür bräuchte man:
 | 24.12.2026 | Der geteilte Dienst läuft nicht mehr über eine Erika, sondern über den Modell-Anschluss auf dem PC; gesteuert wird nur im Support-Portal |
 | 24.12.2026 | **Andere Haushalte:** `services/equipment.py` weiß, was eingerichtet ist (Solaranlage, Speicher, Stromzähler, Müll, Auto, Räume …), `008_not_set_up` sagt es ehrlich, bevor das Modell rät (es erfand eine „verschobene Abfuhr“ und hielt den Speicher für Dateien). Fehlende Aufzeichnungen sind keine 0 kWh. Saugroboter ohne Räume reinigen alles. Testlauf mit Profil: vierte Angabe von `run.sh` (`ohne_pv`, `pv_ohne_speicher`, `pv_nur_leistung`, `fremder_sauger`, `leer`); Tests in `test_households.py`. **Bei jeder neuen festen Antwort prüfen, was ohne das Modul passiert.** |
 | 24.12.2026 | Wartung der Roboter zurücksetzen (`136_robot_care`, `services/robot_care.py`): „Ich habe den Filter beim Saugroboter gereinigt“, „… komplett gewartet“. Teile und Tasten werden am Namen erkannt, auch bei anderen Marken |
+| 25.12.2026 | **Gemischte Haushalte**, 94 Sätze in fünf Profilen (`@haus`; `e_auto_fussball`, `kamera_muell_sauger`, `mieter`, `verbrenner_maeher`, `pv_auto`). **Sicherheit:** Der Mähroboter startet nur auf einen eindeutigen Auftrag (`_wants_mowing`); ohne Saugroboter im Haus startete ihn vorher „Fahr das Auto vor“. „Der Boden ist voller Krümel“ meint nicht Krümel Knecht. **Nie erfinden:** Klingel und Bewegung nur aus Sensoren (`161_door_and_cameras`), Entfernungen gerechnet (`068_car_range`). **Neu:** Bescheid sagen bei Klingel oder Roboter (`107`), „Ist zu Hause alles in Ordnung?“ und „Welche Geräte kennst du?“ (`158`), Ladekosten, Ersparnis, Stromkosten im Monat, Torjäger, Spielplan; „Tabelle“ meint die Liga des Lieblingsvereins, sonst die 1. Bundesliga. Eigene Autonamen und Verbrenner werden erkannt |
 
 ## 10. Offen
 
 - Saugroboter unter einer Bedingung losschicken und Termine ändern oder löschen: Erika sagt ehrlich, dass sie es nicht kann.
 - Wiederkehrende Erinnerungen („jeden Montag“) fehlen; Erika sagt das ehrlich.
+- „Was läuft auf NDR 2?“: Gemma nennt manchmal Sendungen ohne Beleg.
 - Fernsehprogramm: Die freie Websuche liefert nur Verweise auf Programmseiten.
 - Erfundene Nebensätze bei Allgemeinwissen, besonders bei Gemma 12B.
 - Nichts davon wurde bisher auf einem Raspberry Pi 5 gemessen.

@@ -1642,6 +1642,8 @@ class RobotCore:
     def _two_topics(cls, text: str) -> bool:
         """„Was steht im Kalender, und brauche ich einen Schirm?“ — feste Antworten kennen nur eine
         Hälfte. Das Sprachmodell bekommt beide Datensätze und beantwortet beides."""
+        if cls._TOPIC_WEATHER.search(text) and re.search(r"\b(?:spiel\w*|fußball|anpfiff|konzert)\b", text, re.IGNORECASE):
+            return True                     # „Wetter beim Spiel von St. Pauli“ zeigte das Wetter in Paulista
         halves = re.split(r"\b(?:und|sowie)\b", text, maxsplit=1)
         return len(halves) == 2 and any(cls._TOPIC_WEATHER.search(a) and cls._TOPIC_OTHER.search(b)
                                         for a, b in (halves, halves[::-1]))
@@ -2662,7 +2664,7 @@ class RobotCore:
         new, n = re.subn(rf"\b(?:am\s+)?{self._WHEN}\b", when, prev, count=1, flags=re.IGNORECASE)
         return new if n else f"{prev.rstrip(' ?!.')} {when}?"
 
-    _PERSONAL = re.compile(r"\b(?:mir|uns|ihr|ihm)\s+ist\b|\bist\s+(?:mir|uns)\b|\bich\s+(?:friere|schwitze)\b|\bwas\s+(?:denkst|hältst|meinst)\s+du\b|\bwas\s+ist\s+(?:besser|schöner|leckerer)\b|\bwie\s+findest\s+du\b"
+    _PERSONAL = re.compile(r"\bwird\s+(?:es\s+)?(?:langsam|schon|bald|früh)\s+(?:dunkel|hell)\b(?!.*\?)|\b(?:mir|uns|ihr|ihm)\s+ist\b|\bist\s+(?:mir|uns)\b|\bich\s+(?:friere|schwitze)\b|\bwas\s+(?:denkst|hältst|meinst)\s+du\b|\bwas\s+ist\s+(?:besser|schöner|leckerer)\b|\bwie\s+findest\s+du\b"
                            r"|\bmagst\s+du\b|^\W*und\s+(?:über|von|bei|wenn)\b", re.IGNORECASE)
     # Allgemeinwissen: Die Websuche lieferte zu „Was ist ein Vulkan?“ einen Aufsatz über Eisvulkane
     _COMMON = re.compile(r"\bwas\s+(?:ist|sind)\s+(?:denn\s+|eigentlich\s+)*(?:ein|eine|die\s+hauptstadt|der\s+unterschied)\b|\bwie\s+funktionier\w+\s+(?:ein|eine)\b|\bjemand\b|\bwas\s+(?:war|ist)\s+(?:gestern|heute|hier|da|denn)\s+(?:\w+\s+)?los\b|\bwie\s+weit\s+ist\s+(?:der|die|das)\s+(?:3d-?\s?)?(?:druck\w*|wäsche|essen)\b", re.IGNORECASE)
@@ -2720,6 +2722,7 @@ class RobotCore:
         r"|wie\s+(?:ist|steht|viel|weit|lange)\s+.{0,20}(?:roboter|saugroboter|mähroboter|staubsauger|mäher|rasenmäher)"
         r"|(?:ist|sind)\s+.{0,20}(?:roboter|saugroboter|mähroboter|staubsauger|mäher)\s+.{0,20}(?:fertig|zuhause|laden|fehler|aktiv|beschäftigt|kaputt)"
         r"|status\s+.{0,20}(?:roboter|saugroboter|mähroboter|staubsauger|mäher)"
+        r"|(?:roboter|saugroboter|mähroboter|staubsauger|mäher)\s+(?:\w+\s+)?(?:piept|blinkt|hängt|steckt|bewegt\s+sich\s+nicht)"
         r"|(?:roboter|saugroboter|mähroboter|staubsauger|mäher)\s+.{0,20}(?:status|akku|batterie|fertig|fehler|läuft|aktiv)"
         r"|wo\s+(?:ist|sind)\s+.{0,20}(?:roboter|saugroboter|mähroboter|staubsauger|mäher)"
         r"|wann\s+(?:ist|war|wird)\s+.{0,20}(?:roboter|saugroboter|mähroboter|staubsauger|mäher)\s+.{0,15}(?:fertig|zurück|zuhause)"
@@ -2729,7 +2732,7 @@ class RobotCore:
 
     ROBOT_COMMAND_PATTERN = re.compile(
         r"\b(?:schick(?:e)?|send[e]?|lass|fahr(?:e)?|starte?|reinig(?:e|en|t)?|saug(?:e|en|t)?|wisch(?:e|en|t)?|putz(?:e|en|t)?|säubern?|säubere|schick\s+los"
-        r"|mäh(?:en|e)?|mow|leg\s+los|soll\s+(?:mähen|saugen|wischen|reinigen|starten|loslegen|nach\s+hause|pausieren)"
+        r"|mäh(?:en|e)?|gemäht\s+werden|mow|leg\s+los|soll\s+(?:mähen|saugen|wischen|reinigen|starten|loslegen|nach\s+hause|pausieren)"
         r"|\w*gekleckert|\w*gekrümelt|verschüttet|ausgekippt|sauerei"
         r"|schick\s+\w+\s+nach\s+hause|fahr\s+\w+\s+(?:nach\s+hause|zur\s+basis)"
         # „muss gesaugt werden“, „ist dreckig“, „muss doppelt …“ — was davon ein Auftrag ist,
@@ -2754,6 +2757,12 @@ class RobotCore:
                 return None
 
             q = query.lower()
+            if re.search(r"\bmäh|\brasen", q):          # nach dem Mäher gefragt: nicht den Saugroboter nennen
+                robots = [r for r in robots if r.get("domain") == "lawn_mower"]
+                if not robots:
+                    return "Ein Mähroboter ist bei mir nicht eingerichtet."
+            elif re.search(r"saug", q) and any(r.get("domain") == "vacuum" for r in robots):
+                robots = [r for r in robots if r.get("domain") == "vacuum"]
             matched = None
             for r in robots:
                 name_words = [w for w in re.split(r"\s+", r.get("name", "").lower()) if len(w) > 2]
@@ -2849,6 +2858,9 @@ class RobotCore:
         if not pend or _time.monotonic() - pend["at"] > self.ROBOT_CHOICE_TTL_S:
             return None
         kind = pend.get("kind", "choice")
+        if robot_speech._UNCLEAN.search(query) or re.search(r"\bmäh|\brasen", query, re.IGNORECASE):   # neues Thema
+            self._robot_choice.pop(key, None)
+            return None
         if kind == "offer" and robot_speech.is_yes(query):
             self._robot_choice.pop(key, None)
             return pend["query"], pend["robots"]
@@ -2888,6 +2900,22 @@ class RobotCore:
         # "Bad" passt auch zu "Badezimmer", "Küche" zu "Küchen…"
         return bool(n) and re.search(r"\b" + n + r"(?:\w*)?\b", q) is not None
 
+    _MOW_GO = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:(?:kannst|könntest|würdest)\s+du\s+)?(?:(?:bitte|mal|jetzt)\s+)*(?:(?:den\s+)?rasen\s+mähen|mäh\w*|start\w*|schick\w*|lass\w*|fang\w*|leg\w*)\b", re.IGNORECASE)
+    _MOW_SHOULD = re.compile(r"\b(?:soll|muss|müsste|kann)\b.*\b(?:mähen|gemäht\s+werden|losfahren|losmähen|starten|anfangen)\b", re.IGNORECASE)
+    _MOW_ASK_DU = re.compile(r"\b(?:kannst|könntest|würdest)\s+du\b.*\b(?:mähen|starten|losschicken)\b", re.IGNORECASE)
+    _MOW_NOT = re.compile(r"\b(?:nicht|kein\w*|nie|ich|wir|er|sie|nachbar\w*|gestern|heute\s+schon|hat|haben|habe|wurde|ist|war|erinner\w*|bescheid|warum|wieso|wann|wer|wie|was|messer|klinge\w*)\b", re.IGNORECASE)
+
+    @classmethod
+    def _wants_mowing(cls, query: str, named: bool) -> str | None:
+        """'now', 'later' oder None. Ein Gerät mit Messern fährt nur auf einen eindeutigen Auftrag los."""
+        q = " ".join((query or "").split())
+        if not (named or re.search(r"\bmäh\w*|\brasen", q, re.IGNORECASE)) or cls._MOW_NOT.search(q):
+            return None
+        asks = q.endswith("?")
+        if not (cls._MOW_ASK_DU.search(q) if asks else cls._MOW_GO.search(q) or cls._MOW_SHOULD.search(q) or cls._MOW_ASK_DU.search(q)):
+            return None
+        return "later" if cls._ROBOT_COND_PATTERN.search(q) else "now"
+
     def _whole_house(self, q: str, vacuums: list[dict[str, Any]], named: list[dict[str, Any]], wish: str,
                      resumed: bool, svc: Any, person_name: str | None) -> str | None:
         """Saugroboter ohne eingerichtete Räume (andere Marke, frisch angeschlossen): Er kann nur alles reinigen."""
@@ -2902,6 +2930,8 @@ class RobotCore:
         if not resumed and (wish == "offer" or extra):
             self._remember_robot_choice(person_name, q, "offer", [robot["entity_id"]])
             return f"Einzelne Räume sind für {robot['name']} noch nicht eingerichtet. Soll er alles reinigen?"
+        if str(robot.get("base_state") or "").lower() == "unavailable":
+            return f"{robot['name']} ist gerade nicht erreichbar, ich kann ihn nicht losschicken."
         svc.command(robot["entity_id"], "start")
         return f"{robot['name']} fährt jetzt los und reinigt alles."
 
@@ -2953,6 +2983,9 @@ class RobotCore:
             self._remember_robot_choice(person_name, q, "rooms", [r["entity_id"] for r in named])
             return f"Welche Räume soll {named[0]['name']} reinigen?" if len(named) == 1 else "Welche Räume sollen gereinigt werden?"
         if not plans:
+            if dirt and re.search(r"\b(?:boden|fußboden|hier|überall|teppich)\b", q) and not re.search(r"\bnicht\b", q):
+                self._remember_robot_choice(person_name, "reinige", "rooms", [r["entity_id"] for r in vacuums] if len(vacuums) == 1 else [])
+                return "In welchem Raum? Dann schicke ich einen Saugroboter los." if len(vacuums) > 1 else f"In welchem Raum? Dann schicke ich {vacuums[0]['name']} los."
             if alle and not named and len(vacuums) > 1:
                 self._remember_robot_choice(person_name, q)
                 return "Welcher Roboter soll alle Räume reinigen: " + " oder ".join(r["name"] for r in vacuums) + (" oder beide?" if len(vacuums) == 2 else " oder alle?")
@@ -3000,6 +3033,9 @@ class RobotCore:
 
         replies = []
         for r, hit in plans:
+            if not cond and str(r.get("base_state") or "").lower() == "unavailable":
+                replies.append(f"{r['name']} ist gerade nicht erreichbar, ich kann ihn nicht losschicken.")
+                continue
             vc = vacuum_configs.get(r["entity_id"]) or {}
             modes = vc.get("modes") or []
             mode = next((m for k in wanted for m in modes if m.get("key") == k), None)
@@ -3015,7 +3051,8 @@ class RobotCore:
                 if mode.get(k) is not None:
                     body[k] = mode[k]
             what = {"sweeping": "saugen", "mopping": "wischen"}.get(mode["key"], "saugen und wischen")
-            room_str = " und ".join(_room_accusative(str(x["name"])) for x in hit)
+            known = (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or []
+            room_str = "alle Räume" if len(hit) > 3 and len(hit) == len(known) else " und ".join(_room_accusative(str(x["name"])) for x in hit)
             times = {1: "", 2: " in zwei Durchgängen", 3: " in drei Durchgängen"}[cycles]
             if cond:
                 from app.modules.watches import service as ws
@@ -3120,15 +3157,22 @@ class RobotCore:
                 if not mower and len(mowers) == 1:
                     mower = mowers[0]
                 if mower:
-                    if _MOWER_DOCK.search(query):
+                    about = bool(re.search(r"mäh|rasen|robot", q) or self._robots_named(query, [mower])) or len(query.split()) <= 4
+                    if not about:
+                        pass                    # „Fahr das Auto vor“ startete hier den Mäher
+                    elif _MOWER_DOCK.search(query):
                         svc.command(mower["entity_id"], "dock")
                         return f"Okay, {mower['name']} fährt jetzt nach Hause."
                     elif _MOWER_PAUSE.search(query):
                         svc.command(mower["entity_id"], "pause")
                         return f"Okay, {mower['name']} ist pausiert."
-                    else:
+                    elif (go := self._wants_mowing(query, bool(self._robots_named(query, [mower])))) == "now":
+                        if str(mower.get("base_state") or "").lower() in ("unavailable", "unknown"):
+                            return f"{mower['name']} ist gerade nicht erreichbar, ich kann ihn nicht losschicken."
                         svc.command(mower["entity_id"], "start_mowing")
                         return f"Okay, {mower['name']} fängt jetzt an zu mähen."
+                    elif go == "later":
+                        return f"{mower['name']} kann ich nur sofort losschicken, nicht zu einer bestimmten Zeit."
 
             # ── Saugroboter-Pfad ─────────────────────────────────────────────
             vacuums = [r for r in all_robots if r.get("domain") == "vacuum"]
@@ -3570,8 +3614,8 @@ class RobotCore:
             what = {"start": "das Laden starten", "stop": "das Laden stoppen", "climate": "die Klimaanlage einschalten"}[action]
             if not with_button:
                 label = (pool[0].get("label") or "Auto") if len(pool) == 1 else "dein Auto"
-                return (f"Beim {label} kann ich {what} leider nicht — dafür ist in den Einstellungen "
-                        f"unter Fahrzeuge keine passende Taste aus Home Assistant hinterlegt.")
+                verb = {"start": "das Laden nicht starten", "stop": "das Laden nicht stoppen", "climate": "die Klimaanlage nicht einschalten"}[action]
+                return f"Beim {label} kann ich {verb}, dafür ist im Admin unter Fahrzeuge keine passende Taste hinterlegt."
             if len(with_button) > 1:
                 names = " oder ".join(str(v.get("label") or v.get("id")) for v in with_button)
                 return f"Bei welchem Auto soll ich {what}: {names}?"
@@ -3618,7 +3662,7 @@ class RobotCore:
     _VEHICLE_QUERY_PATTERN = re.compile(
         r"\b(?:"
         # Zustandsfragen mit Fahrzeugnamen
-        r"wie\s+(?:ist|viel|weit|hoch|lang|sieht|steht)\b.{0,50}\b(?:akku|ladestand|tank|tankstand|reichweite|laden|ladung|batterie|auto|fahrzeug|dacia|spring|wagen|elektro)"
+        r"wie\s+(?:ist|viel|voll|leer|weit|hoch|lang|sieht|steht)\b.{0,50}\b(?:akku|ladestand|tank|tankstand|reichweite|laden|ladung|batterie|auto|fahrzeug|dacia|spring|wagen|elektro)"
         r"|(?:akku|ladestand|tank|tankstand|reichweite|ladung|batterie)\b.{0,40}\b(?:auto|fahrzeug|dacia|spring|wagen|vom|des|mein)"
         # "strom" bewusst NICHT hier — kollidiert mit PV-Fragen ("wieviel Strom hat
         # meine PV heute produziert?"), die eigenständig von _try_pv_query behandelt werden.
@@ -3682,6 +3726,18 @@ class RobotCore:
         return f"Bei {want} Prozent wären es ungefähr {round(km / now * want)} Kilometer. Gerade sind es {round(now)} Prozent und {round(km)} Kilometer."
 
     def _try_vehicle_query(self, captured: str) -> str | None:
+        from app.services import equipment
+        labels = equipment.car_names(equipment.config())
+        said = captured
+        for label in labels:                     # „Wie voll ist der Golf?“: eigene Namen zählen wie „Auto“
+            if len(label) >= 2 and not re.search(r"\b(?:auto|dacia|spring)\b", said, re.IGNORECASE):
+                said = re.sub(rf"\b{re.escape(label)}\b", f"Auto {label}", said, flags=re.IGNORECASE)
+        reply = self._vehicle_query(said)
+        if reply and reply.startswith("Ich habe keine") and not labels:
+            return "Ein Auto ist bei mir nicht eingerichtet, dazu habe ich keine Daten."
+        return equipment.car_grammar(reply, labels) if reply else reply
+
+    def _vehicle_query(self, captured: str) -> str | None:
         wants_odometer = bool(self._ODOMETER_PATTERN.search(captured)) and (
             "stand" in captured.lower() or "laufleistung" in captured.lower()
             or bool(self._VEHICLE_CONTEXT_PATTERN.search(captured)))
@@ -3779,6 +3835,8 @@ class RobotCore:
         if consumption:
             return consumption
         house_battery = bool(self._HOUSE_BATTERY.search(captured))
+        if re.search(r"\blohnt\b.*\beine\b|\bkaufen\b|\banschaffen\b|\bkostet\s+eine\b|\bgespart\b", captured, re.IGNORECASE):
+            return None
         if not house_battery and (not self._PV_QUERY_PATTERN.search(captured)
                                   or re.search(r"\b(?:woche|monat|jahr|gestern|vorgestern)\b", captured, re.IGNORECASE)):
             return None                # Zeiträume rechnet die Strombilanz
@@ -3921,7 +3979,7 @@ class RobotCore:
             pct = self._pct(fuel.get("state"))
             parts.append(f"Der Tank vom {label} ist zu {pct} gefüllt.")
             rng = v.get("range")
-            if rng:
+            if rng and not battery:              # beim Plug-in-Hybrid steht sie schon beim Akku
                 km = self._km(rng.get("state"), rng.get("unit", "km"))
                 parts.append(f"Damit kommst du noch etwa {km} weit.")
 
@@ -4626,6 +4684,8 @@ class RobotCore:
         # Verneinung („nicht aus“, „auf keinen Fall“) → nichts schalten. Lieber einmal
         # zu vorsichtig als ein Licht gegen den ausdrücklichen Wunsch zu ändern.
         if self._LIGHT_NEGATION.search(captured):
+            if re.match(r"\W*(?:erika\W+)?(?:warum|wieso|weshalb|kannst)\b", captured, re.IGNORECASE):
+                return None                 # „Warum kannst du das Licht nicht anmachen?“
             return "Alles klar, ich ändere am Licht nichts."
         if self._LIGHT_CONDITION.search(captured):
             # „…wenn Carsten fertig ist“ — nie sofort schalten

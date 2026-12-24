@@ -102,7 +102,99 @@ class FootballProvider:
     _NEXT_MATCH_PATTERN = re.compile(r"\b(?:gegen\s+wen|wann\s+spiel\w*|nächste[sn]?\s+spiel\w*|anpfiff|spielt\s+\w+\s+als\s+nächstes)\b",
                                      re.IGNORECASE)
 
+    # „Wie viele Tore hat Harry Kane geschossen?“ brachte die Tabelle der 2. Liga
+    _SCORER = re.compile(r"\bwie\s*viele\s+(?:tore|treffer)\s+hat\s+(?P<p>.+?)(?:\s+(?:schon|bisher|bis\s+jetzt|diese\s+saison|in\s+dieser\s+saison|geschossen|gemacht|erzielt))*\s*\??\s*$", re.IGNORECASE)
+    _TOP_SCORER = re.compile(r"\btorschützenkönig\w*|\btorjäger\w*|\bwer\s+hat\b.*\bmeisten\s+tore\b", re.IGNORECASE)
+    _SCHEDULE = re.compile(r"\b(?:welche|was\s+für)\s+(?:fußball\s*)?spiele\b.*\b(?:wochenende|heute|morgen|freitag|samstag|sonntag|spieltag)\b|\bwer\s+spielt\s+(?:am\s+)?(?:wochenende|heute|morgen|freitag|samstag|sonntag)\b", re.IGNORECASE)
+    _NEXT_ANY = re.compile(r"\bnächste\w*\s+(?:bundesliga\s*-?|fußball\s*-?)?(?:spiel|spieltag|partie)\b", re.IGNORECASE)
+    _NOT_SCHEDULE = re.compile(r"\b(?:brett\w*|karten\w*|kinder\w*|app|steam|konsole|playstation|musik|film|theater)\b", re.IGNORECASE)
+
+    @staticmethod
+    def _local(m: dict) -> datetime | None:
+        import os
+        from zoneinfo import ZoneInfo
+        try:
+            return datetime.fromisoformat(str(m["matchDateTimeUTC"]).replace("Z", "+00:00")).astimezone(ZoneInfo(os.environ.get("TZ") or "Europe/Berlin"))
+        except (KeyError, ValueError):
+            return None
+
+    def _own_league(self) -> tuple[str, str]:
+        """Liga des Lieblingsvereins aus den Einstellungen, sonst die 1. Bundesliga."""
+        try:
+            from app.services.integration_config_service import IntegrationConfigService
+            liga = (IntegrationConfigService().get_config() or {}).get("liga") or {}
+            team = self.detect_team_in_query(str(liga.get("favorite_team_name") or "")) if liga.get("favorite_team_name") else None
+            league = str((team or {}).get("league_id") or (liga.get("leagues") or [""])[0]).lower()
+            return next((x for x in self.LEAGUES if x[0] == league), self.LEAGUES[0])
+        except Exception:  # noqa: BLE001
+            return self.LEAGUES[0]
+
+    def _scorers(self, query: str) -> dict[str, Any] | None:
+        """Torjäger der drei Ligen. Namen stehen dort als „H. Kane“ oder „Harry Kane“."""
+        year = self._resolve_season_year()
+        m = self._SCORER.search(query)
+        name = re.sub(r"^(?:der|die|denn|eigentlich)\s+", "", (m["p"] if m else "").strip(), flags=re.IGNORECASE)
+        source = {"title": "Torjäger", "url": "https://www.openligadb.de/", "is_stable": False}
+        if not name:
+            league = self._detect_league(query)
+            rows = sorted(self._get_list(f"getgoalgetters/{league[0]}/{year}", timeout=6) or [], key=lambda r: -int(r.get("goalCount") or 0))[:3]
+            if not rows:
+                return None
+            return {**source, "snippet": f"In der {league[1]} führt {rows[0]['goalGetterName']} mit {rows[0]['goalCount']} Toren"
+                    + (", dahinter " + " und ".join(f"{r['goalGetterName']} mit {r['goalCount']}" for r in rows[1:]) if rows[1:] else "") + "."}
+        words = name.lower().split()
+        answered = False
+        for league in self.LEAGUES:
+            rows = self._get_list(f"getgoalgetters/{league[0]}/{year}", timeout=6)
+            answered = answered or bool(rows)
+            for r in rows or []:
+                known = str(r.get("goalGetterName") or "").lower().replace(".", "").split()
+                if known and known[-1] == words[-1] and (len(words) < 2 or len(known) < 2 or known[0][0] == words[0][0]):
+                    n = int(r.get("goalCount") or 0)
+                    return {**source, "snippet": f"{r['goalGetterName']} hat in dieser Saison {n} {'Tor' if n == 1 else 'Tore'} in der {league[1]} geschossen, laut OpenLigaDB."}
+        return {**source, "snippet": f"{name} finde ich in dieser Saison nicht unter den Torschützen der drei deutschen Profiligen."} if answered else None
+
+    def _schedule(self, query: str) -> dict[str, Any] | None:
+        from datetime import timedelta
+        low, league = query.lower(), self._detect_league(query)
+        whole = bool(self._NEXT_ANY.search(query))
+        rows = sorted(((at, m) for m in self._fetch_matchdata(league[0], self._resolve_season_year()) or [] if (at := self._local(m))), key=lambda x: x[0])
+        if not rows:
+            return None
+        today = datetime.now(rows[0][0].tzinfo).date()
+        monday = today - timedelta(days=today.weekday())
+        names = ("montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag")
+        wd = next((i for i, n in enumerate(names) if n in low), None)
+        if "morgen" in low:
+            days, label = {today + timedelta(days=1)}, "Morgen"
+        elif "heute" in low:
+            days, label = {today}, "Heute"
+        elif wd is not None:
+            days, label = {today + timedelta(days=(wd - today.weekday()) % 7)}, f"Am {names[wd].capitalize()}"
+        else:
+            days, label = {monday + timedelta(days=i) for i in (4, 5, 6)}, "Am Wochenende"
+        short = lambda m, k: str((m.get(k) or {}).get("shortName") or (m.get(k) or {}).get("teamName") or "?")  # noqa: E731
+        hits = [(at, m) for at, m in rows if at.date() in days]
+        source = {"title": f"Spiele {league[1]}", "url": "https://www.openligadb.de/", "is_stable": False}
+        if whole:
+            ahead = [(at, m) for at, m in rows if at > datetime.now(at.tzinfo)]
+            if not ahead:
+                return {**source, "snippet": f"In der {league[1]} steht gerade kein Spiel mehr im Plan."}
+            at, m = ahead[0]
+            return {**source, "snippet": f"Das nächste Spiel der {league[1]}: {names[at.weekday()].capitalize()}, {at:%d.%m.}, um {at:%H:%M} Uhr, {short(m, 'team1')} gegen {short(m, 'team2')}."}
+        if hits:
+            show = [f"{names[at.weekday()].capitalize()} {at:%H:%M} Uhr {short(m, 'team1')} gegen {short(m, 'team2')}" for at, m in hits[:5]]
+            more = f" Dazu noch {len(hits) - 5} weitere." if len(hits) > 5 else ""
+            return {**source, "snippet": f"{label} in der {league[1]}: {', '.join(show)}.{more}"}
+        nxt = next(((at, m) for at, m in rows if at.date() > max(days)), None)
+        after = f" Weiter geht es am {names[nxt[0].weekday()].capitalize()}, {nxt[0]:%d.%m.}, mit {short(nxt[1], 'team1')} gegen {short(nxt[1], 'team2')}." if nxt else ""
+        return {**source, "snippet": f"{label} ist in der {league[1]} spielfrei.{after}"}
+
     def can_handle(self, query: str) -> bool:
+        if self._SCHEDULE.search(query) and not self._NOT_SCHEDULE.search(query) or self._TOP_SCORER.search(query):
+            return True
+        if re.search(r"\bnächste\w*\s+(?:bundesliga|fußball)", query, re.IGNORECASE):
+            return True
         if self._NOT_FOOTBALL.search(query):
             return False
         if self._PATTERN.search(query):
@@ -136,6 +228,10 @@ class FootballProvider:
         return result
 
     def _search(self, query: str) -> dict[str, Any] | None:
+        if self._TOP_SCORER.search(query) or self._SCORER.search(query) and self.detect_team_in_query(query) is None:
+            return self._scorers(query)
+        if self._SCHEDULE.search(query) or self._NEXT_ANY.search(query) and self.detect_team_in_query(query) is None:
+            return self._schedule(query)
         # Spieltag allgemein → dieselben Daten wie die Liga-Seite des Displays
         if (self._DAY_RESULTS_PATTERN.search(query) and not self._TABLE_PATTERN.search(query)
                 and self.detect_team_in_query(query) is None):
@@ -390,13 +486,15 @@ class FootballProvider:
         return best if best_score > 0 else None
 
     def _detect_league(self, query: str) -> tuple[str, str]:
-        """Erkennt welche Liga angefragt wird, Standard: 2. Bundesliga."""
+        """Erkennt welche Liga angefragt wird, sonst die eigene (Lieblingsverein) oder die 1. Bundesliga."""
         q = query.lower()
         if "1. bundesliga" in q or "erste bundesliga" in q or ("bundesliga" in q and "2." not in q and "3." not in q):
             return "bl1", "1. Bundesliga"
         if "3. liga" in q or "dritte liga" in q:
             return "bl3", "3. Liga"
-        return "bl2", "2. Bundesliga"
+        if "2. bundesliga" in q or "zweite bundesliga" in q or "zweiten bundesliga" in q or "2. liga" in q or "zweite liga" in q:
+            return "bl2", "2. Bundesliga"
+        return self._own_league()
 
     def _next_match(self, team_words: list[str], league_id: str, season_year: int,
                     league_name: str) -> dict[str, Any] | None:
@@ -475,15 +573,16 @@ class FootballProvider:
             return None
 
         g1, g2 = final.get("pointsTeam1", "?"), final.get("pointsTeam2", "?")
-        date_str = last.get("matchDateTimeUTC", "")[:10]
+        played = self._local(last)
+        date_str = f"{played:%d.%m.}" if played else last.get("matchDateTimeUTC", "")[:10]
 
         # Halbzeitergebnis wenn vorhanden
         ht = next((r for r in results if r.get("resultTypeID") == 1), None)
         ht_str = f" (Halbzeit: {ht['pointsTeam1']}:{ht['pointsTeam2']})" if ht else ""
 
         snippet = (
-            f"Letztes Spiel {t1} gegen {t2} am {date_str}: "
-            f"Endstand {g1}:{g2}{ht_str}. Liga: {league_name}."
+            f"Letztes Spiel {t1} gegen {t2} am {date_str} "
+            f"({league_name}): Endstand {g1}:{g2}{ht_str}."
         )
         return {
             "snippet": snippet,

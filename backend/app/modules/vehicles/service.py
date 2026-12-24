@@ -550,6 +550,9 @@ class VehicleService:
                     result["battery_capacity_kwh"] = float(cap)
                 except (TypeError, ValueError):
                     pass
+            fuel = self._read_entity(vehicle_cfg.get("fuel_level_entity"))        # Plug-in-Hybrid
+            if fuel:
+                result["fuel_level"] = fuel
         else:
             for key, target in (
                 ("fuel_level_entity", "fuel_level"),
@@ -621,7 +624,7 @@ class VehicleService:
         result["id"] = vehicle_id
         result["label"] = label
         result["enabled"] = bool(item.get("enabled", True))
-        result["ev_profile_enabled"] = bool(item.get("ev_profile_enabled", item.get("battery_entity") or item.get("range_entity")))
+        result["ev_profile_enabled"] = bool(item.get("ev_profile_enabled", item.get("battery_entity") or item.get("range_entity") and not item.get("fuel_level_entity")))
         for key in (
             "location_entity",
             "odometer_entity",

@@ -454,7 +454,7 @@ class HomeAssistantProvider:
         r"|was\s+(?:haben\s+wir|passiert|ist|steht)\s+(?:heute|morgen|diese\s+woche|am\s+wochenende)"
         r"|steht\s+(?:\w+\s+){0,5}an\b"
         r"|ansteh\w+"                              # "ansteht", "anstehend", "anstehen"
-        r"|(?:\w+\s+){0,3}(?:heute|morgen)\s+(?:\w+\s+){0,3}an\b"
+        r"|(?:\w+\s+){0,3}(?:heute|morgen)\s+(?:\w+\s+){0,3}an(?=\W*$|\s+termin)"
         r"|anstehende?\s+termine?"
         r"|(?:meine\s+)?termine?(?:\s+(?:heute|morgen|diese\s+woche))?"
         r"|kalender|verabredung|geburtstag(?=\s+(?:heute|morgen|diese\s+woche))"

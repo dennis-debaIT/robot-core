@@ -113,6 +113,30 @@ def fuel_answer(text: str) -> str | None:
     return line
 
 
+def _waste_on(day: str, bins: list, today, put_out: bool) -> str:
+    """„Welche Tonne muss heute raus?“ — nur, was an dem Tag zählt, sonst der nächste Termin."""
+    from datetime import date, timedelta
+    from app.services.situation_service import relative_day
+    due = []
+    for b in bins:
+        try:
+            due.append((date.fromisoformat(str(b.get("date"))[:10]), str(b.get("label") or "Tonne")))
+        except (TypeError, ValueError):
+            continue
+    want = today + timedelta(days=1 if day == "morgen" else 0)
+    hits = [n for d, n in due if d == want]
+    eve = [n for d, n in due if d == want + timedelta(days=1)] if put_out else []       # rausgestellt wird am Abend vorher
+    if hits:
+        return f"{day.capitalize()} {'wird' if len(hits) == 1 else 'werden'} abgeholt: {', '.join(hits)}."
+    if eve:
+        return f"{day.capitalize()} Abend raus: {', '.join(eve)}. Abgeholt wird {'morgen' if day == 'heute' else 'übermorgen'}."
+    later = sorted(x for x in due if x[0] > want)
+    if not later:
+        return f"{day.capitalize()} keine, und auch danach finde ich keinen Termin im Abfallkalender."
+    first = [n for d, n in later if d == later[0][0]]
+    return f"{day.capitalize()} keine. Als Nächstes {relative_day(later[0][0], today)}: {', '.join(first)}."
+
+
 def waste_answer(text: str) -> str | None:
     if not (_WASTE.search(text) and _WASTE_ASK.search(text)) or re.search(r"\b(?:erledigt|rausgebracht|habe|hab)\b", text, re.I):
         return None
@@ -135,6 +159,8 @@ def waste_answer(text: str) -> str | None:
             picked = [b for b in bins if any(w in str(b.get("label") or "").lower() for w in _WASTE_KIND[kind])]
     bins = picked or bins
     today = now_local().date()
+    if day := re.search(r"\b(heute|morgen)\b", low):
+        return _waste_on(day[1], bins, today, bool(re.search(r"\braus|\bstell", low)))
     parts = []
     for b in bins[:4]:
         try:
@@ -159,6 +185,9 @@ def vehicle_answer(text: str, core: Any) -> str | None:
     from app.modules.vehicles.service import VehicleService
     from app.services.integration_config_service import IntegrationConfigService
     config = IntegrationConfigService().get_config() or {}
+    from app.services import equipment
+    if not equipment.vehicles(config):
+        return None
     svc = VehicleService()
     items = svc._vehicle_configs(config)
     low = text.lower()
@@ -172,6 +201,12 @@ def vehicle_answer(text: str, core: Any) -> str | None:
     label = cfg.get("label") or "Das Auto"
     if where:
         loc = svc._read_location(cfg)
+        if not loc and cfg.get("location_entity"):
+            # Anwesenheit über den Router oder Bluetooth kennt keine Koordinaten
+            raw = (svc.ha.get_state(cfg["location_entity"]) or {}).get("state")
+            if not raw or raw in ("unknown", "unavailable"):
+                return f"Wo der {label} gerade ist, weiß ich nicht, der Standort meldet sich im Moment nicht."
+            loc = {"state": raw}
         if not loc:
             return f"Wo der {label} gerade ist, weiß ich nicht — es ist kein Standort-Sensor eingerichtet."
         state = str(loc.get("state") or "").lower()
@@ -246,7 +281,8 @@ def answer(text: str, core: Any) -> str | None:
     for fn in (vehicle_answer, robot_answer):
         reply = fn(text, core)
         if reply:
-            return reply
+            from app.services import equipment
+            return equipment.car_grammar(reply, equipment.car_names(equipment.config()))
     return None
 
 

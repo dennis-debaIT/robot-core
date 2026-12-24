@@ -69,7 +69,7 @@ def normalize_config(vehicles: dict[str, Any]) -> dict[str, Any]:
 def _has_vehicles(cfg: dict[str, Any]) -> bool:
     section = cfg.get("vehicles") or {}
     return bool(section.get("enabled", True)) and any(
-        v.get("location_entity") or v.get("battery_entity") or v.get("odometer_entity")
+        v.get("location_entity") or v.get("battery_entity") or v.get("odometer_entity") or v.get("fuel_level_entity")
         for v in section.get("items") or []
     )
 

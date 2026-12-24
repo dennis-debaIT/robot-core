@@ -3,8 +3,8 @@ from app.skills.base import Skill, SkillContext
 
 EXPECTED_ORDER = [
     "emergency", "two_commands", "never_mind", "confirm_command", "repeat", "not_set_up", "robot_followup", "runtime_question", "capabilities", "privacy", "places", "presence", "tell_person", "birthday", "household_person", "person_knowledge", "light_schedule", "light_followup", "radio", "voice_volume", "which_light", "light_command",
-    "scene", "world_time", "countdown", "convert", "plans", "calendar_change", "calendar", "dry_hours", "power_advice", "vehicle_command", "vehicle", "pv", "conversation_summary", "summary",
-    "wake_up", "reminder", "note", "timer", "robot_care", "robot_facts", "robot_condition", "robot", "shopping_list", "shopping", "waste_done",
+    "scene", "world_time", "countdown", "convert", "plans", "calendar_change", "calendar", "dry_hours", "power_advice", "vehicle_command", "car_range", "vehicle", "pv", "conversation_summary", "summary",
+    "tell_me_when", "wake_up", "reminder", "note", "timer", "robot_care", "robot_facts", "robot_condition", "robot", "shopping_list", "shopping", "waste_done",
 ]
 
 try:  # Plus-Skill — fehlt im Community-Build (backend/Dockerfile)
@@ -12,7 +12,7 @@ try:  # Plus-Skill — fehlt im Community-Build (backend/Dockerfile)
     EXPECTED_ORDER.append("chores")
 except ImportError:
     pass
-EXPECTED_ORDER += ["home_status", "house_sensors", "news", "quick_action", "joke", "say_it"]
+EXPECTED_ORDER += ["home_check", "home_status", "door_and_cameras", "house_sensors", "news", "quick_action", "joke", "say_it"]
 
 
 def test_get_skills_finds_all_migrated_skills_in_order():

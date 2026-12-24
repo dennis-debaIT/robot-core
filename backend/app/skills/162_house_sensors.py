@@ -83,7 +83,10 @@ def doors(text: str, states: list[dict[str, Any]]) -> str | None:
     kind = "fenster" if "fenster" in what else "tor" if re.search(r"tor|garage", what) else "tür"
     classes = {"fenster": {"window", "opening"}, "tor": {"garage_door", "garage", "gate", "opening", "door"}, "tür": {"door", "opening"}}[kind]
     found = []
+    from app.services.door_events import is_shop
     for s in states:
+        if is_shop(s):
+            continue
         eid, cls, name = str(s.get("entity_id") or ""), (s.get("attributes") or {}).get("device_class"), _norm(_name(s))
         if eid.startswith("binary_sensor.") and cls in _OPEN_CLASS & classes or eid.startswith("lock.") and kind == "tür" \
                 or eid.startswith("cover.") and kind == "tor" and cls in _OPEN_CLASS:

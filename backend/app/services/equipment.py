@@ -46,8 +46,38 @@ def energy_config(cfg: dict[str, Any]) -> dict[str, Any] | None:
     return {**cfg, "pv": {"enabled": True, "sensors": {"grid": grid}, "only_meter": True}} if grid else None
 
 
+def cars(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    """Eingerichtete Autos, auch aus dem alten Abschnitt ``ev`` (Erikas, die ihn nie umgestellt haben)."""
+    if (cfg.get("vehicles") or {}).get("enabled", True) is False:
+        return []
+    items = [v for v in (cfg.get("vehicles") or {}).get("items") or [] if isinstance(v, dict) and v.get("enabled", True)]
+    old = [v for v in _on(cfg, "ev").get("vehicles") or [] if isinstance(v, dict) and (v.get("battery_entity") or v.get("range_entity"))]
+    return [v for v in items or old if str(v.get("label") or v.get("id") or "").strip()]
+
+
+def car_names(cfg: dict[str, Any]) -> list[str]:
+    return [str(v.get("label") or v.get("id")) for v in cars(cfg)]
+
+
 def vehicles(cfg: dict[str, Any]) -> bool:
-    return any(isinstance(v, dict) and str(v.get("label") or "").strip() for v in _on(cfg, "vehicles").get("items") or [])
+    return bool(cars(cfg))
+
+
+def electric_cars(cfg: dict[str, Any]) -> bool:
+    return any(v.get("battery_entity") for v in cars(cfg))
+
+
+_FEMALE_CARS = r"zoe|giulia|giulietta|isetta|ente|corvette|déesse|\w+-?klasse"
+
+
+def car_grammar(text: str, labels: list[str]) -> str:
+    """„Der Zoe“ → „Die Zoe“. Die meisten Autos sind männlich, ein paar nicht."""
+    import re
+    for label in labels:
+        if label and re.search(rf"\b(?:{_FEMALE_CARS})\b", label, re.IGNORECASE):
+            for old, new in (("Der", "Die"), ("der", "die"), ("vom", "von der"), ("Vom", "Von der"), ("beim", "bei der"), ("Beim", "Bei der"), ("im", "in der")):
+                text = re.sub(rf"\b{old} (?={re.escape(label)}\b)", f"{new} ", text)
+    return text
 
 
 def waste(cfg: dict[str, Any]) -> bool:
@@ -80,8 +110,12 @@ def news(cfg: dict[str, Any]) -> bool:
     return bool(_on(cfg, "news"))
 
 
+def camera_entities(cfg: dict[str, Any]) -> list[str]:
+    return [str(e) for e in _on(cfg, "cameras").get("selected_entities") or [] if e]
+
+
 def cameras(cfg: dict[str, Any]) -> bool:
-    return bool(_on(cfg, "cameras").get("selected_entities"))
+    return bool(camera_entities(cfg))
 
 
 def home_assistant() -> str:

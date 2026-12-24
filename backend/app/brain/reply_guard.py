@@ -31,7 +31,7 @@ _PASSIVE = re.compile(rf"\b(?:ist|sind|wurde|wurden)\b.*\b(?:{_DONE})\b|\b(?:ste
                       r"|^\W*(?:licht|eingeschaltet|ausgeschaltet)\b.*(?:\b(?:an|aus)|\d+\s*(?:%|prozent))\W*$"
                       r"|\b(?:ist|sind)\b.*\b(?:drauf|auf\s+der\s+(?:einkaufs)?liste)\b")
 # „Ich schicke Carsten los“, „der macht sich sofort daran“ — gefahren ist niemand
-_ROBOT = re.compile(r"\bich\s+(?:schick\w*|send\w*|lass\w*|start\w*)\b.*\b(?:los|saug\w*|wisch\w*|putz\w*|robot\w*)\b"
+_ROBOT = re.compile(r"\b(?:roboter|sauger|ihn)\b.*\b(?:angewiesen|beauftragt|losgeschickt|gestartet|geschickt)\b|\b(?:ist|sind)\s+(?:schon|bereits|gleich)\s+unterwegs\s+und\b|\bkümmert\s+sich\s+(?:schon|gleich|sofort|jetzt|bereits)\b|\bich\s+(?:schick\w*|send\w*|lass\w*|start\w*)\b.*\b(?:los|saug\w*|wisch\w*|putz\w*|robot\w*)\b"
                     r"|\b(?:schick|sende|starte)\w*\s+ich\b.*\b(?:los|saug\w*|wisch\w*|robot\w*)\b"
                     r"|\bmacht\s+sich\s+(?:\w+\s+){0,2}(?:dran|daran|ans\s+werk|an\s+die\s+arbeit|auf\s+den\s+weg)\b"
                     r"|\b(?:fährt|legt|startet)\s+(?:jetzt|sofort|gleich|direkt)\b(?:\s+\w+){0,3}\s*(?:los|an)?\W*$")

@@ -36,7 +36,8 @@ def _handle(ctx: SkillContext):
                 return reply, extra
     except Exception:
         pass
-    return "Danke! Dann erinnere ich heute nicht mehr an den Müll.", None
+    from app.services import equipment
+    return ("Danke! Dann erinnere ich heute nicht mehr an den Müll." if equipment.waste(equipment.config()) else "Danke dir!"), None
 
 
 SKILL = Skill(name="waste_done", reason="core_direct_answer", can_handle=lambda ctx: True, handle=_handle)

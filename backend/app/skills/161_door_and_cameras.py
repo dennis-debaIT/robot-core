@@ -1,0 +1,104 @@
+"""„Hat es geklingelt?“, „Wer war an der Tür?“, „Ist jemand im Garten?“, „Zeig mir die Haustür“.
+
+Ohne Klingel im Haus antwortete das Modell „Ja, es hat gerade geklingelt“ und erfand Besuch von der Telekom."""
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timedelta, timezone
+
+from app.skills.base import Skill, SkillContext
+
+_I = re.IGNORECASE
+_RING = re.compile(r"\b(?:hat|hats|hat's|wer|wann)\b.*\bgeklingelt\b", _I)
+_DOOR = re.compile(r"\b(?:wer|jemand)\b.*\b(?:an|vor)\s+der\s+(?:haus)?tür\b", _I)
+_PLACE = re.compile(r"\b(?:ist|war|bewegt\s+sich|gab\s+es)\b.*\b(?:jemand|wer|etwas|was|bewegung)\b.*\b(?:im|in\s+der|am|auf\s+der|vor\s+der|vorm)\s+(?P<p>garten|terrasse|einfahrt|hof|carport|garage|balkon)\b", _I)
+_SHOW = re.compile(r"\b(?:zeig\w*|öffne\w*)\b.*\b(?P<c>kameras?|haustür|garten|terrasse|einfahrt|hof|garage)\b", _I)
+_NOT_SHOW = re.compile(r"\b(?:foto\w*|rezept|weg|temperatur|wetter)\b|\böffne\w*\s+(?:mir\s+)?(?:die|das)\s+(?:haustür|garage\w*)\b", _I)
+_ELSE = re.compile(r"\b(?:wenn|sobald|erinner\w*|bescheid|nicht|witz|geschichte|damals|telefon|handy|wecker)\b", _I)
+_WHERE = {"garten": "Im Garten", "terrasse": "Auf der Terrasse", "einfahrt": "In der Einfahrt", "hof": "Im Hof", "carport": "Am Carport",
+          "garage": "In der Garage", "balkon": "Auf dem Balkon"}
+
+
+def _norm(t: str) -> str:
+    t = t.lower()
+    for a, b in (("ä", "a"), ("ö", "o"), ("ü", "u"), ("ß", "ss")):
+        t = t.replace(a, b)
+    return t
+
+
+def _at_door(rows: list[dict]) -> datetime | None:
+    from app.services import door_events as D
+    door = [s for s in rows if D.is_motion(s) and re.search(r"haust|tur|door|eingang", s["entity_id"])]
+    return D.last(door)[0] if door else None
+
+
+def ring(text: str) -> str:
+    from app.services import door_events as D
+    rows = D.states()
+    bells = [s for s in rows if D.is_bell(s)]
+    who = "Wer es war, kann ich nicht erkennen. " if re.search(r"\bwer\b", text, _I) else ""
+    if not bells:
+        if at := _at_door(rows):
+            return f"{who}Bewegung an der Haustür gab es zuletzt {D.when(at)}."
+        return "Eine Klingel ist bei mir nicht eingerichtet, das bekomme ich nicht mit."
+    at, covered = D.last(bells)
+    recent = at is not None and datetime.now(timezone.utc) - at < timedelta(minutes=15)
+    if at is None:
+        out = "In den letzten 24 Stunden hat niemand geklingelt." if covered else "Die Klingel meldet mir dazu gerade nichts."
+    elif recent and not who:
+        out = f"Ja, {D.when(at)}."
+    else:
+        out = f"Zuletzt hat es {D.when(at)} geklingelt."
+        if not who and re.match(r"\W*(?:erika\W+)?hat", text, _I):
+            out = f"Gerade nicht. {out}"
+    if (who or _DOOR.search(text)) and (moved := _at_door(rows)) and (at is None or moved > at + timedelta(minutes=2)):
+        out += f" Bewegung an der Haustür gab es {D.when(moved)}."
+    return who + out
+
+
+def motion(place: str) -> str:
+    from app.services import door_events as D
+    key, where = _norm(place), _WHERE[place.lower()]
+    rows = [s for s in D.states() if D.is_motion(s) and (key in s["entity_id"] or key in _norm(str((s.get("attributes") or {}).get("friendly_name") or "")))]
+    if not rows:
+        return f"{where} habe ich keinen Bewegungsmelder, das kann ich dir nicht sagen."
+    at, covered = D.last(rows)
+    if at is None:
+        return f"{where} hat sich in den letzten 24 Stunden nichts bewegt." if covered else f"{where} meldet der Bewegungsmelder gerade nichts."
+    now = datetime.now(timezone.utc) - at < timedelta(minutes=2)
+    what = "bewegt sich gerade etwas" if now else f"gab es zuletzt {D.when(at)} eine Bewegung"
+    return f"{where} {what}. Wer oder was es war, erkenne ich nicht."
+
+
+def show() -> None:
+    from app.database.db import get_connection, write_state
+    with get_connection() as conn:
+        write_state(conn, "display_intent", json.dumps({"mode": "cameras", "expires_at": (datetime.now(timezone.utc) + timedelta(seconds=15)).isoformat()}))
+
+
+def _handle(ctx: SkillContext):
+    text = " ".join((ctx.message or "").split())
+    if len(text) > 100 or _ELSE.search(text):
+        return None, None
+    try:
+        if _RING.search(text) or _DOOR.search(text):
+            return ring(text), None
+        if m := _PLACE.search(text):
+            return motion(m["p"]), None
+        if (m := _SHOW.search(text)) and not _NOT_SHOW.search(text):
+            from app.services import equipment
+            cams = [_norm(e) for e in equipment.camera_entities(equipment.config())]
+            word = _norm(m["c"])
+            if not cams:
+                return "Eine Kamera ist bei mir nicht eingerichtet.", None
+            if not word.startswith("kamera") and not any(word in c for c in cams):
+                return "Dort habe ich keine Kamera.", None
+            show()
+            return "Die Kameras sind jetzt auf dem Display zu sehen.", None
+    except Exception:  # noqa: BLE001 — ohne Home Assistant antwortet der normale Weg
+        pass
+    return None, None
+
+
+SKILL = Skill(name="door_and_cameras", reason="core_direct_answer", can_handle=lambda ctx: True, handle=_handle)

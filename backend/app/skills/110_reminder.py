@@ -39,7 +39,22 @@ def tell_me(text: str) -> str | None:
     return f"Erinnere mich {when[:1].lower() + when[1:]} an {what}" if not m["b"] else None
 
 
+_WASTE = re.compile(r"\b(?:erinner\w*)\s+(?:mich|uns)\b.*\b(?:\w*müll|\w*tonnen?|müllabfuhr)\W*$", _I)
+
+
+def _waste(text: str) -> str | None:
+    """„Erinnere mich an den Müll“: Mit Abfuhrkalender macht Erika das schon von selbst."""
+    from app.services import equipment
+    cfg = equipment.config()
+    push = (cfg.get("waste") or {}).get("push_notifications") or {}
+    if not _WASTE.search(text) or not equipment.waste(cfg) or not push.get("enabled") or re.search(r"\bnicht\b|\d|\b(?:morgen|heute|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|jeden)\b", text, _I):
+        return None
+    return f"Das mache ich schon: Am Abend vor jeder Abholung melde ich mich um {push.get('notify_time') or '18:00'} Uhr."
+
+
 def _handle(ctx: SkillContext):
+    if said := _waste(" ".join((ctx.message or "").split())):
+        return said, None
     return ctx.core._try_reminder_command(tell_me(ctx.captured) or ctx.captured, ctx.person_name), None
 
 

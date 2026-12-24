@@ -18,6 +18,7 @@ _ALL = re.compile(r"^\W*(?:(?:ja|na)\W+)?(?:bitte\s+)?(?:alle\w*|überall|im\s+g
 _DARK = re.compile(r"^\W*(?:(?:puh|oh|man|mensch|boah|erika|bei\s+uns)\W+)*(?:(?:hier|es)\s+(?:ist|wird)(?:\s+es)?|(?:ist|wird)\s+(?:es\s+)?hier|(?:im|in\s+der|in\s+dem)\s+(?P<r1>[\wäöüß-]+)\s+ist\s+es)\s+"
                    r"(?:(?:hier|aber|so|ganz|viel|zu|echt|ziemlich|sehr|mir|mal|wieder|schon|doch)\s+)*(?:dunkel|duster|finster)(?:\s+(?:hier|im\s+(?P<r2>[\wäöüß-]+)|in\s+der\s+(?P<r3>[\wäöüß-]+)))?\W*$"
                    r"|^\W*ich\s+(?:seh|sehe|kann)\s+(?:hier\s+)?(?:gar\s+)?nichts(?:\s+(?:sehen|mehr))?\W*$", _I)
+_WHY = re.compile(r"^\W*(?:erika\W+)?(?:warum|wieso)\s+kannst\s+du\b.*\blicht\w*\b.*\bnicht\b.*\b(?:an|ein)(?:machen|schalten)\W*$", _I)
 # nach „Eingeschaltet: Flur, Küche.“
 _THOSE_OFF = re.compile(r"^\W*(?:(?:ok|okay|gut|ja|dann|bitte)\W+)*(?:mach|schalt)\w*\s+(?:(?:die|das|es|sie|alle\w*|bitte|mal|doch|wieder)\s+)+aus(?:\s+bitte)?\W*$", _I)
 TTL_S = 90
@@ -48,6 +49,10 @@ def _handle(ctx: SkillContext):
             ha = HomeAssistantProvider()
             if ha._find_lights(text.lower(), ha.get_lights()):
                 return ha.execute_light_command(f"Licht {re.sub(r'[.!,]', '', text)} {act}"), None
+    if _WHY.search(text) and HomeAssistantProvider().get_lights():
+        with _lock:
+            _open[who] = (time.monotonic(), "an")
+        return "Doch, das kann ich. In welchem Raum soll ich das Licht einschalten?", None
     if (dark := _DARK.match(text)) and "?" not in text:
         ha = HomeAssistantProvider()
         lights = ha.get_lights()
