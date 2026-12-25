@@ -133,13 +133,20 @@ def status() -> dict[str, Any]:
     if backup:
         add("Cloud-Backup", _backup_row)
     up = S.get_update_status()
-    waiting = bool(up.get("update_available"))
+    waiting = _newer(up)
     hint = f"Neu verfügbar: {up.get('latest_version')}" if waiting else "Update wird eingespielt" if up.get("installing") \
         else f"Geprüft {_ago(up.get('checked_at'))[0]}" if up.get("checked_at") else ""
     rows.append(_row("Erika-Version", str(up.get("current_version") or "unbekannt"), "warn" if waiting else "ok", hint))
     outages = [{"title": str(o.get("module") or k), "text": f"seit {_since(o.get('since'))} nicht erreichbar ({o.get('target') or 'unbekanntes Ziel'})"}
                for k, o in last_good.open_outages().items()]
     return {"items": rows, "outages": outages, "log": _recent(), "actions": _actions(waiting, backup)}
+
+
+def _newer(up: dict[str, Any]) -> bool:
+    """Die gemerkte Suche kann älter sein als die laufende Fassung; nie eine ältere anbieten."""
+    numbers = lambda v: [int(n) for n in re.findall(r"\d+", str(v or ""))]  # noqa: E731
+    latest, current = numbers(up.get("latest_version")), numbers(up.get("current_version"))
+    return bool(up.get("update_available")) and (not latest or not current or latest > current)
 
 
 def _since(iso: Any) -> str:
@@ -192,7 +199,7 @@ def do(person: str, args: dict[str, Any]) -> dict[str, Any]:
         text = "Die Suche nach Updates hat nicht geklappt." if found.get("error") \
             else "Ein Update ist verfügbar." if found.get("update_available") else "Erika ist auf dem neuesten Stand."
         return {"message": text, **status()}
-    if what == "update_install" and not S.get_update_status().get("update_available"):
+    if what == "update_install" and not _newer(S.get_update_status()):
         raise SettingsError("Es wartet gerade kein Update.")
     _log(f"{offered[what]['label']} aus der App ({person})")
     if what == "update_install":

@@ -120,6 +120,11 @@ def test_interventions_need_confirmation(home, monkeypatch):
         assert any("Erika neu starten aus der App (Alex)" in r["summary"] for r in conn.execute("SELECT summary FROM audit_log"))
 
 
+def test_older_version_is_never_offered():
+    assert not aa._newer({"update_available": True, "latest_version": "0.3.1077", "current_version": "0.3.1079"})
+    assert aa._newer({"update_available": True, "latest_version": "0.3.1080", "current_version": "0.3.999"}) and not aa._newer({})
+
+
 def test_radio_only_from_the_directory(home, monkeypatch):
     hits = [{"id": "a1", "name": "Welle Eins", "url": "https://stream.example/1", "logo": "", "country": "DE"}]
     monkeypatch.setattr("app.modules.radio.service.search", lambda q, limit=8: hits if "welle" in q.lower() else [])
