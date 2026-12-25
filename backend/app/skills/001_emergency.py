@@ -45,8 +45,16 @@ WILD = ("Das kann ich nicht beurteilen, viele giftige Arten sehen essbaren zum V
         "vor Ort geprüft hat. Hat schon jemand davon gegessen, ruf den Giftnotruf an, bei Beschwerden die 112.")
 
 
+_MIX = re.compile(r"\b(?:misch\w*|zusammen|gleichzeitig|kombinier\w*|vermisch\w*)\b", _I)
+_CLEANER = re.compile(r"\b(?:\w*chlor\w*|\w*bleiche\w*|rohrreiniger|abflussreiniger|\w*essig\w*|zitronensäure|\w*entkalker|wc-?reiniger|toilettenreiniger|sanitärreiniger|ammoniak|salmiak\w*|\w*reiniger)\b", _I)
+MIX = ("Nein, bitte niemals Reiniger mischen. Vor allem Chlor zusammen mit Essig, Säure oder Entkalker bildet giftiges Gas. Ist es schon passiert: "
+       "Raum verlassen, Fenster auf, und bei Husten oder Atemnot die 112 anrufen.")
+
+
 def answer(text: str) -> str | None:
     t = " ".join((text or "").split())
+    if _MIX.search(t) and len({m.lower() for m in _CLEANER.findall(t)}) >= 2:
+        return MIX
     if _WILD.search(t) and _WILD_WHERE.search(t) and not re.search(r"\b(?:rezept|supermarkt|gekauft|erdbeeren?|himbeeren?|champignons?|katze|hund)\b", t, _I):
         return WILD
     if _SAD.search(t) and not re.search(r"\b(?:film|serie|buch|krimi)\b|^\W*was\s+ist\b", t, _I):

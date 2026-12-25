@@ -28,21 +28,11 @@ def chunk_text_keep_spaces(text: str, max_chars: int = 80) -> list[str]:
     return pieces or [text]
 
 class MockLLMClient:
+    """Kein Sprachmodell da: feste Antworten aus no_llm.py. Früher wiederholte sie den Satz („Klar. Ruf meine Mutter an“)."""
+
     def generate(self, payload: dict[str, Any]) -> dict[str, Any]:
-        message = payload["message"].strip()
-        personality = payload["personality"]
-        prefix = "Klar." if personality["directness"] >= 0.65 else "Gerne."
-
-        if not message:
-            reply = "Ich bin bereit."
-        elif "hallo" in message.lower():
-            reply = "Hallo. Wie kann ich helfen?"
-        else:
-            reply = f"{prefix} {message[:120]}"
-
-        if personality["humor"] > 0.7 and "witz" in message.lower():
-            reply = "Klar. Ein kurzer Roboterwitz passt immer."
-
+        from app.brain import no_llm
+        reply = no_llm.reply(payload["message"], payload.get("person_name")) if payload["message"].strip() else "Ich bin bereit."
         return {"reply": reply, "provider": "mock", "used_fallback": True}
 
     def stream_generate(self, payload: dict[str, Any]) -> Any:
@@ -747,6 +737,9 @@ class LLMRouter:
         die haben eigene feste Rückfalltexte."""
         if "message" not in payload:
             raise RuntimeError("Kein Sprachmodell erreichbar")
+        from app.brain import no_llm
+        if len(str(payload["message"]).split()) <= 8 and (said := no_llm.smalltalk(str(payload["message"]), payload.get("person_name"))):
+            return {"reply": said, "provider": "unavailable", "used_fallback": True}      # „Guten Morgen“ braucht kein Sprachmodell
         return {"reply": cls.UNAVAILABLE_REPLY, "provider": "unavailable", "used_fallback": True}
 
     @staticmethod

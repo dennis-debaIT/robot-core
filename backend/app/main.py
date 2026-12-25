@@ -309,8 +309,9 @@ async def _appointment_announce_loop() -> None:
                         text = departure.message(summary, start_dt.astimezone(), location, trip)
                         title = "🚗 Abfahrt"
                     else:
+                        from app.services import fixed_lines
                         text = _llm_appointment_message(summary, local_time, minutes_until, location) \
-                            or f"Gleich steht ein Termin an: {summary} um {local_time} Uhr."
+                            or fixed_lines.say("appointment", title=summary, time=local_time)
                         title = "📅 Termin-Erinnerung"
                     NotificationService().create_manual_notification(text, entity_id="calendar", title=title)
                     _audit.log_info(source="appointment_reminder", message=f"Termin-Erinnerung ausgelöst: {summary} um {local_time}")

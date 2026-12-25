@@ -31,7 +31,7 @@ def calls(temp_db, monkeypatch):
     return seen
 
 
-PAYLOAD = {"message": "hallo", "messages": [{"role": "user", "content": "hallo"}], "tools": [{"type": "function"}]}
+PAYLOAD = {"message": "Erklär mir Quanten", "messages": [{"role": "user", "content": "hallo"}], "tools": [{"type": "function"}]}
 
 
 def test_off_uses_external_only(calls):

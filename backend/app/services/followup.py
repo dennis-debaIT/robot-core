@@ -128,6 +128,8 @@ def complete(text: str, person: str | None, core: Any) -> str | None:
     if re.match(r"\W*(?:und\s+)?wer\s+hat\s+(?:da\s+)?(?:die\s+tore|das\s+tor)\b", t, _I):
         team = next((x for q in _earlier(person)[0][:4] if (x := _team(q))), None)                 # „Wer hat die Tore geschossen?“ nach „Wie hat Nord gespielt?“
         return f"Wer hat die Tore geschossen beim Spiel von {team}?" if team and not _team(t) else None
+    if (m := re.match(r"\W*(?:und\s+)?(?:wie\s+weit\s+komme?\s+(?:ich|wir)\s+(?:damit|dann|noch)|(?:mit|bei)\s+(?P<p>\d{1,3})\s*(?:%|prozent))\W*$", t, _I)) and any(re.search(r"Akku|Reichweite|Kilometer weit", r) for r in _earlier(person)[1][:1]):
+        return f"Wie viel Reichweite hat das Auto bei {m['p']} Prozent?" if m["p"] else "Wie viel Reichweite hat das Auto?"
     him = re.search(r"\ber\b", t, _I) and _ROBOT_ASK.search(t) and _QUESTION.search(t)
     her = re.search(r"\b(?:sie|er)\b", t, _I) and re.search(r"\b(?:geburtstag|alt|kommt|zu\s*hause|unterwegs)\b", t, _I) and _QUESTION.search(t)
     if when and not when["and"] and not t.endswith("?"):

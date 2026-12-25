@@ -45,7 +45,7 @@ def _handle(ctx: SkillContext):
     if 2 <= len(parts) <= 4 and all(ctx.core._parse_duration_seconds(p.lower()) for p in parts):
         said = [ctx.core._try_timer_command(p if re.search(r"timer", p, re.IGNORECASE) else f"Timer {p}") for p in parts]
         return " ".join(re.sub(r"\s*Ich melde mich.*$", "", s) for s in said if s) or None, None
-    if _BARE.match(text or "") and re.search(r"\btimer\b", import_module("app.skills.004_never_mind").last_reply(ctx.person_name), re.IGNORECASE):
+    if _BARE.match(text or "") and re.search(r"\btimer\b|^Okay, noch \d", import_module("app.skills.004_never_mind").last_reply(ctx.person_name), re.IGNORECASE):
         text = "Timer Status"
     return ctx.core._try_timer_command(text), None
 

@@ -124,7 +124,7 @@ def test_fuel_low_price_fires_immediately_during_day(monkeypatch, temp_db):
     svc = InsightService(notifications=FakeNotifications())
     monkeypatch.setattr(svc, "_llm_narrate", lambda prompt, key: None)  # Fallback-Text prüfen
     msg = svc._check_fuel_price({"fuel_prices": {"fuel_types": ["diesel"]}})
-    assert msg and "1,789" in msg and "Cent unter dem Wochenschnitt" in msg
+    assert msg and "1,789" in msg and "Diesel" in msg
     # max. 1x pro Tag — auch abends kein zweiter (Trend-)Hinweis
     assert svc._check_fuel_price({"fuel_prices": {"fuel_types": ["diesel"]}}) is None
     _set_fixed_hour(monkeypatch, 19)
@@ -577,11 +577,8 @@ def test_robot_status_llm_failure_falls_back_to_template(monkeypatch, temp_db):
 
     svc = InsightService(notifications=FakeNotifications())
     result = svc._check_robot_status({})
-    assert result == [{
-        "entity_id": "vacuum.krumel_knecht",
-        "title": "🤖 Krümel Knecht",
-        "message": "Krümel Knecht: Festgefahren.",
-    }]
+    assert len(result) == 1 and result[0]["title"] == "🤖 Krümel Knecht"
+    assert "Krümel Knecht" in result[0]["message"] and "Festgefahren" in result[0]["message"]      # Wortlaut wechselt (fixed_lines)
 
 
 def test_run_checks_creates_notification_for_robot_status(monkeypatch, temp_db):

@@ -214,6 +214,9 @@ def generate(
 ) -> str | None:
     """Formuliert eine Ansage. None bei Fehler/leerer Antwort — der Aufrufer
     fällt dann auf seinen festen Text zurück."""
+    from app.brain import no_llm
+    if no_llm.active():
+        return None                     # kein Sprachmodell eingerichtet: fester Text, ohne Fehler im Protokoll
     from app.brain.llm_client import LLMRouter
 
     avoid = [a for a in (avoid or []) if a][-AVOID_COUNT:]

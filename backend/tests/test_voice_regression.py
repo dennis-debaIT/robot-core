@@ -175,7 +175,7 @@ ROWS = [
     # ── Erinnerungen → Sprachmodell ──
     ("Erinnere mich morgen früh an den Müll.", ("quick_action", "Um wie viel Uhr")),
     ("Erinnere mich jeden Tag um 8 an die Tabletten", ("every", "jeden Tag um 08:00 Uhr an: Tabletten")),
-    ("Erinnere mich am 24.12. um 9 Uhr an die Geschenke", None),
+    ("Erinnere mich am 24.12. um 9 Uhr an die Geschenke", ("every", "24.12. um 09:00 Uhr an: Geschenke")),
     ("Erinnere mich kurz nach acht an den Anruf", None),
     ("Erinnere mich am Wochenende an den Rasen.", None),
     ("Erinnere mich heute um 9 Uhr morgens an den Bäcker", None),

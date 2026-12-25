@@ -36,6 +36,21 @@ def _euro_de(value: float) -> str:
     return f"{value:.3f}".replace(".", ",")
 
 
+class _Fixed:
+    """Fester Text, erst beim Gebrauch gewählt: So zählt nur eine wirklich gezeigte Fassung als „zuletzt dran“."""
+
+    def __init__(self, kind: str, key: str = "", **values: Any) -> None:
+        self.args = (kind, key, values)
+        self.text = ""
+
+    def __str__(self) -> str:
+        if not self.text:
+            from app.services import fixed_lines
+            kind, key, values = self.args
+            self.text = fixed_lines.say(kind, key, **values)
+        return self.text
+
+
 class InsightService:
     """Wertet bereits bekannte Sensordaten (Kraftstoff, PV, Wetter+Kalender)
     selbständig aus und meldet Auffälligkeiten proaktiv — analog zum
@@ -272,10 +287,8 @@ class InsightService:
                 "Anführungszeichen, auf Deutsch). Schreibe Preise wie '1,789 Euro pro Liter'. "
                 "Erfinde keine zusätzlichen Zahlen."
             )
-            fallback = (f"{label} ist gerade günstig: {cur} Euro pro Liter"
-                        + (f" bei {station}" if station else "")
-                        + f", etwa {cents} Cent unter dem Wochenschnitt.")
-            return self._llm_narrate(prompt, "fuel_price") or fallback
+            fallback = _Fixed("fuel_low", label=label, price=cur, at=f" bei {station}" if station and station.lower() != str(label).lower() else "", cents=cents)
+            return self._llm_narrate(prompt, "fuel_price") or str(fallback)
 
         if not want_trend:
             return None
@@ -303,8 +316,8 @@ class InsightService:
             "jedes Mal Wochentief und Höchstwert aufzählen. Schreibe Preise im deutschen Format "
             "wie '1,889 Euro pro Liter' (Komma, Einheit ausgeschrieben). Erfinde keine zusätzlichen Zahlen."
         )
-        fallback = f"{label}: aktuell {cur} Euro pro Liter, {note}."
-        message = self._llm_narrate(prompt, "fuel_price") or fallback
+        fallback = _Fixed("fuel_near_low" if near_low and down_from_high else "fuel_high", label=label, price=cur)
+        message = self._llm_narrate(prompt, "fuel_price") or str(fallback)
         return message
 
     @staticmethod
@@ -436,8 +449,8 @@ class InsightService:
             "stromintensive Aufgaben wäre (z.B. Waschmaschine, Geschirrspüler) "
             "(max. 1 Satz, kein Markdown, keine Anführungszeichen, auf Deutsch)."
         )
-        fallback = f"Die PV-Anlage produziert gerade {grid_w:.0f} Watt Überschuss — guter Moment für stromintensive Aufgaben."
-        message = self._llm_narrate(prompt, "pv_surplus") or fallback
+        fallback = _Fixed("pv_surplus", watt=f"{grid_w:.0f}")
+        message = self._llm_narrate(prompt, "pv_surplus") or str(fallback)
         # Konkreter Tipp, wenn ein E-Auto nicht lädt und nicht voll ist
         try:
             from app.modules.house_events.service import ev_charge_suggestion
@@ -534,11 +547,10 @@ class InsightService:
             "Wäsche draußen trocknen, Kinder warm anziehen o.ä. — und nicht immer die Jacke "
             "(max. 1 Satz, kein Markdown, keine Anführungszeichen, auf Deutsch)."
         )
-        fallback = (
-            f"Morgen: {home_tomorrow.get('description', 'wechselhaft')}, "
-            f"{home_tomorrow.get('temp_min')}–{home_tomorrow.get('temp_max')}°C."
-        )
-        message = self._llm_narrate(prompt, "weather_tomorrow") or fallback
+        from app.services.fixed_lines import weather_tip
+        low, high = home_tomorrow.get("temp_min"), home_tomorrow.get("temp_max")
+        fallback = _Fixed("weather", what=home_tomorrow.get("description") or "wechselhaft", low=low, high=high, tip=weather_tip(low, high, home_tomorrow.get("precipitation")))
+        message = self._llm_narrate(prompt, "weather_tomorrow") or str(fallback)
         return message
 
     @staticmethod
@@ -618,12 +630,12 @@ class InsightService:
                 "Formuliere daraus eine kurze, natürliche Meldung "
                 "(max. 1 Satz, kein Markdown, keine Anführungszeichen, auf Deutsch)."
             )
-            fallback = f"{label}: {translated}."
+            fallback = _Fixed("robot_note" if why and why["care"] else "robot_problem", key=entity_id, label=label, why=str(translated).rstrip("."))
             history_key = f"robot_status:{entity_id}"
-            message = self._llm_narrate(prompt, history_key) or fallback
+            message = self._llm_narrate(prompt, history_key) or str(fallback)
             if why and (not self._names_cause(message, translated)
                         or why["care"] and re.search(r"fehler|störung|defekt|problem", message, re.IGNORECASE)):
-                message = fallback      # „braucht eine kleine Pause“ verschwieg den Grund
+                message = str(fallback)      # „braucht eine kleine Pause“ verschwieg den Grund
             results.append({"entity_id": entity_id, "title": f"🤖 {label}", "message": message,
                             **({"note": True} if severity == "note" else {})})
 
@@ -718,9 +730,9 @@ class InsightService:
                         "natürlichen Hinweis (max. 1 Satz, kein Markdown, keine Anführungszeichen, "
                         "auf Deutsch)."
                     )
-                    fallback = f"{label}: Ladevorgang beendet ({battery_pct:.0f}%), aber noch eingesteckt."
+                    fallback = _Fixed("vehicle_charged", key=str(vehicle_id), label=label, pct=f"{battery_pct:.0f}")
                     history_key = f"vehicle_charged:{vehicle_id}"
-                    message = self._llm_narrate(prompt, history_key) or fallback
+                    message = self._llm_narrate(prompt, history_key) or str(fallback)
                     results.append({
                         "entity_id": vehicle_id, "kind": "vehicle_charged",
                         "title": f"🔌 {label}", "message": message,
@@ -760,9 +772,9 @@ class InsightService:
                 "und lädt gerade nicht. Formuliere daraus einen kurzen, natürlichen Hinweis, bevor "
                 "man losfährt (max. 1 Satz, kein Markdown, keine Anführungszeichen, auf Deutsch)."
             )
-            fallback = f"{label}: Akku bei {battery_pct:.0f}%, aktuell nicht am Laden."
+            fallback = _Fixed("vehicle_low", key=str(vehicle_id), label=label, pct=f"{battery_pct:.0f}")
             history_key = f"vehicle_battery_low:{vehicle_id}"
-            message = self._llm_narrate(prompt, history_key) or fallback
+            message = self._llm_narrate(prompt, history_key) or str(fallback)
             results.append({
                 "entity_id": vehicle_id, "kind": "vehicle_battery_low",
                 "title": f"🔋 {label}", "message": message,

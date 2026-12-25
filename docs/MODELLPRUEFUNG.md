@@ -119,4 +119,6 @@ Gleiche Sätze, gleicher Haushalt. Neue Modelle hier eintragen.
 | 25.12.2026 | Gemma 4 12B (LM Studio, eigener PC) | 49 und 50 von 50 | fehlerfrei | 0,8 s | erster Lauf vor den Korrekturen: 42 von 50. „Föhlchen“ statt Fohlen kommt gelegentlich vor |
 | 25.12.2026 | Groq, gpt-oss | 48 von 50 | fehlerfrei | 0,4 s | rund die Hälfte beantwortete das Ersatzmodell, weil das Tageskontingent erreicht war. Kein Plattdeutsch; den zweiten Fehler verursachte Erikas eigener Schutz gegen erfundene Gradzahlen (behoben) |
 
+| 25.12.2026 | ohne Sprachmodell (`KEIN`) | 28 von 50 | nichts Erfundenes, keine falsche Zusage | sofort | freie Fragen werden ehrlich abgelehnt, nichts wird behauptet |
+
 Nach dem ersten Lauf wurden bei sechs Sätzen Prüfwörter berichtigt, weil richtige Antworten durchfielen. Die Zahlen gelten für den berichtigten Stand.

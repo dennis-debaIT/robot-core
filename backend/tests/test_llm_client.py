@@ -195,7 +195,7 @@ def test_router_generate_falls_back_to_mock_when_both_models_fail(monkeypatch, t
     monkeypatch.setattr(mod, "ExternalLLMClient", _FakeExternalGenerate)
     _configure_fallback_model("fallback-model")
 
-    result = LLMRouter().generate({"messages": [], "message": "Hallo", "personality": {"directness": 0.9, "humor": 0.5}})
+    result = LLMRouter().generate({"messages": [], "message": "Erklär mir Quanten", "personality": {"directness": 0.9, "humor": 0.5}})
 
     # Sprachmodell eingerichtet, aber nicht erreichbar → ehrliche Antwort statt Mock-Echo
     assert result["provider"] == "unavailable"
@@ -213,7 +213,7 @@ def test_router_generate_without_configured_fallback_model_goes_straight_to_mock
     monkeypatch.setattr(mod, "ExternalLLMClient", _FakeExternalGenerate)
     _configure_fallback_model(None)
 
-    result = LLMRouter().generate({"messages": [], "message": "Hallo", "personality": {"directness": 0.9, "humor": 0.5}})
+    result = LLMRouter().generate({"messages": [], "message": "Erklär mir Quanten", "personality": {"directness": 0.9, "humor": 0.5}})
 
     # Sprachmodell eingerichtet, aber nicht erreichbar → ehrliche Antwort statt Mock-Echo
     assert result["provider"] == "unavailable"
@@ -293,7 +293,7 @@ def test_router_stream_generate_falls_back_to_mock_when_both_models_fail(monkeyp
     monkeypatch.setattr(mod, "ExternalLLMClient", _FakeExternalStream)
     _configure_fallback_model("fallback-model")
 
-    provider, fragments, used_fallback = LLMRouter().stream_generate({"messages": [], "message": "Hallo", "personality": {"directness": 0.9, "humor": 0.5}})
+    provider, fragments, used_fallback = LLMRouter().stream_generate({"messages": [], "message": "Erklär mir Quanten", "personality": {"directness": 0.9, "humor": 0.5}})
 
     assert provider == "unavailable"
     assert used_fallback is True

@@ -1362,7 +1362,8 @@ class RobotCore:
         from app.services import household_people
         search_result: SearchResult | None = None
         search_context: str | None = None
-        if self.search.needs_search(captured) and not self._answer_from_own_data(captured) \
+        from app.brain import no_llm
+        if not no_llm.active() and self.search.needs_search(captured) and not self._answer_from_own_data(captured) \
                 and not self._local_only() and not self._answers_followup(captured, person_name) \
                 and not household_people.named(captured) and not self._PERSONAL.search(captured) and not self._COMMON.search(captured) and not self._VAGUE.search(captured):
             query = self.search.extract_query(captured)
@@ -1771,7 +1772,11 @@ class RobotCore:
             captured, payload.get("llm_max_tokens", settings.llm_max_tokens)
         )
         try:
-            llm_result = self.llm.generate(payload, timeout_seconds=settings.llm_timeout_seconds)
+            from app.brain import no_llm
+            if no_llm.active():
+                llm_result = {"reply": no_llm.reply(captured, person_name, self._answers_followup(captured, person_name), self), "provider": "core", "used_fallback": False}
+            else:
+                llm_result = self.llm.generate(payload, timeout_seconds=settings.llm_timeout_seconds)
             if llm_result.get("used_fallback"):
                 self.audit.log_warn(source="llm.fallback", message=f"LLM-Fallback verwendet (Provider: {llm_result.get('provider','?')})")
         except Exception as _llm_exc:
@@ -1931,6 +1936,18 @@ class RobotCore:
                 yield self._sse_event("done", done)
 
             return template_generate()
+
+        from app.brain import no_llm
+        if no_llm.active():
+            def fixed_generate() -> Any:
+                decided = {"should_respond": True, "response_reason": "no_llm", "candidates": []}
+                yield self._sse_event("meta", {"llm_provider": "core", "used_fallback": False, "decision": decided, "proposed_memories": []})
+                text = self._sanitize_reply_text(no_llm.reply(captured, person_name, self._answers_followup(captured, person_name), self))
+                yield self._sse_event("delta", {"text": text})
+                self._finalize_chat(text, person_name)
+                self._store_reply_text(text, done=True)
+                yield self._sse_event("done", {"reply": text, "llm_provider": "core", "used_fallback": False, "decision": decided, "proposed_memories": [], "status": self.get_status()})
+            return fixed_generate()
 
         def llm_generate() -> Any:
             yield self._sse_event("meta", {
@@ -3318,6 +3335,9 @@ class RobotCore:
                 title, date_str, time_str, duration_m = local
                 return self._calendar_create(svc, entity_id, title, date_str, time_str, duration_m)
 
+            from app.brain import no_llm
+            if no_llm.active():
+                return "Für den Termin brauche ich Titel, Tag und Uhrzeit in einem Satz. Zum Beispiel: Trag am Freitag um 15 Uhr Friseur ein."
             # LLM für strukturierte Extraktion von Datum/Zeit/Titel (nur wenn lokal nichts Eindeutiges)
             from app.brain.llm_client import LLMRouter
             weekday_de = ["Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"]

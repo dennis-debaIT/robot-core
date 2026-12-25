@@ -76,6 +76,38 @@ def before(text: str, person: str | None) -> str | None:
     return f"Okay, {hit['title']} ist {T.describe_when(start)}. Ich erinnere dich {T.describe_when(at)}."
 
 
+_WEEKDAY = "montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag"
+_NEXT_WEEK = re.compile(rf"\b(?:nächste|kommende)\s+woche\s+(?:am\s+)?(?P<a>{_WEEKDAY})\b|\b(?:am\s+)?(?P<b>{_WEEKDAY})\s+(?:nächste|kommende|in\s+der\s+nächsten)\s+woche\b", _I)
+
+
+def dated(text: str, person: str | None) -> str | None:
+    """„Erinnere mich am 3. Januar an die Versicherung“, „nächste Woche Mittwoch um 10“ — ging bisher nur mit Sprachmodell."""
+    from app.database.db import get_connection
+    from app.services import date_de, time_parse_de as T
+    if not _REMIND.search(text):
+        return None
+    now = T.now_local()
+    if m := _NEXT_WEEK.search(text):
+        wd = _WEEKDAY.split("|").index((m["a"] or m["b"]).lower())
+        day, rest = now.date() - timedelta(days=now.weekday()) + timedelta(days=7 + wd), f"{text[:m.start()]} {text[m.end():]}"
+    elif (hit := date_de.find(text, now.date())) and hit[0] == hit[1]:
+        day, rest = hit[0], f"{text[:hit[2][0]]} {text[hit[2][1]:]}"
+    else:
+        return None
+    if T.parse_duration_seconds(rest):
+        return None
+    hour, minute = clock(rest) or (9, 0)
+    what = _WHAT.search(re.sub(r"\bbitte\b", " ", T.strip_time_expressions(rest), flags=_I))
+    topic = re.sub(r"^(?:den|die|das|der|dem|meine[nm]?|unsere?[nm]?)\s+", "", (what["x"] if what else "").strip(" ,.!?"), flags=_I)
+    at = datetime(day.year, day.month, day.day, hour, minute, tzinfo=now.tzinfo)
+    if not topic or at <= now:
+        return None
+    topic = topic[:1].upper() + topic[1:]
+    with get_connection() as conn:
+        conn.execute("INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at) VALUES (?,?,?,0,0,?)", (topic, at.astimezone(timezone.utc).isoformat(), person, datetime.now(timezone.utc).isoformat()))
+    return f"Ich erinnere dich {T.describe_when(at)} an: {topic}."
+
+
 def _handle(ctx: SkillContext):
     text, who = " ".join((ctx.message or "").split()), (ctx.person_name or "").lower()
     with _lock:
@@ -88,7 +120,7 @@ def _handle(ctx: SkillContext):
             return every(f"{re.sub(r'(?i)^(.*?erinner[^ ]* (?:mich|uns))', lambda m: m.group(1) + ' ' + said, asked, count=1)}", ctx.person_name), None
     if text.endswith("?") and not re.match(r"\W*(?:erika\W+)?(?:kannst|könntest|würdest)\s+du\b", text, _I) or re.search(r"\b(?:lösch\w*|welche|nicht)\b", text, _I):
         return None, None
-    return before(text, ctx.person_name) or every(text, ctx.person_name), None
+    return before(text, ctx.person_name) or every(text, ctx.person_name) or dated(text, ctx.person_name), None
 
 
 SKILL = Skill(name="every", reason="core_direct_answer", can_handle=lambda ctx: True, handle=_handle)

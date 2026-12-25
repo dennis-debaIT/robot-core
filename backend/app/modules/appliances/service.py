@@ -177,7 +177,6 @@ def announce(dev: dict[str, Any], seconds: float | None) -> str:
     from app.services.notification_service import NotificationService
 
     dur = fmt_duration(seconds) if seconds and seconds >= 60 else ""
-    fallback = f"{dev['name']} ist fertig" + (f" (Laufzeit {dur})." if dur else ".")
     prompt = (
         f"Haushaltsgerät: {dev['name']} ist gerade fertig geworden"
         + (f", Laufzeit {dur}" if dur else "")
@@ -191,7 +190,8 @@ def announce(dev: dict[str, Any], seconds: float | None) -> str:
         "Antworte ausschließlich auf Deutsch, kurz und natürlich."
     )
     key = f"appliance:{dev['id']}"
-    text = narration.generate(system, prompt, avoid=narration.recent(key)) or fallback
+    from app.services import fixed_lines
+    text = narration.generate(system, prompt, avoid=narration.recent(key)) or fixed_lines.say("appliance", str(dev["id"]), name=dev["name"], dur=f" (Laufzeit {dur})" if dur else "")
     narration.record(key, text)
     NotificationService().create_manual_notification(
         text, entity_id=dev.get("power_entity") or dev.get("status_entity"), title=f"✅ {dev['name']}")

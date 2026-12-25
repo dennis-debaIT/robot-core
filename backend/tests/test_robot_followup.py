@@ -114,7 +114,8 @@ def test_notice_names_the_cause(core, monkeypatch):
     from app.services.insight_service import InsightService
     svc = InsightService()
     monkeypatch.setattr(svc, "_llm_narrate", lambda *a, **k: "Der Putz Blitz hat einen Fehler gemeldet und braucht eine kleine Pause.")
-    assert [r["message"] for r in svc._check_robot_status({})] == ["Putz Blitz: Das Waschbrett für das Wischpad sollte gereinigt werden."]
+    said = [r["message"] for r in svc._check_robot_status({})]
+    assert len(said) == 1 and "Putz Blitz" in said[0] and "Das Waschbrett für das Wischpad sollte gereinigt werden" in said[0]
 
 
 def test_status_note_is_no_error(core):
