@@ -52,7 +52,31 @@ def _waste(text: str) -> str | None:
     return f"Das mache ich schon: Am Abend vor jeder Abholung melde ich mich um {push.get('notify_time') or '18:00'} Uhr."
 
 
+_ALSO = re.compile(r"^\W*und\s+(?:auch\s+)?(?:noch\s+)?(?:daran,?\s*dass|ans|an)\s+(?P<x>\S.{2,60}?)\W*$", _I)
+
+
+def also(text: str, person: str | None) -> str | None:
+    """„… und an die Versichertenkarte“ gleich nach einer Erinnerung: gleiche Zeit."""
+    from datetime import datetime, timedelta, timezone
+    from importlib import import_module
+    from app.database.db import get_connection
+    from app.services import time_parse_de as T
+    m = _ALSO.match(text)
+    if not m or T.parse_when(text).at is not None or not re.search(r"erinnere dich|Erinnerung\b.*angelegt", import_module("app.skills.004_never_mind").last_reply(person)):
+        return None
+    since = (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat()
+    with get_connection() as conn:
+        row = conn.execute("SELECT fire_at, repeat_rule FROM reminders WHERE notified=0 AND dismissed=0 AND light_command IS NULL AND created_at>=? AND lower(coalesce(person_name,''))=lower(?) ORDER BY id DESC LIMIT 1", (since, person or "")).fetchone()
+        if not row:
+            return None
+        what = m["x"].strip()
+        conn.execute("INSERT INTO reminders(text, fire_at, person_name, repeat_rule, notified, dismissed, created_at) VALUES (?,?,?,?,0,0,?)", (what, row["fire_at"], person, row["repeat_rule"], datetime.now(timezone.utc).isoformat()))
+    return f"Ich erinnere dich {T.describe_when(datetime.fromisoformat(row['fire_at']).astimezone())} auch an: {what}."
+
+
 def _handle(ctx: SkillContext):
+    if said := also(" ".join((ctx.message or "").split()), ctx.person_name):
+        return said, None
     if said := _waste(" ".join((ctx.message or "").split())):
         return said, None
     return ctx.core._try_reminder_command(tell_me(ctx.captured) or ctx.captured, ctx.person_name), None

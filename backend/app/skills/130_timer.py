@@ -37,6 +37,10 @@ def _handle(ctx: SkillContext):
             return said, None
     if _PAUSE.search(text or ""):
         return "Anhalten kann ich einen Timer nicht, nur stoppen oder verlängern.", None
+    # „und noch einen auf 5“
+    if (m := re.match(r"^\W*(?:und\s+)?(?:stell\w*\s+)?noch\s+einen?\s+(?:timer\s+)?(?:auf|für|von|über)\s+(?P<d>[\wäöüß]+)(?P<u>\s+(?:sekunden?|minuten?|stunden?|min))?\W*$", text or "", re.IGNORECASE)) \
+            and re.search(r"timer|minute|stunde", import_module("app.skills.004_never_mind").last_reply(ctx.person_name), re.IGNORECASE):
+        return ctx.core._try_timer_command(f"Stell einen Timer auf {m['d']}{m['u'] or ' Minuten'}"), None
     parts = _TWO.split(text or "")
     if 2 <= len(parts) <= 4 and all(ctx.core._parse_duration_seconds(p.lower()) for p in parts):
         said = [ctx.core._try_timer_command(p if re.search(r"timer", p, re.IGNORECASE) else f"Timer {p}") for p in parts]

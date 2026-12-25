@@ -101,6 +101,32 @@ def sun(text: str, state: dict | None, now: datetime) -> str | None:
 _CLOCK = re.compile(r"\bwie\s+(?:lange|viele?\s+(?:stunden|minuten|zeit))\b.*\bbis\s+(?:(?:zu|zum)\s+)?(?P<x>mitternacht|mittag|(?:um\s+)?(?:halb\s+)?[\wäöüß]+(?:[:.]\d\d)?\s*uhr(?:\s+\d{1,2})?|halb\s+\w+)\W*$", _I)
 
 
+_FEAST_ASK = re.compile(r"^\W*(?:erika\W+)?(?:und\s+)?(?:(?:an\s+)?(?:wann|welchem\s+(?:tag|datum)|welcher\s+tag)\s+(?:ist|sind|war|feiern\s+wir)|weißt\s+du\s*,?\s*wann)\s+(?:(?:der|die|das|dieses\s+jahr|nächstes\s+jahr|eigentlich|denn|nächste\w*)\s+)*(?P<x>[\wäöüß. ]{4,40}?)(?:\s+(?:ist|(?P<y>20\d\d)|dieses\s+jahr|nächstes\s+jahr))*\W*$", _I)
+# (Name, Muster, Abstand zu Ostersonntag)
+_MOVING = (("Rosenmontag", r"rosenmontag|fasching|karneval", -48), ("Aschermittwoch", r"aschermittwoch", -46), ("Karfreitag", r"karfreitag", -2), ("Ostern", r"ostern|ostersonntag", 0), ("Ostermontag", r"ostermontag", 1),
+           ("Christi Himmelfahrt", r"(?:christi\s+)?himmelfahrt|vatertag", 39), ("Pfingsten", r"pfingsten|pfingstsonntag", 49), ("Pfingstmontag", r"pfingstmontag", 50), ("Fronleichnam", r"fronleichnam", 60))
+
+
+def feast(text: str, today: date) -> str | None:
+    """„Wann ist Pfingsten?“ — Gemma nannte den 14. Juni statt des 16. Mai."""
+    m = _FEAST_ASK.match(" ".join((text or "").split()))
+    if not m:
+        return None
+    word, year = m["x"].strip(), int(m["y"]) if m["y"] else None
+    makers = [(name, rx, lambda y, off=off: easter(y) + timedelta(days=off)) for name, rx, off in _MOVING]
+    makers += [("Muttertag", r"muttertag", lambda y: (d := date(y, 5, 1)) + timedelta(days=(6 - d.weekday()) % 7 + 7)),
+               ("Der erste Advent", r"(?:ersten?r?|1\.)\s+advent", lambda y: (d := date(y, 12, 24)) - timedelta(days=(d.weekday() + 1) % 7 + 21))]
+    makers += [(name.removeprefix("zum "), rx, lambda y, d=d, mo=mo: date(y, mo, d)) for name, rx, (d, mo) in _FIXED]
+    for name, rx, make in makers:
+        if re.fullmatch(rf"(?:{rx})", word, _I):
+            day = make(year or today.year)
+            if not year and day < today:
+                day = make(today.year + 1)
+            near = {0: " Das ist heute.", 1: " Das ist morgen."}.get((day - today).days, "")
+            return f"{name} ist am {('Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag')[day.weekday()]}, {day.day}. {_MONTHS[day.month - 1].capitalize()} {day.year}.{near}"
+    return None
+
+
 def until_clock(text: str, now: datetime) -> str | None:
     """„Wie lange noch bis Mitternacht?“ — um 10 Uhr morgens sagte das Modell zwei Stunden."""
     m = _CLOCK.search(" ".join((text or "").split()))
@@ -126,7 +152,7 @@ def _handle(ctx: SkillContext):
     text = ctx.message or ""
     from app.services.time_parse_de import now_local
     now = now_local()
-    if said := until_clock(text, now):
+    if said := until_clock(text, now) or feast(text, now.date()):
         return said, None
     if _SUN.search(text):
         from app.services.homeassistant_service import HomeAssistantService

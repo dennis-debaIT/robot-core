@@ -155,7 +155,7 @@ _HOLLOW = re.compile(r"\b(?:möchtest|willst|magst)\s+du(?:\s+(?:vielleicht|stat
 # Gradzahlen fürs Wetter, die in keinen Daten stehen („in Oslo sind es minus 5 Grad“)
 _DEGREES = re.compile(r"(\d{1,2})(?:[.,]\d+)?\s*(?:°|grad\b)", re.IGNORECASE)
 _OUTSIDE = re.compile(r"\b(?:wetter|draußen|temperatur\w*|kalt|kälter|warm|wärmer|mild|eisig|frostig|sonnig|bewölkt|regen\w*|schnee\w*)\b", re.IGNORECASE)
-_NOT_OUTSIDE = re.compile(r"\b(?:ofen\w*|backofen|wasser\w*|wasch\w*|fieber|körper\w*|heizung|raum\w*|zimmer\w*|kühlschrank|back\w*|brat\w*|koch\w*|ideal\w*|zwischen|durchschnitt\w*|üblich\w*|meist\w*|normalerweise|etwa|gefriert)\b", re.IGNORECASE)
+_NOT_OUTSIDE = re.compile(r"\b(?:ofen\w*|backofen|wasser\w*|wasch\w*|fieber|körper\w*|heizung|raum\w*|zimmer\w*|kühlschrank|back\w*|brat\w*|koch\w*|ideal\w*|zwischen|durchschnitt\w*|üblich\w*|meist\w*|normalerweise|etwa|gefriert|im\s+(?:winter|sommer|frühling|herbst)|average\w*|typical\w*|usual\w*|often|in\s+(?:winter|summer)|winters?|summers?)\b", re.IGNORECASE)
 NO_WEATHER = "Wie das Wetter dort gerade ist, weiß ich leider nicht."
 
 

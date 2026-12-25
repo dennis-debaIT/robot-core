@@ -63,6 +63,18 @@ def last(rows: list[dict[str, Any]]) -> tuple[datetime | None, bool]:
     return (max(known) if known else None), covered
 
 
+def between(rows: list[dict[str, Any]], start: datetime, end: datetime) -> list[datetime] | None:
+    """Zeitpunkte zwischen ``start`` und ``end``; None, wenn Home Assistant dafür nichts aufgezeichnet hat."""
+    from app.services.homeassistant_service import HomeAssistantService
+    out, known = [], False
+    for s in rows:
+        history = HomeAssistantService().provider.get_history(s["entity_id"], start, end, chunk_hours=24) or []
+        known = known or bool(history)
+        event = _split(s)[0] == "event"
+        out += [t for h in history if (t := _time(h.get("state") if event else h.get("last_changed"))) and start <= t < end and (event or str(h.get("state")) == "on")]
+    return sorted(set(out)) if known else None
+
+
 def when(at: datetime) -> str:
     """„gerade eben“, „vor 12 Minuten“, „heute um 14:05 Uhr“, „am 28.10. um 17:07 Uhr“"""
     from app.brain.tools import local_tz

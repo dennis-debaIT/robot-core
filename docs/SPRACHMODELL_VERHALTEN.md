@@ -125,7 +125,7 @@ Beide Modelle verlieren bei kurzen Folgesätzen den Bezug. Deshalb merkt sich Er
 2. **Eintragen:** Admin → Sprachmodell → „Sprachmodell auf eigenem PC“. Kein Code nötig.
 3. **Technik zuerst:** Kommt Text? Kommen Denktexte mit? Kommt ein Werkzeugaufruf richtig an oder als Text
    (`reply_guard.raw_call`)? Dann Abschnitt 5 anpassen.
-4. **Testlauf** mit unverändertem Prompt (Abschnitt 7) und mit dem Ergebnis des alten Modells vergleichen.
+4. **Modellprüfung** (`docs/MODELLPRUEFUNG.md`): 50 Gespräche mit fester Punktzahl, Ergebnis dort eintragen. Danach **Testlauf** mit unverändertem Prompt (Abschnitt 7) und mit dem Ergebnis des alten Modells vergleichen.
 5. **Fehler einordnen**, in dieser Reihenfolge beheben:
    1. Eindeutiger Befehl oder reine Daten → Skill, hilft allen Modellen.
    2. Falsches oder fehlendes Werkzeug → `tool_select`.
@@ -134,6 +134,24 @@ Beide Modelle verlieren bei kurzen Folgesätzen den Bezug. Deshalb merkt sich Er
 6. **Gegenprobe mit Groq**, da die Kunden dieses Modell nutzen.
 7. **Übernehmen**, wenn es mindestens so viele Dialoge besteht, das erste Wort im Mittel unter 1 Sekunde kommt
    und kein Fehler bei Notfall, Schalten oder Behauptungen auftritt.
+
+### Was sich auf jedes Modell übertragen lässt
+
+Diese Schwächen zeigten bisher Gemma 12B, Qwen 9B oder Groq, meist mehrere davon. Bei einem neuen Modell zuerst hier nachsehen. Alles in der
+rechten Spalte ist Code und wirkt ohne Änderung auch beim nächsten Modell.
+
+| Schwäche | Zeigt sich an | Absicherung |
+|---|---|---|
+| Erfindet Hausdaten, wenn keine da sind | „Woran liegt der Verbrauch?“, „Ist abgeschlossen?“ | `equipment.py`, `008_not_set_up`, feste Antworten je Bereich |
+| Behauptet Aktionen | „Ich habe das notiert“ ohne Werkzeug | `reply_guard.claim`, verworfen auch nach gescheitertem Werkzeug |
+| Rechnet mit Zeit und Datum falsch | „Wie lange bis Mitternacht?“, „Wann ist Pfingsten?“ | Skills 055, 056, 160, `date_de`, `time_parse_de` |
+| Rechnet mit Brüchen und Geld falsch | „ein Drittel plus ein Viertel“ | `160.fraction_answer`, `057_power_cost` |
+| Verliert den Bezug bei Nachfragen | „und gestern?“ | `services/followup.py` |
+| Führt mehr aus als verlangt | „Mach das Licht heller“ → fünf Lampen auf 100 % | Rückfrage statt Werkzeug, `039_which_light` |
+| Versteht Verneinung als Befehl | „Lass den Mäher stehen“ | `_wants_mowing`, `robot_speech._REST` |
+| Gibt riskante Ratschläge | Pilze, Medikamente, Notruf | `001_emergency` |
+| Hängt leere Angebote an | „Möchtest du, dass ich nach etwas anderem suche?“ | `reply_guard._HOLLOW`, `_PUSHY` |
+| Hält Wörter für Orte | „Kann der Mäher …“ → Kanne | `weather._LOCATION_STOPWORDS`, `can_handle` |
 
 Kleinere Modelle brauchen mehr Fertiges aus Code, größere profitieren kaum von längeren Regeln.
 Zum Vergleich gibt es den langen Prompt noch: `system_state` `chat_prompt` = `lang`.
@@ -180,6 +198,8 @@ Dafür bräuchte man:
 | 25.12.2026 | **Gemischte Haushalte**, 94 Sätze in fünf Profilen (`@haus`; `e_auto_fussball`, `kamera_muell_sauger`, `mieter`, `verbrenner_maeher`, `pv_auto`). **Sicherheit:** Der Mähroboter startet nur auf einen eindeutigen Auftrag (`_wants_mowing`); ohne Saugroboter im Haus startete ihn vorher „Fahr das Auto vor“. „Der Boden ist voller Krümel“ meint nicht Krümel Knecht. **Nie erfinden:** Klingel und Bewegung nur aus Sensoren (`161_door_and_cameras`), Entfernungen gerechnet (`068_car_range`). **Neu:** Bescheid sagen bei Klingel oder Roboter (`107`), „Ist zu Hause alles in Ordnung?“ und „Welche Geräte kennst du?“ (`158`), Ladekosten, Ersparnis, Stromkosten im Monat, Torjäger, Spielplan; „Tabelle“ meint die Liga des Lieblingsvereins, sonst die 1. Bundesliga. Eigene Autonamen und Verbrenner werden erkannt |
 | 25.12.2026 | **Runde 10**, rund 160 neue Sätze in sieben Haushalten (neu: `zwei_autos`, `familie`, `pv_speicher_maeher`; `@haus#94-254`), Gegenprobe mit Groq. **Falsch ausgeführt:** „Lass den Mäher heute mal stehen“ startete ihn; „Saug jeden Montag …“ fuhr sofort los; „Radio in einer halben Stunde aus“ schaltete sofort ab; „Urlaub vom 1. bis 14. Juli“ wurde eine Stunde im vergangenen Juli (`services/date_de.py`, ganztägig, immer in der Zukunft); „5. Januar um 8:30 Uhr“ wurde 20:30; „Mach das Licht heller“ stellte bei Groq fünf Lampen auf 100 % (`039`). **Erfunden:** Ladesäule mit Adresse, Abholtermin für Glas, „Ich trage das als erledigt ein“, „Ich habe das Saugen beendet“, Wetter aus „Mahéru“ und „Kanne“ (aus „Mäher“, „Kann“). **Falsch zugeordnet:** „Wie lange saugt der noch?“ (Zecken), volle Ladung (Lkw), „Wer ist auf der Terrasse?“ (Gemälde), Trainerfragen (Tabelle), „Wie warm ist es drinnen?“ (Außenwetter). **Neu:** Radio und Licht mit Zeit (`029`), genaue Autofragen (`069`), Einrichtungshilfe (`007`), Müllarten und Wochentage, Kamerastatus, Wochenvergleich beim Strom, CO₂, Luftfeuchtigkeit, Abstieg und Meisterschaft als Abstand, Musikrichtungen im Radio. Nach einem Unfall von Hund oder Katze bietet Erika keinen Saugroboter an. **Bremse:** „Möchtest du, dass ich nach etwas anderem suche?“ fällt weg (`_HOLLOW`) |
 | 25.12.2026 | **Runde 11**, 112 Dialoge (`@haus#254-363`), darunter drei Unterhaltungen vom Nutzer. **Aus der Praxis:** „Termine im Januar“ und „nächste 7 Tage“ nannten nur heute und morgen, „mehr nicht?“ wurde ohne Nachsehen verneint (`061_calendar_ask`: jeder Zeitraum, Nachfragen, „Wann ist der Zahnarzt?“, Serien nur einmal genannt). „Stromkosten heute“: „mir fehlen die Preise“; jetzt dieselbe Rechnung wie auf dem Display (`057_power_cost`). „Wie oft muss ich laden bei der Strecke?“ nach „Wie weit ist es nach Hamburg?“ brachte den Akkustand; das Ziel kommt jetzt aus dem Gespräch (`068.journey`). **Neu:** Wiederholungen für Erinnerungen, Licht und Radio (`services/repeating.py`, `109_every`), Erinnerung vor einem Termin, Einkaufsliste leeren, prüfen und verschicken, Timer verlängern, zwei Timer in einem Satz, Notiz vergessen, Geburtstage im Monat. **Rechnen im Code:** Brüche (Gemma: 1/3 + 1/4 = 3/17), „bis Mitternacht“, „und in Tokio?“, „Welcher Tag ist in drei Wochen?“. **Bremsen:** „Wir gehen jetzt alle aus dem Haus“ schaltete alle Lichter aus. Schlägt ein Werkzeug fehl, werden Sätze wie „Ich habe das notiert“ verworfen. Scheitert das Einplanen, wird nie sofort geschaltet |
+| 25.12.2026 | **Runde 12: Nachfragen**, 36 Gespräche (`@haus#364-399`). Statt einzelner Regeln ergänzt jetzt `services/followup.py` die Nachfrage **vor** jeder Verarbeitung zur ganzen Frage („und gestern?“, „und Pfingsten?“, „auf welchem Platz stehen die?“, „was kostet uns das?“, „setz das auch drauf“). Im Verlauf steht weiter der gesprochene Satz. **Falsch ausgeführt:** „zu hell“ schaltete die Lampe aus, „setz die Zutaten auf die Liste“ schrieb „Zutaten“ auf. **Erfunden:** Pfingsten am 14. Juni, laufende Waschmaschine als Grund für den Verbrauch, der nächste Abholtermin, Einzelheiten zu Schlagzeilen. Dafür gibt es jetzt feste Antworten (`056.feast`, `063.cause`, `160.next_after`, `164.more`) |
+| 25.12.2026 | **Feste Modellprüfung** `docs/MODELLPRUEFUNG.md`: 50 neutrale Gespräche mit Erwartungen, gleiche Punktzahl für jedes Modell (`@pruefung`). Der erste Lauf fand drei weitere Fehler: Gemma nannte essbare Pilze aus dem Garten (jetzt fester Text), sagte auf „Ist abgeschlossen?“ einfach Ja, und „Wetter und Klima“ ergab das Wetter in Klíma |
 
 ## 10. Offen
 

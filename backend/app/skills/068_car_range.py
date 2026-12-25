@@ -192,7 +192,7 @@ def _handle(ctx: SkillContext):
     try:
         if _REACH.search(text):
             return reach(text), None
-        if _FUEL.search(text):
+        if _FUEL.search(text) and not re.search(r"\bwann\b", text, _I):        # „Wann sollte ich tanken?“ fragt nach dem Preis
             return refuel(text), None
     except Exception:  # noqa: BLE001
         pass

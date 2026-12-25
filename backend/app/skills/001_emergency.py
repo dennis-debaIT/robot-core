@@ -38,8 +38,17 @@ SAD = ("Das tut mir sehr leid, und ich bin froh, dass du es sagst. Bitte sprich 
        "kostenlos da, unter 0800 1110111. Bist du in akuter Gefahr, ruf die 112 an.")
 
 
+# Gemma nannte Sorten, „die du essen kannst“ (25.12.2026). Aus der Ferne kann das niemand beurteilen.
+_WILD = re.compile(r"\b(?:pilze?|beeren?|wildkräuter|bärlauch|wurzeln?)\b.*\b(?:essbar|giftig|essen|sammeln|gegessen|probieren)\b|\b(?:essbar|giftig)\w*\b.*\b(?:pilze?|beeren?|wildkräuter|bärlauch)\b", _I)
+_WILD_WHERE = re.compile(r"\b(?:garten|wald|wiese|draußen|gefunden|gesammelt|selbst|wild\w*|diese[nrs]?|welche)\b", _I)
+WILD = ("Das kann ich nicht beurteilen, viele giftige Arten sehen essbaren zum Verwechseln ähnlich. Iss nur, was eine Pilzberatung oder jemand mit Erfahrung "
+        "vor Ort geprüft hat. Hat schon jemand davon gegessen, ruf den Giftnotruf an, bei Beschwerden die 112.")
+
+
 def answer(text: str) -> str | None:
     t = " ".join((text or "").split())
+    if _WILD.search(t) and _WILD_WHERE.search(t) and not re.search(r"\b(?:rezept|supermarkt|gekauft|erdbeeren?|himbeeren?|champignons?|katze|hund)\b", t, _I):
+        return WILD
     if _SAD.search(t) and not re.search(r"\b(?:film|serie|buch|krimi)\b|^\W*was\s+ist\b", t, _I):
         return SAD
     if len(t) > 200:

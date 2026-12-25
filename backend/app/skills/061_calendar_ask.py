@@ -188,11 +188,23 @@ def _shown_until(text: str, today: date) -> date:
     return today + timedelta(days=1)
 
 
+def _people() -> list[str]:
+    from app.integrations.robot_core import RobotCore
+    return RobotCore._person_names()
+
+
+def _same(word: str, title: str) -> bool:
+    """„Zahnarzt“ ~ „Zahnarzttermin“, „Handwerker“ ~ „Handwerkern“, aber „Kerstin“ nicht ~ „Kersti“"""
+    return title.startswith(word) or len(title) >= 5 and word.startswith(title) and word[len(title):] in (("n", "en", "e", "s") if title[-1] in "rl" else ("en", "e", "s"))
+
+
 def find(term: str, today: date) -> list[dict[str, Any]]:
     words = [w.lower() for w in re.findall(r"[\wäöüß]{3,}", term) if w.lower() not in _STOP]
+    if len(words) == 1 and words[0] in {n.lower() for n in _people()}:
+        return []                               # „Wann kommt Mia?“ fragt nicht nach einem Termin
     if not words:
         return []
-    return [r for r in fetch(today, today + timedelta(days=365)) or [] if all(any(t.startswith(w[:max(4, len(w) - 2)]) for t in re.findall(r"[\wäöüß]+", r["title"].lower())) for w in words)]
+    return [r for r in fetch(today, today + timedelta(days=365)) or [] if all(any(_same(w, t) for t in re.findall(r"[\wäöüß]+", r["title"].lower())) for w in words)]
 
 
 def answer(ctx: SkillContext) -> str | None:

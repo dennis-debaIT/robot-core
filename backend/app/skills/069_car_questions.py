@@ -16,7 +16,7 @@ _PLUG = re.compile(rf"\b{_CAR}\b.*\b(?:angeschlossen|angesteckt|eingesteckt|eing
 _FULL = re.compile(rf"\bwann\b.*\b{_CAR}\b.*\b(?:voll|geladen|aufgeladen|fertig)\b|\bwie\s+lange\b.*\b{_CAR}\b.*\b(?:lädt|laden|lade)\b|\bwann\b.*\bvolle\w*\s+{_CAR}\b|\bwie\s+lange\s+lädt\b.*\b{_CAR}\b", _I)
 _MORE = re.compile(r"\b(?:welches|welcher|welche)\s+(?:auto|wagen|von\s+den\s+autos)\b.*\b(?:weiter|weitesten|mehr|meisten?|größte\w*|voller|nehmen)\b", _I)
 _PRICE = re.compile(r"\b(?:was|wie\s*viel)\s+kostet\b.*\b(?:volle\w*\s+(?:akku)?ladung|einmal\s+(?:voll\s*)?(?:laden|aufladen)|voll\s*laden|akkuladung)\b", _I)
-_STATION = re.compile(r"\b(?:wo|welche)\b.*\b(?:ladesäulen?|ladestation(?:en)?|schnelllader|ladepunkte?)\b", _I)
+_STATION = re.compile(r"\b(?:wo|welche)\b.*\b(?:ladesäulen?|ladestation(?:en)?|schnelllader|ladepunkte?)\b|\bwo\s+kann\s+(?:ich|man)\b.*\b(?:laden|aufladen)\b", _I)
 _BATTERY = re.compile(r"^\W*(?:erika\W+)?wie\s+(?:voll|leer|viel\s+prozent)\s+(?:ist|hat)\s+(?:gerade\s+|noch\s+)?(?:die|der|unser\w*)\s+(?:batterie|akku|speicher)(?:\s+(?:gerade|noch|jetzt))?\W*$|^\W*(?:warum|wieso)\s+ist\s+(?:die|der|unser\w*)\s+(?:batterie|akku|speicher)\s+(?:so\s+|schon\s+|wieder\s+)*leer\W*$", _I)
 _NOT = re.compile(r"\b(?:gestern|letzte\w*|damals|wenn|sobald|erinner\w*|bescheid|lkw|handy|roller|fahrrad|e-?bike)\b", _I)
 

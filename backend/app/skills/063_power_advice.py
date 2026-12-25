@@ -103,10 +103,10 @@ _PRICE = re.compile(r"^\W*(?:erika\W+)?was\s+(?:kostet|zahlen\s+wir\s+für)\s+(?
                     r"|\bwie\s+(?:hoch|teuer)\s+ist\s+(?:(?:gerade|aktuell|bei\s+uns|unser|der|denn)\s+)*strom(?:preis)?\b", _I)
 
 
-_NOW = re.compile(r"^\W*(?:erika\W+)?wie\s*viel\s+strom\s+(?:verbrauchen|brauchen|ziehen)\s+wir\s+(?:(?:gerade|jetzt|aktuell|im\s+moment|momentan)\W*)+$|^\W*wie\s+hoch\s+ist\s+(?:gerade\s+|der\s+|unser\s+)*(?:strom)?verbrauch(?:\s+(?:gerade|jetzt|aktuell))?\W*$", _I)
+_NOW = re.compile(r"^\W*(?:erika\W+)?wie\s*viel\s+(?:verbrauchen|brauchen|ziehen)\s+wir\s+(?:(?:gerade|jetzt|aktuell|im\s+moment|momentan)\W*)+$|^\W*(?:erika\W+)?wie\s*viel\s+strom\s+(?:verbrauchen|brauchen|ziehen)\s+wir\s+(?:(?:gerade|jetzt|aktuell|im\s+moment|momentan)\W*)+$|^\W*wie\s+hoch\s+ist\s+(?:gerade\s+|der\s+|unser\s+)*(?:strom)?verbrauch(?:\s+(?:gerade|jetzt|aktuell))?\W*$", _I)
 
 
-_SAVED = re.compile(r"\bheute\b.*\b(?:strom|geld|solar\w*)\b.*\bgespart\b|\b(?:strom|geld|solar\w*)\b.*\bheute\b.*\bgespart\b", _I)
+_SAVED = re.compile(r"^\W*(?:erika\W+)?(?:was|wie\s*viel)\s+(?:geld\s+|strom\s+)?haben\s+wir\b.*\b(?:heute|gestern|woche|monat)\b.*\bgespart\W*$|\bheute\b.*\b(?:strom|geld|solar\w*)\b.*\bgespart\b|\b(?:strom|geld|solar\w*)\b.*\bheute\b.*\bgespart\b", _I)
 _BILL = re.compile(r"\b(?:was|wie\s*viel)\s+(?:kostet|zahlen|kosten|hat)\b.*\bstrom\b.*\bmonat\b", _I)
 
 
@@ -119,6 +119,27 @@ def _price(cfg: dict) -> float:
 
 def _de(x: float, n: int = 1) -> str:
     return f"{x:.{n}f}".replace(".", ",")
+
+
+def saved_in(text: str, cfg: dict) -> str | None:
+    """Ersparnis für gestern, Woche oder Monat aus der Strombilanz; das Modell nannte dafür die ganze Erzeugung."""
+    from app.brain.compact_prompt import _power_history
+    from app.services import equipment
+    if not equipment.solar(cfg):
+        return "Eine Solaranlage ist bei mir nicht eingerichtet, eine Ersparnis kann ich deshalb nicht ausrechnen."
+    if not equipment.feeds_in(cfg):
+        return "Das kann ich nicht ausrechnen, dafür brauche ich Solaranlage und Stromzähler."
+    rows = _power_history(text)
+    line = next((r for r in rows if "Summe" in r), "") or (rows[0] if len(rows) == 1 else "")
+    values = {k: float(m[1].replace(".", "").replace(",", ".")) for k in ("PV", "Einspeisung") if (m := re.search(k + r"\s+([\d.]*\d(?:,\d+)?)\s*kWh", line))}
+    if "PV" not in values:
+        return "Für diesen Zeitraum habe ich keine Stromdaten."
+    own = max(0.0, values["PV"] - values.get("Einspeisung", 0.0))
+    low = text.lower()
+    when = "Gestern" if "gestern" in low else ("Letzten" if re.search(r"letzte\w* monat", low) else "Diesen") + " Monat" if "monat" in low else ("Letzte" if re.search(r"letzte\w* woche", low) else "Diese") + " Woche"
+    gap = re.search(r"nur für (\d+) von (\d+) Tagen", line)
+    cost = f", das sind rund {_de(own * _price(cfg) / 100, 2)} Euro" if _price(cfg) else ""
+    return f"{when} habt ihr etwa {_de(own)} Kilowattstunden eigenen Sonnenstrom genutzt{cost}." + (f" Daten habe ich nur für {gap[1]} von {gap[2]} Tagen." if gap else "")
 
 
 def saved(cfg: dict) -> str | None:
@@ -254,10 +275,45 @@ def current_use(cfg: dict) -> str | None:
     return f"Gerade braucht das Haus {de(value)}."
 
 
+_CAUSE = re.compile(r"^\W*(?:und\s+)?(?:woran\s+(?:liegt|kann)\s+(?:das|es)(?:\s+liegen)?|warum\s+(?:so|ist\s+das\s+so)\s+(?:viel|hoch|wenig)|(?:was|welches?\s+geräte?|wer)\s+(?:verbraucht|zieht|braucht)\s+(?:(?:denn|gerade|da|jetzt|so|am\s+meisten|viel|strom|den|alles)\s*)+)\W*$|\bwarum\s+(?:ist|haben\s+wir)\b.*\b(?:strom)?verbrauch\b.*\b(?:hoch|viel)\b", _I)
+
+
+def cause(ctx: SkillContext, cfg: dict) -> str | None:
+    """„Woran liegt das?“ — Gemma ließ Waschmaschine und Backofen laufen. Genannt wird nur, was einen eigenen Sensor hat."""
+    from importlib import import_module
+    from app.services import equipment
+    from app.services.homeassistant_service import HomeAssistantService
+    if not equipment.meter(cfg):
+        return None
+    if not re.search(r"strom|verbrauch", ctx.message, _I) and not re.search(r"braucht das Haus|Kilowattstunden", import_module("app.skills.004_never_mind").last_reply(ctx.person_name)):
+        return None
+    rows = []
+    for s in (cfg.get("energy") or {}).get("sensors") or []:
+        if not isinstance(s, dict) or s.get("role") == "grid" or not s.get("entity_id"):
+            continue
+        state = HomeAssistantService().get_state(str(s["entity_id"])) or {}
+        try:
+            watt = abs(float(state.get("state"))) * (1000 if str((state.get("attributes") or {}).get("unit_of_measurement") or "").lower() == "kw" else 1)
+        except (TypeError, ValueError):
+            continue
+        if str((state.get("attributes") or {}).get("unit_of_measurement") or "W").lower() in ("w", "kw"):
+            rows.append((watt, str(s.get("label") or s["entity_id"])))
+    now = current_use(cfg) or ""
+    if not rows:
+        return f"{now} Welche Geräte das sind, sehe ich nicht, einzeln gemessen wird bei euch keins.".strip()
+    busy = [f"{n} mit {round(w / 10) * 10:g} Watt" for w, n in sorted(rows, reverse=True) if w >= 20][:4]
+    return f"{now} Davon messe ich einzeln: {', '.join(busy)}. Den Rest kann ich nicht zuordnen.".strip() if busy else f"{now} Von den einzeln gemessenen Geräten läuft gerade keins, den Rest kann ich nicht zuordnen.".strip()
+
+
 def _handle(ctx: SkillContext):
+    if _CAUSE.search(ctx.message or ""):
+        from app.services import equipment
+        if said := cause(ctx, equipment.config()):
+            return said, None
     from app.services.integration_config_service import IntegrationConfigService
     if _SAVED.search(ctx.message or ""):
-        return saved(IntegrationConfigService().get_config() or {}), None
+        cfg = IntegrationConfigService().get_config() or {}
+        return (saved(cfg) if re.search(r"\bheute\b", ctx.message, _I) else saved_in(ctx.message, cfg)), None
     if _CO2.search(ctx.message or ""):
         return co2(IntegrationConfigService().get_config() or {}), None
     if _MORE.search(ctx.message or ""):

@@ -157,10 +157,22 @@ def doors(text: str, states: list[dict[str, Any]]) -> str | None:
     return ("Alles zu." if len(known) > 1 else f"{_name(known[0][0])} ist zu.") + rest
 
 
+# „Ist abgeschlossen?“ ohne Tür im Satz: Gemma sagte einfach Ja
+_LOCKED = re.compile(r"^\W*(?:erika\W+)?(?:ist|haben\s+wir|habe?\s+ich)\s+(?:schon\s+|auch\s+|alles\s+|überall\s+|hier\s+)*(?:abgeschlossen|zugeschlossen|verriegelt)\W*$", _I)
+
+
+def locks(states: list[dict[str, Any]]) -> str:
+    rows = [(_name(s), o) for s in states if str(s.get("entity_id") or "").startswith("lock.") and (o := _open(s)) is not None]
+    if not rows:
+        return "Das kann ich nicht sehen, ein Türschloss ist bei mir nicht eingerichtet."
+    unlocked = [n for n, o in rows if o]
+    return f"Nicht abgeschlossen: {', '.join(unlocked)}." if unlocked else f"Ja, abgeschlossen: {', '.join(n for n, _ in rows)}."
+
+
 def _handle(ctx: SkillContext):
     text = ctx.message
     wet = _WET.search(text) and not _WHERE.search(text)
-    if not (_CLIMATE.search(text) and _WHERE.search(text) or _CLOSED.search(text) or wet or _INSIDE.search(text)):
+    if not (_CLIMATE.search(text) and _WHERE.search(text) or _CLOSED.search(text) or wet or _INSIDE.search(text) or _LOCKED.match(text)):
         return None, None
     from app.services.homeassistant_service import HomeAssistantService
     states = HomeAssistantService().get_states()
@@ -169,6 +181,8 @@ def _handle(ctx: SkillContext):
         if equipment.home_assistant() == "weg":
             return "Home Assistant antwortet gerade nicht, deshalb kann ich das nicht sagen.", None
         states = []
+    if _LOCKED.match(text):
+        return locks(states), None
     if _INSIDE.search(text):
         return inside(states), None
     return (humidity(text, states) if wet else climate(text, states) or doors(text, states)), None

@@ -40,6 +40,14 @@ def ring(text: str) -> str:
     from app.services import door_events as D
     rows = D.states()
     bells = [s for s in rows if D.is_bell(s)]
+    if bells and re.search(r"(?<!vor)\bgestern\b", text, _I):
+        from app.services.situation_service import now_local
+        today = now_local().replace(hour=0, minute=0, second=0, microsecond=0)
+        hits = D.between(bells, today - timedelta(days=1), today)
+        if hits is None:
+            return "Für gestern habe ich dazu keine Aufzeichnungen."
+        clocks = list(dict.fromkeys(f"{h.astimezone(today.tzinfo):%H:%M}" for h in hits))
+        return f"Gestern hat es um {', '.join(clocks[:6])} Uhr geklingelt." if clocks else "Nein, gestern hat niemand geklingelt."
     who = "Wer es war, kann ich nicht erkennen. " if re.search(r"\bwer\b", text, _I) else ""
     if not bells:
         if at := _at_door(rows):

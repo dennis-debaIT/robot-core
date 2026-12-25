@@ -138,6 +138,8 @@ class WeatherProvider:
     )
 
     def can_handle(self, query: str) -> bool:
+        if re.search(r"\b(?:unterschied|klima(?:wandel|zone\w*)?|entsteh\w*|warum|wieso|was\s+(?:ist|bedeutet)\s+(?:ein|eine)|erklär\w*)\b", query, re.IGNORECASE):
+            return False   # Wissensfrage: „Wetter und Klima“ ergab das Wetter in Klíma
         if re.search(r"\b(?:nicht|kein)\w*\s+(?:das|nach\s+dem|übers?)\s+wetter", query, re.IGNORECASE):
             return False   # „nicht das Wetter, einfach so“
         return bool(self._PATTERN.search(query))
@@ -362,6 +364,8 @@ class WeatherProvider:
 
         resolved_name = data.get("location", location)
         q = query.lower()
+        if re.search(r"\b(?:vor)?gestern\b|\bletzte\w*\s+(?:woche|monat|jahr)\b", q) and not re.search(r"\bheute\b|\bmorgen\b", q):
+            return {"snippet": "Vergangenes Wetter zeichne ich nicht auf, das kann ich dir nicht sagen.", "title": "Wetter", "url": "", "is_stable": False}
 
         span = self._requested_days(q, date.today())
         if span:

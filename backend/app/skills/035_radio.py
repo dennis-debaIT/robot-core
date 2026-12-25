@@ -109,10 +109,21 @@ def _volume(m: re.Match[str], service) -> str:
     return f"Radio ist jetzt auf {round(level * 100)} Prozent."
 
 
+_OTHER = re.compile(r"^\W*(?:(?:nein|bitte|mal|mach|spiel|was|ein|einen|den|etwas)\s+)*(?:etwas\s+anderes|was\s+anderes|anderes|andere[nr]?\s+sender|nächste[nr]?\s+sender|nächster|weiter\s*schalten|umschalten)\W*$")
+
+
 def _handle(ctx: SkillContext):
     from app.modules.radio import service
     if not _enabled():
         return None, None
+    if _OTHER.match(_clean(ctx.message)) and (now := service._read_now()):          # „etwas anderes“: der nächste Lieblingssender
+        favs = [f for f in service.config().get("favorites") or [] if isinstance(f, dict) and f.get("url")]
+        at = next((i for i, f in enumerate(favs) if f.get("name") == now.get("station")), -1)
+        if not favs or len(favs) == 1 and at == 0:
+            return "Welchen Sender möchtest du? Weitere Lieblingssender sind nicht angelegt.", None
+        nxt = favs[(at + 1) % len(favs)]
+        ok, err = service.play(nxt, now.get("player"), getattr(ctx, "client_id", None))
+        return (f"Ich spiele {nxt['name']}." if ok else err), None
     vol = _VOLUME.search(_clean(ctx.message))
     if vol and (service._read_now() or re.search(r"\bradio\b|\bmusik\b", ctx.message.lower())):
         return _volume(vol, service), None

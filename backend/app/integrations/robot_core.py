@@ -1272,12 +1272,12 @@ class RobotCore:
         except Exception:  # noqa: BLE001
             return False
 
-    def _prepare_chat(self, message: str, person_name: str | None = None) -> tuple[str, dict[str, Any], list[dict[str, Any]], Any, Any]:
+    def _prepare_chat(self, message: str, person_name: str | None = None, logged_as: str | None = None) -> tuple[str, dict[str, Any], list[dict[str, Any]], Any, Any]:
         from app.search.service import SearchResult
         settings = self.settings.get_effective()
         captured = self.microphone.capture_text(message)
-        decision = self.decision_engine.analyze_chat(captured, person_name)
-        self._learn_from_interaction(person_name, captured)
+        decision = self.decision_engine.analyze_chat(logged_as or captured, person_name)
+        self._learn_from_interaction(person_name, logged_as or captured)
         proposed_memories = [
             self.memory.propose(
                 content=candidate.content,
@@ -1295,7 +1295,7 @@ class RobotCore:
 
         interest_signal = self.conversation.detect_interest_signal(
             person_name=person_name,
-            text=captured,
+            text=logged_as or captured,
             threshold=settings.topic_interest_threshold,
             window_days=settings.topic_interest_window_days,
         )
@@ -1419,9 +1419,9 @@ class RobotCore:
         if note and msgs and msgs[0].get("role") == "system":
             msgs[0]["content"] = (f"{msgs[0]['content']}\n\nGerade eben neu gemerkt: {note} "
                                   "Bestätige das der Person in einem kurzen Halbsatz.")
-        self._log_event("speech_input", {"text": captured, "person_name": person_name})
-        self._log_message("user", captured, person_name)
-        self.conversation.record_user_topics(person_name, captured)
+        self._log_event("speech_input", {"text": logged_as or captured, "person_name": person_name})
+        self._log_message("user", logged_as or captured, person_name)
+        self.conversation.record_user_topics(person_name, logged_as or captured)
 
         with get_connection() as conn:
             write_state(conn, "display_status", "listening")
@@ -1478,6 +1478,16 @@ class RobotCore:
         if query and not _re.match(r'^(was|wie|wer|wo|wann|welche[rs]?)\s+weißt\b', query, _re.I):
             return query
         return user_message.strip()
+
+    def _complete_followup(self, captured: str, person_name: str | None) -> str | None:
+        from app.services import followup
+        try:
+            full = followup.complete(captured, person_name, self)
+        except Exception as exc:  # noqa: BLE001 — dann bleibt der Satz, wie er ist
+            self.audit.log_warn(source="followup", message=f"{type(exc).__name__}: {exc}")
+            full = None
+        followup.remember(person_name, captured, full or captured)
+        return full
 
     def _record_direct_chat_input(self, captured: str, person_name: str | None, *, logged: bool = False) -> None:
         # logged=True: _prepare_chat hat Eingabe und Themen schon festgehalten (Vorlagen-Antwort
@@ -1701,7 +1711,8 @@ class RobotCore:
         person_name = resolve_person_name(person_name)   # App-Konto „Dennis Baum“ → Person „Dennis“
         captured = self.microphone.capture_text(message)
         self._save_evening_recap_response(captured, person_name)
-        ctx = SkillContext(message=message, captured=captured, person_name=person_name, core=self,
+        full = self._complete_followup(captured, person_name)      # „und gestern?“ → ganze Frage
+        ctx = SkillContext(message=full or message, captured=full or captured, person_name=person_name, core=self,
                            client_id=client_id)
         reply, reason, extra = self._dispatch_skills(ctx)
         if reply is not None:
@@ -1731,7 +1742,7 @@ class RobotCore:
             return result
 
         # LLM-Pfad: _prepare_chat übernimmt Logging, Decision-Engine und Memory-Vorschläge
-        captured, payload, proposed_memories, decision, search_result = self._prepare_chat(message, person_name)
+        captured, payload, proposed_memories, decision, search_result = self._prepare_chat(full or message, person_name, captured if full else None)
         template_text, template_search_result = self._try_template_search(captured, person_name)
         note = self._travel_notes.pop((person_name or "").lower(), None)
         if template_text and note:
@@ -1839,7 +1850,8 @@ class RobotCore:
         settings = self.settings.get_effective()
         captured = self.microphone.capture_text(message)
         self._save_evening_recap_response(captured, person_name)
-        ctx = SkillContext(message=message, captured=captured, person_name=person_name, core=self,
+        full = self._complete_followup(captured, person_name)      # „und gestern?“ → ganze Frage
+        ctx = SkillContext(message=full or message, captured=full or captured, person_name=person_name, core=self,
                            client_id=client_id)
         from importlib import import_module
         if parts := import_module("app.skills.003_two_commands").then_talk(message, self):
@@ -1888,7 +1900,7 @@ class RobotCore:
         # LLM-Pfad: _prepare_chat übernimmt Logging, Decision-Engine und Memory-Vorschläge
         # (auch für den nachfolgenden Template-Suche-Versuch — läuft absichtlich erst
         # NACH _prepare_chat, siehe Kommentar in _dispatch_skills)
-        captured, payload, proposed_memories, decision, search_result = self._prepare_chat(message, person_name)
+        captured, payload, proposed_memories, decision, search_result = self._prepare_chat(full or message, person_name, captured if full else None)
         payload["llm_max_tokens"] = self._dynamic_max_tokens(captured, payload.get("llm_max_tokens", settings.llm_max_tokens))
         template_text, template_search_result = self._try_template_search(captured, person_name)
         note = self._travel_notes.pop((person_name or "").lower(), None)
@@ -2671,7 +2683,7 @@ class RobotCore:
     # Allgemeinwissen: Die Websuche lieferte zu „Was ist ein Vulkan?“ einen Aufsatz über Eisvulkane
     _COMMON = re.compile(r"\bwas\s+(?:ist|sind)\s+(?:denn\s+|eigentlich\s+)*(?:ein|eine|die\s+hauptstadt|der\s+unterschied)\b|\bwie\s+funktionier\w+\s+(?:ein|eine)\b|\bjemand\b|\bwas\s+(?:war|ist)\s+(?:gestern|heute|hier|da|denn)\s+(?:\w+\s+)?los\b|\bwie\s+weit\s+ist\s+(?:der|die|das)\s+(?:3d-?\s?)?(?:druck\w*|wäsche|essen)\b", re.IGNORECASE)
     # „Wie weit ist der nächste weg?“ (nach Sternen): ohne das Gespräch davor sucht das Internet Unsinn
-    _VAGUE = re.compile(r"\bwie\s+(?:weit|groß|alt|hoch|lang)\s+ist\s+(?:denn\s+)?(?:der|die|das)\s+(?:nächste|erste|zweite|andere|letzte|größte|kleinste)\w*(?:\s+(?:denn|weg|entfernt|davon))*\W*$", re.IGNORECASE)
+    _VAGUE = re.compile(r"^\W*(?:und\s+)?(?:wer|was|welche[rs]?|wo)\s+(?:ist|sind|war)\s+(?:es\s+|da\s+|davon\s+|jetzt\s+)*(?:besser|schlechter|größer|kleiner|wärmer|kälter|teurer|billiger|schneller|schöner|näher|weiter)\W*$|\bwie\s+(?:weit|groß|alt|hoch|lang)\s+ist\s+(?:denn\s+)?(?:der|die|das)\s+(?:nächste|erste|zweite|andere|letzte|größte|kleinste)\w*(?:\s+(?:denn|weg|entfernt|davon))*\W*$", re.IGNORECASE)
     _NOT_DATES = re.compile(r"\b(?:im\s+(?:fernseh\w*|tv|kino|radio)|zu\s+(?:essen|trinken|mittag))\b", re.IGNORECASE)
     _STORY = re.compile(r"\b(?:geschichte|märchen|gutenachtgeschichte|gedicht)\b", re.IGNORECASE)
 
@@ -3927,7 +3939,7 @@ class RobotCore:
                     parts.append(f"Aktuell erzeugt sie {power_val} {power.get('unit') or 'W'}.")
             if not parts:
                 return "Ich habe gerade keine aktuellen PV-Daten verfügbar."
-            return " ".join(parts)
+            return re.sub(r"(\d)\.(\d)", r"\1,\2", " ".join(parts))
         except Exception as exc:
             self.audit.log_warn(source="ha", message=f"PV-Abfrage fehlgeschlagen: {type(exc).__name__}: {exc}")
             return None

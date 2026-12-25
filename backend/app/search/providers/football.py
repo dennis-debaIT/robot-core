@@ -24,6 +24,8 @@ _LASTGOOD_PREFIX = "football_lastgood:"
 
 
 def _slim_match(m: dict) -> dict:
+    goals = [[g.get("goalGetterName"), g.get("matchMinute"), g.get("scoreTeam1"), g.get("scoreTeam2"), bool(g.get("isOwnGoal"))] if isinstance(g, dict) else g
+             for g in m.get("goals") or [] if isinstance(g, list) or isinstance(g, dict) and g.get("goalGetterName")]
     """Nur die Felder eines Spiels, die die Antworten brauchen (spart Platz im Fallback-Speicher)."""
     return {
         "team1": {k: (m.get("team1") or {}).get(k) for k in ("teamName", "shortName")},
@@ -31,6 +33,7 @@ def _slim_match(m: dict) -> dict:
         "matchIsFinished": m.get("matchIsFinished"),
         "matchDateTimeUTC": m.get("matchDateTimeUTC"),
         "matchResults": m.get("matchResults") or [],
+        **({"goals": goals} if goals else {}),
     }
 
 
@@ -200,6 +203,32 @@ class FootballProvider:
         after = f" Weiter geht es am {names[nxt[0].weekday()].capitalize()}, {nxt[0]:%d.%m.}, mit {short(nxt[1], 'team1')} gegen {short(nxt[1], 'team2')}." if nxt else ""
         return {**source, "snippet": f"{label} ist in der {league[1]} spielfrei.{after}"}
 
+    _WHO_SCORED = re.compile(r"\bwer\s+hat\b.*\b(?:die\s+tore|das\s+tor|getroffen)\b|\bwer\s+hat\s+(?:für\s+.+\s+)?getroffen\b|\btorschützen\b", re.IGNORECASE)
+
+    def _goals(self, query: str) -> dict[str, Any] | None:
+        """„Wer hat die Tore geschossen?“ — zum letzten Spiel des genannten Vereins."""
+        words = self._extract_team_words(query)
+        source = {"title": "Torschützen", "url": "https://www.openligadb.de/", "is_stable": False}
+        if not self.detect_team_in_query(query):
+            return {**source, "snippet": "Für welches Spiel? Sag mir den Verein dazu."}
+        for league_id, _name in self.LEAGUES:
+            rows = [(at, m) for m in self._fetch_matchdata(league_id, self._resolve_season_year()) or [] if m.get("matchIsFinished") and (at := self._local(m))
+                    and any(self._match_team([m.get(k) or {}], words) for k in ("team1", "team2"))]
+            if not rows:
+                continue
+            at, m = max(rows, key=lambda x: x[0])
+            a, b = ((m.get(k) or {}).get("shortName") or (m.get(k) or {}).get("teamName") for k in ("team1", "team2"))
+            scored, x, y = [], 0, 0
+            for name, minute, s1, s2, own in _slim_match(m).get("goals") or []:
+                side = a if (s1 or 0) > x else b
+                x, y = s1 or 0, s2 or 0
+                if name:
+                    scored.append(f"{name}{f' ({minute}.)' if minute else ''}{' per Eigentor' if own else ''} für {side}")
+            if not scored:
+                return {**source, "snippet": f"Die Torschützen von {a} gegen {b} am {at:%d.%m.} sind bei OpenLigaDB nicht eingetragen."}
+            return {**source, "snippet": f"{a} gegen {b} am {at:%d.%m.}: {', '.join(scored[:8])}."}
+        return None
+
     def _last_day(self, query: str) -> dict[str, Any] | None:
         """Ergebnisse des letzten Spieltags. Ohne Liga-Modul kam auf „Hat gestern jemand gewonnen?“ die Tabelle."""
         from datetime import timedelta
@@ -254,6 +283,8 @@ class FootballProvider:
     def can_handle(self, query: str) -> bool:
         if self._NOT_IN_DATA.search(query):
             return False
+        if self._WHO_SCORED.search(query):
+            return True
         if (self._ANY_TODAY.search(query) or self._BREAK.search(query)) and not self._NOT_SCHEDULE.search(query):
             return not re.search(r"\b(?:ich|wir)\b.*\b(?:spielen|gespielt|training)\b", query, re.IGNORECASE)
         if self._SCHEDULE.search(query) and not self._NOT_SCHEDULE.search(query) or self._TOP_SCORER.search(query):
@@ -295,6 +326,8 @@ class FootballProvider:
     def _search(self, query: str) -> dict[str, Any] | None:
         if self._TOP_SCORER.search(query) or self._SCORER.search(query) and self.detect_team_in_query(query) is None:
             return self._scorers(query)
+        if self._WHO_SCORED.search(query):
+            return self._goals(query)
         if self._BREAK.search(query):
             hit = self._schedule("nächstes Bundesligaspiel" if "bundesliga" in query.lower() else "nächstes Spiel")
             return hit and {**hit, "snippet": "Gespielt wird wieder nach der Pause. " + hit["snippet"]}

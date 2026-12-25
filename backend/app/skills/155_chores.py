@@ -161,6 +161,22 @@ def _pts_dat(n: int) -> str:  # „mit 4 Punkten“
     return "1 Punkt" if n == 1 else f"{n} Punkten"
 
 
+def _last_week(name: str | None = None) -> str:
+    """Punkte der Vorwoche; der Dienst kennt nur die laufende."""
+    from app.database.db import get_connection
+    from app.services.situation_service import now_local
+    now = now_local()
+    monday = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    with get_connection() as conn:
+        rows = conn.execute("SELECT p.name AS name, SUM(COALESCE(t.points,1)) AS pts FROM chore_completions c JOIN persons p ON p.id=c.person_id JOIN chore_tasks t ON t.id=c.task_id "
+                            "WHERE c.completed_at>=? AND c.completed_at<? GROUP BY p.id ORDER BY pts DESC, p.name", ((monday - timedelta(days=7)).astimezone(timezone.utc).isoformat(), monday.astimezone(timezone.utc).isoformat())).fetchall()
+    if not rows:
+        return "Letzte Woche ist keine Hausaufgabe eingetragen."
+    top = [r["name"] for r in rows if r["pts"] == rows[0]["pts"]]
+    rest = ", ".join(f"{r['name']} {r['pts']}" for r in rows[len(top):len(top) + 4])
+    return f"Letzte Woche {'lag' if len(top) == 1 else 'lagen'} {' und '.join(top)} vorn mit {'je ' if len(top) > 1 else ''}{_pts_dat(rows[0]['pts'])}" + (f". Dahinter: {rest}." if rest else ".")
+
+
 def _ranking_reply(svc) -> str:
     stats = svc.overall_weekly_stats()
     persons = stats.get("persons") or []
@@ -259,6 +275,8 @@ def handle_text(text: str, speaker: str | None) -> str | None:
             return _person_points_reply(svc, name, pid)
     if _WHO_LAST.search(low) and (reply := _last_done_reply(svc, text)):
         return reply
+    if re.search(r"\b(?:letzte|vorige|vergangene)\w*\s+woche\b", low) and (_MOST.search(low) or _POINTS_WEEK.search(low) or _CHORE_WORD.search(low) and _RANKING.search(low)):
+        return _last_week()
     if _MOST.search(low):
         return _ranking_reply(svc)
     if (own := _MINE.search(low)) and speaker and speaker.strip().lower() in persons:

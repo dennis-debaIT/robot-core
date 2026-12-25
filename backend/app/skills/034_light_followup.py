@@ -30,8 +30,14 @@ def _color(where: str, color: str) -> str | None:
     return ha.execute_light_command(f"Licht {where} {color} an")
 
 
+# „zu hell“ nach einem Lichtbefehl schaltete die Lampe aus
+_TOO = re.compile(r"^\W*(?:(?:das|es|oh|ist|nein|puh|jetzt|mir)\W+)*(?:zu|viel\s+zu|etwas\s+zu)\s+(?P<x>hell|grell|dunkel)(?:\s+(?:jetzt|so))*\W*$", _I)
+
+
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
+    if m := _TOO.match(text):
+        text = "heller" if m["x"].lower() == "dunkel" else "dunkler"
     if len(text.split()) > 9 or text.endswith("?"):
         return None, None
     from app.search.providers.homeassistant import HomeAssistantProvider

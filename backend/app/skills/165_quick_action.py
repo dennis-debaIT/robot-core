@@ -38,6 +38,8 @@ def _turns(person: str | None, current: str) -> list[dict[str, str]]:
 
 
 def _articles(text: str) -> list[str] | None:
+    if re.search(r"\bwas hier genannt wird\b", text, re.IGNORECASE):
+        return None                            # Nachfrage „setz das auch drauf“: die Zutaten liest das Modell heraus
     items = []
     for raw in re.split(r"\s*,\s*|\s+und\s+", text.strip(" .!")):
         item = _TRAIL.sub("", _ARTICLE.sub("", raw.strip())).strip(" .!")

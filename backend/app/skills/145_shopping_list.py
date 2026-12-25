@@ -75,7 +75,12 @@ _ONLY = re.compile(r"^\W*(?:nein\W+|ach\W+)?(?:doch\s+)?(?:lieber\s+)?nur\s+(?P<
 SURE = "Soll ich wirklich alles von der Einkaufsliste löschen?"
 
 
+_VAGUE_ITEM = re.compile(rf"^\W*(?:(?:dann|ja|bitte)\W+)*(?:setz|pack|schreib|tu)\w*\s+(?:bitte\s+)?(?:die\s+|alle\s+)?(?:zutaten|sachen|dinge)\s+auf\s+(?:die|unsere)\s+{_LIST}\W*$", _I)
+
+
 def _more(ctx: SkillContext, text: str) -> str | None:
+    if _VAGUE_ITEM.match(text):                    # sonst stand „Zutaten“ auf der Liste
+        return "Welche Zutaten meinst du? Sag sie mir einfach der Reihe nach."
     from importlib import import_module
     from app.services.sync_service import delete_item, list_items
     names = lambda: [i for i in list_items() or [] if str(i.get("text") or "").strip() and not i.get("checked")]  # noqa: E731

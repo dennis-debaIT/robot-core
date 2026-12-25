@@ -355,12 +355,16 @@ def lights_answer(text: str) -> str | None:
     return ("Eingeschaltet: " if len(on) > 1 else "Eingeschaltet ist ") + ", ".join(on) + "."
 
 
-def answer(text: str, core: Any) -> str | None:
+def answer(text: str, core: Any, last: str = "") -> str | None:
     from app.services.situation_service import now_local
     if _TIME.search(text):
         return f"Es ist {now_local():%H:%M} Uhr."
     if said := date_in(text, now_local().date()):
         return said
+    if re.search(r"\bwelche[rn]?\s+(?:wochen)?tag\s+(?:ist|war|wäre)\s+(?:das|es\s+dann)\b", text, re.I) and last:
+        from app.services import date_de
+        if (hit := date_de.find(last, now_local().date())) and hit[0] == hit[1]:      # „Welcher Wochentag ist das?“ meint das Datum davor
+            return f"Der {hit[0].day}. {_MONTHS[hit[0].month - 1]} {hit[0].year} ist ein {_WEEKDAYS[hit[0].weekday()]}."
     if _DATE.search(text):
         n = now_local()
         if other := re.search(r"\b(übermorgen|morgen|vorgestern|gestern)\b", text, re.I):
@@ -381,9 +385,48 @@ def answer(text: str, core: Any) -> str | None:
     return None
 
 
+_THEN = re.compile(r"^\W*(?:und\s+)?(?:wann\s+)?(?:danach|dann)(?:\s+(?:wieder|nochmal|das\s+nächste\s+mal|die\s+nächste))*\W*$|^\W*(?:und\s+)?(?:wann\s+)?(?:das\s+)?(?:übernächste|nächste)\s+mal\W*$", re.I)
+
+
+def next_after(text: str, person: str | None) -> str | None:
+    """„und danach wieder?“ nach „Müllabfuhr: Biotonne Donnerstag, 31.12.“ — das Modell erfand den Termin."""
+    from datetime import date
+    from importlib import import_module
+    if not _THEN.match(text.strip()):
+        return None
+    said = import_module("app.skills.004_never_mind").last_reply(person)
+    if not re.search(r"^Müllabfuhr:|\btonne\b.*\babgeholt|\bAbholung\b", said, re.I):
+        return None
+    from app.modules.waste.service import DEFAULT_CALENDAR, WasteService
+    from app.services import equipment
+    from app.services.situation_service import now_local, relative_day
+    waste = equipment.config().get("waste") or {}
+    named = [b for b in waste.get("bins") or [] if str(b.get("label") or "").strip() and str(b["label"]).lower() in said.lower()]
+    if len(named) != 1:
+        return None
+    match, today, days = str(named[0].get("match") or "").lower().strip(), now_local().date(), set()
+    for ev in WasteService().ha.get_events_upcoming(days=62, selected_calendars=[(waste.get("calendar_entity") or DEFAULT_CALENDAR).strip()]) or []:
+        start = ev.get("start") or {}
+        try:
+            day = date.fromisoformat(str(start.get("date") or start.get("dateTime") or "")[:10])
+        except ValueError:
+            continue
+        if match and match in str(ev.get("summary") or "").lower() and day >= today:
+            days.add(day)
+    later = sorted(days)[1:3]
+    if not later:
+        return f"Einen weiteren Termin für {named[0]['label']} finde ich im Abfallkalender noch nicht."
+    return f"{named[0]['label']} danach: {' und '.join(relative_day(d, today) for d in later).rstrip('.')}."
+
+
 def _handle(ctx: SkillContext):
     try:
-        return answer(ctx.captured or ctx.message or "", ctx.core), None
+        from importlib import import_module
+        said = ctx.captured or ctx.message or ""
+        if hit := next_after(said, ctx.person_name):
+            return hit, None
+        last = import_module("app.skills.004_never_mind").last_reply(ctx.person_name) if re.search(r"tag\b.*\b(?:das|dann)\b", said, re.I) else ""
+        return answer(said, ctx.core, last), None
     except Exception as exc:  # noqa: BLE001 — lieber zum Sprachmodell als abstürzen
         from app.audit.service import AuditService
         AuditService().log_warn(source="skills.home_status", message=f"{type(exc).__name__}: {exc}")
