@@ -58,7 +58,28 @@ def then_talk(text: str, core) -> tuple[str, str] | None:
     return None
 
 
+# „Setz Milch auf die Liste und erinnere mich um 18 Uhr ans Einkaufen“: Die Milch ging verloren
+_LIST_AND_REMIND = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:setz|schreib|pack|tu|nimm|mach)\w*\s+(?:(?:bitte|mal|noch|uns|mir)\s+)*(?P<x>[^.?!]{2,80}?)\s+(?:mit\s+)?auf\s+(?:die|den)\s+(?:einkaufs)?(?:liste|zettel)\s*(?:,\s*)?und\s+(?P<r>erinner\w*\s+(?:mich|uns)\b.+)$", _I)
+_FILLER = re.compile(r"^(?:die|der|das|den|ein\w*|noch|bitte|auch)\s+", _I)
+
+
+def list_and_remind(ctx: SkillContext) -> str | None:
+    m = _LIST_AND_REMIND.match(" ".join((ctx.message or "").split()))
+    if not m or re.search(r"\b(?:nicht|kein\w*|das|alles|zutaten)\b", m["x"], _I) or re.search(r"\b(?:daran|dran)\b", m["r"], _I):
+        return None
+    items = [_FILLER.sub("", p.strip()) for p in re.split(r",\s*|\s+und\s+", m["x"]) if p.strip()]
+    import json
+    from app.brain import tools
+    done = tools.execute({"function": {"name": "einkaufsliste_hinzufuegen", "arguments": json.dumps({"artikel": items}, ensure_ascii=False)}}, tools.ToolContext(person_name=ctx.person_name, core=ctx.core, user_message=ctx.message))
+    if not done.startswith("OK"):
+        return None
+    said = ctx.core._dispatch_skills(replace(ctx, message=m["r"], captured=m["r"]))[0]
+    return f"{done.partition(':')[2].strip()[:1].upper()}{done.partition(':')[2].strip()[1:]} " + (said or "An die Erinnerung denke ich, wenn du mir noch die Uhrzeit sagst.")
+
+
 def _handle(ctx: SkillContext):
+    if both := list_and_remind(ctx):
+        return both, None
     parts = split(ctx.message, ctx.core)
     if not parts:
         return None, None

@@ -49,7 +49,7 @@ def _asked(person="Dennis", minutes_ago=1):
 def test_answer_to_followup_is_no_football_search(core, monkeypatch):
     from app.search.providers.football import FootballProvider
     monkeypatch.setattr(FootballProvider, "search", lambda self, q: {"snippet": "Tabelle der 2. Bundesliga"})
-    text = "ganz gut, wir haben gewonnen!"
+    text = "unentschieden ausgegangen, leider"
     assert core._try_template_search(text, "Dennis")[0] == "Tabelle der 2. Bundesliga"   # ohne Nachfrage wie bisher
     _asked()
     assert core._try_template_search(text, "Dennis") == (None, None)

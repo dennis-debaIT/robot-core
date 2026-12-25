@@ -40,6 +40,12 @@ _REMOVE = re.compile(r"\b(?:ich\s+(?:\w+\s+)?(?:streich|lösch|entfern)e?|(?:str
 # „Ich habe den Termin auf 16 Uhr geändert“ — ändern und verschicken kann nur ein Skill
 _CHANGED = re.compile(r"\b(?:ich\s+hab(?:e)?|hab(?:e)?\s+ich)\b.*\b(?:geändert|korrigiert|aktualisiert|verringert|verschoben|verlegt|umgestellt|angerufen|abgeschickt|verschickt|gesendet|bestellt|gebucht|reserviert|storniert|abgesagt)\b"
                       r"|\bich\s+(?:werde|spreche|rede)\b.*\b(?:leiser|lauter|langsamer|schneller)\b")
+# Kurzform ohne Verb: „Nachricht gesendet.“, „Fernseher leiser gestellt.“, „Fenster geschlossen.“ (gpt-oss-120b, 26.12.2026)
+_CLIPPED = re.compile(r"^\W*(?!.*\b(?:ist|sind|war|waren|hat|haben|hatte|wird|werden|wurde|wurden|hab|habe|von|bis|uhr)\b)(?:"
+                      r"(?:[\wäöüß%-]+\s+){1,6}(?:gesendet|geschickt|verschickt|abgeschickt|weitergeleitet|gestellt|gesetzt|bestellt|gebucht|reserviert|überwiesen|angerufen|gestartet|gestoppt|eingeschaltet|ausgeschaltet|angemacht|ausgemacht|abgeschlossen|heruntergefahren|hochgefahren)"
+                      r"|(?:(?:das|die|der|den|alle)\s+)?(?:fenster|\w*tür|\w*tor|rolll?[äa]den|rollos?|jalousien?|garage|vorhänge)\s+(?:\w+\s+)?(?:geschlossen|geöffnet|zu|auf|offen|verriegelt|entriegelt)"
+                      # nackter Werkzeugname oder Regieanweisung: „fernseher_leiser“, „Fenster schließen.“
+                      r"|[a-zäöü]+(?:_[a-zäöü]+)+|(?!(?:zum|zur|nicht|bitte)\b)[\wäöüß]+\s+(?:schlie(?:ß|ss)en|öffnen|einschalten|ausschalten|senden|reservieren|buchen|überweisen|anrufen))\W*$")
 _WATCH = re.compile(r"\bich\s+(?:meld\w*\s+mich|sag\w*\s+dir\s+(?:dann\s+)?bescheid|geb\w*\s+dir\s+(?:dann\s+)?bescheid|benachrichtig\w*)\b")
 _PRESENT = re.compile(r"\b(?:ich\s+(?:\w+\s+)?(?:stell|setz|speicher|trag|schalt|dimm|notier|erinner|schreib|leg|füg|merk|mach)(?:e|ere|re)?"
                       r"|(?:stell|setz|speicher|trag|schalt|dimm|notier|erinner|schreib|leg|füg|merk|mach)(?:e|ere)?\s+ich"
@@ -72,7 +78,7 @@ def claim(sentence: str) -> str | None:
         return "nachschlagen"
     if _WATCH.search(low):
         return "erinnern_wenn"
-    if _REMOVE.search(low) or _CHANGED.search(low):
+    if _REMOVE.search(low) or _CHANGED.search(low) or _CLIPPED.search(low) and not _PASSIVE.search(low):
         return UNKNOWN
     if _ROBOT.search(low):
         return "saugroboter"
@@ -136,6 +142,8 @@ _BODY = re.compile(r"\bich\s+(?:hol|bring|koch|servier|reich|mach)(?:e)?\s+(?:di
                    r"|\b(?:soll|kann)\s+ich\s+dir\b.*\b(?:bringen|holen|kochen|zubereiten)\b"
                    r"|\bich\s+habe?\b.*\b(?:gefüllt|bereitgestellt|gekocht|gebracht|geholt|vorbereitet|hingestellt|zubereitet|gebacken)\b"
                    r"|\bich\s+habe?\s+gerade\s+gesehen\b"
+                   # Erika kann niemanden anrufen: „Soll ich sofort den Notruf wählen?“
+                   r"|\b(?:soll|kann|darf|werde)\s+ich\b.*\b(?:notruf|112|110|krankenwagen|rettungswagen|notarzt|\w*arzt|ärztin|feuerwehr|polizei|giftnotruf)\b.*\b(?:wählen|anrufen|rufen|verständigen|alarmieren|holen|kontaktieren)\b"
                    # erfundene Familienbräuche: „bei uns gibt es immer Gans“
                    r"|\bbei\s+uns\b.*\b(?:immer|jedes\s+jahr|traditionell)\b", re.IGNORECASE)
 

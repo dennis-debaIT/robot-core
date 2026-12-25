@@ -2097,7 +2097,7 @@ class RobotCore:
                             f"Behauptete Aktion {'nachgeholt' if tool_calls else 'weggelassen'} "
                             f"({gate.tool or 'unklar'}): '{gate.held[:140]}'"))
                         if not rest and not tool_calls and len(spoken_text.strip()) < 40:
-                            rest = self._claim_offer(gate.tool)      # sonst bliebe nur „Gerne, Dennis.“
+                            rest = self._claim_offer(gate.tool, captured, person_name)      # sonst bliebe nur „Gerne.“
                 elif not tool_calls and spoken_text.strip() and cut_off(rest):
                     rest = ""                     # an der Längengrenze abgeschnittener Satz
                 if rest:
@@ -2226,7 +2226,11 @@ class RobotCore:
     }
 
     @classmethod
-    def _claim_offer(cls, tool: str | None) -> str:
+    def _claim_offer(cls, tool: str | None, said: str = "", person: str | None = None) -> str:
+        from app.brain import command_tool, no_llm
+        if not tool and re.search(r"^\W*(?:reservier|überweis|verschick|buch)\w*\b", said, re.IGNORECASE) or not tool and no_llm._ORDER.search(said):
+            command_tool.note_unknown(said, person)         # „Alles klar.“ klänge, als wäre es geschehen
+            return no_llm.pick("auftrag_modell", ["Das kann ich leider nicht.", "Dafür habe ich hier keine Möglichkeit, es ist nichts passiert.", "Das geht über mich leider nicht."])
         return cls._CLAIM_OFFER_TEXT.get(tool or "", "Alles klar.")
 
     def _recover_claimed_action(self, tool: str, payload: dict[str, Any], settings: Any) -> list | None:

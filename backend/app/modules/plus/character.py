@@ -44,7 +44,7 @@ CHARACTERS: dict[str, dict[str, Any]] = {
 
 # Hier wird nicht gescherzt, egal welcher Charakter eingestellt ist
 _SERIOUS = re.compile(r"\b(?:gestorben|verstorben|beerdigung|traurig|einsam|weine\w*|angst|krank\w*|\w*schmerz\w*|fieber|unfall|notfall|notruf|112|feuer|gas|rauch\w*|verletzt|arzt|krankenhaus|"
-                      r"depress\w*|umbringen|suizid\w*|getrennt|trennung|scheidung|gekündigt|tot|tod\w*|sterb\w*|stirbt|trauer\w*|krebs|schlaganfall|herzinfarkt|operation|operiert|überfordert|verzweifelt|liebeskummer|überfall\w*|einbruch|eingebrochen|missbrauch\w*)\b"
+                      r"depress\w*|umbringen|suizid\w*|getrennt|trennung|scheidung|gekündigt|tot|tod\w*|sterb\w*|stirbt|trauer\w*|krebs|schlaganfall|herzinfarkt|operation|operiert|gestürzt|gefallen|verschluckt|gebrochen|blut\w*|baby|gift\w*|vergift\w*|tierarzt|tierklinik|medikament\w*|tabletten?|\w*tabs|paracetamol|ibuprofen|brennend\w*|brennt|überfordert|verzweifelt|liebeskummer|überfall\w*|einbruch|eingebrochen|missbrauch\w*)\b"
                       r"|\b(?:geht|ging)\b.*\b(?:nicht\s+(?:so\s+)?gut|schlecht|mies|dreckig)\b|\b(?:ist|wird)\s+(?:mir\s+)?(?:alles\s+)?zu\s+viel\b|\bkann\s+nicht\s+mehr\b", _I)
 SERIOUS_FOR_MIN = 30     # danach darf Erika wieder scherzen
 

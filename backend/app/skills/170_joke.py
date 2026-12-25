@@ -45,6 +45,12 @@ JOKES = (
     "Womit surft der Weihnachtsmann im Internet? Mit dem Schneemodem.",
     "Welcher Peter macht am meisten Lärm? Der Trom-Peter.",
 )
+KNOCK = (
+    "Klopf, klopf. Wer ist da? Die Kuh. Die Kuh wer? Nein, die Kuh macht muh!",
+    "Klopf, klopf. Wer ist da? Reis. Reis wer? Reis dich zusammen und mach auf!",
+    "Klopf, klopf. Wer ist da? Harry. Harry wer? Harry up, es ist kalt hier draußen!",
+)
+_KNOCK = re.compile(r"\bklopf\w*\W*klopf\w*", re.IGNORECASE)
 _ASK = re.compile(r"\b(?:erzähl\w*|kennst|sag|hast|noch|weißt|mach)\b.*\bwitz\w*\b|^\W*(?:noch\s+)?(?:ein(?:en)?\s+)?witz\w*\W*$", re.IGNORECASE)
 _MORE = re.compile(r"^\W*(?:(?:und\s+)?noch\s+ein(?:en|er|s)?|(?:den|der)\s+(?:kenn\w*\s+ich|ist|war)\b.*|kenn\w*\s+ich\b.*|(?:ein(?:en)?\s+)?ander(?:en|er|n)|weiter)"
                    r"(?:\s+bitte)?\W*$", re.IGNORECASE)
@@ -58,13 +64,15 @@ def _last_was_joke(person: str | None) -> bool:
         with get_connection() as conn:
             row = conn.execute("SELECT message FROM conversation_messages WHERE role='assistant' AND"
                                " lower(coalesce(person_name,''))=lower(?) ORDER BY id DESC LIMIT 1", (person or "",)).fetchone()
-        return bool(row) and any(j in str(row["message"]) for j in JOKES)
+        return bool(row) and any(j in str(row["message"]) for j in JOKES + KNOCK)
     except Exception:  # noqa: BLE001
         return False
 
 
 def _handle(ctx: SkillContext):
     text = ctx.message or ""
+    if _KNOCK.search(text) and re.search(r"\bwitz\w*", text, re.IGNORECASE):
+        return random.choice(KNOCK), None
     again = bool(_MORE.match(text)) and _last_was_joke(ctx.person_name)
     if not again and (not _ASK.search(text) or _ABOUT.search(text)):
         return None, None

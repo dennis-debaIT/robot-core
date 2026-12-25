@@ -169,7 +169,31 @@ def _safe(y: int, mo: int, d: int) -> date | None:
         return None
 
 
+# „Ich bin 37 Jahre alt“ — „In welchem Jahr bin ich geboren?“: Gemma rechnete 1889
+_YEAR_ASK = re.compile(r"\b(?:in\s+)?welche[ms]?\s+(?:geburts)?jahr\w*\b.*\bich\b.*\bgeboren\b|\bwelche[ms]?\s+(?:geburts)?jahrgang\b.*\bich\b|\bwann\b.*\bich\b.*\bgeboren\b.*\b\d{1,3}\b", re.I)
+_AGE = re.compile(r"\bich\s+(?:bin|werde)\s+(?:(?:schon|jetzt|gerade|erst)\s+)*(?P<n>\d{1,3})(?=\s*(?:jahre?\b|[.,!?]|$|geworden))|\bich\s+(?P<n2>\d{1,3})\s+(?:jahre\s+(?:alt\s+)?)?bin\b", re.I)
+
+
+def birth_year(ctx: SkillContext, text: str) -> str | None:
+    facts = {f.get("trait_type"): f.get("value") for f in (ctx.core.profile.get_person(ctx.person_name or "") or {}).get("facts") or []}
+    said = _AGE.search(text)
+    if not said and (known := from_value(facts.get("birthday") or "")) and known[2]:
+        return f"Du bist {known[2]} geboren."
+    if not said:
+        from app.database.db import get_connection
+        with get_connection() as conn:
+            rows = conn.execute("SELECT message FROM conversation_messages WHERE role='user' AND lower(coalesce(person_name,''))=lower(?) ORDER BY id DESC LIMIT 6", (ctx.person_name or "",)).fetchall()
+        said = next((m for r in rows if (m := _AGE.search(str(r["message"])))), None)
+    n = int(said["n"] or said["n2"]) if said else int(m[0]) if (m := re.search(r"\d+", str(facts.get("age") or ""))) else 0
+    if not 0 < n < 120:
+        return None
+    year = _today().year - n
+    return f"Wenn du dieses Jahr schon Geburtstag hattest, bist du {year} geboren, sonst {year - 1}."
+
+
 def _handle(ctx: SkillContext):
+    if _YEAR_ASK.search(ctx.message or "") and (year := birth_year(ctx, ctx.message)):
+        return year, None
     if hit := _MONTH_ASK.search(ctx.message or ""):
         return in_month(ctx, hit), None
     text = ctx.message or ctx.captured or ""

@@ -281,9 +281,9 @@ class FootballProvider:
         return None
 
     # „Wie viele Einwohner hat Kiel?“ nannte den Tabellenplatz, „Ich habe im Lotto gewonnen“ die Tabelle der 2. Liga
-    _CITY = re.compile(r"\b(?:einwohner\w*|bürgermeister\w*|bevölkerung|leute\s+(?:wohnen|leben)|bundesland|postleitzahl|vorwahl|sehenswürdigkeit\w*|altstadt|hafen|geschichte|liegt|gegründet|wie\s+groß\s+ist)\b", re.IGNORECASE)
+    _CITY = re.compile(r"\b(?:\w*hauptstadt|stadt|mauer(?:fall)?|flughafen|museum|konzert\w*|restaurant\w*|einwohner\w*|bürgermeister\w*|bevölkerung|leute\s+(?:wohnen|leben)|bundesland|postleitzahl|vorwahl|sehenswürdigkeit\w*|altstadt|hafen|geschichte|liegt|gegründet|wie\s+groß\s+ist)\b", re.IGNORECASE)
     _OWN_LUCK = re.compile(r"\b(?:lotto\w*|lotterie|los|gewinnspiel|tombola|quiz|kartenspiel|schach|wette|geld|euro|schlüssel|handy|portemonnaie|geduld|lust|kilo)\b.*\b(?:gewonnen|verloren)\b"
-                           r"|\b(?:gewonnen|verloren)\b.*\b(?:lotto\w*|lotterie|gewinnspiel|tombola)\b|^\W*(?:erika\W+)?(?:ich|mein\w*)\b(?!.*\?).*\b(?:gewonnen|verloren)\b", re.IGNORECASE)
+                           r"|\b(?:gewonnen|verloren)\b.*\b(?:lotto\w*|lotterie|gewinnspiel|tombola)\b|^\W*(?:erika\W+)?(?:(?:ganz\s+|sehr\s+)?gut\W+|ja\W+|leider\W+)*(?:ich|wir|mein\w*)\b(?!.*\?).*\b(?:gewonnen|verloren)\b", re.IGNORECASE)
 
     def can_handle(self, query: str) -> bool:
         if self._NOT_IN_DATA.search(query):

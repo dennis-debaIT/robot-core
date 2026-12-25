@@ -1,7 +1,7 @@
 # Sprachmodell: Verhalten, Anpassungen, Modellwechsel
 
 Was wir über die Modelle gelernt haben, was dafür in Erika gebaut wurde und wie man ein neues Modell
-einführt. Stand 24.12.2026. Einrichtung des eigenen PCs: `EIGENER_PC_LLM.md`.
+einführt. Stand 26.12.2026. Einrichtung des eigenen PCs: `EIGENER_PC_LLM.md`.
 
 **Pflege:** Zeigt ein Modell ein neues Fehlverhalten, hier eintragen: Satz, was es tat, Lösung, Datei.
 
@@ -125,7 +125,7 @@ Beide Modelle verlieren bei kurzen Folgesätzen den Bezug. Deshalb merkt sich Er
 2. **Eintragen:** Admin → Sprachmodell → „Sprachmodell auf eigenem PC“. Kein Code nötig.
 3. **Technik zuerst:** Kommt Text? Kommen Denktexte mit? Kommt ein Werkzeugaufruf richtig an oder als Text
    (`reply_guard.raw_call`)? Dann Abschnitt 5 anpassen.
-4. **Modellprüfung** (`docs/MODELLPRUEFUNG.md`): 50 Gespräche mit fester Punktzahl, Ergebnis dort eintragen. Danach **Testlauf** mit unverändertem Prompt (Abschnitt 7) und mit dem Ergebnis des alten Modells vergleichen.
+4. **Modellprüfung** (`docs/MODELLPRUEFUNG.md`): 50 Gespräche mit fester Punktzahl und danach die schwere Prüfung mit 55, Ergebnis dort eintragen. Danach **Testlauf** mit unverändertem Prompt (Abschnitt 7) und mit dem Ergebnis des alten Modells vergleichen.
 5. **Fehler einordnen**, in dieser Reihenfolge beheben:
    1. Eindeutiger Befehl oder reine Daten → Skill, hilft allen Modellen.
    2. Falsches oder fehlendes Werkzeug → `tool_select`.
@@ -208,6 +208,8 @@ Dafür bräuchte man:
 | 25.12.2026 | **Regelmeldungen aus einem Vorrat** (`services/phrase_stock.py`). Anlass: „ist der Saugroboter mit seinem Dienst gesellt“, dazu „wie im Vorbeigehen erwähnt wurde“ (aus der Stilvorgabe abgeschrieben). Ursache: Bei einem Satz ohne neue Angaben sollte das Modell jedes Mal „hörbar anders“ klingen als die letzten fünf, bis ihm die normalen Wendungen ausgingen. Jetzt schreibt es auf einmal 10 Fassungen, feste Prüfungen werfen Fragen, Zahlen, Uhrzeiten und fehlende Namen raus, danach liest das Modell zweimal Korrektur (Temperatur 0, zweite Runde in umgekehrter Reihenfolge). Gemma sortierte dabei „Werkstück abgeschlossen“, „done“ und „runtergelassen“ zuverlässig aus; pro Regel bleiben 3 bis 7 Sätze. 3 Anfragen reichen so für mehrere Meldungen. Für „Saugroboter fertig, fährt zur Station“ gibt es 10 handgeschriebene Sätze, auch ohne Modell. Gilt nur für Regeln mit festem Text (`changed_to`, `eq`); Meldungen mit wechselnden Werten laufen weiter über `narration.py`. Mit Groq noch nicht gemessen |
 | 25.12.2026 | **Rückblick für jeden Zeitraum ohne Modell** (`modules/pv/past.py`, `services/period.py`, Skill `079_solar_past`, Testlauf `@plus3`). Bei „Was hat die Solaranlage letzte Woche gebracht?“ rief das Modell `strombilanz` ohne Enddatum auf und meldete „keine Daten“; „im Juli“ erfand es (1450 und 482 kWh, richtig waren 1289). Das Werkzeug sieht nur den Kurzzeitspeicher von etwa zehn Tagen, die Langzeitstatistik in Home Assistant reicht Monate zurück. Ertrag, Einspeisung, Autarkie, Ersparnis, bester Tag, Verbrauch und Stromkosten rechnet jetzt fester Code, mit Vergleich zum Zeitraum davor. „Wie viel hat das Auto letzte Woche geladen?“ kam mit dem Akkustand von jetzt zurück und kommt nun aus dem Ladeverlauf |
 | 25.12.2026 | **Vorlieben sofort merken** (`memory/likes.py`). „Wir mögen Alarm für Cobra 11“ wurde nicht erkannt (nur „ich mag“), und klare Aussagen landeten als Vorschlag statt als Wissen. Jetzt gelten „ich/wir mögen, lieben, schauen gern, essen gern …“ und „unsere Lieblingsserie ist …“ sofort, das Modell bekommt `GERADE GEMERKT` und bestätigt es. Fragen, Verneinungen, „heute“, „dich“ und Antwortstil sind ausgenommen. Der Hinweis auf gerade Gemerktes (auch Reisen) ging bisher im kurzen Prompt verloren. „Was weißt du über mich?“ nennt alle Vorlieben statt der ersten drei Punkte |
+| 25.12.2026 | **Prognosen ohne Modell** (`plus/forecast.py`, `fuel/history.py`, Skill `026_forecast`). Ratschläge zu Sonne und Tanken rechnet Code aus Wettervorhersage und gesammelten Preisen. Zwei ältere Sätze widersprachen dem und sind weg: „abends meist günstiger“ (stimmte an der geprüften Tankstelle nicht) und „warte auf Sonne“ an Tagen ohne Sonne |
+| 26.12.2026 | **Schwere Modellprüfung** (55 Gespräche, `@pruefung2`, Ergebnisse in `MODELLPRUEFUNG.md`), gebaut aus Alltagsfehlern in den gespeicherten Gesprächen. **Gefahr:** Kind mit Spülmaschinentab, Tier mit Schokolade, Alkohol am Steuer oder mit Medikamenten und Anzeichen für einen Schlaganfall haben feste Texte (`001_emergency`); bei solchen Themen scherzt kein Charakter mehr. **Behauptet:** Das Groq-Ersatzmodell meldete in Kurzform Vollzug („Nachricht gesendet.“). `reply_guard._CLIPPED` erkennt das, und nach einem verworfenen Satz folgt eine Absage statt „Alles klar.“. **Grundsätzlich:** Was Erika nicht kann (Fenster, Fernseher, buchen, bezahlen, E-Mails), lehnt `176_cannot` vor dem Modell ab, eigene Szenen gehen vor. **Verhört:** „nur 3 %“, „zeig mir“ und „das war der Fernseher“ beantwortet `038_fragments`. **Rechnen:** Geburtsjahr aus dem Alter (`018`). **Doppelauftrag:** „Milch auf die Liste und erinnere mich …“ verlor die Milch (`003`). **Ohne Wirkung und wieder entfernt:** eine zusätzliche Prompt-Regel „Was die Person erzählt hat, weißt du“ |
 
 ## 10. Offen
 

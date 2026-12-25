@@ -57,6 +57,9 @@ def _last(messages: list[dict[str, Any]], role: str) -> str:
     return next((str(m.get("content") or "") for m in reversed(messages or []) if m.get("role") == role), "")
 
 
+_TELLS = re.compile(r"^\W*(?:ich|wir)\b(?!.*\b(?:brauch\w*|fehl\w*|leer|alle|muss|müssen|soll\w*)\b).*\b(?:kaufe?n?|gekauft|hole?n?|geholt)\b", re.IGNORECASE)
+
+
 def wanted(message: str, history: list[dict[str, Any]] | None = None) -> set[str]:
     """Werkzeugnamen, die zum Satz passen. Kurze Antworten („um 7“, „ja bitte“, „ach und Butter
     auch“) werden mit dem Schritt davor zusammen gelesen."""
@@ -69,6 +72,8 @@ def wanted(message: str, history: list[dict[str, Any]] | None = None) -> set[str
         hits.discard("einkaufsliste_hinzufuegen")      # „was brauche ich dafür?“ ist eine Frage
     if _ABSTRACT.search(text) and "liste" not in text.lower():
         hits.discard("einkaufsliste_hinzufuegen")
+    if _TELLS.search(text) and "liste" not in text.lower():
+        hits.discard("einkaufsliste_hinzufuegen")      # „ich esse einen und kaufe zwei neue“ erzählt nur
     if _TAKE_OFF.search(text):
         hits.discard("einkaufsliste_hinzufuegen")      # „streich die Milch“ setzte sie auf die Liste
     if hits - {"faden_merken", "verlauf_abfragen"}:
