@@ -14,9 +14,15 @@ import re
 from datetime import datetime
 from typing import Any
 
-VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "cameras", "vehicle_details", "settings")
-CLOUD_VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "vehicle_details", "settings")
-ACTIONS = ("timer_set", "timer_cancel", "calendar_create", "setting_set")
+VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "cameras", "vehicle_details", "settings", "report",
+         "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search")
+CLOUD_VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "vehicle_details", "settings", "report",
+               "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search")
+ACTIONS = ("timer_set", "timer_cancel", "calendar_create", "setting_set",
+           "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do")
+# Ansichten und Aktionen, für die im Heimnetz nur der Geräteschlüssel zählt
+VERIFIED = ("settings", "setting_set", "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search",
+            "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do")
 _SKIP_CALENDARS = ("feiertag", "holiday", "germany", "deutschland", "waste", "abfall", "müll", "mull", "geburtstag")
 _SKIP_DETAIL_DOMAINS = ("button.", "device_tracker.", "camera.", "image.", "update.")
 
@@ -221,6 +227,16 @@ def view(name: str, person: str | None = None, args: dict[str, Any] | None = Non
     args = args or {}
     if name not in (CLOUD_VIEWS if cloud else VIEWS):
         raise AppInfoError("Ansicht unbekannt.")
+    if name == "report":
+        from app.modules.plus import month_report
+        return month_report.report(args.get("month"))
+    if name in VERIFIED and name != "settings":
+        from app.services import app_admin
+        from app.services.app_settings import SettingsError
+        try:
+            return app_admin.view(name, person, args)
+        except SettingsError as exc:
+            raise AppInfoError(str(exc))
     if name == "settings":
         from app.services import app_settings
         return app_settings.view(person)
@@ -262,6 +278,13 @@ def action(name: str, person: str | None, args: dict[str, Any]) -> dict[str, Any
         return cancel_timer_by_id(tid)
     if name == "calendar_create":
         return _calendar_create(person, args)
+    if name in VERIFIED and name != "setting_set":
+        from app.services import app_admin
+        from app.services.app_settings import SettingsError
+        try:
+            return app_admin.action(name, person, args)
+        except (SettingsError, TypeError, ValueError) as exc:
+            raise AppInfoError(str(exc) if isinstance(exc, SettingsError) else "Die Angaben passen nicht.")
     if name == "setting_set":
         from app.services import app_settings
         try:

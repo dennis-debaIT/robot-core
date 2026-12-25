@@ -23,7 +23,7 @@ def house(monkeypatch, temp_db):
 def test_only_what_the_house_has(house):
     assert {r["key"] for r in d.for_house()} == {t.key for t in d.THINGS}
     assert next(r["example"] for r in d.for_house() if r["key"] == "vehicle_history") == "Wann hat die Zoe zuletzt geladen?"
-    assert {r["key"] for r in d.for_house({})} == {"day", "week", "moderation", "stories", "character"}
+    assert {r["key"] for r in d.for_house({})} == {"day", "week", "month", "moderation", "stories", "character"}
 
 
 def test_every_example_really_leads_to_that_feature(house):

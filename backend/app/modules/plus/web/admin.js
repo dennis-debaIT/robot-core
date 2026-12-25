@@ -56,6 +56,15 @@ ErikaAdmin.registerPage({
         ${listen('week_review', 'week_review')}
       </section>
       <section class="module-card">
+        <div class="section-copy"><div class="section-title">Monatsbericht</div>
+          <p>Stromkosten, Ersparnis und was sonst im Monat war. Er steht am Display (unter „Strom“ oder als Kachel) und in der App unter „Zuhause“. Per Sprache: „Zeig mir den Monatsbericht“.</p></div>
+        <label style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+          <input id="plus-month" type="checkbox" style="width:auto;" ${cfg.month_report !== false ? 'checked' : ''}${lock('month_report')}>
+          <span>Am Monatsersten Bescheid geben, um</span>
+          <input id="plus-month-time" type="time" style="width:auto;" aria-label="Uhrzeit für den Monatsbericht" value="${esc(cfg.month_report_time || '10:00')}"${lock('month_report')}></label>
+        ${on.month_report ? '<button type="button" class="secondary" id="plus-report-show">Bericht ansehen</button><div id="plus-report" style="margin-top:14px;"></div>' : ''}
+      </section>
+      <section class="module-card">
         <div class="section-copy"><div class="section-title">Das geht einfach per Sprache</div>
           <p><strong>Freie Wünsche:</strong> „Mach es gemütlich“, „Wir schauen einen Film“, „Mach eine Stimmung wie am Strand“. Erika schlägt etwas vor und wartet auf dein Ja.
           Nach dem dritten Ja zur selben Stimmung macht sie es gleich. „Mach es wieder wie vorher“ stellt das Licht zurück.</p>
@@ -76,10 +85,33 @@ ErikaAdmin.registerPage({
           moderation: el.querySelector('#plus-moderation').checked,
           week_review: el.querySelector('#plus-week').checked,
           week_review_time: el.querySelector('#plus-week-time').value || '18:30',
+          month_report: el.querySelector('#plus-month').checked,
+          month_report_time: el.querySelector('#plus-month-time').value || '10:00',
         });
         status.textContent = 'Gespeichert ✓';
       } catch (e) { status.textContent = 'Fehler: ' + e.message; }
     });
+    const showReport = async month => {
+      const box = el.querySelector('#plus-report');
+      box.textContent = 'Lade…';
+      try {
+        const r = await fetch('/plus/report' + (month ? '?month=' + encodeURIComponent(month) : ''), { cache: 'no-store' });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.detail || r.status);
+        box.innerHTML = `
+          <label class="field-label" for="plus-report-month">Monat</label>
+          <select id="plus-report-month" class="field-select" style="max-width:240px;margin:4px 0 12px;">${d.months.map(m => `<option value="${esc(m.month)}"${m.month === d.month ? ' selected' : ''}>${esc(m.title)}</option>`).join('')}</select>
+          ${[d.note, d.missing].filter(Boolean).map(t => `<p style="color:var(--muted);margin:0 0 10px;">${esc(t)}</p>`).join('')}
+          ${d.empty ? '<p>Für diesen Monat ist noch nichts aufgezeichnet.</p>' : ''}
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;">${d.kpis.map(k => `
+            <div><div class="field-label">${esc(k.label)}</div><div style="font-size:1.4rem;font-weight:800;">${esc(k.value)}</div>
+              <div style="font-size:0.78rem;color:var(--muted);">${esc([k.hint, k.change && k.change.text].filter(Boolean).join(' · '))}</div></div>`).join('')}</div>
+          ${d.tips.map(t => `<p style="margin:12px 0 0;">${esc(t)}</p>`).join('')}
+          ${d.sections.map(s => `<div style="margin-top:14px;"><strong>${esc(s.title)}</strong><ul style="margin:4px 0 0;padding-left:18px;">${s.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`).join('')}`;
+        box.querySelector('#plus-report-month').addEventListener('change', e => showReport(e.target.value));
+      } catch (e) { box.textContent = 'Der Bericht lässt sich gerade nicht laden.'; }
+    };
+    el.querySelector('#plus-report-show')?.addEventListener('click', () => showReport(''));
     el.querySelectorAll('.plus-try').forEach(btn => btn.addEventListener('click', async () => {
       status.textContent = 'Erika schreibt, das dauert bis zu einer halben Minute…';
       btn.disabled = true;

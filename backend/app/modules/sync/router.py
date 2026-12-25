@@ -333,13 +333,13 @@ def app_chat_history(person_name: str | None = None, limit: int = 60, before: st
 
 @router.get("/app/info/{view}")
 def app_info_view(view: str, person_name: str | None = None, vehicle_id: str | None = None,
-                  entity_id: str | None = None, days: int | None = None) -> dict[str, Any]:
+                  entity_id: str | None = None, days: int | None = None, query: str | None = None, month: str | None = None) -> dict[str, Any]:
     """Tagesüberblick, Timer, Spritpreise, Kalender, Kameras, Fahrzeug-Details."""
     from app.services import app_info
     try:
         from app.services.app_keys import bound_person, verified_person
-        return app_info.view(view, verified_person() if view == "settings" else bound_person(person_name),
-                             {"vehicle_id": vehicle_id or "", "entity_id": entity_id or "", "days": days or 7})
+        return app_info.view(view, verified_person() if view in app_info.VERIFIED else bound_person(person_name),
+                             {"vehicle_id": vehicle_id or "", "entity_id": entity_id or "", "days": days or 7, "query": query or "", "month": month or ""})
     except app_info.AppInfoError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -350,7 +350,7 @@ def app_info_action(body: dict[str, Any]) -> dict[str, Any]:
     try:
         from app.services.app_keys import bound_person, verified_person
         name = str(body.get("action") or "")
-        person = verified_person() if name == "setting_set" else bound_person(body.get("person_name"))
+        person = verified_person() if name in app_info.VERIFIED else bound_person(body.get("person_name"))
         return app_info.action(name, person, body.get("args") or {})
     except app_info.AppInfoError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

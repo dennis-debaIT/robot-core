@@ -94,6 +94,12 @@ class NotificationService:
                 conn.execute("INSERT OR IGNORE INTO notification_rule_state(rule_id, last_value, condition_active) VALUES (?,?,0)", (rule_id, now_value))
                 conn.execute("UPDATE notification_rule_state SET last_value=? WHERE rule_id=?", (now_value, rule_id))
 
+    def forget_rule_state(self, rule_id: int) -> None:
+        """Nach einer Änderung am Auslöser zählt nichts Altes mehr."""
+        with get_connection() as conn:
+            conn.execute("DELETE FROM notification_rule_state WHERE rule_id=?", (rule_id,))
+            write_state(conn, PENDING_PREFIX + str(rule_id), None)
+
     def delete_rule(self, rule_id: int) -> None:
         with get_connection() as conn:
             conn.execute("DELETE FROM notification_rules WHERE id=?", (rule_id,))

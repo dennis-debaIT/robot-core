@@ -4,12 +4,14 @@
 * ``wishes.py``       – freie Wünsche („Mach es gemütlich“): Vorschlag, Rückfrage, Lernen, „wie vorher“
 * ``moderation.py``   – Morgensendung aus Wetter, Terminen und Hausdaten
 * ``stories.py``      – Gutenachtgeschichten mit den Namen aus dem Haus, mit Fortsetzung
+* ``month_report.py`` – Monatsbericht in Euro, als Ansicht und kurz gesprochen
 * ``week_review.py``  – Wochenrückblick, auf Nachfrage und sonntags
 
 Grundsatz: Zahlen, Namen und Aktionen kommen immer aus festem Code; das Sprachmodell formuliert nur. Alles funktioniert auch
 ohne Sprachmodell (feste Fassungen im Wechsel) und in Haushalten, denen Geräte fehlen."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.modules import ModuleSpec
@@ -17,6 +19,16 @@ from app.modules import ModuleSpec
 from .character import CHARACTERS
 from .loop import week_review_loop
 from .router import router
+
+
+def _licensed() -> bool:
+    from app.services import premium
+    return premium.has("month_report")
+
+
+def _hm(value: Any, default: str) -> str:
+    at = str(value or "")
+    return at if re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", at) else default
 
 
 def normalize_config(section: dict[str, Any]) -> dict[str, Any]:
@@ -28,6 +40,8 @@ def normalize_config(section: dict[str, Any]) -> dict[str, Any]:
         "moderation": bool(section.get("moderation", True)),
         "week_review": bool(section.get("week_review", True)),
         "week_review_time": at if ok else "18:30",
+        "month_report": bool(section.get("month_report", True)),
+        "month_report_time": _hm(section.get("month_report_time"), "10:00"),
     }
 
 
@@ -36,6 +50,8 @@ MODULE = ModuleSpec(
     name="Erika Plus",
     routers=(router,),
     loops=(week_review_loop,),
-    config_defaults={"character": "normal", "moderation": True, "week_review": True, "week_review_time": "18:30"},
+    display_enabled=lambda cfg: _licensed(),
+    widgets=(("plus_month", "Monatsbericht"),),
+    config_defaults={"character": "normal", "moderation": True, "week_review": True, "week_review_time": "18:30", "month_report": True, "month_report_time": "10:00"},
     normalize_config=normalize_config,
 )

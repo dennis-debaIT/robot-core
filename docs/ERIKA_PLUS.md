@@ -16,6 +16,7 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Freie Gespräche | mit eigenem Schlüssel | dazu das Premium-Sprachmodell |
 | Gutenachtgeschichte | kurz (mit Sprachmodell) | lang, mit Namen und Roboter aus dem Haus, mit Fortsetzung |
 | Freie Wünsche, Morgensendung, Charakter, Rückblick auf Tag und Woche | nein | ja |
+| Monatsbericht in Euro (Display, Admin, App, Sprache) | nein | ja |
 
 ## Wo gesperrt wird
 
@@ -54,3 +55,16 @@ Die App zeichnet nur die Liste, die Erika liefert (`/app/info/settings`, `/app/a
 ## Geschlossene Wege (25.12.2026)
 
 Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladeverlauf vergangener Tage in `/ha/energy/history`, Klingelzeitpunkt in `/ha/doorbell` (jetzt eine Kennung statt der Uhrzeit), Kamera-Zeitpunkte in `/ha/debug/ring-entities` (jetzt nur Admin), Ladeverlauf in `/app/info/vehicle_details`, „im Juli erzeugt“ und „Ertrag von gestern“ per Sprache. Der Stromverbrauch bleibt für jeden Zeitraum frei, der Anteil der Solaranlage daran nicht.
+
+## Monatsbericht (`app/modules/plus/month_report.py`)
+
+- Eine Quelle, vier Wege: Display (`web/display.js`, unter „Strom“, als Kachel `plus_month`, am Monatsanfang als Hinweis), Admin → Erika Plus, App → Zuhause → Monatsbericht, Sprache („Zeig mir den Monatsbericht“ öffnet auch die Ansicht).
+- `report()` prüft die Lizenz selbst; `/plus/report` und die App-Ansicht `report` geben ohne Lizenz keine Zahl heraus.
+- Ohne Sprachmodell: Alle Zahlen und Sätze kommen aus festem Code. Teile, die es im Haus nicht gibt, fehlen. Fertige Monate werden gemerkt (`plus_month_reports`), unvollständig geladene nicht.
+- Am Monatsersten kommt eine kurze Meldung (abschaltbar, Uhrzeit einstellbar); war Erika aus, bis zum dritten Tag.
+
+## Verwaltung in der App (`app/services/app_admin.py`)
+
+- Zustand, eigene Meldungen, Radiosender, Update, Backup, Neustart. Gleiche Freigabe wie die Einstellungen. Neue Ansichten und Aktionen gehören in `app_info.VERIFIED` (Test `test_lan_needs_the_key_for_every_admin_way`) und in die Listen des Sync-Servers.
+- Eingriffe brauchen `confirm: true`, stehen mit Namen im Protokoll. Das Protokoll in der App zeigt weder Adressen noch Schlüssel. Radioadressen kommen nur aus der Sendersuche, nie vom Handy.
+

@@ -42,6 +42,7 @@ FEATURES: dict[str, str] = {
     "character":       "plus",   # Charakter wählbar
     "stories":         "plus",   # Lange Gutenachtgeschichten mit Namen aus dem Haus
     "week_review":     "plus",   # Wochenrückblick
+    "month_report":    "plus",   # Monatsbericht in Euro (Display, Admin, App)
     "admin_members":   "family", # Mitgliederverwaltung (Erika Family)
 }
 

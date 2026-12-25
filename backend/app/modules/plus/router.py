@@ -8,7 +8,7 @@ from app.api.admin_auth import require_admin
 from app.services import premium
 
 router = APIRouter()
-FEATURES = ("character", "moderation", "week_review", "wishes", "stories")
+FEATURES = ("character", "moderation", "week_review", "month_report", "wishes", "stories")
 
 
 @router.get("/plus/info")
@@ -26,6 +26,12 @@ def _for_house() -> list[dict[str, str]]:
         return discover.for_house()
     except Exception:  # noqa: BLE001 — die Seite soll auch ohne diese Liste gehen
         return []
+
+
+@router.get("/plus/report", dependencies=[Depends(premium.require("month_report"))])
+def plus_report(month: str | None = None) -> dict[str, Any]:
+    from .month_report import report
+    return report(month)
 
 
 @router.get("/plus/overview", dependencies=[Depends(require_admin)])

@@ -2474,6 +2474,10 @@
     }
   }
 
+  function _openMonthReport() {
+    if (_hasFeature('month_report') && window.openMonthReport) { window.openMonthReport(''); return; }
+    _showUpgradePrompt({ title: 'Monatsbericht', text: 'Stromkosten, Ersparnis der Solaranlage und alles Wichtige des Monats auf einen Blick, mit Vergleich zum Vormonat.' });
+  }
   function openEnergyStats() {
     const cp = document.getElementById('center-panel');
     if (!cp) return;
@@ -2499,6 +2503,7 @@
             ${v==='today'?'Heute':v==='7days'?'7 Tage':v==='month'?'Monat':'Jahr'}
           </button>`
         ).join('')}
+        <button onclick="_openMonthReport()" style="flex:1.3;padding:10px 6px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--muted);font-size:0.78rem;font-weight:700;cursor:pointer;">Monatsbericht</button>
       </div>
       <div id="energy-stats-content" style="flex:1;overflow-y:auto;padding:0 24px 24px;min-height:260px;">
         <div style="color:var(--muted);font-size:0.85rem;text-align:center;padding:40px 0;">Lade…</div>
@@ -3194,7 +3199,9 @@
       // Ansicht zurück (z.B. nach dem Auto-Rücksprung oder manuellem Wechsel).
       const _modeChanged = state.mode !== _lastStateMode;
       _lastStateMode = state.mode;
-      if (state.mode === 'notes') {
+      if (state.mode === 'month_report') {
+        if (_modeChanged && window.openMonthReport) window.openMonthReport(state.month || '');
+      } else if (state.mode === 'notes') {
         if (_modeChanged && !document.getElementById('notes-overlay')) toggleNotesOverlay();
       } else if (state.mode === 'shopping') {
         if (_modeChanged && _navMode !== 'sync' && _enabledModules.sync) navTo('sync');
@@ -3316,8 +3323,10 @@
         const when = lo.querySelector('.liga-overlay-time')?.textContent.trim();
         if (teams) hints.push(['⚽', teams.replace(/\s*★\s*$/, '') + (when ? ' · ' + when : '')]);
       }
+      // Monatsbericht: am Monatsanfang drei Tage lang zum Antippen
+      if (_hasFeature('month_report') && window.openMonthReport && new Date().getDate() <= 3) hints.push(['📊', 'Monatsbericht ist da', '_openMonthReport()']);
       el.innerHTML = hints.length
-        ? hints.map(([i, t]) => `<span class="ch"><span class="ch-i">${i}</span>${escapeHTML(t)}</span>`).join('')
+        ? hints.map(([i, t, tap]) => `<span class="ch"${tap ? ` style="cursor:pointer;pointer-events:auto;" onclick="${tap}"` : ''}><span class="ch-i">${i}</span>${escapeHTML(t)}</span>`).join('')
         : '<span class="ch ch-calm">Heute steht nichts Besonderes an</span>';
     }
 
