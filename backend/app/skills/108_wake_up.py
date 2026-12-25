@@ -13,7 +13,22 @@ ASK = "Um wie viel Uhr soll ich dich wecken?"
 _OFFER = re.compile(r"^Soll ich dich morgen um (\d\d:\d\d) Uhr wecken\?$")
 
 
+_ALARM = re.compile(r"^\W*(?:erika\W+)?(?:wann\s+(?:muss|müssen|soll)\s+(?:ich|wir)\s+(?:morgen\s+)?aufstehen|wann\s+(?:klingelt|geht)\s+(?:morgen\s+)?(?:der|mein)\s+wecker(?:\s+(?:morgen|los))*|(?:ist|hab\w*\s+ich)\s+(?:(?:morgen|schon|noch|ein|einen|der|mein)\s+)*wecker\s+(?:gestellt|an|aktiv))\W*$", _I)
+
+
+def alarms() -> str:
+    from app.api.routers.timer import get_timer_status
+    from app.services.time_parse_de import describe_when, now_local
+    from datetime import timedelta
+    rows = [t for t in get_timer_status().get("timers") or [] if not t.get("finished") and "wecker" in str(t.get("label") or "").lower()]
+    if not rows:
+        return "Es ist kein Wecker gestellt."
+    return "Der Wecker klingelt " + " und ".join(describe_when(now_local() + timedelta(seconds=int(t["remaining_seconds"]) + 30)) for t in rows) + "."
+
+
 def _handle(ctx: SkillContext):
+    if _ALARM.match(ctx.message or ""):
+        return alarms(), None
     from app.services import robot_speech, time_parse_de
     text = ctx.message or ""
     if _EARLY.search(text) and _TOMORROW.search(text) and not re.search(r"\b(?:nicht|kein\w*|müll|hund)\b|\?", text, _I):

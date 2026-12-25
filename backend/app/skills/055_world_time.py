@@ -48,4 +48,16 @@ def answer(text: str, now: datetime | None = None) -> str | None:
     return f"In {hit[1]} ist es {there:%H:%M} Uhr{day}."
 
 
-SKILL = Skill(name="world_time", reason="core_direct_answer", can_handle=lambda ctx: True, handle=lambda ctx: (answer(ctx.message), None))
+_AND = re.compile(r"^\W*und\s+(?i:in|auf)\s+(?P<x>[A-ZÄÖÜ][\w.äöüß-]+(?:\s+[A-ZÄÖÜ][\w.äöüß-]+)*)\W*$")
+
+
+def _handle(ctx: SkillContext):
+    text = ctx.message or ""
+    if m := _AND.match(" ".join(text.split())):              # „und in Tokio?“ nach der Uhrzeit: das Modell lag vier Stunden daneben
+        from importlib import import_module
+        if re.match(r"(?:Es ist \d\d:\d\d Uhr|In .+ ist es \d\d:\d\d Uhr)", import_module("app.skills.004_never_mind").last_reply(ctx.person_name)):
+            text = f"Wie spät ist es in {m['x']}"
+    return answer(text), None
+
+
+SKILL = Skill(name="world_time", reason="core_direct_answer", can_handle=lambda ctx: True, handle=_handle)

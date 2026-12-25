@@ -38,7 +38,7 @@ _ROBOT = re.compile(r"\b(?:roboter|sauger|ihn)\b.*\b(?:angewiesen|beauftragt|los
 # „dann streiche ich den Käse wieder“ — das macht nur ein Skill
 _REMOVE = re.compile(r"\b(?:ich\s+(?:\w+\s+)?(?:streich|lösch|entfern)e?|(?:streich|lösch|entfern)e?\s+ich)\b|\bich\s+hab\w*\b.*\b(?:gestrichen|gelöscht|entfernt)\b")
 # „Ich habe den Termin auf 16 Uhr geändert“ — ändern und verschicken kann nur ein Skill
-_CHANGED = re.compile(r"\b(?:ich\s+hab(?:e)?|hab(?:e)?\s+ich)\b.*\b(?:geändert|verschoben|verlegt|umgestellt|angerufen|abgeschickt|verschickt|gesendet|bestellt|gebucht|reserviert|storniert|abgesagt)\b"
+_CHANGED = re.compile(r"\b(?:ich\s+hab(?:e)?|hab(?:e)?\s+ich)\b.*\b(?:geändert|korrigiert|aktualisiert|verringert|verschoben|verlegt|umgestellt|angerufen|abgeschickt|verschickt|gesendet|bestellt|gebucht|reserviert|storniert|abgesagt)\b"
                       r"|\bich\s+(?:werde|spreche|rede)\b.*\b(?:leiser|lauter|langsamer|schneller)\b")
 _WATCH = re.compile(r"\bich\s+(?:meld\w*\s+mich|sag\w*\s+dir\s+(?:dann\s+)?bescheid|geb\w*\s+dir\s+(?:dann\s+)?bescheid|benachrichtig\w*)\b")
 _PRESENT = re.compile(r"\b(?:ich\s+(?:\w+\s+)?(?:stell|setz|speicher|trag|schalt|dimm|notier|erinner|schreib|leg|füg|merk|mach)(?:e|ere|re)?"

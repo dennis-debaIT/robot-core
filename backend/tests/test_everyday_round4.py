@@ -294,7 +294,7 @@ def test_repeating_reminder_is_honest(core):
     at = (datetime.now() + timedelta(days=3)).strftime("%Y-%m-%dT08:00")
     for text, once in (("Erinnere mich jeden Montag an den Müll", True), ("Erinnere mich Montag an den Müll", False)):
         r = T._reminder({"text": "Müll", "zeitpunkt": at}, T.ToolContext(person_name="Dennis", core=core, user_message=text))
-        assert ("nur die nächste" in r) is once
+        assert ("jeden Montag" in r) is once
 
 
 def test_cosy_light():

@@ -11,7 +11,7 @@ _I = re.IGNORECASE
 _START = (r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:(?:kannst|könntest|würdest)\s+du\s+)?(?:bitte\s+|mal\s+)*"
           r"(?:sag\w*|richt\w*|schick\w*|schreib\w*|send\w*|teil\w*|gib\w*)\s+(?:bitte\s+|mal\s+|doch\s+|der\s+|dem\s+)*")
 _REST = (r"(?:\s+(?:bitte|mal|doch))*(?:\s+(?:(?:eine?|ne)\s+(?:kurze\s+)?)?(?:nachricht|mitteilung|push\w*))?"
-         r"(?:\s+(?:aus|mit|bescheid))?(?:\s*,?\s+(?P<dass>dass)\s+|\s*[,:]\s*)(?P<text>\S.*)$")
+         r"(?:\s+(?:aus|mit|bescheid))?(?:\s*,?\s+(?P<dass>dass)\s+|\s*[,:]\s*|\s+(?=(?:er|sie|es|ich|wir|das\s+essen|komm\w*|bring\w*|ruf\w*)\s+\S))(?P<text>\S.*)$")
 # Endet mit dem Tätigkeitswort: „ich später komme“ → „ich komme später“
 _SUBJECT = re.compile(r"^(?P<s>(?:der|die|das|mein\w*|unser\w*)\s+(?-i:[A-ZÄÖÜ])[\wäöüß-]+|ich|wir|er|sie|es|das|[A-ZÄÖÜ][a-zäöüß]+)\s+(?P<mid>.+\s)?(?P<v>[\wäöüß]+)$", _I)
 _PREFIX = re.compile(r"^(?P<p>zurück|los|weg|heim|vorbei|rein|raus|runter|hoch|an|ab|auf|aus|ein|mit|vor|nach|her|hin)(?P<v>[a-zäöüß]{3,}(?:e|t|en))$", _I)
@@ -43,6 +43,8 @@ def parse(text: str, names: list[str], speaker: str | None = None) -> tuple[str,
         if m["dass"]:
             return name, main_clause(body)
         body = body.strip("„“\"' ")
+        if re.match(r"(?:er|sie)\s+soll\b", body, _I):                                 # „Sag Max, er soll sein Zimmer aufräumen“
+            body = re.sub(r"\b(?:sein|ihr)(e[nmrs]?)?\b", r"dein\1", re.sub(r"^(?:er|sie)\s+soll\b", "Du sollst", body, flags=_I))
         return name, body[:1].upper() + body[1:] + ("" if body[-1:] in ".!?" else ".")
     return None
 

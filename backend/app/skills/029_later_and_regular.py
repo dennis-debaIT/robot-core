@@ -34,11 +34,12 @@ def when(text: str):
     return T.now_local() + timedelta(seconds=seconds) if seconds and 0 < seconds <= 86400 else None
 
 
-def radio(ctx: SkillContext, text: str) -> str | None:
+def radio(ctx: SkillContext, text: str, at=None, rule: str | None = None) -> str | None:
     from app.modules.radio import service
     from app.services import equipment
     from app.services.time_parse_de import describe_when, strip_time_expressions
-    if not equipment.radio(equipment.config()) or not (at := when(text)):
+    at = at or when(text)
+    if not equipment.radio(equipment.config()) or not at:
         return None
     R = import_module("app.skills.035_radio")
     plan = R.parse(" ".join(re.sub(r"\bin\s*$|\bin\s+(?=(?:an|aus)\b)", " ", strip_time_expressions(text)).split()))
@@ -54,9 +55,35 @@ def radio(ctx: SkillContext, text: str) -> str | None:
             return f"Einen Lautsprecher „{R._PREP.sub('', room).title()}“ kenne ich nicht."
     import json
     command = "radio:" + json.dumps({"do": action, "station": station, "player": player, "client": getattr(ctx, "client_id", None)}, ensure_ascii=False)
-    label = "Radio aus" if action == "stop" else f"{station['name']} an"
-    ctx.core._store_light_schedule(f"{label} um {at:%H:%M} Uhr", at.astimezone(timezone.utc).isoformat(), ctx.person_name, command)
+    from app.services.repeating import spoken as _spoken
+    label = "Radio aus" if action == "stop" else f"Radio {station['name'].removeprefix('Radio ')} an"
+    ctx.core._store_light_schedule(f"{label} ({_spoken(rule)})" if rule else f"{label} um {at:%H:%M} Uhr", at.astimezone(timezone.utc).isoformat(), ctx.person_name, command, rule)
+    if rule:
+        from app.services.repeating import spoken
+        return f"Okay, {spoken(rule)} um {at:%H:%M} Uhr: {'Radio aus' if action == 'stop' else station['name'] + ' an'}. Zum Beenden sag: Lösche die Erinnerung Radio."
     return f"Okay, ich schalte das Radio {describe_when(at)} aus." if action == "stop" else f"Okay, {station['name']} startet {describe_when(at)}."
+
+
+def regular(ctx: SkillContext, text: str) -> str | None:
+    """„Mach jeden Abend um 8 das Licht im Flur an“, „Radio werktags um 7 an“"""
+    from app.services import repeating, time_parse_de as T
+    hit = repeating.parse(text)
+    if not hit:
+        return None
+    rule, rest = hit
+    clock = import_module("app.skills.109_every").clock(rest)
+    if not clock:
+        return "Dafür brauche ich eine Uhrzeit. Sag zum Beispiel: Mach jeden Abend um 20 Uhr das Licht im Flur an."
+    rule, at = repeating.first(rule, *clock, T.now_local())
+    order = " ".join(T.strip_time_expressions(rest).split())
+    if _RADIO.search(text) and not _LIGHT.search(text):
+        return radio(ctx, order, at, rule)
+    from app.services import equipment
+    if not equipment.lights() or not ctx.core._LIGHT_SCHEDULE_PATTERN.search(order):
+        return None
+    ctx.core._store_light_schedule(f"{order[:80]} ({repeating.spoken(rule)})", at.astimezone(timezone.utc).isoformat(), ctx.person_name, order, rule)
+    what = re.search(r"\b(?:licht\w*|lampe\w*)\b.*?(?=\s+(?:an|aus|ein|auf)\b)", order, _I)
+    return f"Okay, {repeating.spoken(rule)} um {at:%H:%M} Uhr: {order.rstrip(' .!')}. Zum Beenden sag: Lösche die Erinnerung {what.group(0) if what else order.rstrip(' .!')}."
 
 
 def light_for(ctx: SkillContext, text: str, span: str) -> str | None:
@@ -103,7 +130,10 @@ def _handle(ctx: SkillContext):
         return light_for(ctx, text, m.group(0)), None
     if _REGULAR.search(text):
         if _LIGHT.search(text) or _RADIO.search(text):
-            return "Regelmäßig kann ich das noch nicht, nur einmal zu einer bestimmten Zeit. Einen festen Plan legst du in Home Assistant als Automation an.", None
+            try:
+                return regular(ctx, text) or "Das kann ich so nicht regelmäßig einplanen.", None
+            except Exception:  # noqa: BLE001 — nie weiterreichen: sonst wird sofort geschaltet
+                return "Das konnte ich gerade nicht einplanen. Versuch es bitte noch einmal.", None
         if _CLEAN.search(text):
             from app.services import equipment
             cfg = equipment.config()

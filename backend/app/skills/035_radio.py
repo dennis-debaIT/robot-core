@@ -26,7 +26,7 @@ _MUSIC = re.compile(_LEAD + r"(?:spiel|mach|sorg|leg|schalt)\w*\s+(?:(?:mal|bitt
 # „Spiel Weihnachtsmusik“: einzelne Lieder gehen nicht, ein passender Sender schon
 _GENRE = re.compile(_LEAD + r"(?:spiel|mach)\w*\s+(?:(?:mal|bitte|mir|uns|doch|etwas|ein\s+bisschen)\s+)*(?P<g>weihnachts|kinder|jazz|rock|pop|schlager|klassik|klassische|country|techno|party|entspannungs|latin|volks|blues|reggae)[\s-]*(?:musik|lieder)(?:\s+an)?(?P<rest>\s+(?:in|im|auf)\s+.+)?$")
 _WHICH = re.compile(r"^(?:erika\W+)?(?:welche|was\s+für)\s+(?:radio)?sender\s+(?:kennst|hast|gibt|kannst|kann)\b")
-_ARTIST = re.compile(_LEAD + r"spiel\w*\s+(?:(?:mal|bitte|mir|uns|doch)\s+)*(?:was|etwas|musik|lieder|songs?|ein\s+lied|das\s+lied|den\s+song)\s+(?:von|mit)\s+\S.*$")
+_ARTIST = re.compile(_LEAD + r"spiel\w*\s+(?:(?:mal|bitte|mir|uns|doch)\s+)*(?:was|etwas|musik|lieder|songs?|ein\s+lied|das\s+lied|den\s+song)\s+(?:von|mit)\s+(?!(?:mir|uns|den\s+kindern)\b)\S.*$")
 _GENERIC = {"musik", "etwas", "etwas musik", "was", "lied", "ein lied", "das lied", "lieder", "song", "weiter"}
 _ROOM = re.compile(r"\s+(?P<room>(?:in|im|auf)\s+(?:der\s+|dem\s+|den\s+)?[\wäöüß][\wäöüß ]*)$")
 _PREP = re.compile(r"^(?:in|im|auf)\s+(?:der\s+|dem\s+|den\s+)?")

@@ -64,9 +64,67 @@ def _have(text: str) -> list[str]:
     return [str(i["text"]).strip() for i in (list_items() or []) if not i.get("checked") and str(i.get("text") or "").strip().casefold() == key] if key else []
 
 
+# „die Äpfel wieder weg“, gleich nachdem es um die Liste ging
+_AWAY = re.compile(r"^\W*(?:(?:und|ach|nein|doch)\W+)*(?:die|der|das|den)?\s*(?P<x>[\wäöüß-]{2,30}(?:\s+[\wäöüß-]{2,30})?)\s+(?:doch\s+)?(?:wieder\s+|doch\s+)?(?:weg|runter|raus|streichen)\W*$", _I)
+_IS_ON = re.compile(rf"^\W*(?:erika\W+)?(?:ist|sind|steht|stehen|haben\s+wir)\s+(?:schon\s+|noch\s+|die\s+|der\s+|das\s+)*(?P<x>[\wäöüß -]{{2,40}}?)\s+(?:(?:schon|noch|auch)\s+)*auf\s+(?:der|unserer|meiner)\s+{_LIST}\b", _I)
+_CLEAR = re.compile(rf"^\W*(?:erika\W+)?(?:bitte\s+)?(?:leer\w*|lösch\w*)\s+(?:bitte\s+)?(?:die|den|meine|unsere)\s+(?:ganze\s+|komplette\s+)?{_LIST}\W*$|\b(?:alles|alle\s+(?:sachen|artikel|einträge))\s+(?:von|aus)\s+der\s+{_LIST}\b.*\b(?:lösch\w*|streich\w*|runter|weg|entfern\w*)\b"
+                    rf"|^\W*(?:lösch|streich|entfern)\w*\s+(?:bitte\s+)?alles\s+(?:von|aus)\s+der\s+{_LIST}\W*$", _I)
+_NEED = re.compile(r"^\W*was\s+(?:brauchen|fehlt)\s+(?:wir|uns)\s+(?:noch|alles|noch\s+alles)(?:\s+(?:ein|zu\s+hause))?\W*$", _I)
+_SEND = re.compile(rf"^\W*(?:erika\W+)?(?:bitte\s+)?(?:schick|send|gib)\w*\s+(?:bitte\s+)?(?:(?:die|unsere)\s+)?(?:einkaufsliste|einkaufszettel)\s+an\s+(?P<n>[\wäöüß-]+)\W*$|^\W*(?:erika\W+)?(?:schick|send)\w*\s+(?P<n2>[\wäöüß-]+)\s+(?:bitte\s+)?(?:die|unsere)\s+(?:einkaufsliste|einkaufszettel)\W*$", _I)
+_ONLY = re.compile(r"^\W*(?:nein\W+|ach\W+)?(?:doch\s+)?(?:lieber\s+)?nur\s+(?P<n>\d+|ein\w*|zwei|drei|vier|fünf|sechs)\s+(?:(?:packung|flasche|liter|kilo|dose|tüte|stück)\w*\s+)?(?P<x>[\wäöüß-]{3,30})\W*$", _I)
+SURE = "Soll ich wirklich alles von der Einkaufsliste löschen?"
+
+
+def _more(ctx: SkillContext, text: str) -> str | None:
+    from importlib import import_module
+    from app.services.sync_service import delete_item, list_items
+    names = lambda: [i for i in list_items() or [] if str(i.get("text") or "").strip() and not i.get("checked")]  # noqa: E731
+    said = import_module("app.skills.004_never_mind").last_reply(getattr(ctx, "person_name", None))
+    if said.endswith(SURE) and import_module("app.services.robot_speech").is_yes(text):
+        rows = names()
+        for i in rows:
+            delete_item(i["id"])
+        ctx.core._set_shopping_display_intent()
+        return "Okay, die Einkaufsliste ist jetzt leer."
+    if _OTHER.search(text):
+        return None
+    if _CLEAR.search(text) and not text.endswith("?"):
+        rows = names()
+        return f"Darauf {'steht 1 Eintrag' if len(rows) == 1 else f'stehen {len(rows)} Einträge'}. {SURE}" if rows else "Die Einkaufsliste ist schon leer."
+    if (m := _ONLY.match(text)) and (said.startswith("Auf die Einkaufsliste gesetzt") or re.search(r"einkaufsliste", said, _I)):
+        key = m["x"].casefold()
+        hit = [i for i in names() if re.search(rf"\b{re.escape(key)}\b", str(i["text"]).casefold())]
+        if len(hit) == 1:
+            from app.services.sync_service import create_item
+            delete_item(hit[0]["id"])
+            new = f"{m['n'][:1].upper()}{m['n'][1:]} {m['x'][:1].upper()}{m['x'][1:]}"
+            create_item(new)
+            return f"Okay, auf der Einkaufsliste steht jetzt: {new}."
+    if (m := _IS_ON.search(text)) and not re.search(r"\b(?:was|etwas|alles|noch\s+was)\b", m["x"], _I):
+        key = _ART.sub("", m["x"]).strip().casefold()
+        hit = [str(i["text"]).strip() for i in names() if key and (key in str(i["text"]).casefold() or str(i["text"]).strip().casefold() in key.split())]
+        return f"Ja, {', '.join(hit)} steht drauf." if hit else f"Nein, {m['x'].strip()} steht nicht auf der Einkaufsliste."
+    if (m := _SEND.match(text)) and (person := next((n for n in ctx.core._person_names() if n.lower() == (m["n"] or m["n2"]).lower()), None)):
+        rows = names()
+        if not rows:
+            return "Die Einkaufsliste ist leer."
+        import_module("app.skills.017_tell_person").deliver(person, ctx.person_name, "Einkaufsliste: " + ", ".join(str(i["text"]).strip() for i in rows))
+        return f"Ist unterwegs an {person}."
+    return None
+
+
 def _handle(ctx: SkillContext):
-    text = ctx.message
+    text = " ".join((ctx.message or "").split())
+    if said := _more(ctx, text):
+        return said, None
+    if _NEED.match(text):
+        from app.services.sync_service import list_items as _items
+        if not any(not i.get("checked") for i in _items() or []):
+            return None, None                   # leere Liste: das Modell plaudert weiter
+        text = "Was steht auf der Einkaufsliste?"
     remove = items_to_remove(text) or _short_remove(ctx) or _have(text)
+    if not remove and (m := _AWAY.match(text)) and _about_list(ctx) and not re.search(r"\b(?:licht|timer|radio|musik|kamera|termin)\b", m["x"], _I):
+        remove = items_to_remove(f"streich {m['x']} von der Liste")
     if not remove and not (_READ.search(text) and not _OTHER.search(text)) and not (_WHAT_ON.match(text or "") and _about_list(ctx)):
         return None, None
     from app.services.sync_service import delete_item, list_items

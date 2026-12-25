@@ -2287,7 +2287,9 @@ class RobotCore:
             marker_len = len(self._SEARCH_MARKER)
             peek, peeking, searching = "", True, False
             # satzweise, damit kein halber Satz am Ende steht; nach reinem Nachschlagen ist keine Aktion passiert
-            gate = Gate(claims=False, drop_claims=T.only_lookups(results), web=T.only_lookups(results) and not already_spoken
+            # Kein Werkzeug hat geklappt: „Ich habe das notiert“ wäre gelogen
+            failed = not any(str(r).startswith("OK") for _, r in all_results)
+            gate = Gate(claims=False, drop_claims=T.only_lookups(results) or failed, web=T.only_lookups(results) and not already_spoken
                         and not self._local_only() and web_question(ctx.user_message))
             try:
                 _provider, fragments, _fb = self.llm.stream_generate(
@@ -2673,6 +2675,13 @@ class RobotCore:
     _NOT_DATES = re.compile(r"\b(?:im\s+(?:fernseh\w*|tv|kino|radio)|zu\s+(?:essen|trinken|mittag))\b", re.IGNORECASE)
     _STORY = re.compile(r"\b(?:geschichte|märchen|gutenachtgeschichte|gedicht)\b", re.IGNORECASE)
 
+    @staticmethod
+    def _second_day(query: str) -> str | None:
+        """„Wie wird das Wetter am Montag und Dienstag?“ → dieselbe Frage nur für den zweiten Tag."""
+        days = r"(?:heute|morgen|übermorgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)"
+        m = re.search(rf"\b(?P<a>{days})\s+und\s+(?:am\s+)?(?P<b>{days})\b", query, re.IGNORECASE)
+        return f"{query[:m.start('a')]}{m['b']}{query[m.end('b'):]}" if m else None
+
     def _try_template_search(self, query: str, person_name: str | None = None) -> tuple[str | None, Any]:
         """Versucht Football/Wetter/Kalender-Anfragen ohne LLM zu beantworten."""
         if self._answers_followup(query, person_name):
@@ -2697,6 +2706,8 @@ class RobotCore:
                 if not p.can_handle(query):
                     continue
                 raw = p.search(query)
+                if raw and isinstance(p, WeatherProvider) and (second := self._second_day(query)) and (more := p.search(second)) and more.get("snippet") and more["snippet"] != raw.get("snippet"):
+                    raw = {**raw, "snippet": f"{raw['snippet']} {more['snippet']}"}
                 if not raw or not raw.get("snippet"):
                     return None, None
                 sr = SearchResult(
@@ -4196,7 +4207,7 @@ class RobotCore:
                 content = raw
             if title and content:
                 svc.create(title=title, content=content, person_id=person_id)
-                if content == title and re.match(r"(?:ich|wir|er|sie|es)\s", content, re.IGNORECASE):
+                if content == title and (re.match(r"(?:ich|wir|er|sie|es)\s", content, re.IGNORECASE) or re.search(r"\bdass\b", captured, re.IGNORECASE)):
                     from importlib import import_module
                     said = import_module("app.skills.017_tell_person").main_clause(content)      # „ich keine Oliven mag“
                     return f"Notiert: {said}" if not said.startswith("Es geht") else f"Notiert: {content}"
@@ -4268,7 +4279,7 @@ class RobotCore:
         if self._REMINDER_LIST_PATTERN.search(captured):
             with get_connection() as conn:
                 rows = conn.execute(
-                    "SELECT text, fire_at FROM reminders WHERE dismissed=0 "
+                    "SELECT text, fire_at, repeat_rule FROM reminders WHERE dismissed=0 AND notified=0 "
                     "AND (? IS NULL OR person_name IS NULL OR person_name = '' OR person_name = ? COLLATE NOCASE) ORDER BY fire_at ASC",
                     (person_name, person_name),
                 ).fetchall()
@@ -4279,7 +4290,12 @@ class RobotCore:
             for r in rows:
                 try:
                     fire = datetime.fromisoformat(r["fire_at"]).astimezone()
-                    parts.append(f"{r['text']} {time_parse_de.describe_when(fire)}")
+                    if r["repeat_rule"]:
+                        from app.services import repeating
+                        often = repeating.spoken(r["repeat_rule"])
+                        parts.append(f"{r['text']}{'' if often in r['text'] else ' ' + often} um {fire:%H:%M} Uhr")
+                    else:
+                        parts.append(f"{r['text']} {time_parse_de.describe_when(fire)}")
                 except Exception:
                     parts.append(r["text"])
             return "Deine Erinnerungen: " + ", ".join(parts) + "."
@@ -4409,6 +4425,11 @@ class RobotCore:
                 cancel_timer()
                 return "Timer gestoppt."
             return "Es läuft gerade kein Timer."
+        if re.search(r"\bwecker\b", q) and not re.search(r"timer", q):
+            alarms = [t for t in timers if "wecker" in str(t.get("label") or "").lower()]
+            if not alarms:
+                return "Es ist kein Wecker gestellt."
+            timers = alarms
         target = None
         for word, idx in self._TIMER_ORDINALS.items():
             if re.search(r"\b" + word + r"\b", q) and idx < len(timers):
@@ -4653,12 +4674,12 @@ class RobotCore:
             return None
 
     @staticmethod
-    def _store_light_schedule(text: str, fire_at: str, person_name: str | None, command: str) -> None:
+    def _store_light_schedule(text: str, fire_at: str, person_name: str | None, command: str, repeat_rule: str | None = None) -> None:
         with get_connection() as conn:
             conn.execute(
-                "INSERT INTO reminders(text, fire_at, person_name, light_command, notified, dismissed, created_at) "
-                "VALUES (?,?,?,?,0,0,?)",
-                (text, fire_at, person_name, command, datetime.now(timezone.utc).isoformat()))
+                "INSERT INTO reminders(text, fire_at, person_name, light_command, repeat_rule, notified, dismissed, created_at) "
+                "VALUES (?,?,?,?,?,0,0,?)",
+                (text, fire_at, person_name, command, repeat_rule, datetime.now(timezone.utc).isoformat()))
 
     LIGHT_CARRY_MIN = 5
     _LIGHT_CARRY = re.compile(r"\b(?:dann|danach|auch|ebenfalls|gleichzeitig|zur\s+gleichen\s+zeit)\b", re.IGNORECASE)
@@ -4722,6 +4743,9 @@ class RobotCore:
         """Führt Lichtbefehl via HA aus und gibt Bestätigungstext zurück oder None."""
         if self._LIGHT_STATE_ASK.search(captured) and re.search(r"\b(?:licht\w*|lampe\w*)\b", captured, re.IGNORECASE):
             return self._light_state(captured)
+        if re.search(r"\balle\s+(?:aus|an|ein)\s+(?:dem|der|den|die|das|einem?r?|unserem)\b|\b(?:wir|sie|ihr)\s+(?:gehen|fahren|sind|kommen|geht|seid)\b.*\balle\s+(?:aus|an)\b", captured, re.IGNORECASE) \
+                and not re.search(r"\b(?:licht\w*|lampe\w*|mach|schalt\w*)\b", captured, re.IGNORECASE):
+            return None                     # „Wir gehen jetzt alle aus dem Haus“ schaltete alle Lichter aus
         if not self.LIGHT_COMMAND_PATTERN.search(captured):
             bare = self._bare_light_command(captured)
             if not bare:
@@ -4899,6 +4923,12 @@ class RobotCore:
         action, item = result
         from app.services.sync_service import create_item, list_items, delete_item
         if action == "add":
+            parts = [x.strip() for x in re.split(r"\s*,\s*|\s+und\s+", item) if x.strip()]
+            if len(parts) > 1 and all(len(x.split()) <= 4 for x in parts) and not re.search(r"\b(?:salz\s+und\s+pfeffer|für|mit)\b", item, re.IGNORECASE):
+                for x in parts:
+                    create_item(x[:1].upper() + x[1:])
+                self._set_shopping_display_intent()
+                return f"Auf die Einkaufsliste gesetzt: {', '.join(x[:1].upper() + x[1:] for x in parts)}."
             create_item(item)
             self._set_shopping_display_intent()
             return f'"{item}" wurde zur Einkaufsliste hinzugefügt.'

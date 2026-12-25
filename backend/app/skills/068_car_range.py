@@ -100,8 +100,88 @@ def charging_cost(text: str) -> str | None:
     return equipment.car_grammar(f"{head} beim {label} etwa {de(kwh, 0)} Kilowattstunden. Aus dem Netz kostet das zu Hause rund {de(kwh * price / 100, 2)} Euro.{solar}", [label])
 
 
+# Fragen zur Fahrt: das Ziel steht im Satz oder in der Frage davor („Wie weit ist es nach Hamburg?“)
+_STOPS = re.compile(r"\bwie\s+(?:oft|häufig)\b.*\b(?:laden|aufladen|ladestopps?|tanken|anhalten|zwischenladen)\b|\bwie\s*viele\s+(?:lade)?(?:stopps?|pausen|ladungen)\b|\b(?:muss|müssen)\s+(?:ich|wir)\b.*\b(?:unterwegs|zwischendurch|auf\s+(?:dem\s+weg|der\s+strecke))\b.*\b(?:laden|aufladen|tanken)\b", _I)
+_ENOUGH = re.compile(r"^\W*(?:und\s+)?(?:reicht|langt|schaff\w*|komm\w*)\b(?=.*\b(?:das|dafür|damit|dahin|hin|dorthin|die\s+strecke|auto|akku|ladung)\b)[^,]{3,60}\?*\W*$|\b(?:schaff\w*|komm\w*)\b.*\bohne\s+(?:zu\s+)?laden\b", _I)
+_TRIP_COST = re.compile(r"\b(?:was|wie\s*viel|wie\s+teuer)\b.*\b(?:kostet|kosten|ist)\b.*\b(?:die\s+)?(?:fahrt|strecke|tour)\b|\bwie\s*viel\s+strom\b.*\b(?:fahrt|strecke|tour)\b", _I)
+_BUS = re.compile(r"\b(?:zug|bahn|bus|taxi|flug|fähre|ticket|maut)\b", _I)
+
+
+def _route(ctx: SkillContext, text: str) -> tuple[str, int] | None:
+    """(Ziel, Kilometer) aus dem Satz, sonst aus dem Gespräch der letzten zehn Minuten."""
+    from datetime import datetime, timedelta, timezone
+    from app.database.db import get_connection
+    from app.search.providers.weather import _get_device_location
+    from app.services import drive_time
+    home = _get_device_location()
+    if trip := drive_time.trip(text, home):
+        return trip[0], trip[1]
+    since = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+    with get_connection() as conn:
+        rows = conn.execute("SELECT message FROM conversation_messages WHERE role='user' AND lower(coalesce(person_name,''))=lower(?) AND created_at>=? ORDER BY id DESC LIMIT 6", (ctx.person_name or "", since)).fetchall()
+    for r in rows:
+        if trip := drive_time.trip(str(r["message"]), home):
+            return trip[0], trip[1]
+    return None
+
+
+def journey(ctx: SkillContext, text: str) -> str | None:
+    import math
+    from app.services import equipment
+    from importlib import import_module
+    route = _route(ctx, text)
+    if not route:
+        return None
+    if not equipment.vehicles(cfg := equipment.config()):
+        return "Ein Auto ist bei mir nicht eingerichtet, das kann ich nicht ausrechnen."
+    both = bool(re.search(r"\b(?:zurück|hin\s+und|rückfahrt)\b", text, _I))
+    place, km = route[0], route[1] * (2 if both else 1)
+    way = f"Hin und zurück nach {place} sind es etwa {km} Kilometer." if both else f"Bis {place} sind es etwa {km} Kilometer."
+    out = []
+    for v in _cars(text)[:2]:
+        label, have, level = v.get("label") or "Auto", _num(v.get("range")), _num(v.get("battery"))
+        if level is None:                                       # Verbrenner
+            if have is not None and not _TRIP_COST.search(text):
+                out.append(f"Der {label} kommt noch rund {round(have)} weit, " + ("das reicht." if have >= km * 1.1 else "du musst also vorher oder unterwegs tanken."))
+            continue
+        if not have or level < 5:
+            continue
+        full = have / level * 100
+        if _TRIP_COST.search(text):
+            size, price = float(v.get("battery_capacity_kwh") or 0), import_module("app.skills.063_power_advice")._price(cfg)
+            if not size or not price:
+                out.append("Für die Kosten fehlen mir im Admin die Akkugröße oder der Strompreis.")
+                continue
+            kwh = size / full * km
+            out.append(f"Der {label} braucht dafür rund {round(kwh)} Kilowattstunden. Zu Hause geladen kostet das etwa {f'{kwh * price / 100:.2f}'.replace('.', ',')} Euro, an der Schnellladesäule deutlich mehr.")
+            continue
+        # 10 Prozent Reserve, unterwegs wird bis 80 Prozent geladen
+        stops = lambda usable: max(0, math.ceil((km - usable) / (full * 0.7)))  # noqa: E731
+        now, charged = stops(full * max(0.0, level - 10) / 100), stops(full * 0.9)
+        times = lambda n: {0: "gar nicht", 1: "einmal", 2: "zweimal", 3: "dreimal"}.get(n, f"{n}-mal")  # noqa: E731
+        state = f"Der {label} kommt mit {round(level)} Prozent noch rund {round(have)} weit, voll geladen etwa {round(full)}."
+        if now == 0:
+            out.append(f"{state} Du musst unterwegs nicht laden.")
+        elif have >= km:
+            out.append(f"{state} Das reicht nur knapp und ohne Reserve. " + ("Lade besser vorher voll, dann kommst du ohne Stopp an." if charged == 0 else f"Plane unterwegs lieber {'einen Ladestopp' if now == 1 else f'{now} Ladestopps'} ein."))
+        elif charged == 0:
+            out.append(f"{state} Fährst du jetzt los, musst du unterwegs {times(now)} laden. Lädst du vorher voll, kommst du ohne Stopp an.")
+        elif charged < now:
+            out.append(f"{state} Fährst du jetzt los, musst du unterwegs {times(now)} laden, mit vollem Akku nur {times(charged)}.")
+        else:
+            short = " Mit vollem Akku reicht ein kurzer Stopp." if now == 1 and km - full * 0.9 < full * 0.35 else ""
+            out.append(f"{state} Du musst unterwegs {times(now)} laden.{short}")
+    return equipment.car_grammar(f"{way} {' '.join(out)}", [str(v.get("label") or "") for v in _cars(text)]) if out else None
+
+
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
+    if len(text) < 110 and not _BUS.search(text) and not _NOT.search(text) and (_STOPS.search(text) or _TRIP_COST.search(text) or _ENOUGH.search(text) and not _REACH.search(text)):
+        try:
+            if said := journey(ctx, text):
+                return said, None
+        except Exception:  # noqa: BLE001
+            pass
     if _COST.search(text) and not re.search(r"\b(?:handy|unterwegs|säule|schnelllad\w*|wallbox|eine?|volle\w*)\b", text, _I):
         try:
             return charging_cost(text), None

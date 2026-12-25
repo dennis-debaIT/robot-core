@@ -135,4 +135,21 @@ def _handle(ctx: SkillContext):
         return None, None
 
 
+_AWAY = re.compile(r"\bwetter\b.*\bim\s+urlaub\b|\bim\s+urlaub\b.*\bwetter\b", re.IGNORECASE)
+_plain = _handle
+
+
+def _handle(ctx: SkillContext):  # noqa: F811
+    if _AWAY.search(ctx.message or ""):
+        try:                              # bekanntes Reiseziel, sonst nachfragen: das Modell nannte Moskau und Paris
+            from app.services import household_plans as plans
+            trip = next((t for t in plans.visible_trips(ctx.person_name) if t.get("dest")), None)
+            if trip:
+                return ctx.core._try_template_search(f"Wie wird das Wetter in {trip['dest']} in den nächsten Tagen?", ctx.person_name)[0], None
+        except Exception:  # noqa: BLE001
+            pass
+        return "Wohin geht es denn? Sag mir den Ort, dann sehe ich nach.", None
+    return _plain(ctx)
+
+
 SKILL = Skill(name="dry_hours", reason="core_direct_answer", can_handle=lambda ctx: True, handle=_handle)

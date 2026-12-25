@@ -98,10 +98,36 @@ def sun(text: str, state: dict | None, now: datetime) -> str | None:
     return f"{gone}Morgen geht {'sie' if gone else 'die Sonne'} gegen {at:%H:%M} Uhr {what}."
 
 
+_CLOCK = re.compile(r"\bwie\s+(?:lange|viele?\s+(?:stunden|minuten|zeit))\b.*\bbis\s+(?:(?:zu|zum)\s+)?(?P<x>mitternacht|mittag|(?:um\s+)?(?:halb\s+)?[\wäöüß]+(?:[:.]\d\d)?\s*uhr(?:\s+\d{1,2})?|halb\s+\w+)\W*$", _I)
+
+
+def until_clock(text: str, now: datetime) -> str | None:
+    """„Wie lange noch bis Mitternacht?“ — um 10 Uhr morgens sagte das Modell zwei Stunden."""
+    m = _CLOCK.search(" ".join((text or "").split()))
+    if not m:
+        return None
+    from app.services import time_parse_de as T
+    word = m["x"].lower()
+    if word == "mitternacht":
+        at = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    elif word == "mittag":
+        at = now.replace(hour=12, minute=0, second=0, microsecond=0)
+        at += timedelta(days=at <= now)
+    else:
+        when = T.parse_when(word if word.startswith("um") else f"um {word}", now)
+        if when.at is None or when.unsupported:
+            return None
+        at = when.at
+    minutes = round((at - now).total_seconds() / 60)
+    return f"Noch {T.format_duration_de(max(1, minutes) * 60)}."
+
+
 def _handle(ctx: SkillContext):
     text = ctx.message or ""
     from app.services.time_parse_de import now_local
     now = now_local()
+    if said := until_clock(text, now):
+        return said, None
     if _SUN.search(text):
         from app.services.homeassistant_service import HomeAssistantService
         return sun(text, HomeAssistantService().get_state("sun.sun"), now), None

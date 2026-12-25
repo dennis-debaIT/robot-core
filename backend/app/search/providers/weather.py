@@ -333,7 +333,10 @@ class WeatherProvider:
                 return [today]
             sat = today + timedelta(days=(5 - today.weekday()) % 7)
             return [sat, sat + timedelta(days=1)]
-        if re.search(r"\b(?:diese|nächste|kommende|die)\s+woche\b|\bwoche\s+über\b", q):
+        if re.search(r"\b(?:nächste|kommende)\s+woche\b", q):      # nannte bisher heute bis Donnerstag
+            monday = today - timedelta(days=today.weekday()) + timedelta(days=7)
+            return [monday + timedelta(days=i) for i in range(7)]
+        if re.search(r"\b(?:diese|die)\s+woche\b|\bwoche\s+über\b", q):
             return [today + timedelta(days=i) for i in range(0, 7)]
         return None
 

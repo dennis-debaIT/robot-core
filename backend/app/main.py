@@ -202,6 +202,8 @@ async def _reminder_watcher_loop() -> None:
                     "UPDATE reminders SET notified=1 WHERE notified=0 AND dismissed=0 AND fire_at <= ?",
                     (now_iso,),
                 )
+                from app.services import repeating
+                repeating.advance(conn)
         except Exception as exc:
             _audit.log_error(source="reminder_watcher_loop", message=str(exc))
 

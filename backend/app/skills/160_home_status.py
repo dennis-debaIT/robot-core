@@ -29,6 +29,54 @@ _DATE = re.compile(r"\b(?:welche[sr]?\s+(?:datum|tag|wochentag)\s+(?:ist|haben\s
                    r"|der\s+wievielte\s+ist\s+heute|was\s+ist\s+(?:heute|morgen)\s+für\s+ein\s+(?:wochen)?tag|was\s+für\s+ein(?:en)?\s+tag\s+(?:ist|haben\s+wir)|welches\s+datum\s+haben\s+wir|welcher\s+(?:wochen)?tag\s+war)\b", re.I)
 
 
+_DATE_IN = re.compile(r"\b(?:welche[rs]?\s+(?:wochen)?(?:tag|datum)|was\s+für\s+ein\s+(?:wochen)?tag|der\s+wievielte)\s+(?:ist|haben\s+wir)\b.*\b(?P<d>in|vor)\s+(?P<n>\d{1,3}|\w+)\s+(?P<u>tag|woche|monat|jahr)\w*\W*$", re.I)
+
+
+def date_in(text: str, today: Any) -> str | None:
+    from datetime import timedelta
+    m = _DATE_IN.search(text)
+    n = (int(m["n"]) if m["n"].isdigit() else {**_NUM_WORDS, "einem": 1, "einer": 1}.get(m["n"].lower())) if m else None
+    if not n or m["u"].lower() in ("monat", "jahr"):
+        return None
+    day = today + timedelta(days=n * (7 if m["u"].lower() == "woche" else 1) * (1 if m["d"].lower() == "in" else -1))
+    return f"Das {'ist' if day > today else 'war'} {_WEEKDAYS[day.weekday()]}, der {day.day}. {_MONTHS[day.month - 1]} {day.year}."
+
+
+# ── Brüche: „ein Drittel plus ein Viertel“ (das Modell: drei Siebzehntel) ──
+_PARTS = {"halbe": 2, "halbes": 2, "halb": 2, "hälfte": 2, "drittel": 3, "viertel": 4, "fünftel": 5, "sechstel": 6, "siebtel": 7, "achtel": 8, "neuntel": 9, "zehntel": 10, "zwölftel": 12, "zwanzigstel": 20, "hundertstel": 100}
+_FRACTION = re.compile(r"\b(?:(\d+|" + "|".join(["ein", "eine", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun"]) + r")\s+)?(" + "|".join(_PARTS) + r")\b", re.I)
+
+
+def fraction_answer(text: str) -> str | None:
+    from fractions import Fraction
+    m = _MATH_START.search(text)
+    if not m or not (_FRACTION.search(m["expr"]) or re.search(r"\d\s*/\s*\d.*[+*−-]|[+*−-].*\d\s*/\s*\d", m["expr"])):
+        return None
+    t = " ".join(re.sub(r"\b(?:die|der|das|den|denn|eigentlich)\b", " ", m["expr"].lower()).split())
+    t = _FRACTION.sub(lambda x: f"({int(x[1]) if x[1] and x[1].isdigit() else _NUM_WORDS.get((x[1] or 'ein').lower(), 1)}/{_PARTS[x[2].lower()]})", t)
+    for word, sym in ((r"plus|\bund\b", "+"), (r"minus|weniger|−", "-"), (r"geteilt\s+durch|durch", "/"), (r"\bmal\b|\bvon\b|×", "*")):
+        t = re.sub(rf"\s*(?:{word})\s*", f" {sym} ", t)
+    t = re.sub(r"\b(" + "|".join(_NUM_WORDS) + r")\b", lambda x: str(_NUM_WORDS[x.group(1)]), t)
+    if not re.fullmatch(r"[\d\s+\-*/()]+", t) or not re.search(r"[)\d]\s*[+\-*/]\s*[(\d]", re.sub(r"\(\d+/\d+\)", "(1)", t)):
+        return None
+
+    def run(node: Any) -> Fraction:
+        if isinstance(node, ast.Expression):
+            return run(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, int):
+            return Fraction(node.value)
+        if isinstance(node, ast.BinOp) and type(node.op) in (ast.Add, ast.Sub, ast.Mult, ast.Div):
+            return _BINOPS[type(node.op)](run(node.left), run(node.right))
+        raise ValueError("nicht erlaubt")
+    try:
+        value = run(ast.parse(t, mode="eval"))
+    except (SyntaxError, ValueError, TypeError, ZeroDivisionError):
+        return None
+    if value.denominator == 1:
+        return f"Das ergibt {_fmt(float(value))}."
+    return f"Das ergibt {value.numerator}/{value.denominator}, also {'' if value.denominator in (2, 4, 5, 8, 10, 20, 25, 50, 100) else 'ungefähr '}{f'{float(value):.3f}'.rstrip('0').rstrip('.').replace('.', ',')}."
+
+
 # ── Rechnen ───────────────────────────────────────────────────────────────
 _NUM_WORDS = {"null": 0, "eins": 1, "ein": 1, "eine": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6,
               "sieben": 7, "acht": 8, "neun": 9, "zehn": 10, "elf": 11, "zwölf": 12, "zwanzig": 20, "hundert": 100}
@@ -311,6 +359,8 @@ def answer(text: str, core: Any) -> str | None:
     from app.services.situation_service import now_local
     if _TIME.search(text):
         return f"Es ist {now_local():%H:%M} Uhr."
+    if said := date_in(text, now_local().date()):
+        return said
     if _DATE.search(text):
         n = now_local()
         if other := re.search(r"\b(übermorgen|morgen|vorgestern|gestern)\b", text, re.I):
@@ -319,7 +369,7 @@ def answer(text: str, core: Any) -> str | None:
             n += timedelta(days={"morgen": 1, "übermorgen": 2, "gestern": -1, "vorgestern": -2}[word])
             return f"{word.capitalize()} {'war' if 'gestern' in word else 'ist'} {_WEEKDAYS[n.weekday()]}, der {n.day}. {_MONTHS[n.month - 1]}."
         return f"Heute ist {_WEEKDAYS[n.weekday()]}, der {n.day}. {_MONTHS[n.month - 1]} {n.year}."
-    for fn in (math_answer, lights_answer, fuel_answer, waste_answer):
+    for fn in (fraction_answer, math_answer, lights_answer, fuel_answer, waste_answer):
         reply = fn(text)
         if reply:
             return reply

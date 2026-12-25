@@ -130,18 +130,28 @@ def _reminder(args: dict[str, Any], ctx: ToolContext) -> str:
         return "FEHLER: Die Person hat keine Uhrzeit genannt. Frag, wann du erinnern sollst."      # sonst erfindet das Modell eine
     at = parse_local_datetime(args.get("zeitpunkt"))
     now = datetime.now(timezone.utc)
+    from app.services import date_de
+    said = ctx.user_message or ""
+    if date_de.find(said, now.astimezone(local_tz()).date()) and not re.search(r"\buhr\b|\bum\s|\d:\d\d|abend|morgens|mittag|\bfrüh\b|nacht|\bin\s+\d+\s+(?:minuten|stunden)", said, re.IGNORECASE):
+        at = at.astimezone(local_tz()).replace(hour=9, minute=0, second=0, microsecond=0)       # nur ein Datum genannt: Gemma nahm die Uhrzeit von jetzt
     if at < now - timedelta(minutes=1):
         return f"FEHLER: Der Zeitpunkt {at.astimezone(local_tz()):%d.%m. %H:%M} liegt in der Vergangenheit."
     if at > now + timedelta(days=366):
         return "FEHLER: Der Zeitpunkt liegt mehr als ein Jahr in der Zukunft."
     for_whom = " ".join(str(args.get("fuer") or "").split()) or ctx.person_name
+    from app.services import repeating
+    rule, local = None, at.astimezone(local_tz())
+    if hit := repeating.parse(ctx.user_message or ""):
+        rule, at = repeating.first(hit[0], local.hour, local.minute, now.astimezone(local_tz()))
     with get_connection() as conn:
         conn.execute(
-            "INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at) VALUES (?,?,?,0,0,?)",
-            (text, at.astimezone(timezone.utc).isoformat(), for_whom, now.isoformat()),
+            "INSERT INTO reminders(text, fire_at, person_name, repeat_rule, notified, dismissed, created_at) VALUES (?,?,?,?,0,0,?)",
+            (text, at.astimezone(timezone.utc).isoformat(), for_whom, rule, now.isoformat()),
         )
     who = f" für {for_whom}" if for_whom else ""
-    once = " Wiederholen kann ich Erinnerungen noch nicht, das ist nur die nächste." \
+    if rule:
+        return f"OK: Erinnerung „{text}“{who} {repeating.spoken(rule)} um {local:%H:%M} Uhr angelegt."
+    once = " Wiederholen konnte ich hier nicht, das ist nur die nächste." \
         if _EVERY.search(ctx.user_message or "") else ""
     return f"OK: Erinnerung „{text}“{who} {_when(at)} angelegt.{once}"
 

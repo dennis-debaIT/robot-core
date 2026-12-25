@@ -458,6 +458,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE reminders ADD COLUMN light_command TEXT")
         if "sync_server_id" not in reminder_columns:
             conn.execute("ALTER TABLE reminders ADD COLUMN sync_server_id TEXT")
+        if "repeat_rule" not in reminder_columns:
+            conn.execute("ALTER TABLE reminders ADD COLUMN repeat_rule TEXT")      # services/repeating.py
         if "quiet" not in reminder_columns:
             # 1 = Display zeigt die Erinnerung ohne Piepen/Vorlesen (Auftrag nachts ausgelöst)
             conn.execute("ALTER TABLE reminders ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0")

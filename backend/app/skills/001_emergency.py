@@ -14,7 +14,7 @@ _CALM = re.compile(r"^\W*(?:erika\W+)?(?:was\s+(?:ist|sind|bedeutet|heißt)\s+(?
                    r"|\b(?:im|einem?|der|die)\s+(?:film|serie|krimi)\b|\bdamals\b|\bfrüher\b|\b(?:hatte|war|waren)\b(?!.*\b(?:gerade|eben|jetzt)\b)"
                    r"|\bkeine?\s+(?:brust)?schmerz\w*|\bnicht\s+(?:mehr\s+)?(?:bewusstlos|ohnmächtig)\b|\bprobealarm\b", _I)
 _LIFE = re.compile(r"\bbrustschmerz\w*|\bschmerz\w*\s+(?:in|auf)\s+der\s+brust\b|\bbrust\s+(?:tut|schmerzt)\b|\bherzinfarkt\b|\bschlaganfall\b|\bbewusstlos\w*|\bohnmächtig\b"
-                   r"|\b(?:keine|kaum(?:\s+noch)?)\s+luft\b|\b(?:atmet|atme)\s+(?:nicht|kaum)\b|\bnicht\s+(?:mehr\s+)?atmen\b|\berstick\w*|\bblutet\s+(?:sehr\s+)?stark\b|\bstark\s+blutet\b"
+                   r"|\b(?:ist|liegt)\b.*\b(?:umgekippt|zusammengebrochen|zusammengesackt|nicht\s+ansprechbar)\b|\b(?:keine|kaum(?:\s+noch)?)\s+luft\b|\b(?:atmet|atme)\s+(?:nicht|kaum)\b|\bnicht\s+(?:mehr\s+)?atmen\b|\berstick\w*|\bblutet\s+(?:sehr\s+)?stark\b|\bstark\s+blutet\b"
                    r"|\bvergiftet\b|\b(?:tabletten?|reiniger|spülmittel|knopfzelle|batterie|putzmittel|waschmittel)\b.*\b(?:verschluckt|getrunken|gegessen)\b"
                    r"|\b(?:ruf|hol)\w*\s+(?:(?:bitte|schnell|sofort|mir|uns)\s+)*(?:(?:einen|den)\s+)?(?:notarzt|krankenwagen|rettungswagen|notruf|hilfe)\b", _I)
 _GAS = re.compile(r"\b(?:riecht|stinkt)\b.*\bnach\s+(?:erd)?gas\b|\bgasgeruch\b", _I)
@@ -54,7 +54,7 @@ def answer(text: str) -> str | None:
         return GAS
     if _FIRE.search(t):
         return FIRE
-    if _LIFE.search(t) and not re.search(r"\b(?:lachen|langeweile|reifen|ballon|handy|auto)\b", t, _I):
+    if _LIFE.search(t) and not re.search(r"\b(?:lachen|langeweile|reifen|ballon|handy|auto|glas|vase|baum|weihnachtsbaum|fahrrad|roller|stuhl|regal|tonne|flasche|stimmung|wetter|system|server|internet)\b", t, _I):
         return LIFE
     return None
 

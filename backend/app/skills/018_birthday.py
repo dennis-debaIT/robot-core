@@ -119,7 +119,59 @@ def _store(ctx: SkillContext, person: str, parsed: tuple[int, int, int | None], 
     return "Gemerkt. " + text
 
 
+_MONTH_ASK = re.compile(r"\bwer\s+hat\b.*\b(?:im\s+(?P<m>" + "|".join(_MONTHS) + r")|(?P<w>diesen\s+monat|nächsten\s+monat|demnächst|bald|als\s+nächste\w*))\b.*\bgeburtstag\b|\bwelche\s+geburtstage\b.*\b(?:im\s+(?P<m2>" + "|".join(_MONTHS) + r")|(?P<w2>diesen\s+monat|nächsten\s+monat|demnächst|bald|als\s+nächste\w*|an))\b", re.I)
+
+
+def _calendar(first: date, last: date) -> list[tuple[date, str]]:
+    """Geburtstage aus dem Kalender: „Oma Geburtstag“, „Geburtstag von Max“"""
+    from importlib import import_module
+    try:
+        rows = import_module("app.skills.061_calendar_ask").fetch(first, last) or []
+    except Exception:  # noqa: BLE001 — ohne Kalender zählen nur die gemerkten
+        return []
+    return [(r["day"], re.sub(r"\b(?:hat|geburtstag|von|der|die|🎂|🎉)\b|[🎂🎉()]", " ", r["title"], flags=re.I).strip(" -:,") or r["title"]) for r in rows if re.search(r"geburtstag|birthday", r["title"], re.I)]
+
+
+def in_month(ctx: SkillContext, m: re.Match) -> str:
+    from datetime import timedelta
+    today, word = _today(), (m["m"] or m["m2"] or "").lower()
+    when = (m["w"] or m["w2"] or "").lower()
+    if word or "monat" in when:
+        month = _MONTHS[word] if word else today.month + ("nächsten" in when)
+        year = today.year + (month > 12 or month < today.month)
+        month = (month - 1) % 12 + 1
+        first, last = date(year, month, 1), date(year + month // 12, month % 12 + 1, 1) - timedelta(days=1)
+        label = f"Im {_MONTH_NAMES[month]}"
+    else:
+        first, last, label = today, today + timedelta(days=60), "In den nächsten zwei Monaten"
+    known = []
+    for name in ctx.core._person_names():
+        value = next((f.get("value") for f in (ctx.core.profile.get_person(name) or {}).get("facts") or [] if f.get("trait_type") == "birthday"), None)
+        if p := from_value(value or ""):
+            day = next((d for y in (first.year, last.year) if (d := _safe(y, p[1], p[0])) and first <= d <= last), None)
+            if day:
+                known.append((day, name))
+    names = {n.lower() for _, n in known}
+    known += [(d, n) for d, n in _calendar(first, last) if not any(x in n.lower() for x in names)]
+    if not known:
+        return f"{label} kenne ich keinen Geburtstag. Sag mir gern welche, zum Beispiel: Oma hat am 12. Februar Geburtstag."
+    known.sort()
+    if "nächste" in when and "monat" not in when:
+        known = [k for k in known if k[0] == known[0][0]]
+        return f"Als Nächstes hat {' und '.join(n for _, n in known)} Geburtstag, am {known[0][0].day}. {_MONTH_NAMES[known[0][0].month]}."
+    return f"{label}: " + ", ".join(f"{n} am {d.day}. {_MONTH_NAMES[d.month]}" for d, n in known[:8]) + "."
+
+
+def _safe(y: int, mo: int, d: int) -> date | None:
+    try:
+        return date(y, mo, d)
+    except ValueError:
+        return None
+
+
 def _handle(ctx: SkillContext):
+    if hit := _MONTH_ASK.search(ctx.message or ""):
+        return in_month(ctx, hit), None
     text = ctx.message or ctx.captured or ""
     me = ctx.person_name
     for rx in _SET_SELF:
@@ -153,7 +205,13 @@ def _answer(ctx: SkillContext, person: str, you: bool, quiet: bool = False) -> s
     if value:
         return describe(value, _today(), you=you, name=person)
     if quiet:
-        return None                       # vielleicht steht es im Kalender → normal weiter
+        from datetime import timedelta
+        hit = next(((d, n) for d, n in _calendar(_today(), _today() + timedelta(days=366)) if person.lower() in n.lower()), None)
+        if hit:
+            return f"{person} hat am {hit[0].day}. {_MONTH_NAMES[hit[0].month]} Geburtstag."
+        if re.search(r"\balt\b", ctx.message or "", re.I):
+            return None                   # ein gemerktes Alter kennt das Modell
+        return f"Den Geburtstag von {person} kenne ich noch nicht. Sag einfach zum Beispiel: {person} hat am 16. Juni Geburtstag."
     return ("Deinen Geburtstag kenne ich noch nicht. Sag einfach zum Beispiel: "
             "„Ich habe am 16. Juni 1989 Geburtstag.“")
 

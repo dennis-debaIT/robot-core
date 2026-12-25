@@ -80,7 +80,7 @@ def test_repeating_orders_start_nothing(plan):
     ask = lambda t: later._handle(_ctx(t, plan))[0]  # noqa: E731
     for t in ("Saug jeden Montag das Wohnzimmer", "Mäh jeden Samstag den Rasen", "Der Saugroboter soll täglich saugen"):
         assert "App des Roboters" in ask(t), t
-    assert "Automation" in ask("Mach jeden Abend um 8 das Licht an")
+    assert "nicht regelmäßig" in ask("Mach jeden Abend um 8 das Licht an")          # keine Lampen im Testhaus: auf keinen Fall sofort schalten
     for t in ("Saug das Wohnzimmer", "Erinnere mich jeden Montag ans Saugen", "Wer saugt jeden Montag?", "Ich sauge jeden Montag"):
         assert ask(t) is None, t
     assert plan.started == []
