@@ -98,10 +98,15 @@ def math_answer(text: str) -> str | None:
 # ── Sprit, Müll ───────────────────────────────────────────────────────────
 _FUEL = re.compile(r"\b(?:diesel|benzin|super|e\s?5|e\s?10|sprit\w*|tanken|tankstelle)\b", re.I)
 _FUEL_ASK = re.compile(r"\b(?:wie\s+teuer|was\s+kostet|kostet|preis\w*|lohnt|sollte\s+ich|wann|günstig\w*|billig\w*)\b", re.I)
-_WASTE = re.compile(r"\b(?:müll\w*|\w*müll|\w*tonne|abfall\w*|gelbe[rn]?\s+sack|papier)\b", re.I)
-_WASTE_ASK = re.compile(r"\b(?:wann|abgeholt|abholung|kommt|geleert|rausstellen|raus)\b", re.I)
+_WASTE = re.compile(r"\b(?:müll\w*|\w*müll|\w*tonne|abfall\w*|gelbe[rn]?\s+sack|papier|alt(?:papier|glas)|glas(?=\s+(?:dran|abgeholt|geleert|raus))|(?:weihnachts|tannen)baum|grünschnitt|schadstoffmobil)\b", re.I)
+_WASTE_ASK = re.compile(r"\b(?:wann|abgeholt|abholung|kommt|geleert|rausstellen|raus|dran)\b", re.I)
+# „In welche Tonne kommt der Pizzakarton?“ ist eine Wissensfrage
+_WASTE_SORT = re.compile(r"\b(?:in\s+welche\w*|wohin|wo)\b.*\b(?:kommt|kommen|gehört|gehören|werf\w*|entsorg\w*|mit)\b", re.I)
 _WASTE_KIND = {"papier": ("papier", "blau", "grün"), "bio": ("bio", "braun"), "rest": ("rest", "grau", "schwarz"),
-               "gelb": ("gelb", "wertstoff", "plastik"), "glas": ("glas",)}
+               "gelb": ("gelb", "wertstoff", "plastik"), "glas": ("glas",), "sperrmüll": ("sperr",), "weihnachtsb": ("baum", "tanne"), "tannenb": ("baum", "tanne"),
+               "grünschnitt": ("grünschnitt", "garten"), "schadstoff": ("schadstoff",)}
+_WASTE_NAME = {"papier": "Altpapier", "bio": "Bioabfall", "rest": "Restmüll", "gelb": "Die gelbe Tonne", "glas": "Altglas", "sperrmüll": "Sperrmüll", "weihnachtsb": "Die Abholung der Weihnachtsbäume",
+               "tannenb": "Die Abholung der Weihnachtsbäume", "grünschnitt": "Grünschnitt", "schadstoff": "Das Schadstoffmobil"}
 
 
 def fuel_answer(text: str) -> str | None:
@@ -110,6 +115,16 @@ def fuel_answer(text: str) -> str | None:
     from app.modules.fuel.context import situation_line
     from app.services.integration_config_service import IntegrationConfigService
     line = situation_line(IntegrationConfigService().get_config() or {})
+    if not line:
+        return line
+    asked = re.search(r"\b(diesel|super|benzin|e\s?10|e\s?5)\b", text, re.I)
+    if asked:
+        word = asked[1].lower().replace(" ", "")
+        names = {"diesel": ("diesel",), "e10": ("e10",)}.get(word, ("super", "benzin", "e5", "e10"))
+        if not any(n in line.lower() for n in names):
+            return f"Für {asked[1]} habe ich keinen Preis eingerichtet. {line}"
+    if re.search(r"\b(?:morgen|später|nächste\w*|übermorgen)\b.*\b(?:günstiger|billiger|teurer)\b", text, re.I):
+        return f"Das kann ich nicht vorhersagen. {line}"
     return line
 
 
@@ -137,8 +152,26 @@ def _waste_on(day: str, bins: list, today, put_out: bool) -> str:
     return f"{day.capitalize()} keine. Als Nächstes {relative_day(later[0][0], today)}: {', '.join(first)}."
 
 
+def _waste_weekday(wd: int, bins: list, today) -> str:
+    """„Welche Tonne muss ich am Montag rausstellen?“ — am Abend davor oder an dem Tag für den nächsten."""
+    from datetime import date, timedelta
+    want = today + timedelta(days=(wd - today.weekday()) % 7)
+    on = lambda d: ", ".join(str(b.get("label")) for b in bins if str(b.get("date"))[:10] == d.isoformat())  # noqa: E731
+    name, eve = _WEEKDAYS[wd], _WEEKDAYS[(wd - 1) % 7]
+    hit, after = on(want), on(want + timedelta(days=1))
+    out = [f"Am {name} abgeholt: {hit}. Raus also schon am {eve}abend."] if hit else []
+    if after:
+        out.append(f"Am {name}abend raus: {after}.")
+    return " ".join(out) or f"Am {name} muss keine Tonne raus."
+
+
+_TREE = re.compile(r"\b(?:weihnachts|tannen)baum\w*\b", re.I)
+
+
 def waste_answer(text: str) -> str | None:
-    if not (_WASTE.search(text) and _WASTE_ASK.search(text)) or re.search(r"\b(?:erledigt|rausgebracht|habe|hab)\b", text, re.I):
+    if _TREE.search(text) and re.search(r"\b(?:wohin|entsorg\w*|loswerden|wo\s+kann|wegbringen)\b", text, re.I):
+        return "Viele Gemeinden sammeln die Bäume Anfang Januar ein, sonst nimmt ihn meist der Wertstoffhof. Schmuck und Lametta müssen vorher ab."
+    if not (_WASTE.search(text) and _WASTE_ASK.search(text)) or _WASTE_SORT.search(text) or re.search(r"\b(?:erledigt|rausgebracht|habe|hab)\b", text, re.I):
         return None
     from datetime import date
     from app.modules.waste.service import WasteService
@@ -154,20 +187,32 @@ def waste_answer(text: str) -> str | None:
     picked = [b for b in bins if any(tok[:4] in w for tok in re.findall(r"[a-zäöüß]{3,}", str(b.get("label") or "").lower())
                                      if tok not in ("tonne", "müll", "sack") for w in said)]
     if not picked:
-        kind = next((k for k, words in _WASTE_KIND.items() if words[0] in low), None)
+        kind = next((k for k in _WASTE_KIND if k in low), None)
         if kind:
             picked = [b for b in bins if any(w in str(b.get("label") or "").lower() for w in _WASTE_KIND[kind])]
+            if not picked:              # das Modell erfand dafür einen Abholtermin
+                there = ", ".join(dict.fromkeys(str(b.get("label")) for b in bins if b.get("label")))
+                return f"{_WASTE_NAME[kind]} steht nicht im Abfallkalender." + (f" Eingetragen sind: {there}." if there else "")
     bins = picked or bins
     today = now_local().date()
     if day := re.search(r"\b(heute|morgen)\b", low):
         return _waste_on(day[1], bins, today, bool(re.search(r"\braus|\bstell", low)))
+    if (wd := next((i for i, n in enumerate(_WEEKDAYS) if re.search(rf"\bam\s+(?:nächsten\s+)?{n}\b", low, re.I)), None)) is not None and re.search(r"\braus|\bstell|\babgeholt|\bgeleert|\bkommt", low):
+        return _waste_weekday(wd, bins, today)
+    week = re.search(r"\b(diese|nächste|kommende|übernächste)\w*\s+woche\b", low)
+    from datetime import timedelta
+    monday = today - timedelta(days=today.weekday()) + timedelta(days=7 * {"diese": 0, "übernächste": 2}.get(week[1], 1) if week else 0)
     parts = []
-    for b in bins[:4]:
+    for b in bins if week else bins[:4]:
         try:
             d = date.fromisoformat(str(b.get("date"))[:10])
         except (TypeError, ValueError):
             continue
+        if week and not monday <= d < monday + timedelta(days=7):
+            continue
         parts.append(f"{b.get('label') or 'Tonne'} {relative_day(d, today)}")
+    if not parts and week:
+        return f"{week[0].capitalize()} finde ich dazu keine Abholung im Abfallkalender."
     if not parts:
         return "Dazu finde ich im Abfallkalender keinen Termin in den nächsten Wochen."
     return "Müllabfuhr: " + ", ".join(parts).rstrip(".") + "."

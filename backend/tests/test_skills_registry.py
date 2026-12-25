@@ -2,8 +2,8 @@ from app.skills import registry as mod
 from app.skills.base import Skill, SkillContext
 
 EXPECTED_ORDER = [
-    "emergency", "two_commands", "never_mind", "confirm_command", "repeat", "not_set_up", "robot_followup", "runtime_question", "capabilities", "privacy", "places", "presence", "tell_person", "birthday", "household_person", "person_knowledge", "light_schedule", "light_followup", "radio", "voice_volume", "which_light", "light_command",
-    "scene", "world_time", "countdown", "convert", "plans", "calendar_change", "calendar", "dry_hours", "power_advice", "vehicle_command", "car_range", "vehicle", "pv", "conversation_summary", "summary",
+    "emergency", "two_commands", "never_mind", "confirm_command", "repeat", "setup_help", "not_set_up", "robot_followup", "runtime_question", "capabilities", "privacy", "places", "presence", "tell_person", "birthday", "household_person", "person_knowledge", "later_and_regular", "light_schedule", "light_followup", "radio", "voice_volume", "which_light", "light_command",
+    "scene", "world_time", "countdown", "convert", "plans", "calendar_change", "calendar", "dry_hours", "power_advice", "vehicle_command", "car_range", "car_questions", "vehicle", "pv", "conversation_summary", "summary",
     "tell_me_when", "wake_up", "reminder", "note", "timer", "robot_care", "robot_facts", "robot_condition", "robot", "shopping_list", "shopping", "waste_done",
 ]
 

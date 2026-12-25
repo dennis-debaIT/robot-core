@@ -22,6 +22,8 @@ _UNCLEAN = re.compile(r"\b(?:nicht\s+(?:mehr\s+)?(?:ganz\s+|so\s+|richtig\s+|seh
                       r"|\b(?:\w*gekleckert|\w*gekrümelt|verschüttet|ausgekippt|sauerei)\b"
                       r"|\bvoll(?:er)?\s+(?:krümel\w*|staub|dreck|schmutz|haare?|sand|katzenhaare)\b"
                       r"|\b(?:lieg\w*|sind|überall|viele)\b.*\b(?:krümel(?!\s*knecht)|haare|staub|dreck|sand|katzenhaare|wollmäuse)\b", _I)
+# „Lass Willi heute stehen“, „der Roboter soll aufhören“: gerade kein Auftrag
+_REST = re.compile(r"\b(?:lass|lasst)\b.*\b(?:stehen|drin|drinnen|in\s+ruhe|ausruhen|schlafen|parken|bleiben)\b|\bsoll\w*\b.*\b(?:aufhören|anhalten|stoppen|stehen\s*bleiben|warten|drin\w*\s*bleiben)\b", _I)
 _STILL_OPEN = re.compile(r"\b(?:ist|sind|wurde|wurden)\b.*\b(?:noch|lange|ewig|wieder)\s+nicht\b", _I)
 # Möbel, Fenster, Sanitär: das kann kein Saugroboter („unter dem Tisch“ schon)
 _OBJECT = re.compile(r"(?<!unter )(?<!unterm )(?<!um )(?<!vor )(?<!neben )(?<!hinter )\b(?:(?:der|die|das|den|dem|unter|vor)\s+)?"
@@ -72,6 +74,8 @@ def intent(text: str, room_words: list[str] = (), persons: list[str] = (), robot
            times: bool = False) -> str | None:
     """'start' = losfahren, 'offer' = erst fragen, None = kein Auftrag an die Saugroboter."""
     q = " ".join((text or "").split())
+    if _REST.search(q):
+        return None
     if _UNCLEAN.search(q) and not q.endswith("?"):
         return "offer"
     if _STILL_OPEN.search(q) and _DONE_FORM.search(q):

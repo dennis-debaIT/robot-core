@@ -533,7 +533,8 @@ class WeatherProvider:
         "hier", "bei", "uns", "zuhause", "daheim", "nächste", "nächsten", "kommende", "kommenden",
         "weihnachten", "weihnachtstag", "weihnachtsfeiertag", "heiligabend", "feiertag", "feiertage", "silvester", "sylvester",
         "neujahr", "ostern", "ostersonntag", "ostermontag", "pfingsten",
-        "eigentlich", "ungefähr", "etwa", "denn", "was", "wann", "welches", "welche",
+        "kann", "können", "darf", "muss", "müssen", "sollen", "könnte", "würde", "wäre", "lohnt", "geht", "hat", "scheint", "friert", "ob", "reicht",
+        "mäher", "rasen", "wäsche", "garten", "auto", "fenster", "eigentlich", "ungefähr", "etwa", "denn", "was", "wann", "welches", "welche",
     ])
 
     def _extract_location(self, query: str) -> str | None:

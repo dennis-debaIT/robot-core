@@ -12,8 +12,11 @@ from app.skills.base import Skill, SkillContext
 _I = re.IGNORECASE
 _RING = re.compile(r"\b(?:hat|hats|hat's|wer|wann)\b.*\bgeklingelt\b", _I)
 _DOOR = re.compile(r"\b(?:wer|jemand)\b.*\b(?:an|vor)\s+der\s+(?:haus)?tür\b", _I)
-_PLACE = re.compile(r"\b(?:ist|war|bewegt\s+sich|gab\s+es)\b.*\b(?:jemand|wer|etwas|was|bewegung)\b.*\b(?:im|in\s+der|am|auf\s+der|vor\s+der|vorm)\s+(?P<p>garten|terrasse|einfahrt|hof|carport|garage|balkon)\b", _I)
-_SHOW = re.compile(r"\b(?:zeig\w*|öffne\w*)\b.*\b(?P<c>kameras?|haustür|garten|terrasse|einfahrt|hof|garage)\b", _I)
+_PLACE = re.compile(r"\b(?:(?:ist|war|bewegt\s+sich|gab\s+es)\b.*\b(?:jemand|wer|etwas|was|bewegung)|(?:wer|was)\s+(?:ist|war|bewegt\s+sich|läuft))\b.*\b(?:im|in\s+der|am|auf\s+der|vor\s+der|vorm)\s+(?P<p>garten|terrasse|einfahrt|hof|carport|garage|balkon)\b", _I)
+_COUNT = re.compile(r"\bwie\s*viele\s+kameras\b|\bwelche\s+kameras\b", _I)
+_ONLINE = re.compile(r"\b(?:ist|sind|läuft|laufen|geht|gehen|funktionier\w*)\b.*\bkameras?\b.*\?\s*$", _I)
+_HIDE = re.compile(r"\b(?:mach|schließ|blend|nimm|schalt)\w*\b.*\bkameras?\b.*\b(?:weg|zu|aus|runter)\b|\bkameras?\b.*\b(?:schließen|ausblenden)\b", _I)
+_SHOW = re.compile(r"\b(?:zeig\w*|öffne\w*)\b.*\b(?P<c>kameras?|haustür|garten|terrasse|einfahrt|hof|garage)\b|\b(?:mach|schalt)\w*\b.*\b(?P<c2>kameras?)\b.*\b(?:an|auf)\W*$", _I)
 _NOT_SHOW = re.compile(r"\b(?:foto\w*|rezept|weg|temperatur|wetter)\b|\böffne\w*\s+(?:mir\s+)?(?:die|das)\s+(?:haustür|garage\w*)\b", _I)
 _ELSE = re.compile(r"\b(?:wenn|sobald|erinner\w*|bescheid|nicht|witz|geschichte|damals|telefon|handy|wecker)\b", _I)
 _WHERE = {"garten": "Im Garten", "terrasse": "Auf der Terrasse", "einfahrt": "In der Einfahrt", "hof": "Im Hof", "carport": "Am Carport",
@@ -71,10 +74,26 @@ def motion(place: str) -> str:
     return f"{where} {what}. Wer oder was es war, erkenne ich nicht."
 
 
-def show() -> None:
+def cameras(text: str, counting: bool) -> str:
+    from app.services import door_events, equipment
+    ids = equipment.camera_entities(equipment.config())
+    if not ids:
+        return "Eine Kamera ist bei mir nicht eingerichtet."
+    known = {s["entity_id"]: s for s in door_events.states()}
+    name = lambda e: str(((known.get(e) or {}).get("attributes") or {}).get("friendly_name") or e.partition(".")[2].replace("_", " ")).strip()  # noqa: E731
+    if counting:
+        return f"Ich kenne {'eine Kamera' if len(ids) == 1 else f'{len(ids)} Kameras'}: {', '.join(name(e) for e in ids[:6])}."
+    pick = [e for e in ids if any(w in _norm(f"{e} {name(e)}") for w in re.findall(r"garten|terrasse|einfahrt|hof|garage|haustur|tur", _norm(text)))] or ids
+    off = [name(e) for e in pick if str((known.get(e) or {}).get("state") or "unavailable") in ("unavailable", "unknown")]
+    if not off:
+        return f"Ja, {name(pick[0])} ist erreichbar." if len(pick) == 1 else "Ja, alle Kameras sind erreichbar."
+    return f"Nicht erreichbar {'ist' if len(off) == 1 else 'sind'} gerade: {', '.join(off)}."
+
+
+def show(mode: str = "cameras") -> None:
     from app.database.db import get_connection, write_state
     with get_connection() as conn:
-        write_state(conn, "display_intent", json.dumps({"mode": "cameras", "expires_at": (datetime.now(timezone.utc) + timedelta(seconds=15)).isoformat()}))
+        write_state(conn, "display_intent", json.dumps({"mode": mode, "expires_at": (datetime.now(timezone.utc) + timedelta(seconds=15)).isoformat()}))
 
 
 def _handle(ctx: SkillContext):
@@ -86,10 +105,15 @@ def _handle(ctx: SkillContext):
             return ring(text), None
         if m := _PLACE.search(text):
             return motion(m["p"]), None
+        if _COUNT.search(text) or _ONLINE.search(text) and not re.search(r"\b(?:foto\w*|handy\w*)\b", text, _I):
+            return cameras(text, bool(_COUNT.search(text))), None
+        if _HIDE.search(text):
+            show("cameras_off")
+            return "Okay, das Display zeigt wieder die Übersicht.", None
         if (m := _SHOW.search(text)) and not _NOT_SHOW.search(text):
             from app.services import equipment
             cams = [_norm(e) for e in equipment.camera_entities(equipment.config())]
-            word = _norm(m["c"])
+            word = _norm(m["c"] or m["c2"])
             if not cams:
                 return "Eine Kamera ist bei mir nicht eingerichtet.", None
             if not word.startswith("kamera") and not any(word in c for c in cams):

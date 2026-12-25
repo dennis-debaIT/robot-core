@@ -100,6 +100,18 @@ def known() -> str:
     return f"Eingerichtet sind bei mir: {', '.join(parts[:-1]) + ' und ' if len(parts) > 1 else ''}{parts[-1]}."
 
 
+_ROOMS = re.compile(r"\bwelche\s+(?:räume|zimmer)\s+(?:kennst|hast|sind)\b", _I)
+
+
+def rooms() -> str:
+    from app.services import equipment as E
+    cfg = E.config()
+    conf = (cfg.get("robots") or {}).get("vacuum_configs") or {}
+    known_ = {r["name"]: [str(x["name"]) for x in (conf.get(r["entity_id"]) or {}).get("rooms") or [] if x.get("name")] for r in E.robots(cfg)}
+    parts = [f"{n}: {', '.join(v)}" for n, v in known_.items() if v]
+    return f"Für die Saugroboter kenne ich diese Räume. {'. '.join(parts)}." if parts else "Räume sind bei mir noch nicht eingerichtet." + (" Für den Saugroboter geht das im Admin unter Roboter." if known_ else "")
+
+
 def heating(text: str) -> str:
     from app.services.homeassistant_service import HomeAssistantService
     rows = [s for s in HomeAssistantService().get_states() or [] if str(s.get("entity_id")).startswith("climate.") and s.get("state") not in ("unavailable", "unknown")]
@@ -114,6 +126,8 @@ def _handle(ctx: SkillContext):
     try:
         if _KNOWN.search(text):
             return known(), None
+        if _ROOMS.search(text):
+            return rooms(), None
         if _HEATING.search(text):
             return heating(text), None
         if _FINE.search(text):

@@ -21,6 +21,8 @@ _DARK = re.compile(r"^\W*(?:(?:puh|oh|man|mensch|boah|erika|bei\s+uns)\W+)*(?:(?
 _WHY = re.compile(r"^\W*(?:erika\W+)?(?:warum|wieso)\s+kannst\s+du\b.*\blicht\w*\b.*\bnicht\b.*\b(?:an|ein)(?:machen|schalten)\W*$", _I)
 # nach „Eingeschaltet: Flur, Küche.“
 _THOSE_OFF = re.compile(r"^\W*(?:(?:ok|okay|gut|ja|dann|bitte)\W+)*(?:mach|schalt)\w*\s+(?:(?:die|das|es|sie|alle\w*|bitte|mal|doch|wieder)\s+)+aus(?:\s+bitte)?\W*$", _I)
+# „Mach das Licht heller“: Groq stellte fünf Lampen auf 100 Prozent, darunter ausgeschaltete
+_STEP = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:(?:kannst|könntest)\s+du\s+)?(?:(?:mach|stell|dreh|dimm)\w*\s+)?(?:(?:bitte|mal|doch|jetzt)\s+)*(?:das\s+)?licht\s+(?:(?:bitte|mal|etwas|ein\s+bisschen|bisschen|viel)\s+)*(?P<x>heller|dunkler)(?:\s+(?:machen|stellen|drehen|bitte))*\W*$", _I)
 TTL_S = 90
 _open: dict[str, tuple[float, str]] = {}
 _lock = threading.Lock()
@@ -72,6 +74,20 @@ def _handle(ctx: SkillContext):
             for x in lit:
                 ha.call_service(x["entity_id"].split(".")[0], "turn_off", {"entity_id": x["entity_id"]})
             return (f"Licht {' und '.join(str(x['name']).strip() for x in lit)} aus." if lit else "Es brennt gerade nirgends Licht."), None
+    if step := _STEP.match(text):
+        ha = HomeAssistantProvider()
+        lights = ha.get_lights()
+        if not lights:
+            return None, None
+        want, lit = f"{step['x'].lower()} an", _lit(lights)[0]
+        if lit and len(lit) <= 2:
+            said = [ha.execute_light_command(f"Licht {str(x['name']).strip()} {want}") for x in lit]
+            return " ".join(x for x in said if x) or None, None
+        with _lock:
+            _open[who] = (time.monotonic(), want if lit else "an")
+        if not lit:
+            return "Gerade brennt kein Licht. In welchem Raum soll ich es einschalten?", None
+        return f"In welchem Raum? Gerade brennt es hier: {', '.join(str(x['name']).strip() for x in lit[:5])}. Oder alle?", None
     m = _CMD.match(text)
     if not m:
         return None, None

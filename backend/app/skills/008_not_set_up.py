@@ -18,22 +18,25 @@ _SOLAR = re.compile(r"\bstrom\b.*\b(?:produzier\w*|erzeug\w*)\b|\b(?:solar\w*|pv
 _FEED = re.compile(r"\bspeis\w*\b.*\b(?:anlage|strom|netz|wir)\b.*\bein\W*$|\b(?:eingespeist|einspeis\w*|speisen\s+wir)\b", _I)
 _MONEY = re.compile(r"\b(?:geld|verdien\w*)\b.*\b(?:sonne|solar\w*|pv\w*|einspeis\w*)\b|\b(?:sonne|solar\w*|pv\w*)\b.*\b(?:geld|verdien\w*)\b", _I)
 _USE = re.compile(r"\bstrom\w*\b.*\bverbrauch\w*|\bverbrauch\w*\b.*\bstrom\b|\b(?:stromverbrauch|hausverbrauch)\b", _I)
-_SAVED = re.compile(r"\b(?:strom|geld|solar\w*)\b.*\bgespart\b", _I)
+_SAVED = re.compile(r"\b(?:strom|geld|solar\w*|co2|co₂)\b.*\b(?:ein)?gespart\b", _I)
 _BILL = re.compile(r"\b(?:was|wie\s*viel)\s+(?:kostet|zahlen|kosten|hat)\b.*\bstrom\b.*\bmonat\b", _I)
 _USE_NOT = re.compile(r"\b(?:am\s+meisten|ein|eine|einen|kühlschrank|waschmaschine|trockner|fernseher|herd|computer|auto)\b", _I)
-_WORTH = re.compile(r"\b(?:waschmaschine|trockner|spülmaschine|geschirrspüler|auto\b.*\blad\w*|lad\w*\b.*\bauto)\b", _I)
+_WORTH = re.compile(r"\b(?:waschmaschine|trockner|spülmaschine|geschirrspüler|zu\s+waschen|auto\b.*\blad\w*|lad\w*\b.*\bauto)\b", _I)
 _LIGHT = re.compile(r"^\W*(?:bitte\s+)?alles\s+aus\b|^\W*(?:bitte\s+)?dimm\w*\b|\b(?:mach|schalt|dimm|dreh|knips|stell)\w*\b.*\b(?:licht\w*|lampe\w*)\b|\b(?:licht\w*|lampen?)\b.*\b(?:an|aus|ein|heller|dunkler|\d+\s*(?:%|prozent))\W*$|^\W*mach\w*\s+(?:bitte\s+)?alles\s+aus\b", _I)
-_CLEAN = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:(?:kannst|könntest)\s+du\s+)?(?:(?:schick|lass|starte?)\b.*\b(?:\w*roboter|\w*sauger)\b|(?:staub)?(?:saug|wisch)e?\b|mach\w*\b.*\bsauber\W*$)|\b(?:muss|müssen|soll)\b.*\b(?:gesaugt|gewischt)\s+werden\b"
-                    r"|\b(?:saug|wisch)?roboter\w*\b.*\b(?:station|gewartet|wartung|fertig|akku|status|zuständig|unterwegs|piept|blinkt|hängt|wischen|saugen)\b", _I)
+_CLEAN = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:(?:kannst|könntest)\s+du\s+)?(?:(?:schick|lass|starte?)\b.*\b(?:\w*roboter|\w*sauger)\b|(?:staub)?(?:saug|wisch)e?\b|mach\w*\b.*\bsauber\W*$|hör\w*\s+auf\s+(?:zu|mit)\b.*\b(?:saugen|wischen)\b)|\bwie\s+lange\s+(?:saugt|wischt)\s+(?:er|der|die|sie)\b|\bstaubbehälter\b.*\bvoll\b|\b(?:muss|müssen|soll)\b.*\b(?:gesaugt|gewischt)\s+werden\b"
+                    r"|\b(?:saug|wisch)?roboter\w*\b.*\b(?:station|gewartet|wartung|fertig|akku|status|zuständig|unterwegs|piept|blinkt|hängt|wischen|saugen|laut)\b", _I)
 _CAR = re.compile(r"\b(?:das|mein|unser|dem|den|vom|im)\s+(?:auto|wagen|e-auto)\b", _I)
-_CAR_ASK = re.compile(r"\b(?:wo\s+(?:steht|ist)|wie\s+(?:voll|weit|viel\s+(?:prozent|akku|reichweite))|akku|reichweite|abgeschlossen|heiz\w*|vorheiz\w*|klima\w*|lädt|lade|geladen|fertig\s+geladen|angeschlossen|angesteckt|eingesteckt|tank\w*|voll)\b", _I)
+_CAR_ASK = re.compile(r"\b(?:wo\s+(?:steht|ist)|wie\s+(?:voll|weit|viel\s+(?:prozent|akku|reichweite))|akku|reichweite|abgeschlossen|heiz\w*|vorheiz\w*|klima\w*|lädt|lade|geladen|fertig\s+geladen|angeschlossen|angesteckt|eingesteckt|tank\w*|voll|kilometer|runter)\b", _I)
 _CHARGE = re.compile(r"\b(?:lad\w*|lädt|geladen|angesteckt|eingesteckt|ladekabel)\b", _I)
 _WHY_LIGHT = re.compile(r"^\W*(?:erika\W+)?(?:warum|wieso)\b.*\b(?:licht\w*|lampe\w*)\b", _I)
-_REFUEL = re.compile(r"\bmuss\s+(?:ich|wir)\s+(?:\w+\s+)?(?:tanken|laden)\W*$", _I)
+_LIGHT_ASK = re.compile(r"^\W*(?:erika\W+)?(?:ist|brennt|welche\w*)\b.*\b(?:licht\w*|lampe\w*)\b.*\b(?:an|aus|brennt|brennen|oben|unten|noch)\W*$", _I)
+_ROOF = re.compile(r"\bstrom\b.*\bvom\s+dach\b", _I)
+_WHY_MOW = re.compile(r"^\W*(?:erika\W+)?(?:warum|wieso)\s+mäht\b", _I)
+_REFUEL = re.compile(r"\bmuss\s+(?:ich|wir)\s+(?:\w+\s+)?(?:tanken|laden)\W*$|^\W*(?:erika\W+)?(?:bitte\s+)?(?:stopp\w*|beende\w*|starte?|unterbrich)\s+(?:das|den)\s+(?:laden|ladevorgang)\W*$|\bohne\s+(?:zu\s+)?(?:laden|tanken)\b.*\bnach\s+\w+", _I)
 _MOW = re.compile(r"\bmäh\w*|\brasenmäher\b", _I)
 _TODO = re.compile(r"\bwer\s+(?:muss|macht|ist)\b.*\b(?:heute|morgen|dran|machen)\b.*\b(?:machen|tun|dran|aufgaben?)\b|\balle\s+(?:hausaufgaben|aufgaben)\s+erledigt\b|\bwelche\s+(?:hausaufgaben|aufgaben)\b.*\b(?:offen|heute|noch)\b", _I)
-_WASTE = re.compile(r"\b(?:\w*müll\w*|\w*tonne|abfuhr|gelbe[rn]?\s+sack|altpapier|sperrmüll)\b.*\b(?:abgeholt|abholung|geleert|abfuhr|raus|dran|rausstellen)\b|\b(?:welche[rs]?|wann)\b.*\b(?:\w*müll\w*|\w*tonne|gelbe[rn]?\s+sack)\b|\bmüllabfuhr\b", _I)
-_FUEL = re.compile(r"\b(?:diesel|benzin|sprit|kraftstoff|super|e10)\b.*\b(?:preis\w*|kostet|teuer|billig|tanken|günstig\w*)\b|\b(?:preis\w*|kostet|teuer|tanken|günstig\w*)\b.*\b(?:diesel|benzin|sprit|kraftstoff|e10)\b|\b(?:diesel|benzin|sprit)-?preis\w*", _I)
+_WASTE = re.compile(r"\b(?:\w*müll\w*|\w*tonne|abfuhr|gelbe[rn]?\s+sack|altpapier|sperrmüll)\b.*\b(?:abgeholt|abholung|geleert|abfuhr|raus|dran|rausstellen)\b|\b(?:welche[rs]?|wann)\b.*\b(?:\w*müll\w*|\w*tonne|gelbe[rn]?\s+sack)\b|\bmüllabfuhr\b|\bwas\b.*\b(?:nächste|diese)\s+woche\b.*\b\w*müll\b", _I)
+_FUEL = re.compile(r"\b(?:diesel|benzin|sprit|kraftstoff|super|e10)\b.*\b(?:preis\w*|kostet|teuer|billig|tanken|günstig\w*)\b|\b(?:preis\w*|kostet|teuer|tanken|günstig\w*)\b.*\b(?:diesel|benzin|sprit|kraftstoff|e10)\b|\b(?:diesel|benzin|sprit)-?preis\w*|\b(?:billig|günstig)\w*\b.*\btank\w*|\btank\w*\b.*\b(?:billig|günstig)\w*|\b(?:was|wie\s*viel)\s+kostet\s+(?:gerade\s+|der\s+|das\s+)*super\b", _I)
 _PRINT = re.compile(r"\b(?:3d-?\s?)?(?:druck|drucker)\b.*\b(?:fertig|weit|status|dauert|läuft)\b|\b(?:wie\s+(?:weit|lange)|ist)\b.*\b3d-?\s?druck\w*", _I)
 _NEWS = re.compile(r"^\W*(?:erika\W+)?was\s+gibt\s+es\s+neues(?:\s+(?:in\s+der\s+welt|heute))?\W*$|\b(?:lies|lese|zeig|gib|sag)\w*\b.*\bnachrichten\b(?!.*\bvon\b)", _I)
 _POINTS = re.compile(r"\bwie\s*viele?\s+punkte\s+(?:hab\w*|sammel\w*|fehlen)\s+(?:ich|wir|mir)\b|\bwer\s+hat\b.*\b(?:meisten|mehr)\s+punkte\b", _I)
@@ -51,7 +54,7 @@ def _home_assistant() -> str:
 def answer(text: str, names: list[str] | None = None) -> str | None:
     from app.services import equipment as E
     t = " ".join((text or "").split())
-    if not t or len(t) > 160 or _ELSE.search(t) and not _WHY_LIGHT.search(t):
+    if not t or len(t) > 160 or _ELSE.search(t) and not _WHY_LIGHT.search(t) and not _WHY_MOW.search(t):
         return None
     cfg = E.config()
     if _BATTERY.search(t) and not E.house_battery(cfg):
@@ -59,7 +62,7 @@ def answer(text: str, names: list[str] | None = None) -> str | None:
             else "Ein Stromspeicher ist bei mir nicht eingerichtet, dazu kann ich nichts sagen."
     if (_FEED.search(t) or _MONEY.search(t)) and not E.feeds_in(cfg):
         return "Wie viel ihr einspeist, weiß ich nicht, dafür ist kein Stromzähler eingerichtet." if E.solar(cfg) else "Eine Solaranlage ist bei mir nicht eingerichtet."
-    if _SOLAR.search(t) and not E.solar(cfg):
+    if (_SOLAR.search(t) or _ROOF.search(t)) and not E.solar(cfg):
         return "Eine Solaranlage ist bei mir nicht eingerichtet."
     if _SAVED.search(t) and not E.solar(cfg):
         return "Eine Solaranlage ist bei mir nicht eingerichtet, eine Ersparnis kann ich deshalb nicht ausrechnen."
@@ -90,12 +93,12 @@ def answer(text: str, names: list[str] | None = None) -> str | None:
         return "Ein E-Auto ist bei mir nicht eingerichtet, zum Laden kann ich nichts sagen."
     if _TODO.search(t) and not E.chores(cfg):
         return "Aufgaben im Haushalt sind bei euch nicht eingeschaltet, einen Plan habe ich deshalb nicht."
-    if _MOW.search(t) and not re.search(r"\bgemäht\b|\bich\b", t, _I) and not E.robots(cfg, "lawn_mower"):
+    if _MOW.search(t) and not re.search(r"^(?!.*\bzuletzt\b).*\bgemäht\b|\bich\b", t, _I) and not E.robots(cfg, "lawn_mower"):
         return _home_assistant() or "Ein Mähroboter ist bei mir nicht eingerichtet."
     radio = import_module("app.skills.035_radio").parse(t)
-    if (radio and radio[0] == "play" or re.search(r"^\W*(?:spiel|mach)\w*\b.*\b(?:radio|musik|n-?joy|ndr\s?\d?|wdr\s?\d?|ffn|antenne)\b", t, _I)) and not E.radio(cfg):
+    if (radio and radio[0] == "play" or re.search(r"^\W*(?:spiel|mach)\w*\b.*\b(?:radio|\w*musik|n-?joy|ndr\s?\d?|wdr\s?\d?|ffn|antenne)\b", t, _I)) and not E.radio(cfg):
         return "Das Radio ist bei mir ausgeschaltet. Einschalten kannst du es im Admin."
-    if (_LIGHT.search(t) and not t.endswith("?") or _WHY_LIGHT.search(text)) and not E.lights():
+    if (_LIGHT.search(t) and not t.endswith("?") or _LIGHT_ASK.search(t) or _WHY_LIGHT.search(text)) and not E.lights():
         return _home_assistant() or "Es sind keine Lichter eingerichtet, die ich schalten könnte."
     if _CLEAN.search(t) and not E.robots(cfg):
         return _home_assistant() or "Ein Saugroboter ist bei mir nicht eingerichtet."

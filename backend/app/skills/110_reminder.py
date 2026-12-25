@@ -47,7 +47,7 @@ def _waste(text: str) -> str | None:
     from app.services import equipment
     cfg = equipment.config()
     push = (cfg.get("waste") or {}).get("push_notifications") or {}
-    if not _WASTE.search(text) or not equipment.waste(cfg) or not push.get("enabled") or re.search(r"\bnicht\b|\d|\b(?:morgen|heute|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|jeden)\b", text, _I):
+    if not _WASTE.search(text) or not equipment.waste(cfg) or not push.get("enabled") or re.search(r"\bnicht\b|\d|\b(?:morgen|heute|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)\b", re.sub(r"\bjede\w*\s+\w+", "", text), _I):
         return None
     return f"Das mache ich schon: Am Abend vor jeder Abholung melde ich mich um {push.get('notify_time') or '18:00'} Uhr."
 

@@ -17,12 +17,12 @@ _OBJ = (
     ("termin_eintragen", r"termin|kalender"),
     ("licht_schalten", r"licht|lampe|beleucht"),
     ("notiz_speichern", r"notiz|notier|aufgeschrieben|schreib"),
-    ("hausaufgabe_erledigt", r"hausaufgabe"),
+    ("hausaufgabe_erledigt", r"hausaufgabe|erledigte\w*\s+aufgabe|aufgabe\w*\b.*\berledigt"),
     ("faden_merken", r"\bmerk|gemerkt"),
 )
 _DONE = (r"gestellt|gesetzt|eingestellt|eingetragen|eingeschaltet|ausgeschaltet|angeschaltet|angemacht|ausgemacht|"
          r"gedimmt|angelegt|erstellt|hinzugefügt|notiert|gespeichert|gestartet|aktiviert|vermerkt|aufgeschrieben|geschrieben|gemerkt|"
-         r"erledigt|angehen\s+lassen|angelassen|angepasst|beleuchtet|heller gemacht|dunkler gemacht")
+         r"erledigt|beendet|gestoppt|angehalten|angehen\s+lassen|angelassen|angepasst|beleuchtet|heller gemacht|dunkler gemacht")
 _PERFECT = re.compile(rf"\b(?:ich\s+hab(?:e)?|hab(?:e)?\s+ich|hab(?:e)?\s+(?:dir|es|das))\b.*\b(?:{_DONE})\b")
 _PASSIVE = re.compile(rf"\b(?:ist|sind|wurde|wurden)\b.*\b(?:{_DONE})\b|\b(?:steht|stehen)\b.*\b(?:einkaufs)?liste\b"
                       r"|licht\w*\b.*\bjetzt\s+(?:an|aus|auf\s+\d+)|^\W*(?:notiert|gespeichert|eingetragen|erledigt|gemerkt)\b"
@@ -146,7 +146,9 @@ _PUSHY = re.compile(r"(?:\b(?:soll|kann|könnte|würde|möchtest|willst|magst|ha
 
 
 # Leere Schlussfloskeln: „Soll ich noch etwas für dich tun?“
-_HOLLOW = re.compile(r"\b(?:soll|kann|darf)\s+ich\s+(?:(?:dir|noch|sonst|heute|jetzt|irgendwie|vielleicht)\s+)*(?:etwas|was|irgendetwas)?\s*(?:anderes\s+)?(?:(?:für\s+dich|noch)\s+)*(?:tun|erledigen|helfen|behilflich\s+sein)\s*\?\W*$"
+# „Möchtest du, dass ich nach etwas anderem suche?“ hing an fast jeder Antwort ohne Daten
+_HOLLOW = re.compile(r"\b(?:möchtest|willst|magst)\s+du(?:\s+(?:vielleicht|stattdessen|trotzdem))?,?\s+dass\s+ich\b[^?]*\b(?:etwas\s+(?:anderes|anderem|bestimmtem)|später|noch\s+einmal|nach\s+(?:anderen|einem\s+anderen)|andere[nr]?\s+(?:informationen|details|daten|kosten|werte?))\b[^?]*\?\W*$"
+                     r"|\b(?:soll|kann|darf)\s+ich\s+(?:(?:dir|noch|sonst|heute|jetzt|irgendwie|vielleicht)\s+)*(?:etwas|was|irgendetwas)?\s*(?:anderes\s+)?(?:(?:für\s+dich|noch)\s+)*(?:tun|erledigen|helfen|behilflich\s+sein)\s*\?\W*$"
                      r"|\bbrauchst\s+du\s+(?:sonst\s+)?(?:noch\s+)?(?:etwas|was)(?:\s+von\s+mir)?\s*\?\W*$|\bsag\s+(?:mir\s+)?einfach\s+bescheid,\s+wenn\s+(?:du|ich)\b[^.!?]*(?:brauchst|kann)\W*$", re.IGNORECASE)
 
 

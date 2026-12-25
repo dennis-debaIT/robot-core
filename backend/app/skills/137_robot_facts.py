@@ -19,6 +19,48 @@ _HOME = re.compile(r"\b(?:sind|stehen|steht|ist)\b.*\b(?:station|basis|zu\s*haus
 _CARE = re.compile(r"\b(?:gewartet|wartung\w*|verschleiß\w*|filter|bürste\w*|austauschen|ausgetauscht|wechseln|gewechselt|sauber\s*gemacht)\b", _I)
 
 
+_MOWER = re.compile(r"\bmäh\w*|\brasen\w*", _I)
+_WHY = re.compile(r"\b(?:warum|wieso|weshalb)\b.*\bnicht\b|\b(?:problem|störung|fehler|defekt|kaputt)\b.*\?\s*$|\bwas\s+(?:ist|hat)\b.*\b(?:los|mäher|mähroboter|rasenmäher)\W*$", _I)
+# Danach darf kein Roboter durchfahren, er verteilt es im ganzen Haus
+_ACCIDENT = re.compile(r"\b(?:hund|hündin|katze|kater|kätzchen|welpe|kleine[nr]?|baby|kind)\b.*\b(?:hingemacht|reingemacht|gekackt|gepinkelt|gepullert|gekotzt|erbrochen|übergeben|gepieselt)\b|\b(?:hund|katze|kater|welpe)\b\s+hat\s+(?:(?:schon\s+)?wieder\s+)?(?:in|auf|unter|neben|vor)\s+(?:den|die|das|der|dem)?\s*\w+\s+gemacht\b", _I)
+_BIN = re.compile(r"\b(?:staubbehälter|staubbeutel|staubkammer|auffangbehälter)\b.*\b(?:voll|leer\w*)\b", _I)
+
+
+def mower(core, text: str) -> str | None:
+    """„Warum mäht der Mäher nicht?“, „Wann hat er zuletzt gemäht?“"""
+    from datetime import timedelta, timezone
+    from app.services import equipment, robot_status
+    from app.services.robot_service import RobotService
+    why, last = _WHY.search(text), re.search(r"\bwann\b.*\b(?:zuletzt|letzte\w*\s+mal)\b", text, _I)
+    if not (why or last) or re.search(r"\bich\b", text, _I):
+        return None
+    robots = equipment.robots(equipment.config(), "lawn_mower")
+    if not robots:
+        return None
+    svc, out = RobotService(), []
+    for r in core._robots_named(text, robots) or robots:
+        if why:
+            busy = str(r.get("base_state") or "").lower() == "mowing"
+            out.append(robot_status.line(svc, r) + ("." if busy or robot_status.cause(svc, r) else ". Warum er gerade nicht mäht, meldet er mir nicht." if re.search(r"\bnicht\b", text, _I) else ". Einen Fehler meldet er nicht."))
+            continue
+        from app.brain.tools import local_tz
+        from app.services.homeassistant_service import HomeAssistantService
+        now = datetime.now(timezone.utc)
+        rows = HomeAssistantService().provider.get_history(r["entity_id"], now - timedelta(days=7), now, chunk_hours=24 * 7) or []
+        runs = [datetime.fromisoformat(str(h["last_changed"]).replace("Z", "+00:00")) for h in rows if str(h.get("state")).lower() == "mowing" and h.get("last_changed")]
+        out.append(f"{r['name']} ist zuletzt {when(max(runs).astimezone(local_tz()), now.astimezone(local_tz()))} losgefahren." if runs
+                   else f"{r['name']} hat in den letzten sieben Tagen nicht gemäht." if rows else f"Wann {r['name']} zuletzt gemäht hat, habe ich nicht aufgezeichnet.")
+    return " ".join(out)
+
+
+def dust_bin(svc, robots: list) -> str:
+    from app.services import robot_status
+    full = [r["name"] for r in robots if (c := robot_status.cause(svc, r)) and any(w in f"{c['code']} {c['text']}".lower() for w in ("dust", "bin", "staub", "beutel", "bag"))]
+    if full:
+        return f"{' und '.join(full)} {'meldet' if len(full) == 1 else 'melden'} etwas zum Staubbehälter: {robot_status.cause(svc, next(r for r in robots if r['name'] == full[0]))['text']}."
+    return f"Den Füllstand {'meldet' if len(robots) == 1 else 'melden'} {' und '.join(r['name'] for r in robots)} mir nicht, eine Störung liegt aber nicht vor."
+
+
 def when(at: datetime, now: datetime) -> str:
     days = (now.date() - at.date()).days
     day = {0: "heute", 1: "gestern", 2: "vorgestern"}.get(days) or f"am {at.day}.{at.month}."
@@ -27,9 +69,26 @@ def when(at: datetime, now: datetime) -> str:
 
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
+    if _ACCIDENT.search(text) and len(text) < 120 and not text.endswith("?"):
+        from app.services import equipment
+        try:
+            robots = equipment.robots(equipment.config())
+        except Exception:  # noqa: BLE001
+            robots = []
+        if robots:
+            busy = [r["name"] for r in robots if str(r.get("base_state") or "").lower() == "cleaning"]
+            return "Oh nein. Mach das besser von Hand weg, ein Saugroboter würde es nur verteilen. " + (
+                f"Achtung, {' und '.join(busy)} {'ist' if len(busy) == 1 else 'sind'} gerade unterwegs, sag am besten: Hör auf zu saugen." if busy else "Ich schicke solange keinen los."), None
+        return None, None
+    if _MOWER.search(text) and len(text) < 100:
+        try:
+            return mower(ctx.core, text), None
+        except Exception:  # noqa: BLE001
+            return None, None
+    full = _BIN.search(text) and text.endswith("?")
     last, who, home, care = _LAST.search(text) or _CLEANED.match(text), _WHO.search(text), _HOME.search(text), _CARE.search(text)
     can_do = _CAN.search(text) and text.endswith("?")
-    if not (last or who or home or care or can_do) or len(text.split()) > 14 or re.search(r"\b(?:ich|wir|erinner\w*|auto)\b", text, _I):
+    if not (last or who or home or care or can_do or full) or len(text.split()) > 14 or re.search(r"\b(?:ich|wir|erinner\w*|auto)\b", text, _I):
         return None, None
     try:
         from app.services.integration_config_service import IntegrationConfigService
@@ -41,10 +100,12 @@ def _handle(ctx: SkillContext):
         return None, None
     named = ctx.core._robots_named(text, robots)
     about = bool(named or _ROBOT.search(text))
-    if not robots or not (about or _CLEANED.match(text) or who):
+    if not robots or not (about or _CLEANED.match(text) or who or full):
         return None, None
     from app.brain.tools import local_tz
     from app.services import robot_speech, robot_status
+    if full:
+        return dust_bin(svc, named or robots), None
     if last:
         now, out = datetime.now(local_tz()), []
         for r in named or robots:

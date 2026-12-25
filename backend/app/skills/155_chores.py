@@ -32,6 +32,11 @@ _NEGATION = re.compile(r"\b(nicht|noch nicht|kein|keine|muss noch|müssen noch|s
 _CHORE_WORD = re.compile(r"hausaufgab|haushaltsaufgab|\bämtli")
 _RANKING = re.compile(r"\b(wer|stand|punkte\w*|rangliste|führt|vorne|gewinnt|liegt)\b")
 _POINTS_WEEK = re.compile(r"^\W*wer\s+(?:hat|führt)\b.*\b(?:punkte\w*)\b(?!.*\b(?:liga|tabelle|verein|spiel\w*)\b)")
+_MOST = re.compile(r"^\W*wer\s+(?:hat|macht)\b.*\b(?:am\s+meisten|mehr)\b.*\b(?:haushalt|geholfen|zu\s*hause|aufgaben|gemacht)\b")
+_MINE = re.compile(r"^\W*(?:erika\W+)?was\s+hab(?:e)?\s+ich\b.*\bwoche\b.*\b(?:gemacht|erledigt|geschafft)\W*$")
+_TURN = re.compile(r"^\W*wer\s+(?:ist|wäre)\b.*\bmit\s+(?:dem\s+|der\s+|den\s+)?(?P<w>[\wäöüß]+)\s+(?:heute\s+|morgen\s+)?dran\b", re.I)
+# Hausarbeit ohne passende Aufgabe: Das Modell sagte „Ich trage das ein“, eingetragen war nichts
+_HOUSEWORK = re.compile(r"^\W*(?:erika\W+)?(?:ich|wir)\s+hab(?:e|en)?\b.*\b(?:geschirrspüler|spülmaschine|geschirr|wäsche|waschmaschine|treppe|küche|bad|badezimmer|toilette|klo|wohnzimmer|flur|keller|garage|boden|fenster|betten?|zimmer|tisch|müll|schnee|rasen|garten)\b.*\b(?:ausgeräumt|eingeräumt|geputzt|gesaugt|gewischt|aufgeräumt|aufgehängt|abgehängt|gemacht|gewaschen|gebügelt|abgewaschen|bezogen|gefegt|geschippt|gemäht|gedeckt|abgeräumt|zusammengelegt)\W*$", re.I)
 _LIST = re.compile(r"\b(welche|was für|liste|zeig|nenn)\w*\b")
 _DUE = re.compile(r"\b(fällig\w*|überfällig\w*|ansteh\w*|zu tun|dran)\b")
 _POINTS_PERSON = re.compile(r"wie\s*viele?\s+punkte\s+(hat|habe|haben)\s+(\w+)")
@@ -230,6 +235,12 @@ def _last_done_reply(svc, text: str) -> str | None:
     return f"„{task['name']}“ hat zuletzt {row['name']} erledigt, {when.rstrip('.')}."
 
 
+def _similar(text: str, tasks: list[dict]) -> bool:
+    """Kommt ein Hauptwort einer Aufgabe vor? Dann ist sie nur nicht eindeutig, und Erika sagt nicht, es gäbe keine."""
+    said = [_variants(w) for w in _words(text)]
+    return any(_word_match(w.lower(), said) for t in tasks for w in re.findall(r"\b[A-ZÄÖÜ][a-zäöüß]{2,}", _clean_name(t.get("name") or "")))
+
+
 def handle_text(text: str, speaker: str | None) -> str | None:
     svc = _service()
     if svc is None:
@@ -248,6 +259,16 @@ def handle_text(text: str, speaker: str | None) -> str | None:
             return _person_points_reply(svc, name, pid)
     if _WHO_LAST.search(low) and (reply := _last_done_reply(svc, text)):
         return reply
+    if _MOST.search(low):
+        return _ranking_reply(svc)
+    if (own := _MINE.search(low)) and speaker and speaker.strip().lower() in persons:
+        rows = (svc.person_completions(persons[speaker.strip().lower()][0], "week") or {}).get("completions") or []
+        names = list(dict.fromkeys(str(c.get("task_name")) for c in rows if c.get("task_name")))
+        if own and "heute" not in low:
+            return f"Diese Woche hast du erledigt: {', '.join(names[:8])}." if names else "Diese Woche ist für dich noch keine Hausaufgabe eingetragen."
+    if turn := _TURN.search(text):
+        last = _last_done_reply(svc, turn["w"].capitalize())
+        return "Eine feste Reihenfolge ist bei mir nicht hinterlegt." + (f" {last}" if last else "")
     if _CHORE_WORD.search(low) or _POINTS_WEEK.search(low):
         if _RANKING.search(low):
             named = _named_person(low, persons)
@@ -267,7 +288,7 @@ def handle_text(text: str, speaker: str | None) -> str | None:
     tasks = svc.list_tasks()
     task = match_task(low, tasks)
     if not task:
-        return None
+        return "Sehr schön, danke dir! Eine passende Hausaufgabe gibt es dafür nicht, deshalb gibt es keine Punkte." if _HOUSEWORK.search(text) and not _similar(low, tasks) else None
     named = _named_person(low, persons)
     if named:
         pid, who = named

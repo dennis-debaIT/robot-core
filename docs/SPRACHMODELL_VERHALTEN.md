@@ -147,7 +147,7 @@ Zum Vergleich gibt es den langen Prompt noch: `system_state` `chat_prompt` = `la
 - Antworten schwanken. Bei wichtigen Sätzen dreimal laufen lassen.
 - Neue Sätze zuerst testen, dann beheben: Bekannte Sätze zeigen nur, dass nichts kaputtging.
 - **Automatische Tests ohne Modell:** `backend/tests/test_both_models.py`, `test_everyday_round4.py`,
-  `test_everyday_round5.py` bis `round8`, `test_home_llm.py`, `test_shared_llm.py`.
+  `test_everyday_round5.py` bis `round10`, `test_home_llm.py`, `test_shared_llm.py`.
 - Unverstandene Befehle aus dem Alltag stehen im Protokoll unter `chat.unverstanden`.
 
 ## 8. Selbst trainieren?
@@ -178,11 +178,13 @@ Dafür bräuchte man:
 | 24.12.2026 | **Andere Haushalte:** `services/equipment.py` weiß, was eingerichtet ist (Solaranlage, Speicher, Stromzähler, Müll, Auto, Räume …), `008_not_set_up` sagt es ehrlich, bevor das Modell rät (es erfand eine „verschobene Abfuhr“ und hielt den Speicher für Dateien). Fehlende Aufzeichnungen sind keine 0 kWh. Saugroboter ohne Räume reinigen alles. Testlauf mit Profil: vierte Angabe von `run.sh` (`ohne_pv`, `pv_ohne_speicher`, `pv_nur_leistung`, `fremder_sauger`, `leer`); Tests in `test_households.py`. **Bei jeder neuen festen Antwort prüfen, was ohne das Modul passiert.** |
 | 24.12.2026 | Wartung der Roboter zurücksetzen (`136_robot_care`, `services/robot_care.py`): „Ich habe den Filter beim Saugroboter gereinigt“, „… komplett gewartet“. Teile und Tasten werden am Namen erkannt, auch bei anderen Marken |
 | 25.12.2026 | **Gemischte Haushalte**, 94 Sätze in fünf Profilen (`@haus`; `e_auto_fussball`, `kamera_muell_sauger`, `mieter`, `verbrenner_maeher`, `pv_auto`). **Sicherheit:** Der Mähroboter startet nur auf einen eindeutigen Auftrag (`_wants_mowing`); ohne Saugroboter im Haus startete ihn vorher „Fahr das Auto vor“. „Der Boden ist voller Krümel“ meint nicht Krümel Knecht. **Nie erfinden:** Klingel und Bewegung nur aus Sensoren (`161_door_and_cameras`), Entfernungen gerechnet (`068_car_range`). **Neu:** Bescheid sagen bei Klingel oder Roboter (`107`), „Ist zu Hause alles in Ordnung?“ und „Welche Geräte kennst du?“ (`158`), Ladekosten, Ersparnis, Stromkosten im Monat, Torjäger, Spielplan; „Tabelle“ meint die Liga des Lieblingsvereins, sonst die 1. Bundesliga. Eigene Autonamen und Verbrenner werden erkannt |
+| 25.12.2026 | **Runde 10**, rund 160 neue Sätze in sieben Haushalten (neu: `zwei_autos`, `familie`, `pv_speicher_maeher`; `@haus#94-254`), Gegenprobe mit Groq. **Falsch ausgeführt:** „Lass den Mäher heute mal stehen“ startete ihn; „Saug jeden Montag …“ fuhr sofort los; „Radio in einer halben Stunde aus“ schaltete sofort ab; „Urlaub vom 1. bis 14. Juli“ wurde eine Stunde im vergangenen Juli (`services/date_de.py`, ganztägig, immer in der Zukunft); „5. Januar um 8:30 Uhr“ wurde 20:30; „Mach das Licht heller“ stellte bei Groq fünf Lampen auf 100 % (`039`). **Erfunden:** Ladesäule mit Adresse, Abholtermin für Glas, „Ich trage das als erledigt ein“, „Ich habe das Saugen beendet“, Wetter aus „Mahéru“ und „Kanne“ (aus „Mäher“, „Kann“). **Falsch zugeordnet:** „Wie lange saugt der noch?“ (Zecken), volle Ladung (Lkw), „Wer ist auf der Terrasse?“ (Gemälde), Trainerfragen (Tabelle), „Wie warm ist es drinnen?“ (Außenwetter). **Neu:** Radio und Licht mit Zeit (`029`), genaue Autofragen (`069`), Einrichtungshilfe (`007`), Müllarten und Wochentage, Kamerastatus, Wochenvergleich beim Strom, CO₂, Luftfeuchtigkeit, Abstieg und Meisterschaft als Abstand, Musikrichtungen im Radio. Nach einem Unfall von Hund oder Katze bietet Erika keinen Saugroboter an. **Bremse:** „Möchtest du, dass ich nach etwas anderem suche?“ fällt weg (`_HOLLOW`) |
 
 ## 10. Offen
 
 - Saugroboter unter einer Bedingung losschicken und Termine ändern oder löschen: Erika sagt ehrlich, dass sie es nicht kann.
-- Wiederkehrende Erinnerungen („jeden Montag“) fehlen; Erika sagt das ehrlich.
+- Länderspiele: Die Websuche liefert mal alte, mal neue Termine.
+- Wiederkehrende Erinnerungen, Fahrten und Lichtbefehle („jeden Montag“) fehlen; Erika sagt das ehrlich.
 - „Was läuft auf NDR 2?“: Gemma nennt manchmal Sendungen ohne Beleg.
 - Fernsehprogramm: Die freie Websuche liefert nur Verweise auf Programmseiten.
 - Erfundene Nebensätze bei Allgemeinwissen, besonders bei Gemma 12B.

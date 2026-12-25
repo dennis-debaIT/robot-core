@@ -146,8 +146,13 @@ async def _reminder_watcher_loop() -> None:
                 result = None
                 error = None
                 try:
-                    result = HomeAssistantProvider().execute_light_command(row["light_command"])
-                    _audit.log_info(source="reminder.light", message=f"Licht-Erinnerung ausgeführt: {row['light_command']}")
+                    if str(row["light_command"]).startswith("radio:"):
+                        from importlib import import_module
+                        result = import_module("app.skills.029_later_and_regular").run_radio(row["light_command"])
+                        _audit.log_info(source="reminder.radio", message=f"Radio nach Zeitplan: {result}")
+                    else:
+                        result = HomeAssistantProvider().execute_light_command(row["light_command"])
+                        _audit.log_info(source="reminder.light", message=f"Licht-Erinnerung ausgeführt: {row['light_command']}")
                 except Exception as exc:
                     error = str(exc)
                     _audit.log_error(source="reminder_watcher.light", message=f"Licht konnte nicht angesteuert werden: {error}", details={"command": row["light_command"]})

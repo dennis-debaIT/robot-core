@@ -65,6 +65,13 @@ class CalendarWriteService:
             data["description"] = description
         return self.ha.call_service("calendar", "create_event", data)
 
+    def create_all_day(self, entity_id: str, summary: str, first: Any, last: Any) -> bool:
+        """Ganztägig von ``first`` bis einschließlich ``last`` (Home Assistant zählt den letzten Tag nicht mit)."""
+        from datetime import timedelta
+        return self.ha.call_service("calendar", "create_event", {
+            "entity_id": entity_id, "summary": summary, "start_date": first.isoformat(),
+            "end_date": (last + timedelta(days=1)).isoformat()})
+
     @staticmethod
     def list_calendar_entities() -> list[dict[str, str]]:
         try:

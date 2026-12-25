@@ -3180,6 +3180,8 @@
           clearTimeout(_camerasAutoReturnTimer);
           _camerasAutoReturnTimer = setTimeout(() => { if (_navMode === 'cameras') navTo('home'); }, 60000);
         }
+      } else if (state.mode === 'cameras_off') {
+        if (_modeChanged && _navMode === 'cameras') { clearTimeout(_camerasAutoReturnTimer); navTo('home'); }
       } else if (state.mode === 'lights' && !_modeChanged) {
         if (_navMode === 'lights') refreshLightsView();
       } else if (state.mode === 'lights') {

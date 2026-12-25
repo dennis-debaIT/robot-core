@@ -23,6 +23,8 @@ _NEGATED = re.compile(r"\b(?:kein\w*|nicht\w*|nie)\b")
 # „sorg mal für ein bisschen Musik in der Küche“, „mach Musik an“ → Lieblingssender
 _MUSIC = re.compile(_LEAD + r"(?:spiel|mach|sorg|leg|schalt)\w*\s+(?:(?:mal|bitte|mir|uns|doch|wieder)\s+)*(?:für\s+)?"
                     r"(?:(?:ein\s+bisschen|ein\s+wenig|etwas|ne\s+runde|die)\s+)?(?:musik|mucke)(?P<rest>.*)$")
+# „Spiel Weihnachtsmusik“: einzelne Lieder gehen nicht, ein passender Sender schon
+_GENRE = re.compile(_LEAD + r"(?:spiel|mach)\w*\s+(?:(?:mal|bitte|mir|uns|doch|etwas|ein\s+bisschen)\s+)*(?P<g>weihnachts|kinder|jazz|rock|pop|schlager|klassik|klassische|country|techno|party|entspannungs|latin|volks|blues|reggae)[\s-]*(?:musik|lieder)(?:\s+an)?(?P<rest>\s+(?:in|im|auf)\s+.+)?$")
 _WHICH = re.compile(r"^(?:erika\W+)?(?:welche|was\s+für)\s+(?:radio)?sender\s+(?:kennst|hast|gibt|kannst|kann)\b")
 _ARTIST = re.compile(_LEAD + r"spiel\w*\s+(?:(?:mal|bitte|mir|uns|doch)\s+)*(?:was|etwas|musik|lieder|songs?|ein\s+lied|das\s+lied|den\s+song)\s+(?:von|mit)\s+\S.*$")
 _GENERIC = {"musik", "etwas", "etwas musik", "was", "lied", "ein lied", "das lied", "lieder", "song", "weiter"}
@@ -122,6 +124,16 @@ def _handle(ctx: SkillContext):
         favs = [str(f.get("name")) for f in service.config().get("favorites") or [] if isinstance(f, dict) and f.get("name")]
         known = f"Deine Lieblingssender sind {', '.join(favs[:6])}. " if favs else ""
         return f"{known}Andere suche ich dir auch, sag zum Beispiel: Spiel Radio Bob.", None
+    if g := _GENRE.match(_clean(ctx.message)):
+        word = {"klassische": "klassik", "weihnachts": "weihnachten", "entspannungs": "relax", "volks": "volksmusik"}.get(g["g"], g["g"])
+        place = _PREP.sub("", (g["rest"] or "").strip())
+        player = service.find_player(place) if place else None
+        if place and not player:
+            return f"Einen Lautsprecher „{place.title()}“ kenne ich nicht.", None
+        if station := service.find_station(word):
+            ok, err = service.play(station, player, getattr(ctx, "client_id", None))
+            return (f"Dafür habe ich einen Sender: {station['name']}." if ok else err), None
+        return "Dazu finde ich gerade keinen Radiosender.", None
     if not p or p[0] == "play_fav" and _ARTIST.match(_clean(ctx.message)):
         if _ARTIST.match(_clean(ctx.message)):
             return "Einzelne Lieder oder Künstler kann ich nicht abspielen, nur Radiosender. Sag zum Beispiel: Spiel Radio.", None
@@ -135,7 +147,8 @@ def _handle(ctx: SkillContext):
     if action == "now":
         now = service.now_playing()
         if not now.get("active"):
-            return None, None
+            # ohne Radio suchte das Modell im Internet nach Musik-Erkennungs-Apps
+            return ("Bei mir läuft gerade kein Radio. Was sonst im Raum spielt, höre ich nicht." if re.search(r"\b(?:lied|titel|song|sender|radio)\b", ctx.message, re.I) else None), None
         if now.get("title"):
             who = f"{now['artist']} mit „{now['title']}“" if now.get("artist") else f"„{now['title']}“"
             return f"Auf {now['station']} läuft gerade {who}.", None

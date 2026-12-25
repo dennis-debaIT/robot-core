@@ -12,7 +12,9 @@ _ETA_QUESTION = re.compile(
     r"|\bnoch\s+lange\b",
     re.IGNORECASE,
 )
-_GENERIC_ROBOT = re.compile(r"roboter|sauger|staubsauger", re.IGNORECASE)
+# „Wie lange saugt der noch?“ ergab eine Antwort über Zecken
+_GENERIC_ROBOT = re.compile(r"roboter|sauger|staubsauger|\bwie\s+lange\s+(?:saugt|wischt|putzt|fährt)\s+(?:er|der|die|sie|das|es)\s+noch\b", re.IGNORECASE)
+_QUIT = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?hör\w*\s+(?:bitte\s+|jetzt\s+|mal\s+)*auf\s+(?:zu\s+|mit\s+(?:dem\s+)?)(?P<v>saugen|staubsaugen|wischen|putzen|mähen|rasenmähen)\W*$", re.IGNORECASE)
 
 
 def _eta_reply(query: str) -> str | None:
@@ -73,7 +75,58 @@ def _who_cleans() -> str:
     return " und ".join(out) + "." if out else "Gerade ist kein Roboter unterwegs."
 
 
+# „Der Roboter soll aufhören“, „Lass den Mäher heute stehen“
+_ENOUGH = re.compile(r"^\W*(?:erika\W+)?(?:(?:der|die|den)\s+)?(?P<w>[\wäöüß-]+(?:\s+[\wäöüß-]+)?)\s+soll(?:en)?\s+(?:bitte\s+|jetzt\s+|sofort\s+)*(?:aufhören|anhalten|stoppen|abbrechen|stehen\s*bleiben)\W*$"
+                     r"|^\W*(?:erika\W+)?(?:bitte\s+)?lass\s+(?:(?:den|die|das)\s+)?(?P<w2>[\wäöüß-]+(?:\s+[\wäöüß-]+)?)\s+(?:(?:heute|mal|bitte|erstmal|erst|einfach|jetzt|morgen|lieber)\s+)*(?:stehen|drin|drinnen|in\s+ruhe|in\s+der\s+station)(?:\s+bleiben)?\W*$", re.IGNORECASE)
+
+
+def _enough(core, text: str, who: str) -> str | None:
+    from app.services import equipment
+    from app.services.robot_service import RobotService
+    cfg = equipment.config()
+    vacuums, mowers = equipment.robots(cfg), equipment.robots(cfg, "lawn_mower")
+    pick = core._robots_named(who, vacuums + mowers)
+    if not pick:
+        if re.search(r"\bmäh|\brasen", who, re.IGNORECASE):
+            pick = mowers
+        elif re.search(r"saug|wisch", who, re.IGNORECASE):
+            pick = vacuums
+        elif re.search(r"\broboter\b", who, re.IGNORECASE):
+            pick = vacuums + mowers
+        else:
+            return None
+    if not pick:
+        return None
+    busy = [r for r in pick if str(r.get("base_state") or r.get("state") or "").lower() in ("cleaning", "mowing", "returning", "paused")]
+    for r in busy:
+        RobotService().command(r["entity_id"], "dock" if r.get("domain") == "lawn_mower" else "return_to_base")
+    if busy:
+        return f"Okay, {' und '.join(r['name'] for r in busy)} {'fährt' if len(busy) == 1 else 'fahren'} zurück zur Station."
+    names = " und ".join(x for x in (", ".join(r["name"] for r in pick[:-1]), pick[-1]["name"]) if x)
+    return f"Okay, {names} {'bleibt' if len(pick) == 1 else 'bleiben'} stehen. Ich schicke {'ihn' if len(pick) == 1 else 'sie'} nur los, wenn du es sagst."
+
+
+def _quit(core, verb: str) -> str | None:
+    """„Hör auf zu saugen“: Das Modell behauptete, es habe das Saugen beendet."""
+    from app.services import equipment
+    from app.services.robot_service import RobotService
+    kind = "lawn_mower" if "mähen" in verb.lower() else "vacuum"
+    robots = equipment.robots(equipment.config(), kind)
+    if not robots:
+        return None
+    busy = [r for r in robots if str(r.get("base_state") or r.get("state") or "").lower() in ("cleaning", "mowing", "returning", "paused")]
+    if not busy:
+        return f"Gerade ist kein {'Mähroboter' if kind == 'lawn_mower' else 'Saugroboter'} unterwegs."
+    for r in busy:
+        RobotService().command(r["entity_id"], "dock" if kind == "lawn_mower" else "return_to_base")
+    return f"Okay, {' und '.join(r['name'] for r in busy)} {'hört auf und fährt' if len(busy) == 1 else 'hören auf und fahren'} zur Station."
+
+
 def _handle(ctx: SkillContext):
+    if (m := _ENOUGH.match(ctx.message or "")) and (said := _enough(ctx.core, ctx.message, m["w"] or m["w2"])):
+        return said, None
+    if m := _QUIT.match(ctx.message or ""):
+        return _quit(ctx.core, m["v"]), None
     if _WHO_CLEANS.match(ctx.message or ""):
         return _who_cleans(), None
     try:

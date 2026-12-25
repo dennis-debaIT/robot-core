@@ -63,6 +63,54 @@ def climate(text: str, states: list[dict[str, Any]]) -> str | None:
     return f"{place} habe ich keinen Sensor für die {'Luftfeuchtigkeit' if wet else 'Temperatur'}, das kann ich dir leider nicht sagen."
 
 
+_WET = re.compile(r"\bwie\s+(?:hoch\s+)?ist\s+(?:gerade\s+|hier\s+)*(?:die\s+)?luft(?:feuchtigkeit|feuchte)\b(?!.*\b(?:draußen|in\s+[A-ZÄÖÜ]))|^\W*(?:soll(?:te)?|muss)\s+ich\s+(?:mal\s+|jetzt\s+|wieder\s+)*lüften\W*$", _I)
+
+
+_INSIDE = re.compile(r"\bwie\s+(?:warm|kalt)\s+ist\s+es\s+(?:gerade\s+|hier\s+|denn\s+)*(?:drinnen|drin|im\s+haus|zu\s*hause|in\s+der\s+wohnung|bei\s+uns\s+drin\w*)\W*$", _I)
+_ROOM_WORD = re.compile(r"zimmer|küche|kuche|\bbad\b|flur|diele|büro|buro|\braum|thermostat|heizung", _I)
+
+
+def inside(states: list[dict[str, Any]]) -> str:
+    """„Wie warm ist es drinnen?“ bekam das Wetter von draußen."""
+    rows: dict[str, float] = {}
+    for s in states:
+        a, eid, name = s.get("attributes") or {}, str(s.get("entity_id") or ""), _name(s)
+        if eid.startswith("climate."):
+            value = a.get("current_temperature")
+        elif eid.startswith("sensor.") and a.get("device_class") == "temperature" and _ROOM_WORD.search(name) and not _ODD.search(f"{name} {eid}"):
+            value = s.get("state")
+        else:
+            continue
+        try:
+            if 5 <= float(value) <= 45:
+                rows.setdefault(re.sub(r"\s*(?:temperatur|temperature)\s*$", "", name, flags=_I), float(value))
+        except (TypeError, ValueError):
+            continue
+    if not rows:
+        return "Einen Temperatursensor im Haus habe ich nicht, das kann ich dir nicht sagen."
+    return "Drinnen: " + ", ".join(f"{n} {f'{v:.1f}'.removesuffix('.0').replace('.', ',')} Grad" for n, v in list(rows.items())[:5]) + "."
+
+
+def humidity(text: str, states: list[dict[str, Any]]) -> str | None:
+    """Ohne Raum im Satz: alle Feuchtesensoren im Haus. Das Modell erklärte sonst, was Luftfeuchtigkeit ist."""
+    rows = []
+    for s in states:
+        a, eid = s.get("attributes") or {}, str(s.get("entity_id") or "")
+        if eid.startswith("sensor.") and a.get("device_class") == "humidity" and not _ODD.search(f"{_name(s)} {eid}") and not re.search(r"wetter|weather|forecast|outdoor|draussen|draußen|boden|soil|filament|pflanze", f"{_name(s)} {eid}", _I):
+            try:
+                rows.append((round(float(s.get("state"))), _name(s)))
+            except (TypeError, ValueError):
+                continue
+    rows.sort(reverse=True)
+    airing = bool(re.search(r"lüften", text, _I))
+    if not rows:
+        return None if airing else "Einen Sensor für die Luftfeuchtigkeit im Haus habe ich nicht, das kann ich dir nicht sagen."
+    if airing:
+        wet = [f"{n} {v} Prozent" for v, n in rows if v >= 60][:3]
+        return f"Ja, es ist recht feucht: {', '.join(wet)}. Zehn Minuten Fenster weit auf reichen." if wet else f"Wegen der Feuchtigkeit nicht nötig, der höchste Wert ist {rows[0][0]} Prozent bei {rows[0][1]}."
+    return "Luftfeuchtigkeit: " + ", ".join(f"{n} {v} Prozent" for v, n in rows[:4]) + "."
+
+
 def _open(s: dict[str, Any]) -> bool | None:
     state, eid = str(s.get("state") or "").lower(), str(s.get("entity_id") or "")
     if state in _GONE:
@@ -111,7 +159,8 @@ def doors(text: str, states: list[dict[str, Any]]) -> str | None:
 
 def _handle(ctx: SkillContext):
     text = ctx.message
-    if not (_CLIMATE.search(text) and _WHERE.search(text) or _CLOSED.search(text)):
+    wet = _WET.search(text) and not _WHERE.search(text)
+    if not (_CLIMATE.search(text) and _WHERE.search(text) or _CLOSED.search(text) or wet or _INSIDE.search(text)):
         return None, None
     from app.services.homeassistant_service import HomeAssistantService
     states = HomeAssistantService().get_states()
@@ -120,7 +169,9 @@ def _handle(ctx: SkillContext):
         if equipment.home_assistant() == "weg":
             return "Home Assistant antwortet gerade nicht, deshalb kann ich das nicht sagen.", None
         states = []
-    return climate(text, states) or doors(text, states), None
+    if _INSIDE.search(text):
+        return inside(states), None
+    return (humidity(text, states) if wet else climate(text, states) or doors(text, states)), None
 
 
 SKILL = Skill(name="house_sensors", reason="core_direct_answer", can_handle=lambda ctx: True, handle=_handle)

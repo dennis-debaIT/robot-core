@@ -12,7 +12,7 @@ _I = re.IGNORECASE
 _ASK = re.compile(r"\blohnt\b|\bsinnvoll\b|\b(?:guter|richtiger|günstiger)\s+(?:zeitpunkt|moment)\b|\bsoll(?:te)?\s+ich\b.*\b(?:jetzt|gerade|schon|lieber|laden|anmachen|anstellen)\b"
                   r"|\b(?:kann|könnte|darf)\s+(?:ich|man|wir)\b.*\b(?:an(?:machen|stellen|schmeißen|werfen|schalten)|starten|laufen\s+lassen|laden)\b"
                   r"|\b(?:genug|reicht)\b.*\b(?:sonne|solar\w*|pv|strom)\b", _I)
-_DEVICE = re.compile(r"\b(?P<d>waschmaschine|trockner|spülmaschine|geschirrspüler|backofen)\b|\b(?P<car>(?:auto|wagen|{cars})\b.*\blad\w*|lad\w*\b.*\b(?:auto|wagen|{cars}))\b".replace("{cars}", "e-auto"), _I)
+_DEVICE = re.compile(r"\b(?P<d>waschmaschine|trockner|spülmaschine|geschirrspüler|backofen|(?:wäsche\s+)?zu\s+waschen(?!.*\bauto))\b|\b(?P<car>(?:auto|wagen|{cars})\b.*\blad\w*|lad\w*\b.*\b(?:auto|wagen|{cars}))\b".replace("{cars}", "e-auto"), _I)
 _NIGHT = re.compile(r"\b(?:heute\s+)?(?:abend\w*|nacht\w*)\b", _I)
 _LATER = re.compile(r"\b(?:morgen|übermorgen|später|nachher|abends?|nachts?|wochenende|kaufen|\w+tags?)\b", _I)
 
@@ -81,7 +81,7 @@ def wants(text: str, cars: list[str] = ()) -> str | None:
 
 # „Reicht der Speicher über die Nacht?“ meint den Hausakku; Gemma sprach von großen Dateien
 _BATTERY = re.compile(r"\b(?:reicht|hält|schafft)\b.{0,30}\b(?:speicher|hausakku|stromspeicher|hausbatterie|batterie|akku\s+vom\s+haus)\b.*\b(?:nacht|abend|morgen|früh)\b"
-                      r"|\bwie\s+lange\b.*\b(?:reicht|hält|schafft)\b.*\b(?:speicher|hausakku|stromspeicher|hausbatterie)\b", _I)
+                      r"|\breicht\s+(?:der|unser)\s+strom\b.*\b(?:nacht|morgen|früh)\b|\bwie\s+lange\b.*\b(?:reicht|hält|schafft)\b.*\b(?:speicher|hausakku|stromspeicher|hausbatterie)\b", _I)
 
 
 def overnight(state: dict) -> str | None:
@@ -135,6 +135,49 @@ def saved(cfg: dict) -> str | None:
         return "Heute noch nichts, die Solaranlage hat bisher kaum Strom geliefert."
     cost = f", das sind rund {_de(own * _price(cfg) / 100, 2)} Euro" if _price(cfg) else ""
     return f"Heute habt ihr etwa {_de(own)} Kilowattstunden eigenen Sonnenstrom genutzt{cost}."
+
+
+_CO2 = re.compile(r"\bco(?:2|₂)\b.*\b(?:ein)?(?:gespart|sparen)\b", _I)
+_MORE = re.compile(r"\bverbrauch\w*\b.*\b(?:mehr|weniger)\b.*\b(?:letzte\w*|vorige\w*)\s+woche\b", _I)
+
+
+def co2(cfg: dict) -> str | None:
+    """Deutscher Strommix rund 360 g je kWh (Umweltbundesamt, 2024), bewusst nur als grobe Zahl."""
+    from app.modules.pv.today import today_energy
+    from app.services import equipment
+    if not equipment.solar(cfg):
+        return None
+    made = (today_energy(cfg) or {}).get("pv_kwh")
+    if made is None:
+        return "Das kann ich gerade nicht ausrechnen, die Solaranlage liefert mir keinen Tageswert."
+    if float(made) < 0.1:
+        return "Heute noch nichts, die Solaranlage hat bisher kaum Strom geliefert."
+    return f"Heute hat eure Anlage {_de(float(made))} Kilowattstunden geliefert. Gegenüber dem deutschen Strommix spart das grob {_de(float(made) * 0.36)} Kilo CO₂."
+
+
+def compare_weeks(cfg: dict) -> str | None:
+    """Durchschnitt je Tag mit Aufzeichnung, sonst wäre eine halbe Woche immer weniger."""
+    from app.brain.compact_prompt import _power_history
+    from app.services import equipment
+    if not equipment.meter(cfg):
+        return None
+
+    def mean(period: str) -> tuple[float, int] | None:
+        days = []
+        for row in _power_history(period):
+            if "Summe" in row or "bis jetzt" in row:
+                continue
+            if m := re.search(r"Verbrauch\s+(\d+(?:[.,]\d+)?)\s*kWh", row):
+                days.append(float(m[1].replace(",", ".")))
+        days = [d for d in days if d > 0.3]
+        return (sum(days) / len(days), len(days)) if days else None
+    now, before = mean("diese woche"), mean("letzte woche")
+    if not now or not before:
+        return f"Das kann ich nicht vergleichen, für {'diese' if not now else 'die letzte'} Woche fehlen mir die Aufzeichnungen."
+    diff = (now[0] - before[0]) / before[0] * 100
+    word = "ungefähr gleich viel" if abs(diff) < 5 else f"{abs(diff):.0f} Prozent {'mehr' if diff > 0 else 'weniger'}"
+    return f"Pro Tag {word}: diese Woche im Schnitt {_de(now[0])} Kilowattstunden, letzte Woche {_de(before[0])}." + (
+        f" Von letzter Woche kenne ich nur {before[1]} {'Tag' if before[1] == 1 else 'Tage'}." if before[1] < 6 else "")
 
 
 def bill(text: str, cfg: dict) -> str | None:
@@ -215,6 +258,10 @@ def _handle(ctx: SkillContext):
     from app.services.integration_config_service import IntegrationConfigService
     if _SAVED.search(ctx.message or ""):
         return saved(IntegrationConfigService().get_config() or {}), None
+    if _CO2.search(ctx.message or ""):
+        return co2(IntegrationConfigService().get_config() or {}), None
+    if _MORE.search(ctx.message or ""):
+        return compare_weeks(IntegrationConfigService().get_config() or {}), None
     if _BILL.search(ctx.message or ""):
         return bill(ctx.message, IntegrationConfigService().get_config() or {}), None
     if _FEEDS.search(ctx.message or ""):

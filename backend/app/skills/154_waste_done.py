@@ -23,7 +23,12 @@ def is_waste_done(text: str) -> bool:
     return bool(_WASTE.search(t) and _OUT.search(t) and not _QUESTION.search(t) and not _NEGATION.search(t))
 
 
+_BACK = re.compile(r"\b(?:tonnen?|\w*tonne)\b.*\b(?:steht|stehen)\s+(?:immer\s+)?noch\b.*\b(?:straße|draußen|vorne)\b", re.IGNORECASE)
+
+
 def _handle(ctx: SkillContext):
+    if _BACK.search(ctx.message or "") and not _QUESTION.search((ctx.message or "").lower()):
+        return "Dann hol sie am besten bald rein. Soll ich dich später daran erinnern? Sag mir einfach, um wie viel Uhr.", None
     if not is_waste_done(ctx.message or ctx.captured):
         return None, None
     from app.modules.waste.push import mark_done

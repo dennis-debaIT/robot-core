@@ -9,7 +9,7 @@ from app.skills.base import Skill, SkillContext
 _I = re.IGNORECASE
 _REACH = re.compile(r"\b(?:reicht|langt|schaff\w*|genug)\b.*\b(?:bis|nach)\s+(?!hause\b)\w+|\bkomm\w*\s+(?:ich|wir)\b.*\bnoch\b.*\b(?:bis|nach)\s+(?!hause\b)\w+", _I)
 _FUEL = re.compile(r"\b(?:muss|müssen|soll\w*)\s+(?:ich|wir)\s+(?:(?:bald|noch|heute|mal|schon|wieder|das\s+auto)\s+)*(?:tanken|voll\s*tanken)\b", _I)
-_COST = re.compile(r"\b(?:was|wie\s*viel)\b.*\b(?:laden|ladung|aufladen|strom\s+(?:für|fürs)\b.*\bauto)\b.*\b(?:gekostet|kostet|kosten)\b|\b(?:was|wie\s*viel)\s+(?:hat|haben|kostet|kosten)\b.*\b(?:laden|ladung|aufladen)\b(?!.*\b(?:gebracht|gedauert)\b).*\b(?:gekostet|diesen\s+monat)\b", _I)
+_COST = re.compile(r"\bwie\s+teuer\s+war\b.*\b(?:laden|ladung|aufladen)\b|\b(?:was|wie\s*viel)\b.*\b(?:laden|ladung|aufladen|strom\s+(?:für|fürs)\b.*\bauto)\b.*\b(?:gekostet|kostet|kosten)\b|\b(?:was|wie\s*viel)\s+(?:hat|haben|kostet|kosten)\b.*\b(?:laden|ladung|aufladen)\b(?!.*\b(?:gebracht|gedauert)\b).*\b(?:gekostet|diesen\s+monat)\b", _I)
 _NOT = re.compile(r"\b(?:geld|zeit|essen|brot|milch|zug|bus|flug|diesel|benzin|sprit\w*|preis\w*|wenn|erinner\w*|bescheid)\b", _I)
 
 
@@ -51,8 +51,9 @@ def reach(text: str) -> str | None:
 
 def refuel(text: str) -> str | None:
     from app.services import equipment
-    out = []
-    for v in _cars(text)[:3]:
+    out, cars = [], _cars(text)
+    cars = [v for v in cars if v.get("fuel_level")] or cars       # beim E-Auto daneben fragt keiner nach dem Tank
+    for v in cars[:3]:
         label = v.get("label") or "Auto"
         level, have = _num(v.get("fuel_level")), _num(v.get("range"))
         if level is not None:
@@ -101,7 +102,7 @@ def charging_cost(text: str) -> str | None:
 
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
-    if _COST.search(text) and not re.search(r"\b(?:handy|unterwegs|säule|schnelllad\w*|wallbox|eine?)\b", text, _I):
+    if _COST.search(text) and not re.search(r"\b(?:handy|unterwegs|säule|schnelllad\w*|wallbox|eine?|volle\w*)\b", text, _I):
         try:
             return charging_cost(text), None
         except Exception:  # noqa: BLE001

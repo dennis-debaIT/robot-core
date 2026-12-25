@@ -246,8 +246,8 @@ def test_range_and_refuel(home, monkeypatch):
     assert ask("Reicht die Zoe bis Flensburg?") == "Ja, das reicht. Bis Flensburg sind es geschätzt 55 Kilometer, die Zoe kommt noch rund 160 weit."
     monkeypatch.setattr(drive_time, "trip", lambda t, h: ("Hamburg", 150, 120))
     assert ask("Reicht der Akku der Zoe bis Hamburg?").startswith("Das wird knapp") and ask("Schafft die Zoe es nach Hamburg und zurück?").startswith("Nein, das reicht nicht. Hin und zurück")
-    out = ask("Muss ich tanken?")
-    assert "Die Zoe fährt elektrisch" in out and "Nein: Der Golf ist noch zu 35 Prozent voll, das reicht für etwa 310" in out
+    out = ask("Muss ich tanken?")                # nur der Verbrenner zählt, die Zoe nur auf Nachfrage
+    assert "Zoe" not in out and "Nein: Der Golf ist noch zu 35 Prozent voll, das reicht für etwa 310" in out
     _cars(home, tank="9")
     assert ask("Muss ich den Golf tanken?") is None and "Ja, bald: Der Golf" in ask("Muss ich tanken?")
     for other in ("Reicht das Geld bis morgen?", "Soll ich Diesel tanken?", "Erinnere mich, wenn ich tanken muss"):
