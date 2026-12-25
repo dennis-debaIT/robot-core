@@ -10,6 +10,8 @@ Zustellung (``take_impulse``):
 * ``app``     – ab ``APP_FROM_HOUR`` Uhr, wenn die Person die Frage bis dahin
   nicht am Display bekommen hat: als Erika-Nachricht in ihren Chat + Push nur
   an ihre Handys
+Was überhaupt eine Nachfrage wert ist, entscheidet ``worth.py``. Nach Terminen und Befinden fragt Erika einmal,
+nach einem Vorhaben höchstens zweimal.
 Grenzen: höchstens ``DAILY_CAP`` Nachfragen pro Person und Tag, mindestens
 ``GAP_HOURS`` Stunden Abstand, nur im Ansage-Zeitfenster.
 """
@@ -29,6 +31,8 @@ MAX_ASKS = 2
 DAILY_CAP = 4
 GAP_HOURS = 2
 REASK_DAYS = 2
+_ASKS_SQL = f"(CASE kind WHEN 'vorhaben' THEN {MAX_ASKS} ELSE 1 END)"
+FEELING_DAYS = 4         # danach ist „Geht es dir besser?“ überholt
 APP_FROM_HOUR = 19
 FOLLOWUP_ANSWER_MIN = 30   # so lange gilt der nächste Satz als Antwort auf die Nachfrage
 ASK_ON_HOUR = 18         # mit Datum (nachfragen_am): ab 18 Uhr an diesem Tag
@@ -263,9 +267,9 @@ def take_impulse(person: str | None, channel: str = "display") -> dict[str, Any]
         q = ",".join("?" * len(kinds))
         row = conn.execute(
             f"SELECT * FROM threads WHERE lower(person_name)=lower(?) AND status='open' AND next_ask_at <= ?"
-            f" AND asked_count < ? AND kind IN ({q})"
+            f" AND asked_count < {_ASKS_SQL} AND kind IN ({q})"
             " ORDER BY CASE kind WHEN 'termin' THEN 0 WHEN 'befinden' THEN 1 ELSE 2 END, next_ask_at LIMIT 1",
-            (person, now.isoformat(), MAX_ASKS, *kinds)).fetchone()
+            (person, now.isoformat(), *kinds)).fetchone()
         if not row:
             return None
         t = _row(row)
@@ -285,15 +289,35 @@ def take_impulse(person: str | None, channel: str = "display") -> dict[str, Any]
 
 
 def expire_stale() -> int:
-    """Fäden, die nach MAX_ASKS Nachfragen keine Antwort bekamen, still schließen."""
+    """Fäden ohne Antwort still schließen, dazu Überholtes und alles, was sich Erika heute nicht mehr merken würde."""
+    _drop_pointless()
     now = _now()
     with _conn() as conn:
         n = conn.execute(
             "UPDATE threads SET status='expired', closed_at=?, updated_at=? WHERE status='open'"
-            " AND asked_count >= ? AND last_asked_at < ?",
-            (now.isoformat(), now.isoformat(), MAX_ASKS, (now - timedelta(days=REASK_DAYS)).isoformat())).rowcount
+            f" AND asked_count >= {_ASKS_SQL} AND last_asked_at < ?",
+            (now.isoformat(), now.isoformat(), (now - timedelta(days=REASK_DAYS)).isoformat())).rowcount
     if n:
         _audit("info", f"{n} Faden/Fäden ohne Antwort geschlossen")
+    return n
+
+
+def _drop_pointless() -> int:
+    """Nur selbst Erkanntes; was die Person ausdrücklich nachgefragt haben wollte (source „tool“), bleibt."""
+    from . import worth
+    now = _now()
+    with _conn() as conn:
+        rows = [_row(r) for r in conn.execute("SELECT * FROM threads WHERE status='open' AND source IN ('auto','calendar')").fetchall()]
+    n = 0
+    for t in rows:
+        why = worth.reason_against(t["text"], t["question"], t["kind"])
+        if not why and t["source"] == "calendar" and not worth.event_question({"summary": t["text"]}):
+            why = "kein Termin zum Nachfragen"
+        if not why and t["kind"] == "befinden" and now - datetime.fromisoformat(t["created_at"]) > timedelta(days=FEELING_DAYS):
+            why = "überholt"
+        if why and close(t["id"], "dropped"):
+            n += 1
+            _audit("info", f"Nachfrage verworfen ({why}): {t['text'][:120]}")
     return n
 
 
@@ -305,8 +329,8 @@ def app_fallback_tick(now_local: datetime | None = None) -> int:
         return 0
     with _conn() as conn:
         people = [r["person_name"] for r in conn.execute(
-            "SELECT DISTINCT person_name FROM threads WHERE status='open' AND next_ask_at <= ? AND asked_count < ?",
-            (_now().isoformat(), MAX_ASKS)).fetchall()]
+            f"SELECT DISTINCT person_name FROM threads WHERE status='open' AND next_ask_at <= ? AND asked_count < {_ASKS_SQL}",
+            (_now().isoformat(),)).fetchall()]
         asked_today = {_norm(r["person_name"]) for r in conn.execute(
             "SELECT DISTINCT person_name FROM threads WHERE last_asked_at >= ?", (_local_midnight_utc(),)).fetchall()}
     sent = 0

@@ -228,6 +228,9 @@ def waste_answer(text: str) -> str | None:
     config = IntegrationConfigService().get_config() or {}
     if not (config.get("waste") or {}).get("enabled", False):
         return None
+    from app.services import premium
+    if not premium.has("waste"):
+        return premium.refusal("waste")
     bins = (WasteService().get_display_data(config) or {}).get("bins") or []
     low = text.lower()
     # „Wann wird die grüne Tonne / der Papiermüll abgeholt?“ → nur passende Tonnen

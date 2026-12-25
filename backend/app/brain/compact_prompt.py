@@ -306,7 +306,7 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
     if answering:
         parts.append(f"Die Person antwortet jetzt auf deine Frage „{question[-1].strip()}“. Beziehe ihre Antwort darauf.")
     from app.modules.plus import character
-    parts.append(character.prompt_line(message))        # zuletzt, sonst gewinnt der freundliche Grundton
+    parts.append(character.prompt_line(message, person))        # zuletzt, sonst gewinnt der freundliche Grundton
     return "\n".join(p for p in parts if p)
 
 

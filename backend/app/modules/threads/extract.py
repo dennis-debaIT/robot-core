@@ -12,7 +12,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from . import service as ts
+from . import service as ts, worth
 
 EVERY_HOURS = 6
 MAX_MESSAGES = 80
@@ -23,8 +23,9 @@ _SYSTEM = (
     "'offene Fäden': Dinge, nach denen eine aufmerksame Freundin später nachfragen würde. Das sind "
     "Vorhaben der Person ('ich muss noch die Reifen wechseln'), bevorstehende persönliche Ereignisse "
     "('morgen habe ich das Vorstellungsgespräch') und ihr Befinden ('mir geht es nicht gut'). "
-    "Nicht: Smalltalk, Fragen an Erika, Wissensfragen, Steuerbefehle, Wetter, Erinnerungen zu einer Uhrzeit. "
-    "Lieber nichts als etwas Belangloses. Antworte nur mit JSON."
+    "Nicht: Smalltalk, Fragen an Erika, Wissensfragen, Wetter, Erinnerungen zu einer Uhrzeit, Radio und Fernsehen, "
+    "alles, was Erika oder ein Roboter erledigen soll (saugen, wischen, Licht, Musik). "
+    "Meistens gibt es nichts, dann ist die Liste leer. Antworte nur mit JSON."
 )
 
 
@@ -60,10 +61,15 @@ def extract_for(person: str, *, force: bool = False) -> dict[str, int] | None:
             "SELECT role, message, created_at FROM conversation_messages WHERE lower(person_name)=lower(?)"
             " AND created_at > ? AND role IN ('user','assistant') ORDER BY created_at ASC LIMIT ?",
             (person, seen, MAX_MESSAGES)).fetchall()
-        if not any(r["role"] == "user" for r in rows):
-            write_state(conn, run_key, now.isoformat())
-            return None
+        last_seen = rows[-1]["created_at"] if rows else None
     open_threads = ts.open_for(person)
+    rows = worth.tells(rows, waiting=bool(open_threads))
+    if not rows:                       # nur Aufträge und Fragen: dafür braucht es kein Sprachmodell
+        with ts._conn() as conn:
+            write_state(conn, run_key, now.isoformat())
+            if last_seen:
+                write_state(conn, seen_key, last_seen)
+        return None
     local = now.astimezone(ts._tz())
     weekdays = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
     transcript = "\n".join(
@@ -105,8 +111,12 @@ def extract_for(person: str, *, force: bool = False) -> dict[str, int] | None:
             days = float(item.get("in_tagen")) if item.get("in_tagen") is not None else None
         except (TypeError, ValueError):
             days = None
-        r = ts.create(person, str(item["text"]), question=item.get("frage"),
-                      kind=str(item.get("art") or "vorhaben").lower(), days=days, source="auto",
+        kind = str(item.get("art") or "vorhaben").lower()
+        if why := worth.reason_against(str(item["text"]), item.get("frage"), kind):
+            ts._audit("info", f"Nicht gemerkt ({why}): {str(item['text'])[:120]}")
+            continue
+        r = ts.create(person, str(item["text"]), question=worth.good_question(item.get("frage"), str(item["text"]), kind),
+                      kind=kind, days=days, source="auto",
                       ask_on=item.get("nachfragen_am"))
         new += int(r["created"])
     ids = {t["id"] for t in open_threads}
@@ -120,7 +130,7 @@ def extract_for(person: str, *, force: bool = False) -> dict[str, int] | None:
             closed += 1
     with ts._conn() as conn:
         write_state(conn, run_key, now.isoformat())
-        write_state(conn, seen_key, rows[-1]["created_at"])
+        write_state(conn, seen_key, last_seen)
     if new or closed:
         ts._audit("info", f"Faden-Erkennung {person}: {new} neu, {closed} erledigt")
     return {"neu": new, "erledigt": closed}

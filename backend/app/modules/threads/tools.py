@@ -1,11 +1,12 @@
 """Werkzeuge: offenen Faden merken bzw. erledigen/verschieben/abbestellen."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.brain.tools import Tool, ToolContext
 
-from . import service as ts
+from . import service as ts, worth
 
 
 def _num(v: Any) -> float | None:
@@ -25,6 +26,9 @@ def _remember(args: dict[str, Any], ctx: ToolContext) -> str:
     if not text:
         return "FEHLER: text fehlt."
     kind = str(args.get("art") or "vorhaben").strip().lower()
+    asked_for = re.search(r"\b(?:frag\w*\b.*\b(?:mich|nach|mal)|nachfrag\w*|erkundig\w*)\b", ctx.user_message or "", re.I)
+    if not asked_for and (why := worth.reason_against(text, args.get("frage"), kind)):
+        return f"HINWEIS: Nicht gemerkt ({why}). Nicht erwähnen, antworte einfach normal."
     r = ts.create(person, text, question=args.get("frage"), kind=kind, days=_num(args.get("in_tagen")),
                   ask_on=args.get("nachfragen_am"))
     at = r["ask_at"].astimezone(ts._tz())

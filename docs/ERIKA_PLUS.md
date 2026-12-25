@@ -8,14 +8,14 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Licht, Szenen, Timer, Notizen, Kalender, Wetter, Radio, Roboter | alles | alles |
 | Solaranlage | gerade und heute | jeder Zeitraum, Ersparnis, Autarkie, Statistik |
 | Strom | Verbrauch und Netzbezug in kWh | dazu Kosten |
-| Auto | aktueller Stand, Befehle | Lade- und Standortverlauf |
+| Auto | aktueller Stand, Befehle | Lade- und Standortverlauf, Ladekosten |
 | Klingel und Bewegung | nur, was gerade ist | Rückblick, Ereignisliste |
 | Müll | feste Erinnerung zu einer Uhrzeit | Abfuhrkalender, Fragen, Push |
 | Hausaufgaben mit Punkten | nein | ja |
 | Fußball | Spielplan, Ergebnisse, Kader | Marktwerte, Transfers, Profile |
 | Freie Gespräche | mit eigenem Schlüssel | dazu das Premium-Sprachmodell |
 | Gutenachtgeschichte | kurz (mit Sprachmodell) | lang, mit Namen und Roboter aus dem Haus, mit Fortsetzung |
-| Freie Wünsche, Morgensendung, Charakter, Wochenrückblick | nein | ja |
+| Freie Wünsche, Morgensendung, Charakter, Rückblick auf Tag und Woche | nein | ja |
 
 ## Wo gesperrt wird
 

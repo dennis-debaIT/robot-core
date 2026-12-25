@@ -92,7 +92,42 @@ def _follow(ctx: SkillContext) -> str | None:
     return f"Wie hoch waren die Stromkosten {m['w']}?" if m and re.search(r"Kilowattstunden aus dem Netz, das kostet|Für gestern habe ich keine Stromdaten", said) else None
 
 
+_MUCH = re.compile(r"^\W*(?:und\s+)?(?:ist|war|sind|wäre)\s+(?:das|es)\s+(?:denn\s+|jetzt\s+|eigentlich\s+)*(?:viel|wenig|normal|gut|schlecht|zu\s+viel|hoch|okay|ok|im\s+rahmen)\b[^,]{0,30}$", _I)
+_USED = re.compile(r"^(?P<w>Heute|Gestern|Vorgestern|Diese Woche|Letzte Woche|Diesen Monat|Letzten Monat)\b[^.]*?\bhabt ihr\b[^.]*?(?P<k>\d+(?:,\d+)?) Kilowattstunden", _I)
+
+
+def judge(ctx: SkillContext) -> str | None:
+    """„Ist das viel?“ nach dem Verbrauch. Das Modell hielt 200 bis 300 Kilowattstunden pro Woche für üblich."""
+    from importlib import import_module
+    if not _MUCH.match(" ".join((ctx.message or "").split())):
+        return None
+    said = import_module("app.skills.004_never_mind").last_reply(ctx.person_name).strip()
+    m = _USED.match(said)
+    if not m:
+        return "Ohne Zahlen kann ich das nicht beurteilen. Zwei Personen brauchen grob 6 bis 8 Kilowattstunden am Tag, vier Personen 10 bis 12, ohne E-Auto und Wärmepumpe." \
+            if re.search(r"Stromverbrauch kenne ich nicht|keine Stromdaten", said) else None
+    from app.services import equipment
+    from app.services.situation_service import now_local
+    now, when = now_local(), m["w"].lower()
+    today = (now.hour + now.minute / 60) / 24
+    if when == "heute" and now.hour < 12:
+        return "Das kann ich so früh am Tag noch nicht sagen. Frag mich heute Abend noch einmal."
+    days = {"heute": today, "diese woche": now.weekday() + today, "letzte woche": 7.0, "diesen monat": now.day - 1 + today, "letzten monat": float((now.replace(day=1) - timedelta(days=1)).day)}.get(when, 1.0)
+    if gap := re.search(r"nur für (\d+) von \d+ Tagen", said):
+        days = float(gap[1])
+    per_day = float(m["k"].replace(",", ".")) / max(days, 0.4)
+    head = "Auf den ganzen Tag hochgerechnet sind das" if when == "heute" else "Das sind" if days == 1.0 else "Das sind im Schnitt"
+    verdict = "ziemlich viel" if per_day > 20 else "eher viel" if per_day > 13 else "wenig" if per_day < 5 else "ganz normal"
+    extra = " Euer E-Auto lädt da allerdings mit." if per_day > 13 and equipment.electric_cars(equipment.config()) else ""
+    return f"{head} rund {round(per_day)} Kilowattstunden{'' if when == 'heute' or days == 1.0 else ' am Tag'}, also {verdict}. Zwei Personen brauchen grob 6 bis 8 am Tag, vier Personen 10 bis 12, ohne E-Auto und Wärmepumpe.{extra}"
+
+
 def _handle(ctx: SkillContext):
+    try:
+        if said := judge(ctx):
+            return said, None
+    except Exception:  # noqa: BLE001
+        pass
     try:
         return answer(_follow(ctx) or ctx.message), None
     except Exception:  # noqa: BLE001

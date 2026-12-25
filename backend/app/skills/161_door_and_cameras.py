@@ -99,6 +99,30 @@ def motion(place: str) -> str:
     return f"{where} {what}. Wer oder was es war, erkenne ich nicht."
 
 
+_SEEN = re.compile(r"\bkameras?\b.*\b(?:gesehen|aufgenommen|aufgezeichnet|erkannt|bemerkt|entdeckt|gefilmt)\b", _I)
+
+
+def seen() -> str:
+    """„Hat die Kamera heute jemanden gesehen?“ — die letzte Bewegung je Ort, ohne zu raten, wer es war."""
+    from app.services import door_events as D, equipment
+    cams = equipment.camera_entities(equipment.config())
+    if not cams:
+        return "Eine Kamera ist bei mir nicht eingerichtet."
+    # nur die Melder der Kameras, nicht der im Badezimmer
+    places = {_norm(e.partition(".")[2]).split("_")[0] for e in cams}
+    own = [s for s in D.states() if D.is_motion(s) and _norm(s["entity_id"].partition(".")[2]).split("_")[0] in places]
+    if not own:
+        return "Die Kameras melden mir keine Bewegungen, das kann ich dir nicht sagen."
+    hits = []
+    for s in own:
+        if (at := D.last([s])[0]):
+            hits.append((at, " ".join(str((s.get("attributes") or {}).get("friendly_name") or s["entity_id"].partition(".")[2].replace("_", " ")).split())))
+    if not hits:
+        return "In den letzten 24 Stunden ist mir keine Bewegung gemeldet worden."
+    at, name = max(hits)
+    return f"Die letzte Bewegung war {D.when(at)}: {name}. Wer es war, kann ich nicht erkennen."
+
+
 def cameras(text: str, counting: bool) -> str:
     from app.services import door_events, equipment
     ids = equipment.camera_entities(equipment.config())
@@ -130,6 +154,8 @@ def _handle(ctx: SkillContext):
             return ring(text), None
         if m := _PLACE.search(text):
             return motion(m["p"]), None
+        if _SEEN.search(text):
+            return seen(), None
         if _COUNT.search(text) or _ONLINE.search(text) and not re.search(r"\b(?:foto\w*|handy\w*)\b", text, _I):
             return cameras(text, bool(_COUNT.search(text))), None
         if _HIDE.search(text):

@@ -4382,6 +4382,8 @@ class RobotCore:
                     "INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at) VALUES (?,?,?,0,0,?)",
                     (reminder_text, fire_at, person_name, datetime.now(timezone.utc).isoformat()),
                 )
+            if re.search(r"\b(?:zu\s+[a-zäöüß]{2,}n|[a-zäöüß]+zu[a-zäöüß]{3,}n)$", reminder_text):      # „die Kinder anzuziehen“
+                return f"Ich erinnere dich {confirm} daran, {reminder_text}."
             return f"Ich erinnere dich {confirm} an: {reminder_text}."
         except Exception:
             return None

@@ -48,7 +48,7 @@ def test_tick_creates_once_for_owner_or_named_person(temp_db):
     prov = Prov({"calendar.dennis": [ev("Zahnarzt", 2, 1)],
                  "calendar.familie": [ev("Nela Handballspiel", 3, 1), ev("Elternabend", 3, 2)]})
     assert CF.tick(NOW, prov, force=True) == 2
-    assert [t["question"] for t in ts.open_for("Dennis")] == ["Wie ist es gelaufen: Zahnarzt?"]
+    assert [t["question"] for t in ts.open_for("Dennis")] == ["Wie war es beim Zahnarzt?"]
     assert [t["text"] for t in ts.open_for("Nela")] == ["Nela Handballspiel"]
     assert ts.open_for("Christin") == []          # gemeinsamer Kalender ohne Namen → niemand
     assert CF.tick(NOW + timedelta(minutes=40), prov) == 0   # schon gesehen
@@ -59,3 +59,14 @@ def test_tick_respects_optout(temp_db):
     _persons()
     ts.set_person_enabled("Dennis", False)
     assert CF.tick(NOW, Prov({"calendar.dennis": [ev("Zahnarzt", 2, 1)]}), force=True) == 0
+
+
+def test_only_appointments_worth_asking(temp_db):
+    """25.12.2026: „Wie ist es gelaufen: NDR1 NS | Hitquiz?“ und „… Nägel?“"""
+    from app.modules.threads import worth
+    q = lambda t, **k: worth.event_question({"summary": t, **k})  # noqa: E731
+    for title in ("NDR1 NS | Hitquiz", "NJOY - Mashup", "Radio Hamburg - Wetter schätzen", "Konzert im Radio", "Handwerker", "Paket abholen", "Zahnarzt (abgesagt)", ""):
+        assert q(title) is None, title
+    assert q("Physiotherapie", rrule="FREQ=WEEKLY") is None and q("Friseur", recurrence_id="1") is None
+    assert q("Nägel") == "Wie sind deine Nägel geworden?" and q("Mia Kinderarzt").startswith("Wie war dein Arzttermin")
+    assert q("Abendessen mit Tom") and q("Weihnachtsfeier") == "Wie war die Feier?" and q("U7 Kinderarzt")

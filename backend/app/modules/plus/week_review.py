@@ -31,10 +31,16 @@ def _join(items: list[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " und " + items[-1]
 
 
-def period(now: datetime) -> tuple[date, date, str]:
-    """Ab Freitag die laufende Woche, davor die letzte: (erster Tag, letzter Tag, „diese“/„letzte“)."""
+def said_week(text: str) -> str:
+    """„diese“ oder „letzte“, wenn die Frage es sagt."""
+    m = re.search(r"\b(diese|letzte|vorige|vergangene)[nrs]?\s+woche\b", text or "", _I)
+    return "" if not m else "diese" if m[1].lower() == "diese" else "letzte"
+
+
+def period(now: datetime, said: str = "") -> tuple[date, date, str]:
+    """Wie gefragt, sonst ab Freitag die laufende Woche, davor die letzte: (erster Tag, letzter Tag, „diese“/„letzte“)."""
     monday = now.date() - timedelta(days=now.weekday())
-    return (monday, now.date(), "diese") if now.weekday() >= 4 else (monday - timedelta(days=7), monday - timedelta(days=1), "letzte")
+    return (monday, now.date(), "diese") if said == "diese" or not said and now.weekday() >= 4 else (monday - timedelta(days=7), monday - timedelta(days=1), "letzte")
 
 
 def _utc(day: date, tz: Any) -> str:
@@ -74,12 +80,14 @@ def _energy(cfg: dict[str, Any], first: date, last: date, tz: Any) -> list[str]:
     return out
 
 
-def _robots(cfg: dict[str, Any], first: date, last: date, tz: Any) -> list[str]:
+def _robots(cfg: dict[str, Any], first: date, last: date, tz: Any, only: list[str] | None = None) -> list[str]:
     from app.modules.robots.eta import load_runs
     from app.services import equipment
     start, end = datetime(first.year, first.month, first.day, tzinfo=tz), datetime(last.year, last.month, last.day, tzinfo=tz) + timedelta(days=1)
     runs, rooms = [], {}
     for r in equipment.robots(cfg):
+        if only and r["entity_id"] not in only:
+            continue
         jobs = [j for j in load_runs(r["entity_id"], days=(datetime.now(tz) - start).days + 1) if start <= j["start"] < end]
         if jobs:
             runs.append((str(r.get("name")), len(jobs)))
@@ -89,7 +97,8 @@ def _robots(cfg: dict[str, Any], first: date, last: date, tz: Any) -> list[str]:
     if not runs:
         return []
     runs.sort(key=lambda x: -x[1])
-    text = f"Geputzt {'haben' if len(runs) > 1 else 'hat'} {_join([f'{n} {c}-mal' if c > 1 else f'{n} einmal' for n, c in runs[:3]])}"
+    many = len(runs) > 1
+    text = f"Geputzt {'haben' if many else 'hat'} {_join([f'{n} {c}-mal' if c > 1 else f'{n} einmal' for n, c in runs[:3]])}"
     top = max(rooms.items(), key=lambda x: x[1]) if rooms else None
     return [text + (f", am häufigsten den Bereich {top[0]}." if top and top[1] >= 2 else ".")]
 
@@ -178,13 +187,12 @@ def _outlook(cfg: dict[str, Any], first: date, last: date, tz: Any) -> list[str]
 SOURCES = (_energy, _robots, _chores, _cars, _machines, _talks, _outlook)
 
 
-def facts(cfg: dict[str, Any], now: datetime) -> tuple[list[str], str]:
-    first, last, which = period(now)
-    pool = ThreadPoolExecutor(max_workers=len(SOURCES))
-    jobs = [pool.submit(fn, cfg, first, last, now.tzinfo) for fn in SOURCES]
+def collect(sources: tuple, cfg: dict[str, Any], first: date, last: date, tz: Any) -> list[str]:
+    pool = ThreadPoolExecutor(max_workers=len(sources))
+    jobs = [pool.submit(fn, cfg, first, last, tz) for fn in sources]
     wait(jobs, timeout=BUDGET_S)
     out: list[str] = []
-    for fn, job in zip(SOURCES, jobs):
+    for fn, job in zip(sources, jobs):
         try:
             if job.done():
                 out += job.result()
@@ -192,7 +200,27 @@ def facts(cfg: dict[str, Any], now: datetime) -> tuple[list[str], str]:
             from app.audit.service import AuditService
             AuditService().log_warn(source="week_review", message=f"Wochenrückblick ohne {fn.__name__.strip('_')}: {type(exc).__name__}: {exc}")
     pool.shutdown(wait=False)
-    return out, which
+    return out
+
+
+def facts(cfg: dict[str, Any], now: datetime, said: str = "") -> tuple[list[str], str]:
+    first, last, which = period(now, said)
+    return collect(SOURCES, cfg, first, last, now.tzinfo), which
+
+
+def phrase(found: list[str], what: str, key: str, lead: str, end: str, banned: str = "") -> str:
+    """Vom Sprachmodell erzählt oder als feste Fassung. ``banned``: Wörter, mit denen das Modell den Zeitraum verwechselt hätte."""
+    from app.services import narration
+    from .character import prompt_line
+    system = ("Du bist Erika und erzählst einer Familie, was zu Hause war: freundlich, lebendig und mit einem kleinen Augenzwinkern. Du sprichst Deutsch. "
+              "Verwende nur die Angaben, bewerte sie höchstens kurz und erfinde keine Gründe, Vergleiche oder Ereignisse. " + prompt_line())
+    prompt = (f"Rückblick auf {what}. Angaben:\n" + "\n".join(f"- {f}" for f in found)
+              + f"\nSchreib {'vier bis sechs' if len(found) > 3 else 'zwei bis vier'} Sätze zum Vorlesen, kurze Hauptsätze ohne „wobei“ und „während“, in denen alle Angaben vorkommen, Zahlen genau wie angegeben. Fließtext ohne Überschrift, Liste oder Emojis.")
+    text = narration.generate(system, prompt, avoid=narration.recent(key, limit=2), max_tokens=300, timeout_seconds=20, with_time=False, angle="wie ein kurzer, netter Brief an die Familie") if len(found) > 1 else None
+    if not text or len(text) < 60 or re.search(r"[*#\[\]]", text) or banned and re.search(banned, text, _I):
+        return " ".join(x for x in (lead, *found, end) if x)
+    narration.record(key, text, keep=3)
+    return text
 
 
 _LEAD = {"diese": ("Euer Wochenrückblick.", "Die Woche ist fast geschafft, hier kommt der Rückblick.", "Einmal zurückgeschaut auf diese Woche:"),
@@ -200,24 +228,40 @@ _LEAD = {"diese": ("Euer Wochenrückblick.", "Die Woche ist fast geschafft, hier
 _END = ("Das war es von mir, macht es gut!", "Auf eine schöne neue Woche!", "So kann es weitergehen.")
 
 
-def build(cfg: dict[str, Any] | None = None, now: datetime | None = None) -> str | None:
+def build(cfg: dict[str, Any] | None = None, now: datetime | None = None, said: str = "") -> str | None:
     """Fertiger Text oder None, wenn es nichts zu erzählen gibt."""
-    from app.services import equipment, narration
+    from app.services import equipment
     from app.services.situation_service import now_local
-    from .character import prompt_line
     now = now or now_local()
-    found, which = facts(cfg if cfg is not None else equipment.config(), now)
+    found, which = facts(cfg if cfg is not None else equipment.config(), now, said)
     if not found:
         return None
-    system = ("Du bist Erika und erzählst einer Familie, wie ihre Woche zu Hause war: freundlich, lebendig und mit einem kleinen Augenzwinkern. Du sprichst Deutsch. "
-              "Verwende nur die Angaben, bewerte sie höchstens kurz und erfinde keine Gründe, Vergleiche oder Ereignisse. " + prompt_line())
-    prompt = (f"Rückblick auf {which} Woche. Angaben:\n" + "\n".join(f"- {f}" for f in found)
-              + "\nSchreib vier bis sechs Sätze zum Vorlesen, kurze Hauptsätze ohne „wobei“ und „während“, in denen alle Angaben vorkommen, Zahlen genau wie angegeben. Fließtext ohne Überschrift, Liste oder Emojis.")
-    text = narration.generate(system, prompt, avoid=narration.recent(KEY, limit=2), max_tokens=300, timeout_seconds=20, with_time=False, angle="wie ein kurzer, netter Brief an die Familie") if len(found) > 1 else None
-    if not text or len(text) < 60 or re.search(r"[*#\[\]]", text):
-        return " ".join([random.choice(_LEAD[which]), *found, random.choice(_END)])
-    narration.record(KEY, text, keep=3)
-    return text
+    return phrase(found, "die laufende, fast geschaffte Woche (sag „diese Woche“)" if which == "diese" else "die letzte Woche (sag „letzte Woche“)", KEY, random.choice(_LEAD[which]), random.choice(_END),
+                  r"\b(?:letzte|vergangene|vorige)[nr]?\s+woche\b" if which == "diese" else r"\bdiese[rn]?\s+woche\b")
+
+
+# „Was haben die Roboter diese Woche geschafft?“
+_ROBOTS = re.compile(r"\b(?:was|wie\s+oft|wie\s+viel)\b.*\b(?:geschafft|gemacht|gesaugt|gewischt|geputzt|gereinigt|gearbeitet|gefahren)\b", _I)
+
+
+def robots_week(text: str) -> str | None:
+    said = said_week(text)
+    if not said or not _ROBOTS.search(text) or len(text) > 100:
+        return None
+    from app.services import equipment, premium
+    from app.services.situation_service import now_local
+    cfg, low = equipment.config(), text.lower()
+    named = [r for r in equipment.robots(cfg) if str(r.get("name") or "").lower() in low or str(r.get("name") or "").replace(" ", "").lower() in low]
+    if not named and not re.search(r"\b(?:roboter|\w*sauger|\w*roboter|gesaugt|gewischt)\b", low):
+        return None
+    if not equipment.robots(cfg):
+        return "Einen Saugroboter habe ich hier nicht eingerichtet."
+    if not premium.has("week_review"):
+        return premium.refusal("week_review")
+    now = now_local()
+    first, last, which = period(now, said)
+    lines = _robots(cfg, first, last, now.tzinfo, [r["entity_id"] for r in named])
+    return f"{which.capitalize()} Woche: {lines[0]}" if lines else f"{which.capitalize()} Woche habe ich keine Reinigung aufgezeichnet."
 
 
 def due(cfg: dict[str, Any], now: datetime) -> bool:
@@ -253,9 +297,12 @@ def tick(cfg: dict[str, Any], now: datetime, announce: Any = None) -> str | None
 
 
 def handle(text: str) -> str | None:
+    from . import day_review
+    if said := day_review.handle(text) or robots_week(text):
+        return said
     if not wanted(text):
         return None
     from app.services import premium
     if not premium.has("week_review"):
         return premium.refusal("week_review")
-    return build() or "Für einen Rückblick habe ich noch zu wenig aufgezeichnet. Frag mich in ein paar Tagen noch einmal."
+    return build(said=said_week(text)) or "Für einen Rückblick habe ich noch zu wenig aufgezeichnet. Frag mich in ein paar Tagen noch einmal."

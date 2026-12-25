@@ -26,6 +26,7 @@ def home(monkeypatch, temp_db):
     monkeypatch.setattr(H, "call_service", lambda self, d, s, data: calls.append((d, s, data)) or True)
     monkeypatch.setattr(H, "get_states", lambda self, *a, **k: box["states"])
     wishes._pending.clear()
+    wishes._done.clear()
     return box
 
 
@@ -56,7 +57,7 @@ def test_no_and_other_topics_change_nothing(home):
     wishes.handle("Mach es gemütlich", "Alex")
     assert "bleibt" in (s := wishes.handle("nein", "Alex")) or "lasse" in s
     wishes.handle("Mach es gemütlich", "Alex")
-    assert wishes.handle("Wie wird das Wetter?", "Alex") is None and wishes.handle("ja", "Alex") is None
+    assert wishes.handle("Schalte den Fernseher aus", "Alex") is None and wishes.handle("ja", "Alex") is None
     wishes.handle("Mach es gemütlich", "Alex")
     assert wishes.handle("ja", "Robin") is None      # nur wer gefragt hat
     assert home["calls"] == []
@@ -288,3 +289,149 @@ def test_week_review_once_on_sunday(temp_db, monkeypatch):
 def test_config_is_cleaned():
     from app.modules.plus import normalize_config
     assert normalize_config({"character": "böse", "week_review_time": "99:99"}) == {"character": "normal", "moderation": True, "week_review": True, "week_review_time": "18:30"}
+
+
+# ── Runde 2 (25.12.2026) ──────────────────────────────────────────────
+
+def _spoke(role, text, person="Alex"):
+    from app.database.db import get_connection
+    with get_connection() as conn:
+        conn.execute("INSERT INTO conversation_messages(role, person_name, message, created_at) VALUES (?,?,?,?)", (role, person, text, datetime.now(timezone.utc).isoformat()))
+
+
+def test_question_in_between_keeps_the_offer(home):
+    wishes.handle("Mach es gemütlich", "Alex")
+    assert wishes.handle("Wie spät ist es?", "Alex") is None
+    _spoke("assistant", "Es ist 18:20 Uhr.")
+    said = wishes.handle("ja", "Alex")
+    assert said.startswith("Gut, Wohnzimmer auf 30 Prozent.") and home["calls"]
+    home["calls"].clear()
+    wishes.handle("Mach es romantisch", "Alex")
+    wishes.handle("Was kann ich heute kochen?", "Alex")
+    _spoke("assistant", "Vielleicht Nudeln. Soll ich ein Rezept suchen?")
+    assert wishes.handle("ja", "Alex") is None and home["calls"] == []          # das Ja gilt dem Rezept
+
+
+def test_brighter_right_after_the_wish_and_undo_goes_to_the_start(home):
+    wishes.handle("Wir schauen einen Film", "Alex")
+    _spoke("assistant", wishes.handle("ja", "Alex"))
+    said = wishes.handle("mach es noch ein bisschen heller", "Alex")
+    assert said == "Heller: Wohnzimmer auf 35 Prozent."
+    _spoke("assistant", said)
+    assert wishes.handle("das ist zu hell", "Alex").startswith("Dunkler: Wohnzimmer auf")
+    home["calls"].clear()
+    assert "wie vorher" in wishes.handle("Der Film ist vorbei", "Alex") and home["calls"] == [("light", "turn_on", {"entity_id": "light.wohnzimmer", "brightness": 200})]
+    _spoke("assistant", "Licht Flur an.")
+    assert wishes.handle("heller", "Alex") is None                              # gehört zum letzten Lichtbefehl
+
+
+def test_change_says_what_happens(home):
+    wishes.handle("Mach Partylicht", "Alex")
+    assert wishes.handle("nein, lieber blau", "Alex").startswith("Blau können die Lampen dort nicht, also nur: Wohnzimmer auf 80 Prozent")
+    wishes.handle("Mach es romantisch", "Alex")
+    assert wishes.handle("im Flur bitte", "Alex").startswith("Gut, Flur auf 20 Prozent.")
+
+
+def test_undo_opens_covers_only_when_asked(home):
+    home["covers"] = [{"entity_id": "cover.wz", "name": "Rollladen Wohnzimmer", "state": "open"}]
+    for text, opened in (("Der Film ist vorbei", False), ("Mach alles wieder wie vorher", True)):
+        wishes.handle("Wir schauen einen Film", "Alex"); wishes.handle("ja", "Alex"); home["calls"].clear()
+        wishes.handle(text, "Alex")
+        assert (("cover", "open_cover", {"entity_id": "cover.wz"}) in home["calls"]) is opened
+
+
+def test_uncomfortable_is_a_wish_but_not_the_weather():
+    assert wishes.mood_of("Es ist mir hier zu ungemütlich") == "gemuetlich" and wishes.mood_of("Es ist draußen ungemütlich") is None
+    assert wishes.mood_of("Das Wetter ist ungemütlich") is None
+
+
+def test_no_jokes_while_something_serious_is_going_on(temp_db, monkeypatch):
+    monkeypatch.setattr(character, "current", lambda: "frech")
+    assert character.prompt_line("alles gut", "Alex")
+    for sad in ("Mir geht es heute gar nicht gut", "Mein Opa hatte einen Schlaganfall", "alles ist zu viel gerade"):
+        assert character.prompt_line(sad, "Alex") == "", sad
+    _spoke("user", "Mir geht es heute gar nicht gut")
+    assert character.prompt_line("ich weiß auch nicht", "Alex") == "" and character.prompt_line("Hallo", "Mia")
+
+
+def test_week_follows_the_question():
+    fri = datetime(2026, 12, 25, 18, tzinfo=timezone.utc)
+    assert week_review.period(fri)[2] == "diese" and week_review.period(fri, "letzte")[0].isoformat() == "2026-12-14"
+    tue = datetime(2026, 12, 22, 18, tzinfo=timezone.utc)
+    assert week_review.period(tue)[2] == "letzte" and week_review.period(tue, "diese")[0].isoformat() == "2026-12-21"
+    assert week_review.said_week("Wie war die letzte Woche?") == "letzte" and week_review.said_week("Wie war unsere Woche?") == ""
+
+
+def test_wrong_week_from_the_model_falls_back(temp_db, monkeypatch):
+    from app.services import narration
+    monkeypatch.setattr(narration, "generate", lambda *a, **k: "Hallo ihr Lieben, hier ist der Rückblick auf eure letzte Woche mit vielen schönen Dingen darin.")
+    monkeypatch.setattr(week_review, "collect", lambda *a: ["Eins.", "Zwei."])
+    fri = datetime(2026, 12, 25, 18, tzinfo=timezone.utc)
+    assert "Eins. Zwei." in week_review.build({}, fri) and "letzte Woche" in week_review.build({}, fri, "letzte")
+
+
+def test_day_review_uses_records_only(temp_db, monkeypatch):
+    from app.modules.plus import day_review
+    from app.services import equipment, narration
+    monkeypatch.setattr(equipment, "config", lambda: {})
+    monkeypatch.setattr(narration, "generate", lambda *a, **k: None)
+    for t in ("Fass den Tag zusammen", "Was war heute los?", "Was ist heute so passiert?", "Tagesrückblick"):
+        assert day_review.wanted(t), t
+    for t in ("Was war heute in der Welt los?", "Tageszusammenfassung", "Fass unser Gespräch zusammen", "Wie war mein Tag?", "Was ist heute für ein Tag?"):
+        assert not day_review.wanted(t), t
+    monkeypatch.setattr(week_review, "collect", lambda *a: [])
+    assert "nichts Besonderes" in day_review.build({}, datetime(2026, 12, 25, 18, tzinfo=timezone.utc))
+    monkeypatch.setattr(week_review, "collect", lambda *a: ["Geklingelt hat es um 14:05 Uhr."])
+    assert "14:05" in day_review.build({}, datetime(2026, 12, 25, 18, tzinfo=timezone.utc))
+
+
+def test_day_review_needs_a_licence(free_tier, temp_db):
+    assert "Plus" in week_review.handle("Was war heute los?")
+
+
+def test_names_from_the_calendar_stay():
+    assert moderation._own_name("Du triffst Marlena.", "Marlene", ["Treffen mit Marlena"]) == "Du triffst Marlena."
+
+
+def test_is_that_much(temp_db, monkeypatch):
+    from importlib import import_module
+    from app.services import equipment
+    from app.skills.base import SkillContext
+    P = import_module("app.skills.057_power_cost")
+    monkeypatch.setattr(equipment, "config", lambda: {})
+    ask = lambda: P.judge(SkillContext(message="ist das viel?", captured="ist das viel?", person_name="Alex", core=None))  # noqa: E731
+    assert ask() is None
+    _spoke("assistant", "Letzte Woche habt ihr 210 Kilowattstunden verbraucht, davon 180 aus dem Netz.")
+    assert "rund 30 Kilowattstunden am Tag, also ziemlich viel" in ask()
+    _spoke("assistant", "Gestern habt ihr etwa 9,2 Kilowattstunden Strom verbraucht.")
+    assert "rund 9 Kilowattstunden, also ganz normal" in ask()
+
+
+def test_and_the_last_one(temp_db, monkeypatch):
+    from app.services import followup
+    monkeypatch.setattr(followup, "_before", lambda p, t: ("Wie viel Strom haben wir diese Woche verbraucht?", ""))
+    assert followup.complete("und letzte?", "Alex", None) == "Wie viel Strom haben wir letzte Woche verbraucht?"
+
+
+def test_sad_news_without_a_model(temp_db):
+    from app.brain import no_llm
+    for t in ("Mein Opa ist im Krankenhaus", "Mir geht es heute gar nicht gut", "Mein Hund ist gestern gestorben", "Wir haben uns getrennt"):
+        assert not any(x in no_llm.reply(t, "Alex") for x in ("Gut zu wissen", "Alles klar", "Danke", "Verstanden", "Schön")), t
+        assert "Schön" not in no_llm.reply(t, "Alex", answering=True)
+    _spoke("user", "Mein Opa ist im Krankenhaus")
+    assert "Gut zu wissen" not in no_llm.reply("ich weiß nicht ob er es schafft", "Alex")
+    assert no_llm.comfort("Der Akku ist tot", "Mia") is None and no_llm.comfort("Ich habe den Keller aufgeräumt", "Mia") is None
+
+
+def test_yes_without_a_room_asks_again(home):
+    home["lights"] = [lamp("light.kueche", "Küche"), lamp("light.steh", "Stehlampe")]
+    assert "Wo soll ich" in wishes.handle("Mach es gemütlich", "Alex")
+    assert wishes.handle("gerne", "Alex") == "Und wo? Küche und Stehlampe?"
+    assert "Küche auf 30 Prozent" in wishes.handle("in der Küche", "Alex")
+
+
+def test_missing_days_are_named(monkeypatch):
+    from importlib import import_module
+    from app.brain import compact_prompt
+    monkeypatch.setattr(compact_prompt, "_power_history", lambda t: ["14.12.2026: keine Daten", "Di 15.12.2026: Verbrauch 10,0 kWh", "Mi 16.12.2026: Verbrauch 12,0 kWh", "Summe: Verbrauch 22,0 kWh"])
+    assert import_module("app.skills.165_quick_action")._power("Wie viel Strom haben wir letzte Woche verbraucht?") == "Letzte Woche habt ihr 22 Kilowattstunden verbraucht. Daten habe ich nur für 2 von 3 Tagen."

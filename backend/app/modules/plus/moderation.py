@@ -58,12 +58,13 @@ def complete(text: str, facts: list[str]) -> str:
     return " ".join([text, *missing])
 
 
-def _own_name(text: str, name: str) -> str:
+def _own_name(text: str, name: str, facts: list[str] | None = None) -> str:
     """„Aleks“ statt „Alex“: Den Namen schreibt Erika richtig, auch wenn das Modell sich vertippt."""
     from difflib import SequenceMatcher
     if len(name) < 4:
         return text
-    near = lambda w: w != name and w[0] == name[0] and SequenceMatcher(None, w.lower(), name.lower()).ratio() >= 0.85  # noqa: E731
+    given = set(re.findall(r"\w+", " ".join(facts or [])))        # „Marlena“ im Kalender bleibt „Marlena“
+    near = lambda w: w != name and w not in given and w[0] == name[0] and SequenceMatcher(None, w.lower(), name.lower()).ratio() >= 0.85  # noqa: E731
     return re.sub(r"\b[A-ZÄÖÜ][a-zäöüß]{2,}\b", lambda m: name if near(m[0]) and m[0] != f"{name}s" else m[0], text)
 
 
@@ -83,7 +84,7 @@ def _spoken(name: str, now: Any, facts: list[str], hello: str) -> str | None:
     text = (text or "").replace(hello, "").strip()           # manche Modelle grüßen trotzdem noch einmal
     if len(text) < 60 or re.search(r"[*#\[\]]|\((?:Musik|Jingle)", text) or _MINE.search(text):
         return None
-    return f"{hello} {_own_name(text, name)}"
+    return f"{hello} {_own_name(text, name, facts)}"
 
 
 def build(person: str | None, facts: list[str] | None = None, joke: bool = True) -> str:

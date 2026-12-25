@@ -153,7 +153,7 @@ ROWS = [
     ("Erinnere mich um 7 an die Tabletten", ("reminder", "dich um 19:00 Uhr an: die Tabletten.")),
     ("erinnere mich um viertel nach sieben an die tagesschau", ("reminder", "um 19:15 Uhr an: die tagesschau.")),
     ("Erinnere mich um viertel vor acht daran, die Katze zu füttern.",
-     ("reminder", "um 19:45 Uhr an: die Katze zu füttern.")),
+     ("reminder", "um 19:45 Uhr daran, die Katze zu füttern.")),
     ("Erinnere mich um dreiviertel acht an das Abendessen", ("reminder", "um 19:45 Uhr an: das Abendessen.")),
     ("Erinnere mich heute Abend um acht an den Film.", ("reminder", "dich um 20:00 Uhr an: den Film.")),
     ("Erinnere mich um 8 Uhr abends an den Film", ("reminder", "dich um 20:00 Uhr an: den Film.")),

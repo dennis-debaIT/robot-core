@@ -273,10 +273,33 @@ def from_data(text: str, person: str | None, core: Any) -> str | None:
     return None
 
 
+# „Mein Opa ist im Krankenhaus“ — „Gut zu wissen.“ darf nicht passieren
+_DEATH = re.compile(r"\b(?:gestorben|verstorben|beerdigung|tot|eingeschläfert)\b", _I)
+_SAD = re.compile(r"\b(?:krankenhaus|schlaganfall|herzinfarkt|krebs|unfall|operation|operiert|traurig|einsam|angst|sorgen|überfordert|verzweifelt|liebeskummer|getrennt|trennung|scheidung|gekündigt|gestritten|streit|erschöpft|weine\w*|geheult)\b"
+                  r"|\b(?:geht|ging)\b.*\b(?:nicht\s+(?:so\s+)?gut|schlecht|mies|dreckig)\b|\bzu\s+viel\s+(?:gerade|im\s+moment|für\s+mich)\b|\bkann\s+nicht\s+mehr\b", _I)
+
+
+def comfort(t: str, person: str | None) -> str | None:
+    """Etwas Ernstes wurde erzählt: Mitgefühl, keine Ratschläge und keine Scherze."""
+    who = (person or "").lower()
+    if _QUESTION.search(t) or len(t) > 200:
+        return None
+    if _DEATH.search(t) and not re.search(r"\b(?:handy|akku|lampe|batterie|gerät|pc|internet|wlan|leitung|pflanze|blume)\b", t, _I):
+        return pick(f"{who}:trauer", ["Das tut mir sehr leid. Ich wünsche dir viel Kraft.", "Mein herzliches Beileid. Nimm dir die Zeit, die du brauchst.", "Oh nein, das tut mir von Herzen leid."])
+    if _SAD.search(t):
+        return pick(f"{who}:kummer", ["Das tut mir leid. Ich wünsche dir, dass es bald besser wird.", "Oh je, das ist nicht leicht. Ich drücke dir ganz fest die Daumen.", "Das klingt schwer. Vielleicht hilft es, mit jemandem zu reden, der dir nahesteht."])
+    from app.modules.plus import character
+    if person and len(t.split()) > 3 and not _ORDER.search(t) and character._just_serious(person):
+        return pick(f"{who}:kummer2", ["Das kann ich gut verstehen.", "Ich denke an euch.", "Das ist gerade keine einfache Zeit."])
+    return None
+
+
 def reply(text: str, person: str | None = None, answering: bool = False, core: Any = None) -> str:
     """Antwort auf alles, was keine feste Antwort hat. ``answering``: Die Person antwortet auf eine Frage von Erika."""
     t = " ".join((text or "").split())
     who = (person or "").lower()
+    if not _HEALTH.search(t) and (said := comfort(t, person)):
+        return said
     if answering:
         return pick(f"{who}:antwort", ["Danke fürs Erzählen!", "Schön, dass du mir das sagst.", "Alles klar, danke!"])
     if core is not None and not _HEALTH.search(t):

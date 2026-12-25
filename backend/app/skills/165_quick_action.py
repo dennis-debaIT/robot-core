@@ -112,6 +112,9 @@ def _power(text: str) -> str | None:
     days = [r for r in rows if re.match(r"\s*(?:Mo|Di|Mi|Do|Fr|Sa|So)\w*\s+\d", r)]
     rows = [r for r in rows if re.match(r"\s*(?:Summe|Gesamt|Zusammen|Strom vom)", r, re.IGNORECASE)][:1] or days
     gap = re.search(r"nur für (\d+) von (\d+) Tagen", rows[0]) if rows else None
+    listed = [r for r in _power_history(text) if re.search(r"\d{2}\.\d{2}\.\d{4}", r)]
+    if not gap and len(listed) > 1 and 0 < (have := sum("kWh" in r for r in listed)) < len(listed):
+        gap = {1: have, 2: len(listed)}         # „14.12.2026: keine Daten“ in der Woche
 
     def total(label: str) -> float | None:
         vals = [re.search(label + r"\s+([\d.]*\d(?:,\d+)?)\s*kWh", r) for r in rows]

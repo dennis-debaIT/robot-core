@@ -29,9 +29,12 @@ stundenlang nichts — "lange still" allein ist kein Hänger):
    erfolgreichen Neuladen erneut weg, darf sie wieder neu geladen werden.
 
 Leitplanken: je Integration höchstens ein Neuladen in COOLDOWN_S; jedes
-Neuladen kommt ins Protokoll und als stille Meldung (Glocke + Push, keine
-Ansage). Hilft es nicht, meldet Erika das einmal und versucht es erst nach
-der Sperrzeit wieder.
+Neuladen kommt ins Protokoll. Hat es geholfen, bleibt es dabei: Das ist ein
+Status, kein Fehler. Eine stille Meldung (Glocke + Push, keine Ansage) gibt
+es nur, wenn etwas weiter hängt, je Integration höchstens einmal am Tag.
+Home Assistant antwortet erst, wenn das Neuladen fertig ist. Bei Huawei
+dauert das länger als die 8 Sekunden Wartezeit; Erika meldete deshalb vom
+21. bis 25.12. zwölfmal „fehlgeschlagen“, obwohl die Werte zurückkamen.
 """
 from __future__ import annotations
 
@@ -50,6 +53,7 @@ WAIT_PARTIAL_S = 60 * 60
 PARTIAL_MIN_DEAD = 3
 PARTIAL_ALIVE_S = 15 * 60
 COOLDOWN_S = 6 * 3600
+TELL_AGAIN_S = 20 * 3600
 STATE_KEY = "ha_watchdog_state"
 LOG_KEY = "ha_watchdog_log"
 LOG_KEEP = 30
@@ -210,6 +214,14 @@ class WatchdogService:
         except Exception:  # noqa: BLE001
             pass
 
+    def _reload(self, data: dict[str, Any]) -> bool:
+        """Zeitüberschreitung heißt nur: Home Assistant lädt noch. Ob es half, zeigt die nächste Prüfung."""
+        detail = getattr(self.ha, "call_service_detail", None)
+        if detail is None:
+            return bool(self.ha.call_service("homeassistant", "reload_config_entry", data))
+        ok, kind, _ = detail("homeassistant", "reload_config_entry", data)
+        return bool(ok) or kind == "timeout"
+
     def _entity_entries(self, entries: list[dict[str, Any]]) -> dict[str, str]:
         """Entity → Config-Eintrag für die PARTIAL_DOMAINS (die REST-API kennt
         die Zuordnung nur über das Template-Rendering)."""
@@ -237,7 +249,14 @@ class WatchdogService:
         problems, bad_since = find_problems(entries, states, state.get("bad_since") or {}, now,
                                             self._entity_entries(entries))
         done = prune_done(state.get("done") or {}, now)
+        told = {k: v for k, v in (state.get("told") or {}).items() if (t := _ts(v)) and (now - t).total_seconds() < TELL_AGAIN_S}
         actions = []
+
+        def tell(key: str, text: str) -> None:
+            if key not in told:
+                told[key] = now.isoformat()
+                self._notify(text)
+
         for p in problems:
             last = done.get(p["key"]) or {}
             last_at = _ts(last.get("at"))
@@ -250,21 +269,22 @@ class WatchdogService:
                     done[p["key"]] = last
                     text = (f"{p['label']} hängt weiterhin ({p['reason']}). Neu laden hat nicht geholfen — "
                             "bitte in Home Assistant nachsehen.")
-                    self._notify(text)
+                    tell(p["key"], text)
                     actions.append({"at": now.isoformat(), "target": p["label"], "reason": p["reason"],
                                     "result": "hilft nicht, gemeldet"})
                 continue
-            ok = bool(self.ha.call_service("homeassistant", "reload_config_entry", p["service_data"]))
+            ok = self._reload(p["service_data"])
             done[p["key"]] = {"at": now.isoformat(), "warned": False}
             msg = f"{p['label']} hing ({p['reason']}). Ich habe die Integration neu geladen."
             if not ok:
                 msg = f"{p['label']} hängt ({p['reason']}), Neu laden ist fehlgeschlagen."
             AuditService().log_warn(source="ha_watchdog", message=msg)
-            self._notify(msg)
+            if not ok:
+                tell(p["key"], msg)
             actions.append({"at": now.isoformat(), "target": p["label"], "reason": p["reason"],
                             "result": "neu geladen" if ok else "fehlgeschlagen"})
         with get_connection() as conn:
-            write_state(conn, STATE_KEY, {"bad_since": bad_since, "done": done, "checked_at": now.isoformat()})
+            write_state(conn, STATE_KEY, {"bad_since": bad_since, "done": done, "told": told, "checked_at": now.isoformat()})
             if actions:
                 log = read_state(conn, LOG_KEY, []) or []
                 write_state(conn, LOG_KEY, (log + actions)[-LOG_KEEP:])

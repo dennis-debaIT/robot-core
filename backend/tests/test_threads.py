@@ -192,3 +192,50 @@ def test_appointment_asked_from_18_on_given_day():
     at = datetime.fromisoformat(ts.open_for("Dennis")[0]["next_ask_at"]).astimezone(tz)
     assert (at.date(), at.hour) == (day, 18)
     assert ts.parse_ask_on("1999-01-01") is None and ts.parse_ask_on("quatsch") is None
+
+
+def test_orders_and_shows_are_not_followed_up(monkeypatch):
+    """25.12.2026: Erika merkte sich „Esszimmer saugen lassen“ und „nicht erholsame Reise auf dem Schiff“ als Befinden."""
+    from app.modules.threads import worth
+    monkeypatch.setattr(worth, "_robots", lambda: ["Putz Blitz"])
+    no = lambda t, q="", k="vorhaben": worth.reason_against(t, q, k)  # noqa: E731
+    assert no("Esszimmer saugen lassen") and no("Küche doppelt putzen lassen") and no("Küche", "Hat der Putzblitz alles geschafft?") and no("Licht im Flur ausschalten")
+    assert no("nicht erholsame Reise auf dem Schiff", "", "befinden") and no("Radio Hamburg - Wetter schätzen", "", "termin")
+    for text, kind in (("Reifen wechseln", "vorhaben"), ("Heizung reparieren lassen", "vorhaben"), ("Rasen mähen", "vorhaben"), ("Kopfschmerzen", "befinden"), ("Geht es nicht gut", "befinden"), ("Vorstellungsgespräch", "termin"), ("Lampe im Flur aufhängen", "vorhaben")):
+        assert no(text, "Hast du es geschafft?", kind) is None, text
+    assert _tool("faden_merken").run({"text": "Esszimmer saugen lassen", "frage": "Sauber?"}, ToolContext(person_name="Alex")).startswith("HINWEIS")
+    assert _tool("faden_merken").run({"text": "Esszimmer saugen lassen", "frage": "Sauber?"}, ToolContext(person_name="Alex", user_message="Frag mich morgen, ob das Esszimmer sauber ist")).startswith("OK")
+    ts.create("Mia", "Esszimmer saugen lassen", "Sauber?", source="auto")
+    ts.create("Mia", "Reifen wechseln", "Hast du die Reifen gewechselt?", source="auto")
+    ts.expire_stale()
+    assert [t["text"] for t in ts.open_for("Mia")] == ["Reifen wechseln"] and len(ts.open_for("Alex")) == 1      # ausdrücklich gewünscht bleibt
+
+
+def test_only_personal_talk_reaches_the_model():
+    from app.modules.threads import worth
+    talk = [("user", "das Esszimmer müsste einmal gesaugt werden"), ("assistant", "Der Roboter fährt jetzt los und wird das Esszimmer saugen."),
+            ("user", "Licht im Flur bitte 77%"), ("assistant", "Lichter gesetzt: Flur auf 77%."), ("user", "was macht das Auto?"), ("assistant", "Der Akku hat 64 Prozent."),
+            ("user", "Ich muss noch die Reifen wechseln"), ("assistant", "Das klingt nach Arbeit.")]
+    rows = [{"role": r, "message": m} for r, m in talk]
+    assert [r["message"] for r in worth.tells(rows)] == ["Ich muss noch die Reifen wechseln", "Das klingt nach Arbeit."]
+    assert worth.tells(rows[:6]) == []
+    done = [{"role": "user", "message": "Der Keller ist jetzt sauber"}, {"role": "assistant", "message": "Super!"}]
+    assert worth.tells(done) == [] and len(worth.tells(done, waiting=True)) == 2
+
+
+def test_no_model_call_for_orders_only(monkeypatch):
+    fake = _FakeLLM("{}")
+    monkeypatch.setattr("app.brain.llm_client.LLMRouter", lambda: fake)
+    _say("Alex", "Schalte das Licht im Flur aus")
+    assert tx.extract_for("Alex") is None and fake.calls == []
+
+
+def test_appointments_and_feelings_are_asked_once(monkeypatch):
+    monkeypatch.setattr(ts, "GAP_HOURS", 0)
+    a, b = ts.create("Alex", "Zahnarzt", "Wie war es beim Zahnarzt?", "termin"), ts.create("Alex", "Reifen wechseln", "Hast du die Reifen gewechselt?")
+    asked = []
+    for _ in range(4):
+        _due(a["id"]); _due(b["id"])
+        if imp := ts.take_impulse("Alex"):
+            asked.append(imp["id"])
+    assert asked.count(a["id"]) == 1 and asked.count(b["id"]) == 2

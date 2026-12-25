@@ -18,6 +18,7 @@ _TIME = (r"(?:vorgestern|gestern|heute(?:\s+(?:früh|morgen|abend|nacht|mittag|n
          r"|(?:diese[nmrs]?|letzte[nmrs]?|vorige[nmrs]?|nächste[nmrs]?|kommende[nmrs]?|vergangene[nmrs]?)\s+(?:woche|monat|jahr|wochenende|" + _DAYS + r")"
          r"|(?:am\s+)?(?:wochenende|" + _DAYS + r")|im\s+(?:" + _MONTHS + r"))")
 _AND_TIME = re.compile(rf"^\W*(?:(?:ach|ok|okay|aha)\W+)*(?P<and>und\s+)?(?:wie\s+(?:war|ist|sieht)\s+(?:es|das)\s+)?(?:(?:für|in|von)\s+)?(?P<t>{_TIME})(?:\s+(?:aus|so|denn))*\W*$", _I)
+_SAME_SPAN = re.compile(r"^\W*und\s+(?:(?:in\s+)?(?:der|die|den)\s+)?(?P<w>letzte|vorige|vergangene|diese|nächste|kommende)[nrms]?\W*$", _I)      # „und letzte?“ nach „… diese Woche“
 _DAY_AFTER = re.compile(r"^\W*und\s+(?:am\s+)?(?:tag\s+(?:danach|darauf|drauf)|nächsten\s+tag|tag\s+später)\W*$", _I)
 _QUESTION = re.compile(r"\?\s*$|^\W*(?:erika\W+)?(?:was|wie|wer|wo|wann|welche\w*|warum|ist|sind|hat|haben|hab|habe|gibt|regnet|schneit|wird|werden|kommt|kommen|muss|müssen|kann|steht|stehen|scheint|reicht|läuft|zeig\w*|sag)\b", _I)
 _ORDER = re.compile(r"^\W*(?:erika\W+)?(?:erinner\w*|stell\w*|mach\w*|schalt\w*|trag\w*|setz\w*|spiel\w*|saug\w*|schick\w*|weck\w*|notier\w*|merk\w*)\b", _I)
@@ -134,9 +135,13 @@ def complete(text: str, person: str | None, core: Any) -> str | None:
     her = re.search(r"\b(?:sie|er)\b", t, _I) and re.search(r"\b(?:geburtstag|alt|kommt|zu\s*hause|unterwegs)\b", t, _I) and _QUESTION.search(t)
     if when and not when["and"] and not t.endswith("?"):
         when = None                                         # „morgen“ allein kann eine Antwort auf Erikas Frage sein
-    if not any((when, after, word, they, cost, that, rest, him, her)):
+    same = _SAME_SPAN.match(t)
+    if not any((same, when, after, word, they, cost, that, rest, him, her)):
         return None
     base, reply = _before(person, t)
+    if same:
+        old = re.search(r"\b(?:diese|letzte|vorige|vergangene|nächste|kommende)(?P<e>[nrms]?)\s+(?P<u>woche|monat|jahr|wochenende)\b", base, _I)
+        return f"{base[:old.start()]}{same['w'].lower()}{old['e']} {old['u']}{base[old.end():]}" if old and not _ORDER.match(base) else None
     if that:
         if reply and len(reply) < 600 and not re.match(r"Auf die Einkaufsliste|Von der Einkaufsliste|Die Einkaufsliste", reply) and re.search(r",|\bund\b", reply):
             return f"Setz auf die Einkaufsliste, was hier genannt wird: {reply}"

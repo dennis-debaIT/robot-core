@@ -47,7 +47,7 @@ TEXT: dict[str, tuple[str, ...]] = {
     "moderation": ("Die Morgensendung gehört zu Erika Plus. Frag mich gern nach dem Wetter oder deinen Terminen.",),
     "character": ("Meinen Charakter kannst du mit Erika Plus einstellen.",),
     "stories": ("Eigene Gutenachtgeschichten erzähle ich mit Erika Plus.",),
-    "week_review": ("Den Wochenrückblick gibt es mit Erika Plus.",),
+    "week_review": ("Den Rückblick auf Tag und Woche gibt es mit Erika Plus.",),
 }
 
 
@@ -63,15 +63,21 @@ _PAST = (r"(?:\b(?:vor)?gestern\w*\b|\b(?:letzte|vorige|vergangene|diese)[nmrs]?
 _PAST_RX = re.compile(_PAST, _I)
 _SUN = re.compile(r"\b(?:solar\w*|pv\w*|photovoltaik\w*|sonnenstrom\w*|sonnenenergie|balkonkraftwerk\w*|wechselrichter\w*|einspeis\w*|eingespeist\w*|speisen\s+wir)\b"
                   r"|\bvom\s+dach\b|\bmit\s+der\s+sonne\b|\bvon\s+der\s+sonne\b|\b(?:strom|energie|kwh|kilowattstunden|ertrag|erträge)\w*\b.*\b(?:produzier\w*|erzeug\w*|gemacht|gewonnen|geerntet|geliefert)\b"
-                  r"|\b(?:produzier\w*|erzeug\w*)\b.*\b(?:strom|energie|kwh)\b|\bstrom(?:ertrag|produktion|erzeugung)\w*\b", _I)
+                  r"|\b(?:produzier\w*|erzeug\w*)\b.*\b(?:strom|energie|kwh)\b|\bstrom(?:ertrag|produktion|erzeugung)\w*\b"
+                  r"|\bsonne\b.*\b(?:geerntet|eingefangen|eingesammelt|ertrag)\b|\b(?:die|unsere)\s+anlage\b.*\b(?:gebracht|gemacht|geliefert|geschafft|produziert|erzeugt)\b", _I)
 _SUN_ALWAYS = re.compile(r"\bautark\w*\b|\beigenverbrauch\w*\b|\b(?:strom|solar\w*|pv\w*|anlage|sonne)\b.*\b(?:ein)?gespart\b|\b(?:ein)?gespart\b.*\b(?:strom|solar\w*|pv\w*|anlage|sonne)\b"
                          r"|\bco(?:2|₂)\b.*\b(?:ein)?(?:gespart|sparen)\b|\b(?:geld|verdien\w*)\b.*\b(?:solar\w*|pv\w*|sonne|einspeis\w*)\b|\b(?:solar\w*|pv\w*|sonne|einspeis\w*)\b.*\b(?:geld|verdien\w*)\b", _I)
 _CAR = re.compile(r"\b(?:auto|wagen|e-?auto|fahrzeug{cars})\b", _I)
 _CAR_PAST = re.compile(r"\b(?:war|waren|stand|gestanden|geladen|lud|gefahren|unterwegs|geparkt|kilometer|gewesen|verlauf|ladeverlauf|verbraucht)\b", _I)
-_CAR_LAST = re.compile(r"\b(?:wann|wie\s+oft)\b.*\b(?:zuletzt|letztes\s+mal|letzte\s+mal|oft)\b.*\b(?:geladen|gefahren|unterwegs)\b|\bladeverlauf\b|\bstandortverlauf\b", _I)
+_CAR_LAST = re.compile(r"\b(?:wann|wie\s+oft)\b.*\b(?:zuletzt|letztes\s+mal|letzte\s+mal|oft)\b.*\b(?:geladen|gefahren|unterwegs|(?:lade)?säule|steckdose)\b|\bladeverlauf\b|\bstandortverlauf\b", _I)
+# Ladeverlauf ohne das Wort „Auto“: „Wie teuer war das Laden diesen Monat?“
+_CHARGED = re.compile(r"\bladekosten\b|\b(?:wie\s+teuer|was|wie\s*viel|wie\s+oft|wann)\b.*\b(?:laden|ladung|aufladen|geladen|aufgeladen)\b", _I)
+_CHARGED_PAST = re.compile(r"\b(?:war|waren|hat|haben|habe|wurde|gekostet|zuletzt|ladekosten)\b", _I)
+_OTHER_BATTERY = re.compile(r"\b(?:handy|telefon|tablet|laptop|speicher|batterie|hausakku|roller|fahrrad|e-?bike|foto|datei|seite|app)\b", _I)
+_SEEN = re.compile(r"\bkameras?\b.*\b(?:gesehen|aufgenommen|aufgezeichnet|erkannt|bemerkt|entdeckt|gefilmt)\b", _I)
 _WASTE_SORT = re.compile(r"\b(?:gehört|darf|kommt|muss|wohin|wirf\w*|werfe\w*)\b.*\b(?:in|im|rein|hinein)\b|\bwohin\b|\bweihnachtsbaum\b|\btannenbaum\b", _I)
 _WASTE_ASK = re.compile(r"\b(?:wann|welche\w*|was|ist|sind|kommt|wird|werden|muss|müssen|steht|haben|nächste\w*)\b", _I)
-_WASTE = re.compile(r"\b(?:\w*müll|müllabfuhr|müllkalender|abfallkalender|abfuhr\w*|\w*tonnen?|gelbe[rn]?\s+s[aä]ck\w*|altpapier|sperrmüll)\b", _I)
+_WASTE = re.compile(r"\b(?:\w*müll|müllabfuhr|müllkalender|abfallkalender|abfuhr\w*|\w*tonnen?|gelbe[rn]?\s+s[aä]ck\w*|altpapier|sperrmüll)\b|\b(?:papier|bio|restmüll|glas|gelb\w*|sack)\b.*\bdran\b", _I)
 _LIGA = re.compile(r"\b(?:marktwert\w*|kaderwert\w*|spielerprofil\w*|transfers?|neuzugäng\w*|zugänge|abgänge)\b", _I)
 _NOT = re.compile(r"\b(?:erinner\w*|merk\s+dir|notier\w*|liste|termin\w*|bescheid|wenn|sobald|falls|witz|geschichte|kaufen|anschaffen|kostet\s+(?:ein|eine|einen)|erklär\w*|"
                   r"funktionier\w*|was\s+(?:ist|sind|bedeutet)\s+(?:ein|eine)\s)", _I)
@@ -100,6 +106,10 @@ def blocked(text: str, cfg: dict[str, Any] | None = None) -> str | None:
         names = "".join(f"|{re.escape(n)}" for n in E.car_names(conf())) if _CAR_PAST.search(t) or _CAR_LAST.search(t) else ""
         if names and re.search(_CAR.pattern.replace("{cars}", names), t, _I) and (_CAR_LAST.search(t) or _CAR_PAST.search(t) and _PAST_RX.search(t)) and not has("vehicle_history"):
             return "vehicle_history"
+        if _CHARGED.search(t) and _CHARGED_PAST.search(t) and not _OTHER_BATTERY.search(t) and not has("vehicle_history") and E.electric_cars(conf()):
+            return "vehicle_history"
+        if _SEEN.search(t) and not has("camera_events") and E.camera_entities(conf()):
+            return "camera_events"
         if _WASTE.search(t) and _WASTE_ASK.search(t) and not _WASTE_SORT.search(t) and not _ALL_WASTE.search(t) and not has("waste"):
             return "waste"
         if _LIGA.search(t) and (conf().get("liga") or {}).get("enabled") and not has("liga_plus"):

@@ -175,3 +175,33 @@ def test_cities_and_lottery_are_not_football(monkeypatch, text, football):
     from app.search.providers.football import FootballProvider
     monkeypatch.setattr(FootballProvider, "detect_team_in_query", lambda self, q: "Holstein Kiel" if "Kiel" in q else None)
     assert FootballProvider().can_handle(text) is football
+
+
+@pytest.mark.parametrize("text,feature", [
+    ("Wie teuer war das Laden diesen Monat?", "vehicle_history"), ("Was hat das Laden gekostet?", "vehicle_history"), ("Wie oft haben wir diesen Monat geladen?", "vehicle_history"),
+    ("Wann war das Auto zuletzt an der Säule?", "vehicle_history"), ("Wie hoch waren die Ladekosten im November?", "vehicle_history"),
+    ("Wie viel Sonne haben wir im November geerntet?", "pv_stats"), ("Wie viel hat die Anlage dieses Jahr gebracht?", "pv_stats"), ("Ist morgen Papier dran?", "waste"),
+    ("Hat die Kamera heute jemanden gesehen?", "camera_events"),
+    ("Hat das Handy geladen?", None), ("Was kostet das Laden an der Säule?", None), ("Wie viel hat der Speicher geladen?", None), ("Wer ist morgen dran?", None), ("Wie lange lädt das Auto noch?", None),
+])
+def test_ways_around_the_gate(house, free_tier, text, feature):
+    from app.services import premium
+    assert premium.blocked(text) == feature
+
+
+def test_charging_and_waste_answers_check_the_licence_themselves(house, free_tier, monkeypatch):
+    from app.services.integration_config_service import IntegrationConfigService
+    monkeypatch.setattr(IntegrationConfigService, "get_config", lambda self: CFG)
+    car = import_module("app.skills.068_car_range")
+    assert "Plus" in car.charging_cost("Wie teuer war das Laden diesen Monat?") and "Plus" in car.charging_log("Wie oft haben wir diese Woche geladen?")
+    assert "Plus" in import_module("app.skills.160_home_status").waste_answer("Wann wird das Altpapier abgeholt?")
+
+
+def test_erika_knows_what_plus_is(house, free_tier):
+    about = import_module("app.skills.007_upgrade").about
+    assert "kostenlose Fassung" in about("Habe ich Erika Plus?") and "Mach es gemütlich" in about("Was kannst du mit Erika Plus alles?") and "Preis" in about("Was kostet Erika Plus?")
+    assert "Lizenz" in about("Wie bekomme ich Erika Plus?") and about("Was kostet ein Plus-Kabel?") is None and about("Wie viel ist drei plus vier?") is None
+
+
+def test_erika_knows_plus_is_active(house):
+    assert "aktiv" in import_module("app.skills.007_upgrade").about("Habe ich Erika Plus?")

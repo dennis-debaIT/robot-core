@@ -21,7 +21,7 @@ KEY = "plus_wishes"
 MOODS: dict[str, dict[str, Any]] = {
     "film": {"name": "Filmabend", "bri": 15, "color": "warm", "radio": "stop", "cover": True,
              "rx": r"\b(?:film|kino|fernseh|serien)abend\b|\b(?:wir|ich)\s+(?:schauen?|gucken?|kucken?|sehen?|wollen|will|möchten?|machen)\b.*\b(?:film|serie|fernsehen|fernseher|kino)\b|\bkinostimmung\b"},
-    "gemuetlich": {"name": "Gemütlich", "bri": 30, "color": "warm", "rx": r"\b(?:gemütlich\w*|kuschel\w*|heimelig\w*)\b"},
+    "gemuetlich": {"name": "Gemütlich", "bri": 30, "color": "warm", "rx": r"\b(?:(?:un)?gemütlich\w*|kuschel\w*|heimelig\w*)\b"},
     "romantisch": {"name": "Romantisch", "bri": 20, "color": "warm", "rx": r"\bromanti\w*\b|\bcandle-?\s?light\b"},
     "lesen": {"name": "Leselicht", "bri": 80, "color": "neutral", "radio": "stop", "rx": r"\bleselicht\b|\b(?:ich|wir)\s+(?:möchten?|will|wollen)\s+(?:jetzt\s+|gern\w*\s+|etwas\s+|was\s+|mein\s+buch\s+)*lesen\b"},
     "arbeiten": {"name": "Arbeitslicht", "bri": 100, "color": "cool", "radio": "stop", "rx": r"\barbeitslicht\b|\b(?:ich|wir)\s+(?:muss|müssen|möchten?|will|wollen)\s+(?:mich|uns)\s+(?:jetzt\s+)?konzentrieren\b"},
@@ -30,7 +30,8 @@ MOODS: dict[str, dict[str, Any]] = {
 }
 # „Party“ und „gemütlich“ allein sind noch kein Auftrag
 _ASKS = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:mach\w*|sorg\w*|zauber\w*|schaff\w*|stell\w*|bring\w*|gib|ich\s+(?:hätte|will|möchte|brauche)|wir\s+(?:wollen|möchten|hätten|brauchen)|(?:kannst|könntest)\s+du)\b"
-                   r"|^\W*(?:erika\W+)?\w+(?:abend|stimmung|licht|modus|zeit)\W*(?:bitte\W*)?$|^\W*(?:erika\W+)?(?:zeit\s+für\s+)", _I)
+                   r"|^\W*(?:erika\W+)?\w+(?:abend|stimmung|licht|modus|zeit)\W*(?:bitte\W*)?$|^\W*(?:erika\W+)?(?:zeit\s+für\s+)"
+                   r"|^\W*(?:erika\W+)?(?:es|hier)\s+ist\s+(?:es\s+)?(?:mir\s+|uns\s+|hier\s+|heute\s+|gerade\s+|im\s+\w+\s+)*(?:so\s+|zu\s+|etwas\s+|ziemlich\s+)?ungemütlich\W*$", _I)
 _FREE = re.compile(r"\b\w*(?:stimmung|atmosphäre|ambiente|flair)\b|^\W*(?:erika\W+)?(?:bitte\s+)?mach\w*\s+es\s+(?:mir\s+|uns\s+|hier\s+|(?:im|in\s+der)\s+\w+\s+)*(?:so\s+)?wie\s+(?:am|an|auf|in|im|bei|beim|unter)\b", _I)
 _NOT = re.compile(r"\b(?:wenn|sobald|falls|bevor|gestern|morgen|später|nachher|heute\s+(?:abend|nacht|nachmittag)|wochenende|war|waren|hatten|nicht|kein\w*|welche\w*|erinner\w*|termin\w*|schlechte\w*|gute\s+stimmung|"
                   r"um\s+(?:halb\s+)?\d+|in\s+(?:\w+\s+)?(?:minuten?|stunden?)|liste|kaufen|erzähl\w*|was\s+(?:ist|macht)|wie\s+(?:ist|war|wird|viel|macht)|geburtstag\w*|einlad\w*|szene)\b", _I)
@@ -46,11 +47,14 @@ _COLORS: dict[str, tuple[str, dict[str, Any]]] = {
 _IMAGES = (
     (r"lagerfeuer|kamin", "Lagerfeuer", 30, "orange"), (r"strand|sommer|sonnenuntergang|karibik", "Sommerabend", 60, "gelb"), (r"unterwasser\w*|meer\w*|ozean\w*|aquarium", "Unterwasser", 40, "blau"),
     (r"wald|dschungel", "Waldlicht", 45, "grün"), (r"halloween\w*|grusel\w*|geister\w*", "Gruselstunde", 15, "orange"), (r"weihnacht\w*|advent\w*|winter\w*", "Weihnachten", 30, "warm"),
-    (r"disco\w*|disko\w*|club", "Disco", 70, "bunt"), (r"entspann\w*|ruhig\w*|wellness\w*", "Entspannung", 25, "warm"),
+    (r"(?:abend)?essen|dinner|festmahl|tafel", "Festliches Essen", 60, "warm"), (r"disco\w*|disko\w*|club", "Disco", 70, "bunt"), (r"entspann\w*|ruhig\w*|wellness\w*", "Entspannung", 25, "warm"),
 )
 _BUNT = ("lila", "blau", "rosa", "türkis")
 
 _pending: dict[str, tuple[float, dict[str, Any]]] = {}
+_done: dict[str, tuple[float, dict[str, Any], str]] = {}        # zuletzt Ausgeführtes und was Erika dazu sagte, für „noch etwas heller“
+ADJUST_S = 1200
+_ADJUST = re.compile(r"^\W*(?:(?:bitte|mach\w*|stell\w*|es|das|jetzt|nun|noch|doch|mal|ein|bisschen|wenig|büschen|bissl|etwas|viel|lieber|ist|mir|zu|kannst|du|machen)\W+)*(?P<w>heller|dunkler|hell|dunkel)(?:\W+(?:bitte|machen|stellen|so))*\W*$", _I)
 _lock = threading.Lock()
 
 
@@ -241,7 +245,23 @@ def _snapshot(entities: list[str]) -> list[dict[str, Any]]:
     return out
 
 
-def run(plan: dict[str, Any], core: Any = None, person: str | None = None, client_id: str | None = None) -> str:
+def _short(plan: dict[str, Any]) -> str:
+    """Sagt, was nach einer Änderung wirklich passiert: „Blau“ kann nicht jede Lampe."""
+    what = describe(plan)
+    return f"{plan['pale'].capitalize()} können die Lampen dort nicht, also nur: {what}." if plan.get("pale") else f"Gut, {what}."
+
+
+def run(plan: dict[str, Any], core: Any = None, person: str | None = None, client_id: str | None = None, lead: str = "", keep_undo: bool = False) -> str:
+    """Führt aus und merkt sich, was Erika dazu gesagt hat."""
+    said, ok = _run(plan, core, person, client_id, keep_undo)
+    if ok:
+        said = f"{lead} {said}".strip()
+        with _lock:
+            _done[(person or "").lower()] = (time.monotonic(), plan, said)
+    return said
+
+
+def _run(plan: dict[str, Any], core: Any, person: str | None, client_id: str | None, keep_undo: bool) -> tuple[str, bool]:
     from app.services.homeassistant_service import HomeAssistantService
     ha = HomeAssistantService()
     before = _snapshot([s["entity"] for s in plan["steps"] if s["kind"] == "light"])
@@ -263,7 +283,8 @@ def run(plan: dict[str, Any], core: Any = None, person: str | None = None, clien
         if not ok:
             failed.append(str(s.get("name") or "Radio"))
     state = _state()
-    state["undo"] = {"at": time.time(), "lights": before}
+    if not (keep_undo and (state.get("undo") or {}).get("lights")):
+        state["undo"] = {"at": time.time(), "lights": before, "covers": [s["entity"] for s in plan["steps"] if s["kind"] == "cover"]}
     if not failed and plan["mood"] in MOODS:
         moods = state.setdefault("moods", {})
         old = moods.get(plan["mood"]) or {}
@@ -271,10 +292,10 @@ def run(plan: dict[str, Any], core: Any = None, person: str | None = None, clien
         moods[plan["mood"]] = {"recipe": plan["recipe"], "lights": plan["lights"], "yes": int(old.get("yes") or 0) + 1 if same else 1}
     _store(state)
     if not done:
-        return "Das hat leider nicht geklappt, die Geräte haben nicht reagiert."
+        return "Das hat leider nicht geklappt, die Geräte haben nicht reagiert.", False
     if failed:
-        return f"Fast alles ist eingestellt, nur {_join(failed)} hat nicht reagiert."
-    return random.choice(DONE[plan["mood"]])
+        return f"Fast alles ist eingestellt, nur {_join(failed)} hat nicht reagiert.", False
+    return ("" if keep_undo else random.choice(DONE[plan["mood"]])), True
 
 
 DONE = {
@@ -289,19 +310,24 @@ DONE = {
 }
 
 
-def undo() -> str | None:
-    """Lichter wie vor dem letzten Wunsch. None, wenn es nichts zurückzustellen gibt."""
+def undo(everything: bool = False) -> str | None:
+    """Lichter wie vor dem letzten Wunsch. None, wenn es nichts zurückzustellen gibt. ``everything``: auch die Rollläden, die
+    Erika dafür geschlossen hat; „Der Film ist vorbei“ öffnet sie nicht, es ist ja meistens Nacht."""
     state = _state()
     last = state.get("undo") or {}
-    if not last.get("lights") or time.time() - float(last.get("at") or 0) > UNDO_S:
+    covers = (last.get("covers") or []) if everything else []
+    if not last.get("lights") and not covers or time.time() - float(last.get("at") or 0) > UNDO_S:
         return None
     from app.services.homeassistant_service import HomeAssistantService
     ha = HomeAssistantService()
     ok = [ha.call_service("light", "turn_on" if x["on"] else "turn_off", {"entity_id": x["entity"], **(x["data"] if x["on"] else {})}) for x in last["lights"]]
-    if not any(ok):
+    opened = [ha.call_service("cover", "open_cover", {"entity_id": c}) for c in covers]
+    if not any(ok) and not any(opened):
         return "Das hat leider nicht geklappt, die Lichter haben nicht reagiert."
     state.pop("undo", None)
     _store(state)
+    if any(opened):
+        return "Licht und Rollläden sind wieder wie vorher."
     return random.choice(("Das Licht ist wieder wie vorher.", "Erledigt, das Licht ist wie vorher."))
 
 
@@ -344,11 +370,32 @@ def _offer(plan: dict[str, Any], who: str) -> str:
     return f"{lead} {random.choice(('Soll ich?', 'Passt das so?', 'Einverstanden?'))}"
 
 
+def _last_said(person: str | None) -> str:
+    from importlib import import_module
+    return import_module("app.skills.004_never_mind").last_reply(person)
+
+
+def _adjust(word: str, too: bool, who: str, core: Any, person: str | None, client_id: str | None) -> str | None:
+    """„Mach es noch etwas heller“, gleich nachdem Erika die Stimmung eingestellt hat."""
+    if word in ("hell", "dunkel") and not too:
+        return None
+    with _lock:
+        at, plan, said = _done.get(who, (0.0, {}, ""))
+    if not plan or time.monotonic() - at > ADJUST_S or plan["recipe"].get("off") or _last_said(person).strip()[:60] != said.strip()[:60]:
+        return None
+    better = _change(plan, "dunkler" if word in ("hell", "dunkler") else "heller")
+    if not better:
+        return None
+    better["steps"] = [s for s in better["steps"] if s["kind"] == "light"]
+    return run(better, core, person, client_id, lead=f"{'Dunkler' if better['recipe']['bri'] < plan['recipe']['bri'] else 'Heller'}: {describe(better)}.", keep_undo=True) if better["steps"] else None
+
+
 def handle(text: str, person: str | None, core: Any = None, client_id: str | None = None) -> str | None:
     from app.services import premium, robot_speech
     who, t = (person or "").lower(), " ".join((text or "").split())
     with _lock:
         at, plan = _pending.pop(who, (0.0, {}))
+    paused = bool(plan.pop("paused", False)) if plan else False
     if plan and time.monotonic() - at <= TTL_S and premium.has("wishes"):
         if plan.get("ask_room"):
             lights = _lights()
@@ -357,13 +404,26 @@ def handle(text: str, person: str | None, core: Any = None, client_id: str | Non
                 return _offer(_plan(plan["text"], plan["mood"], plan["recipe"], named), who)
             if _NO.match(t):
                 return "Alles klar, ich lasse es so."
+            if robot_speech.is_yes(t) and len(t.split()) <= 4:          # „gerne“ sagt noch nicht, wo
+                with _lock:
+                    _pending[who] = (time.monotonic(), plan)
+                return f"Und wo? {_join([str(x['name']).strip() for x in ([x for x in lights if x['is_group']] or lights)][:4])}?"
         elif _NO.match(t) and not re.search(r"\b(?:heller|dunkler|lieber|nur|sondern|ohne)\b|\d", t, _I):
             return random.choice(("Gut, dann bleibt alles, wie es ist.", "Alles klar, ich lasse es so."))
         elif len(t.split()) <= 12 and not t.endswith("?") and (better := _change(plan, t)) and better["steps"]:
-            return run(better, core, person, client_id)
+            return run(better, core, person, client_id, lead=_short(better))
         elif robot_speech.is_yes(t) and len(t.split()) <= 6 or re.match(r"^\W*(?:passt|einverstanden|gute\s+idee|perfekt|so\s+machen)\b", t, _I):
-            return run(plan, core, person, client_id)
-    if _UNDO.search(t) and premium.has("wishes") and (said := undo()):
+            if not paused:
+                return run(plan, core, person, client_id)
+            if not _last_said(person).rstrip().endswith("?"):       # das Ja kann sonst einer anderen Frage gelten
+                return run(plan, core, person, client_id, lead=_short(plan))
+        elif t.endswith("?") and not mood_of(t):                    # kurze Zwischenfrage: Der Vorschlag steht noch
+            with _lock:
+                _pending[who] = (at, {**plan, "paused": True})
+            return None
+    if _UNDO.search(t) and premium.has("wishes") and (said := undo(bool(re.search(r"\bwieder\b|\bwie\s+vorher\b", t, _I)))):
+        return said
+    if (m := _ADJUST.match(t)) and premium.has("wishes") and (said := _adjust(m["w"].lower(), bool(re.search(r"\bzu\b", t, _I)), who, core, person, client_id)):
         return said
     mood = mood_of(t)
     if not mood:

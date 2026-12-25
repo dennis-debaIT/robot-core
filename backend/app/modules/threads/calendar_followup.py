@@ -1,7 +1,7 @@
 """Kalender-Nachfragen (Stufe 3): nach einem Termin fragt Erika, wie es lief.
 
 Ist ein Termin einer Person zu Ende, legt Erika einen Faden der Art „termin“
-an („Wie ist es gelaufen: Zahnarzt?“). Zugestellt wird über die normalen
+an („Wie war es beim Zahnarzt?“). Zugestellt wird über die normalen
 Fäden-Wege (Begrüßung am Display, abends App) mit deren Grenzen.
 
 Wessen Termin? Der eigene Kalender einer Person (Profil „Schreibkalender“,
@@ -9,8 +9,10 @@ nur wenn ihn sonst niemand nutzt) oder der Vorname im Titel bei
 gemeinsamen Kalendern („Nela Zahnarzt“). Sonst niemand — lieber nicht
 fragen als die falsche Person.
 
-Routine (Arbeit, Schule, Müll …), ganztägige und sehr lange Termine
-werden übergangen. Jeder Termin höchstens einmal.
+Gefragt wird nur nach Terminen, die ``worth.event_question`` kennt (Arzt,
+Prüfung, Friseur, Konzert …). Routine (Arbeit, Schule, Müll …),
+Serientermine, Radio- und Fernsehsendungen, ganztägige und sehr lange
+Termine werden übergangen. Jeder Termin höchstens einmal.
 """
 from __future__ import annotations
 
@@ -86,7 +88,7 @@ def tick(now: datetime | None = None, provider: Any = None, force: bool = False)
     """Legt Fäden für gerade beendete Termine an. Gibt die Anzahl neuer Fäden zurück."""
     from app.database.db import get_connection, read_state, write_state
     from app.services.integration_config_service import IntegrationConfigService
-    from . import service as ts
+    from . import service as ts, worth
     cfg = IntegrationConfigService().get_config()
     if not ts.enabled(cfg) or not ((cfg.get("threads") or {}).get("calendar_followups", True)):
         return 0
@@ -117,10 +119,11 @@ def tick(now: datetime | None = None, provider: Any = None, force: bool = False)
                 continue
             seen[key] = now.isoformat()
             person = owner_of(ev, entity, own, names)
-            if not person or not ts.person_enabled(person):
+            question = worth.event_question(ev)
+            if not person or not question or not ts.person_enabled(person):
                 continue
             title = " ".join(str(ev.get("summary") or "").split())[:120]
-            res = ts.create(person, title, kind="termin", days=0, source="calendar")
+            res = ts.create(person, title, question, kind="termin", days=0, source="calendar")
             created += int(bool(res.get("created")))
     with get_connection() as conn:
         write_state(conn, STATE_KEY, {"last_run": now.isoformat(), "seen": seen})

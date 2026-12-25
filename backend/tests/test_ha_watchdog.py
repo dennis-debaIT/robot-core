@@ -69,7 +69,7 @@ def test_reload_once_then_warn_once(temp_db, monkeypatch):
     # hängt weiter → kein zweites Neuladen innerhalb der Sperrzeit, aber einmal Bescheid
     assert svc.check(NOW + timedelta(minutes=5))[0]["result"] == "hilft nicht, gemeldet"
     assert svc.check(NOW + timedelta(minutes=10)) == []
-    assert len(ha.calls) == 1 and len(notes) == 2
+    assert len(ha.calls) == 1 and len(notes) == 1      # geholfen = nur Protokoll, gemeldet wird erst, wenn es weiter hängt
     assert W.status()["log"][0]["result"] == "hilft nicht, gemeldet"
     # nach der Sperrzeit wieder ein Versuch
     ha.states = robots(other_changed=7 * 60, dreame_reported=8 * 60)
@@ -172,3 +172,25 @@ def test_partly_dead_reloads_again_after_new_dropout(temp_db, monkeypatch):
                  for s in st]
     assert svc.check(later)[0]["result"] == "neu geladen"
     assert [c[2] for c in ha.calls] == [{"entry_id": "hw"}, {"entry_id": "hw"}]
+
+
+def test_slow_reload_is_not_a_failure(temp_db, monkeypatch):
+    """Home Assistant antwortet erst nach dem Neuladen: Zwölfmal stand „fehlgeschlagen“ im Chat, obwohl es geholfen hatte."""
+    notes = []
+    monkeypatch.setattr(W.WatchdogService, "_notify", lambda self, text: notes.append(text))
+
+    class Slow(FakeHA):
+        answer = (False, "timeout", "")
+
+        def call_service_detail(self, domain, service, data):
+            self.calls.append((domain, service, data))
+            return self.answer
+
+    ha = Slow(robots())
+    assert W.WatchdogService(provider=FakeProvider(), ha=ha).check(NOW)[0]["result"] == "neu geladen" and notes == []
+    # echter Fehler: einmal am Tag melden, nicht nach jeder Sperrzeit
+    ha.answer = (False, "http", "HTTP 500")
+    ha.states = robots(other_changed=7 * 60, dreame_reported=8 * 60)
+    for h in (7, 14):
+        W.WatchdogService(provider=FakeProvider(), ha=ha).check(NOW + timedelta(hours=h))
+    assert len(notes) == 1 and "fehlgeschlagen" in notes[0]

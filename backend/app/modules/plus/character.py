@@ -44,7 +44,9 @@ CHARACTERS: dict[str, dict[str, Any]] = {
 
 # Hier wird nicht gescherzt, egal welcher Charakter eingestellt ist
 _SERIOUS = re.compile(r"\b(?:gestorben|verstorben|beerdigung|traurig|einsam|weine\w*|angst|krank\w*|\w*schmerz\w*|fieber|unfall|notfall|notruf|112|feuer|gas|rauch\w*|verletzt|arzt|krankenhaus|"
-                      r"depress\w*|umbringen|suizid\w*|getrennt|scheidung|gekündigt)\b", _I)
+                      r"depress\w*|umbringen|suizid\w*|getrennt|trennung|scheidung|gekündigt|tot|tod\w*|sterb\w*|stirbt|trauer\w*|krebs|schlaganfall|herzinfarkt|operation|operiert|überfordert|verzweifelt|liebeskummer|überfall\w*|einbruch|eingebrochen|missbrauch\w*)\b"
+                      r"|\b(?:geht|ging)\b.*\b(?:nicht\s+(?:so\s+)?gut|schlecht|mies|dreckig)\b|\b(?:ist|wird)\s+(?:mir\s+)?(?:alles\s+)?zu\s+viel\b|\bkann\s+nicht\s+mehr\b", _I)
+SERIOUS_FOR_MIN = 30     # danach darf Erika wieder scherzen
 
 
 # Mit Charakter nannte Gemma für Kiel 125.000 statt 245.000 Einwohner: Bei Wissensfragen zählt nur die richtige Zahl
@@ -62,10 +64,23 @@ def current() -> str:
     return who if who in CHARACTERS and who != "normal" and premium.has("character") else "normal"
 
 
-def prompt_line(message: str = "") -> str:
+def _just_serious(person: str | None) -> bool:
+    """Ging es eben noch um etwas Ernstes? „Alles ist zu viel“ — „du Held“ darf nicht passieren."""
+    from datetime import datetime, timedelta, timezone
+    from app.database.db import get_connection
+    try:
+        with get_connection() as conn:
+            rows = conn.execute("SELECT message FROM conversation_messages WHERE role='user' AND lower(coalesce(person_name,''))=lower(?) AND created_at>=? ORDER BY id DESC LIMIT 6",
+                                (person or "", (datetime.now(timezone.utc) - timedelta(minutes=SERIOUS_FOR_MIN)).isoformat())).fetchall()
+    except Exception:  # noqa: BLE001
+        return False
+    return any(_SERIOUS.search(str(r["message"])) for r in rows)
+
+
+def prompt_line(message: str = "", person: str | None = None) -> str:
     """Zeile für Gespräch und Ansagen; leer bei ernsten Themen."""
     who = current()
-    if who == "normal" or _SERIOUS.search(message or "") or _FACT.search(message or ""):
+    if who == "normal" or _SERIOUS.search(message or "") or _FACT.search(message or "") or person and _just_serious(person):
         return ""
     c = CHARACTERS[who]
     tone = " ".join(f"„{q}“ → „{a}“" for q, a in c["tone"])
@@ -83,7 +98,7 @@ def save(who: str) -> None:
     IntegrationConfigService().update_config({"plus": {"character": who}})
 
 
-_WORDS = (("norddeutsch", r"norddeutsch\w*|nordisch\w*|platt(?:deutsch)?|wie\s+(?:ein|'n)\s+(?:nordlicht|fischkopp)"), ("frech", r"frech\w*|vorlaut\w*|schlagfertig\w*"),
+_WORDS = (("norddeutsch", r"norddeutsch\w*|nordisch\w*|platt(?:deutsch)?|wie\s+(?:ein|'n)\s+(?:nordlicht|fischkopp)"), ("frech", r"frech\w*|vorlaut\w*|schlagfertig\w*|witzig\w*|lustig\w*|humorvoll\w*"),
           ("trocken", r"trocken\w*|sarkastisch\w*|ironisch\w*"), ("herzlich", r"herzlich\w*|liebevoll\w*|wärmer|netter|freundlicher"),
           ("normal", r"normal\w*|wie\s+(?:früher|immer|vorher)|wieder\s+du\s+selbst"))
 _SET = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:(?:kannst|könntest)\s+du\s+)?(?:bitte\s+)?(?:sei|sprich|rede|red|schnack|klinge?|antworte)\b|^\W*(?:erika\W+)?(?:kannst|könntest)\s+du\b.*\b(?:sein|sprechen|reden|schnacken|klingen|antworten)\W*$"

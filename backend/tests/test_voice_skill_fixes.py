@@ -144,7 +144,7 @@ def test_delete_unknown_reminder_says_so(core):
 
 def test_reminder_daran_with_comma(core):
     reply = core._try_reminder_command("Erinnere mich in 20 Minuten daran, den Ofen auszuschalten", None)
-    assert reply == "Ich erinnere dich in 20 Minuten an: den Ofen auszuschalten."
+    assert reply == "Ich erinnere dich in 20 Minuten daran, den Ofen auszuschalten."
     assert _reminders()[0]["text"] == "den Ofen auszuschalten"
 
 
