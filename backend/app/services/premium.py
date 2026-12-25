@@ -47,6 +47,7 @@ TEXT: dict[str, tuple[str, ...]] = {
     "moderation": ("Die Morgensendung gehört zu Erika Plus. Frag mich gern nach dem Wetter oder deinen Terminen.",),
     "character": ("Meinen Charakter kannst du mit Erika Plus einstellen.",),
     "stories": ("Eigene Gutenachtgeschichten erzähle ich mit Erika Plus.",),
+    "forecast": ("Wann die Sonne für Auto, Waschmaschine und Trockner reicht, sage ich mit Erika Plus voraus. Was die Anlage gerade liefert, kannst du mich jederzeit fragen.",),
     "month_report": ("Den Monatsbericht mit Kosten und Ersparnis gibt es mit Erika Plus.",),
     "week_review": ("Den Rückblick auf Tag und Woche gibt es mit Erika Plus.",),
 }

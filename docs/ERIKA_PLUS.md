@@ -17,6 +17,7 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Gutenachtgeschichte | kurz (mit Sprachmodell) | lang, mit Namen und Roboter aus dem Haus, mit Fortsetzung |
 | Freie Wünsche, Morgensendung, Charakter, Rückblick auf Tag und Woche | nein | ja |
 | Monatsbericht in Euro (Display, Admin, App, Sprache) | nein | ja |
+| Prognose: Sonne für Auto und Geräte, günstige Zeiten zum Tanken | nein | ja |
 
 ## Wo gesperrt wird
 
@@ -67,4 +68,11 @@ Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladev
 
 - Zustand, eigene Meldungen, Radiosender, Update, Backup, Neustart. Gleiche Freigabe wie die Einstellungen. Neue Ansichten und Aktionen gehören in `app_info.VERIFIED` (Test `test_lan_needs_the_key_for_every_admin_way`) und in die Listen des Sync-Servers.
 - Eingriffe brauchen `confirm: true`, stehen mit Namen im Protokoll. Das Protokoll in der App zeigt weder Adressen noch Schlüssel. Radioadressen kommen nur aus der Sendersuche, nie vom Handy.
+
+## Prognose (`app/modules/plus/forecast.py`, `app/modules/fuel/history.py`)
+
+- **Sonne:** Einstrahlung je Stunde von Open-Meteo (Ort auf etwa 1 km gerundet) mal einem Faktor je Tagesstunde, gelernt aus den letzten 30 Tagen der eigenen Anlage. Davon ab geht der übliche Hausverbrauch dieser Stunde. Rücktest an 70 Tagen mit den echten Vorhersagen vom Vortag: im Mittel 5,7 kWh am Tag daneben, „wie gestern“ 10,3; ob ein Tag gut oder schwach wird, stimmte an 59 von 70 Tagen.
+- **Empfehlung:** bestes zusammenhängendes Zeitfenster in vier Tagen, bei fast gleichen das frühere. Annahmen: Waschmaschine 1 kWh, Trockner 1,8, Geschirrspüler 1, Auto bis 80 % mit 3,7 kW. Reicht die Sonne nicht, wird das gesagt. Es gibt keinen Push, nur auf Wunsch einen Satz in der Morgensendung.
+- **Ehrlichkeit:** Erika merkt sich abends die Prognose für morgen und zeigt nach fünf Tagen, wie weit sie im Schnitt danebenlag.
+- **Tanken:** Home Assistant behält Preisänderungen nur etwa zehn Tage. Erika sammelt sie selbst (`fuel_price_history`, 180 Tage, in jedem Haushalt). Der Tipp daraus ist Plus: ab 5 Tagen „vorläufig“, ab 21 ohne Zusatz. Vorhergesagt wird nur der Verlauf im Tag.
 

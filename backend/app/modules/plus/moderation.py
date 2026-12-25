@@ -93,6 +93,13 @@ def build(person: str | None, facts: list[str] | None = None, joke: bool = True)
     now, name = now_local(), (person or "").strip()
     if facts is None:
         facts = [re.sub(r"([^:.]+): (\d+)\s?%, Reichweite (\d+) km\.?", r"\1 hat noch \2 Prozent Akku und kommt damit \3 Kilometer weit.", f) for f in summary_service.collect(person, TYPES)]
+        from app.services import equipment
+        from . import forecast
+        try:
+            if now.hour < 14 and (line := forecast.morning_line(equipment.config(), now)):
+                facts.append(line)
+        except Exception:  # noqa: BLE001 — ohne Prognose sendet Erika trotzdem
+            pass
     hello = _hello(name, now.hour)
     text = _spoken(name, now, facts, hello) if facts else None
     if text:

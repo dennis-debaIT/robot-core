@@ -48,6 +48,11 @@ def _electric(cfg: dict[str, Any]) -> bool:
     return equipment.electric_cars(cfg)
 
 
+def _fuel(cfg: dict[str, Any]) -> bool:
+    from app.services import equipment
+    return equipment.fuel(cfg)
+
+
 def _cameras(cfg: dict[str, Any]) -> bool:
     from app.services import equipment
     return equipment.cameras(cfg)
@@ -77,6 +82,10 @@ THINGS: tuple[Thing, ...] = (
           ("eine Frage zu vergangenen Solartagen beantwortet", "{n} Fragen zu vergangenen Solartagen beantwortet"), _solar),
     Thing("energy_costs", "energy_costs", "Stromkosten", "Was der Strom wirklich kostet, nicht nur Kilowattstunden.", "Was hat uns der Strom gestern gekostet?",
           ("eine Frage zu den Stromkosten beantwortet", "{n} Fragen zu den Stromkosten beantwortet"), _meter),
+    Thing("forecast", "forecast", "Sonnenprognose", "Wann die Sonne für Auto, Waschmaschine und Trockner reicht.", "Wann soll ich die Waschmaschine anmachen?",
+          ("eine Sonnenprognose gegeben", "{n} Sonnenprognosen gegeben"), _solar),
+    Thing("fuel_forecast", "forecast", "Tipp zum Tanken", "Zu welcher Uhrzeit eure Tankstelle meist günstig ist.", "Wann soll ich tanken?",
+          ("einen Tipp zum Tanken gegeben", "{n} Tipps zum Tanken gegeben"), _fuel),
     Thing("vehicle_history", "vehicle_history", "Ladeverlauf", "Wann und wie viel das Auto geladen hat.", "Wann hat der {car} zuletzt geladen?",
           ("eine Frage zum Ladeverlauf beantwortet", "{n} Fragen zum Ladeverlauf beantwortet"), _electric),
     Thing("camera_events", "camera_events", "Klingel und Bewegung im Rückblick", "Auch wer nicht da war, erfährt, wann etwas los war.", "Hat es gestern geklingelt?",

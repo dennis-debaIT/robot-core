@@ -9,7 +9,7 @@ from app.modules.plus import discover as d
 
 FULL = {"lights": {"enabled": True, "selected_entities": ["light.a"]}, "pv": {"enabled": True, "sensors": {"power": "sensor.p", "daily": "sensor.d", "grid": "sensor.g"}},
         "vehicles": {"enabled": True, "items": [{"id": "z", "label": "Zoe", "battery_entity": "sensor.z"}]}, "cameras": {"enabled": True, "selected_entities": ["camera.a"]},
-        "waste": {"enabled": True, "calendar_entity": "calendar.a"}, "liga": {"enabled": False}}
+        "waste": {"enabled": True, "calendar_entity": "calendar.a"}, "liga": {"enabled": False}, "fuel_prices": {"enabled": True, "selected_station_id": "x"}}
 
 
 @pytest.fixture()

@@ -56,6 +56,15 @@ ErikaAdmin.registerPage({
         ${listen('week_review', 'week_review')}
       </section>
       <section class="module-card">
+        <div class="section-copy"><div class="section-title">Prognose</div>
+          <p>Wann die Sonne für Auto, Waschmaschine und Trockner reicht und wann Tanken meist günstig ist. Sie steht am Display (unter „Strom“ oder als Kachel) und in der App unter „Zuhause“.
+          Per Sprache: „Wann soll ich die Waschmaschine anmachen?“, „Wann soll ich tanken?“</p></div>
+        <label style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+          <input id="plus-forecast" type="checkbox" style="width:auto;" ${cfg.forecast_morning !== false ? 'checked' : ''}${lock('forecast')}>
+          <span>In der Morgensendung sagen, wenn sich heute Waschen oder Laden mit Sonne lohnt</span></label>
+        ${on.forecast ? '<button type="button" class="secondary" id="plus-forecast-show">Prognose ansehen</button><div id="plus-forecast-box" style="margin-top:14px;"></div>' : ''}
+      </section>
+      <section class="module-card">
         <div class="section-copy"><div class="section-title">Monatsbericht</div>
           <p>Stromkosten, Ersparnis und was sonst im Monat war. Er steht am Display (unter „Strom“ oder als Kachel) und in der App unter „Zuhause“. Per Sprache: „Zeig mir den Monatsbericht“.</p></div>
         <label style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
@@ -85,6 +94,7 @@ ErikaAdmin.registerPage({
           moderation: el.querySelector('#plus-moderation').checked,
           week_review: el.querySelector('#plus-week').checked,
           week_review_time: el.querySelector('#plus-week-time').value || '18:30',
+          forecast_morning: el.querySelector('#plus-forecast').checked,
           month_report: el.querySelector('#plus-month').checked,
           month_report_time: el.querySelector('#plus-month-time').value || '10:00',
         });
@@ -111,6 +121,21 @@ ErikaAdmin.registerPage({
         box.querySelector('#plus-report-month').addEventListener('change', e => showReport(e.target.value));
       } catch (e) { box.textContent = 'Der Bericht lässt sich gerade nicht laden.'; }
     };
+    el.querySelector('#plus-forecast-show')?.addEventListener('click', async () => {
+      const box = el.querySelector('#plus-forecast-box');
+      box.textContent = 'Lade…';
+      try {
+        const r = await fetch('/plus/forecast', { cache: 'no-store' });
+        if (!r.ok) throw new Error(r.status);
+        const d = await r.json(), s = d.solar || {};
+        const row = (a, b) => `<li style="margin:5px 0;"><strong>${esc(a)}:</strong> ${esc(b)}</li>`;
+        box.innerHTML = `${s.missing ? `<p>${esc(s.missing)}</p>` : ''}
+          ${s.days ? `<div class="field-label">Sonnenstrom</div><ul style="padding-left:18px;">${s.days.map(x => row(x.name, `${String(x.kwh).replace('.', ',')} kWh, davon übrig ${String(x.over).replace('.', ',')} kWh`)).join('')}</ul>
+            <div class="field-label">Wann lohnt es sich?</div><ul style="padding-left:18px;">${s.cards.map(t => row(t.name, t.text)).join('')}</ul>${s.accuracy ? `<p style="color:var(--muted);">${esc(s.accuracy.text)}</p>` : ''}` : ''}
+          ${d.fuel.length ? `<div class="field-label">Tanken</div><ul style="padding-left:18px;">${d.fuel.map(f => row(f.station || f.label, f.text)).join('')}</ul>` : ''}
+          ${d.empty ? '<p>Dafür braucht es eine Solaranlage oder eine ausgewählte Tankstelle.</p>' : ''}`;
+      } catch (e) { box.textContent = 'Die Prognose lässt sich gerade nicht laden.'; }
+    });
     el.querySelector('#plus-report-show')?.addEventListener('click', () => showReport(''));
     el.querySelectorAll('.plus-try').forEach(btn => btn.addEventListener('click', async () => {
       status.textContent = 'Erika schreibt, das dauert bis zu einer halben Minute…';

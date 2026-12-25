@@ -4,6 +4,7 @@
 * ``wishes.py``       – freie Wünsche („Mach es gemütlich“): Vorschlag, Rückfrage, Lernen, „wie vorher“
 * ``moderation.py``   – Morgensendung aus Wetter, Terminen und Hausdaten
 * ``stories.py``      – Gutenachtgeschichten mit den Namen aus dem Haus, mit Fortsetzung
+* ``forecast.py``     – wann die Sonne für Auto und Geräte reicht, wann Tanken meist günstig ist
 * ``month_report.py`` – Monatsbericht in Euro, als Ansicht und kurz gesprochen
 * ``week_review.py``  – Wochenrückblick, auf Nachfrage und sonntags
 
@@ -40,6 +41,7 @@ def normalize_config(section: dict[str, Any]) -> dict[str, Any]:
         "moderation": bool(section.get("moderation", True)),
         "week_review": bool(section.get("week_review", True)),
         "week_review_time": at if ok else "18:30",
+        "forecast_morning": bool(section.get("forecast_morning", True)),
         "month_report": bool(section.get("month_report", True)),
         "month_report_time": _hm(section.get("month_report_time"), "10:00"),
     }
@@ -51,7 +53,7 @@ MODULE = ModuleSpec(
     routers=(router,),
     loops=(week_review_loop,),
     display_enabled=lambda cfg: _licensed(),
-    widgets=(("plus_month", "Monatsbericht"),),
-    config_defaults={"character": "normal", "moderation": True, "week_review": True, "week_review_time": "18:30", "month_report": True, "month_report_time": "10:00"},
+    widgets=(("plus_month", "Monatsbericht"), ("plus_forecast", "Prognose")),
+    config_defaults={"character": "normal", "moderation": True, "week_review": True, "week_review_time": "18:30", "month_report": True, "month_report_time": "10:00", "forecast_morning": True},
     normalize_config=normalize_config,
 )

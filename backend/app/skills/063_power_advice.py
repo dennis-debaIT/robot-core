@@ -351,6 +351,13 @@ def _handle(ctx: SkillContext):
     reply = None if _too_old(state) else advice(state, kind == "auto")
     if not reply:
         return "Das kann ich gerade nicht sagen, die Solaranlage liefert mir im Moment keine Werte.", None
+    if not re.match(r"Ja|Das geht|Teilweise", reply):
+        from app.modules.plus import forecast
+        try:
+            if more := forecast.later(kind, cfg):
+                reply = re.sub(r"^Wenn es warten kann, lieber später\.\s*|\s*Wenn es warten kann, warte auf Sonne\.$|\s*Der Strom käme [^.]*\.$", "", reply) + f" {more}"
+        except Exception:  # noqa: BLE001 — dann bleibt es bei der Antwort für jetzt
+            pass
     since = stale_since(state)
     return (f"Der letzte Stand der Solaranlage ist von {since} Uhr. {reply}" if since else reply), None
 

@@ -3,6 +3,20 @@ from __future__ import annotations
 import asyncio
 
 
+def _fuel() -> None:
+    """Spritpreise sammeln, in jedem Haushalt mit Tankstelle: Der Tipp braucht einige Wochen Vorlauf."""
+    from app.modules.fuel import history
+    from app.services import equipment
+    history.collect(equipment.config())
+
+
+def _score() -> None:
+    from app.services import equipment
+    from app.services.situation_service import now_local
+    from . import forecast
+    forecast.keep_score(equipment.config(), now_local())
+
+
 async def week_review_loop() -> None:
     from app.audit.service import AuditService
     audit = AuditService()
@@ -19,6 +33,11 @@ async def week_review_loop() -> None:
             month_report.tick(cfg, now_local())
         except Exception as exc:  # noqa: BLE001
             audit.log_error(source="week_review", message=f"{type(exc).__name__}: {exc}")
+        for name, job in (("fuel_history", _fuel), ("forecast", _score)):
+            try:
+                job()
+            except Exception as exc:  # noqa: BLE001
+                audit.log_warn(source=name, message=f"{type(exc).__name__}: {exc}")
 
     while True:
         await asyncio.to_thread(_tick)

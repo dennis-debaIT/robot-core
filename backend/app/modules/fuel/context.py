@@ -50,7 +50,7 @@ def _week_note(primary: dict[str, Any]) -> str:
     else:
         verdict = "etwa Wochenschnitt"
     return (f" (letzte 7 Tage: Tief {_euro(lo)}, Schnitt {_euro(avg)}, Hoch {_euro(hi)} — {verdict}; "
-            "Preise schwanken im Tagesverlauf, abends meist günstiger)")
+            "Preise schwanken im Tagesverlauf stark)")
 
 
 def situation_line(config: dict[str, Any]) -> str | None:

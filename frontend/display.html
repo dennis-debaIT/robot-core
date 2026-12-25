@@ -2474,6 +2474,10 @@
     }
   }
 
+  function _openForecast() {
+    if (_hasFeature('forecast') && window.openForecast) { window.openForecast(); return; }
+    _showUpgradePrompt({ title: 'Prognose', text: 'Wann die Sonne für Auto, Waschmaschine und Trockner reicht und zu welcher Uhrzeit Tanken meist günstig ist.' });
+  }
   function _openMonthReport() {
     if (_hasFeature('month_report') && window.openMonthReport) { window.openMonthReport(''); return; }
     _showUpgradePrompt({ title: 'Monatsbericht', text: 'Stromkosten, Ersparnis der Solaranlage und alles Wichtige des Monats auf einen Blick, mit Vergleich zum Vormonat.' });
@@ -2504,6 +2508,7 @@
           </button>`
         ).join('')}
         <button onclick="_openMonthReport()" style="flex:1.3;padding:10px 6px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--muted);font-size:0.78rem;font-weight:700;cursor:pointer;">Monatsbericht</button>
+        <button onclick="_openForecast()" style="flex:1.2;padding:10px 6px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--muted);font-size:0.78rem;font-weight:700;cursor:pointer;">Prognose</button>
       </div>
       <div id="energy-stats-content" style="flex:1;overflow-y:auto;padding:0 24px 24px;min-height:260px;">
         <div style="color:var(--muted);font-size:0.85rem;text-align:center;padding:40px 0;">Lade…</div>

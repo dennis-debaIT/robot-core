@@ -288,7 +288,7 @@ def test_week_review_once_on_sunday(temp_db, monkeypatch):
 
 def test_config_is_cleaned():
     from app.modules.plus import normalize_config
-    assert normalize_config({"character": "böse", "week_review_time": "99:99"}) == {"character": "normal", "moderation": True, "week_review": True, "week_review_time": "18:30", "month_report": True, "month_report_time": "10:00"}
+    assert normalize_config({"character": "böse", "week_review_time": "99:99"}) == {"character": "normal", "moderation": True, "week_review": True, "week_review_time": "18:30", "month_report": True, "month_report_time": "10:00", "forecast_morning": True}
 
 
 # ── Runde 2 (25.12.2026) ──────────────────────────────────────────────

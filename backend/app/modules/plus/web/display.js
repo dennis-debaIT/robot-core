@@ -102,6 +102,85 @@
     show(which || '');
   };
 
+  // ── Prognose: Sonne für Auto und Geräte, günstige Zeiten zum Tanken ──
+  const LEVEL = { good: ['var(--success)', 'reicht'], some: ['var(--warning)', 'teilweise'], none: ['var(--muted)', 'reicht nicht'], full: ['var(--muted)', 'nicht nötig'],
+                  now: ['var(--success)', 'jetzt'], wait: ['var(--warning)', 'warten'], learning: ['var(--muted)', 'lernt noch'] };
+  const badge = l => `<span style="font-size:0.72rem;font-weight:700;color:${(LEVEL[l] || LEVEL.none)[0]};white-space:nowrap;">${(LEVEL[l] || LEVEL.none)[1]}</span>`;
+
+  async function loadForecast() {
+    const r = await fetch('/plus/forecast', { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+
+  function sunDays(s) {
+    const max = Math.max(1, ...s.days.flatMap(d => d.hours.map(h => h.pv)));
+    return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;">${s.days.map(d => {
+      const byHour = Object.fromEntries(d.hours.map(h => [h.h, h]));
+      const bars = Array.from({ length: 16 }, (_, i) => i + 6).map((h, i) => {
+        const v = byHour[h] || { pv: 0, over: 0 }, y = x => 60 * (1 - x / max);
+        return `<rect x="${i * 12 + 1}" y="${y(v.pv).toFixed(1)}" width="10" height="${(60 - y(v.pv)).toFixed(1)}" rx="1.5" style="fill:var(--warning);opacity:0.35"/>
+          <rect x="${i * 12 + 1}" y="${y(v.over).toFixed(1)}" width="10" height="${(60 - y(v.over)).toFixed(1)}" rx="1.5" style="fill:var(--success)"/>`;
+      }).join('');
+      return `<div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 16px;">
+        <div style="font-size:0.84rem;font-weight:700;color:var(--text);">${esc(d.name)}${d.rest ? ' noch' : ''}</div>
+        <div style="font-size:1.3rem;font-weight:800;color:var(--text);">${esc(String(d.kwh).replace('.', ','))} kWh</div>
+        <svg viewBox="0 0 192 76" style="width:100%;display:block;margin-top:8px;" role="img" aria-label="Sonnenstrom je Stunde">${bars}
+          ${[6, 12, 18].map(h => `<text x="${(h - 6) * 12 + 6}" y="74" text-anchor="middle" font-size="10" style="fill:var(--muted)">${h}</text>`).join('')}</svg>
+        <div style="font-size:0.76rem;color:var(--muted);margin-top:4px;">davon übrig: ${esc(String(d.over).replace('.', ','))} kWh</div></div>`;
+    }).join('')}</div>`;
+  }
+
+  function forecastBody(d) {
+    const card = (title, level, text, extra = '') => `<div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 16px;">
+      <div style="display:flex;justify-content:space-between;gap:10px;"><strong style="color:var(--text);">${esc(title)}</strong>${badge(level)}</div>
+      <div style="font-size:0.86rem;color:var(--text);opacity:0.86;line-height:1.5;margin-top:4px;">${esc(text)}</div>${extra}</div>`;
+    const head = t => `<div style="font-size:0.95rem;font-weight:800;color:var(--text);margin:20px 0 10px;">${t}</div>`;
+    const grid = inner => `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px;">${inner}</div>`;
+    let html = '';
+    if (d.solar && d.solar.missing) html += `<p style="color:var(--muted);">${esc(d.solar.missing)}</p>`;
+    if (d.solar && d.solar.days) {
+      html += sunDays(d.solar) + `<div style="font-size:0.76rem;color:var(--muted);margin-top:8px;">Hell: erwarteter Sonnenstrom je Stunde. Grün: was davon voraussichtlich übrig bleibt.${d.solar.accuracy ? ' ' + esc(d.solar.accuracy.text) : ''}</div>`;
+      html += head('Wann lohnt es sich?') + grid(d.solar.cards.map(t => card(t.name, t.level, t.text, t.saved >= 0.15 ? `<div style="font-size:0.78rem;color:var(--success);margin-top:4px;">spart etwa ${esc(t.saved.toFixed(2).replace('.', ','))} €</div>` : '')).join(''));
+    }
+    if (d.fuel.length) html += head('Tanken') + grid(d.fuel.map(f => {
+      const top = Math.max(1, ...f.hours.map(h => Math.abs(h.cent)));
+      const bars = f.hours.map((h, i) => { const len = Math.abs(h.cent) / top * 30; return `<rect x="${i * 12 + 1}" y="${(h.cent > 0 ? 34 - len : 34).toFixed(1)}" width="10" height="${Math.max(1, len).toFixed(1)}" rx="1.5" style="fill:${h.cent > 0 ? 'var(--danger)' : 'var(--success)'}"/>${h.h % 6 === 0 ? `<text x="${i * 12 + 6}" y="80" text-anchor="middle" font-size="10" style="fill:var(--muted)">${h.h}</text>` : ''}`; }).join('');
+      return card(`${f.label}${f.station ? ' · ' + f.station : ''}`, f.level, f.text, f.hours.length ? `<svg viewBox="0 0 192 84" style="width:100%;max-width:420px;display:block;margin-top:10px;" role="img" aria-label="Üblicher Preis je Uhrzeit">${bars}</svg>
+        <div style="font-size:0.74rem;color:var(--muted);">Grün: um diese Uhrzeit meist günstiger als im Tagesmittel. Rot: teurer.</div>` : '');
+    }).join(''));
+    return html || '<p style="color:var(--muted);text-align:center;padding:40px 0;">Für eine Prognose braucht es eine Solaranlage oder eine ausgewählte Tankstelle.</p>';
+  }
+
+  window.closeForecast = () => { clearTimeout(closeTimer); document.getElementById('plus-forecast')?.remove(); };
+  window.openForecast = async () => {
+    window.closeForecast();
+    const el = document.createElement('div');
+    el.id = 'plus-forecast';
+    el.style.cssText = 'position:fixed;inset:0;z-index:8000;background:var(--bg);display:flex;flex-direction:column;';
+    el.innerHTML = `<div style="display:flex;align-items:center;padding:18px 26px;border-bottom:1px solid var(--border);">
+        <div style="flex:1;font-size:1.25rem;font-weight:800;color:var(--text);">Prognose</div>
+        <button onclick="closeForecast()" style="background:none;border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:0.9rem;font-weight:700;cursor:pointer;min-height:44px;padding:8px 14px;">Schließen</button></div>
+      <div id="plus-forecast-body" style="flex:1;overflow-y:auto;padding:20px 26px 32px;max-width:980px;width:100%;margin:0 auto;box-sizing:border-box;color:var(--muted);">Lade…</div>`;
+    document.body.appendChild(el);
+    closeTimer = setTimeout(window.closeForecast, 5 * 60 * 1000);
+    try { const d = await loadForecast(); const b = document.getElementById('plus-forecast-body'); if (b) b.innerHTML = forecastBody(d); }
+    catch (e) { const b = document.getElementById('plus-forecast-body'); if (b) b.textContent = 'Die Prognose lässt sich gerade nicht laden.'; }
+  };
+
+  ErikaDisplay.registerWidget('plus_forecast', {
+    label: 'Prognose',
+    module: 'plus',
+    load: () => loadForecast().catch(() => null),
+    render(d) {
+      const rows = d ? [...(d.solar?.days || []).filter(x => !x.rest).slice(0, 2).map(x => [x.name, String(x.kwh).replace('.', ',') + ' kWh Sonne']),
+                        ...d.fuel.filter(f => f.when).slice(0, 1).map(f => [f.label, f.when]), ...d.fuel.filter(f => f.level === 'now').slice(0, 1).map(f => [f.label, 'jetzt günstig'])] : [];
+      if (!rows.length) return '<div style="color:var(--muted);font-size:0.8rem;">Noch keine Prognose</div>';
+      return `<div onclick="openForecast()" style="cursor:pointer;">${rows.map(([a, b]) => `<div style="display:flex;justify-content:space-between;gap:10px;margin:4px 0;">
+        <span style="font-size:0.8rem;color:var(--muted);">${esc(a)}</span><strong style="font-size:0.84rem;color:var(--text);text-align:right;">${esc(b)}</strong></div>`).join('')}</div>`;
+    },
+  });
+
   ErikaDisplay.registerWidget('plus_month', {
     label: 'Monatsbericht',
     module: 'plus',
