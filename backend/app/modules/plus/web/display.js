@@ -50,7 +50,7 @@
       <div style="font-size:0.82rem;font-weight:800;color:var(--accent);margin-bottom:6px;">Aufgefallen</div>${d.tips.map(t => `<div style="font-size:0.86rem;color:var(--text);line-height:1.5;margin-top:4px;">${esc(t)}</div>`).join('')}</div>` : '';
     const parts = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;margin-top:18px;">${d.sections.map(s => `
       <div><div style="font-size:0.82rem;font-weight:800;color:var(--text);margin-bottom:6px;">${esc(s.title)}</div>
-        ${s.lines.map(l => `<div style="font-size:0.84rem;color:var(--muted);line-height:1.55;">${esc(l)}</div>`).join('')}</div>`).join('')}</div>`;
+        ${s.lines.map(l => `<div style="font-size:0.84rem;color:var(--text);opacity:0.86;line-height:1.55;">${esc(l)}</div>`).join('')}</div>`).join('')}</div>`;
     return note + kpis + tips + chart(d.chart) + parts;
   }
 

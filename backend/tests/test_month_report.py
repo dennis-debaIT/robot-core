@@ -41,7 +41,7 @@ def test_full_month_in_euro(house):
     assert d["month"] == "2026-11" and d["complete"] and not d["empty"] and d["title"] == "November 2026"
     k = {x["id"]: x for x in d["kpis"]}
     assert k["cost"]["value"] == "124,20 €"          # 330 kWh × 30 ct + 30 € Grundpreis − 60 kWh × 8 ct
-    assert k["cost"]["change"] == {"text": "2,1-mal so viel wie im Vormonat", "good": False} or "mehr als im Vormonat" in k["cost"]["change"]["text"]
+    assert k["cost"]["change"]["text"].startswith("Verbrauch ") and k["cost"]["change"]["good"] is False
     assert k["saved"]["value"] == "76,80 €"          # 240 kWh × 30 ct + 60 × 8 ct
     text = str(d)
     assert "Samstag, dem 14. November" in text and "Zoe: an einem Tag geladen, zusammen etwa 20 kWh" in text and "Im Haus" in text

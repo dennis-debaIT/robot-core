@@ -16,7 +16,7 @@ from app.services.period import DAYS, MONTHS
 _I = re.IGNORECASE
 FEATURE = "month_report"
 KEY = "plus_month_reports"
-VERSION = 1
+VERSION = 2
 KEEP = 24
 
 
@@ -65,15 +65,17 @@ def valid(month: Any, today: date | None = None) -> str:
     return _before(f"{today:%Y-%m}")
 
 
-def _change(now: float, old: float, less_is_good: bool) -> dict[str, Any] | None:
+def _change(now: float, old: float, less_is_good: bool, what: str = "") -> dict[str, Any] | None:
     if old < 0.5:
         return None
     pct = round((now / old - 1) * 100)
     if abs(pct) < 3:
-        return {"text": "wie im Vormonat", "good": None}
+        return {"text": f"{what}wie im Vormonat", "good": None}
     if pct >= 150:
-        return {"text": f"{_de(now / old, 1)}-mal so viel wie im Vormonat", "good": not less_is_good}
-    return {"text": f"{abs(pct)} % {'mehr' if pct > 0 else 'weniger'} als im Vormonat", "good": (pct < 0) == less_is_good}
+        return {"text": f"{what}{_de(now / old, 1)}-mal so viel wie im Vormonat", "good": not less_is_good}
+    if 95 <= pct <= 105:
+        return {"text": f"{what}doppelt so viel wie im Vormonat", "good": not less_is_good}
+    return {"text": f"{what}{abs(pct)} % {'mehr' if pct > 0 else 'weniger'} als im Vormonat", "good": (pct < 0) == less_is_good}
 
 
 def _sum(values: dict[str, float], month: str) -> float:
@@ -115,14 +117,14 @@ def _energy(cfg: dict[str, Any], month: str, last: date, out: dict[str, Any]) ->
             if credit >= 0.01:
                 lines.append(f"Gutschrift fürs Einspeisen: {_euro(-credit)}")
             out["kpis"].append({"id": "cost", "label": "Strom hat gekostet", "value": _euro(bought + fixed - credit), "hint": f"davon Verbrauch {_euro(bought)}" if fixed >= 0.01 or credit >= 0.01 else "",
-                                "change": _change(now["imp"], old["imp"], True) if full_before else None})
+                                "change": _change(now["imp"], old["imp"], True, "Verbrauch ") if full_before else None})
             out["sections"].append({"title": "Stromrechnung", "lines": lines})
         else:
             out["kpis"].append({"id": "use", "label": "Strom aus dem Netz", "value": f"{_de(now['imp'])} kWh", "hint": "Strompreis fehlt im Admin", "change": _change(now["imp"], old["imp"], True) if full_before else None})
         top = max(days, key=lambda d: days[d])
         day = date.fromisoformat(top)
         mean = now["imp"] / max(1, len(days))
-        if days[top] >= mean * 1.4 and days[top] >= 3:
+        if days[top] >= mean * 1.4 and days[top] - mean >= 6:
             more = f", etwa {_euro((days[top] - mean) * price_ct / 100)} mehr als an einem normalen Tag" if price_ct else ""
             out["tips"].append(f"Am meisten Netzstrom floss am {DAYS[day.weekday()]}, dem {day.day}. {MONTHS[day.month - 1]}: {_de(days[top])} kWh{more}.")
     if solar and sunny:
