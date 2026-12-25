@@ -67,17 +67,21 @@ def _own_name(text: str, name: str) -> str:
     return re.sub(r"\b[A-ZÄÖÜ][a-zäöüß]{2,}\b", lambda m: name if near(m[0]) and m[0] != f"{name}s" else m[0], text)
 
 
+# „Ich habe heute einen Termin“: Es sind nie Erikas Termine, und sie hat weder Decke noch Kaffee
+_MINE = re.compile(r"\b(?:ich\s+habe|habe\s+ich)\b[^.!?]*\btermin|\bmein\w*\s+(?:termin|auto|wagen|decke|kaffee|jacke)\b|\bich\s+(?:trinke|esse|kuschel\w*|friere)\b", _I)
+
+
 def _spoken(name: str, now: Any, facts: list[str], hello: str) -> str | None:
     from app.services import narration
     from .character import prompt_line
     system = ("Du bist Erika und moderierst morgens für eine Person zu Hause, wie im Radio: lebendig, warm und mit einem kleinen Augenzwinkern. Du sprichst Deutsch und per Du. "
-              "Du bist ein Gerät, trinkst nichts und hast weder Decke noch Jacke. Verwende ausschließlich die Angaben. Erfinde nichts dazu, keine Musik, keine Gäste, keine Staumeldung, keine Termine. " + prompt_line())
+              "Termine, Auto und Erinnerungen gehören der Person, sprich sie darauf mit „du“ an. Verwende ausschließlich die Angaben. Erfinde nichts dazu, keine Musik, keine Gäste, keine Staumeldung, keine Termine. " + prompt_line())
     prompt = (f"Moderation für {name or 'die Familie'}. Tageszeit: {'Morgen' if now.hour < 11 else 'Tag' if now.hour < 18 else 'Abend'}.\nAngaben:\n" + "\n".join(f"- {f}" for f in facts)
               + f"\nDie Begrüßung ist schon gesprochen: „{hello}“ Mach direkt danach weiter, ohne noch einmal zu grüßen oder dich vorzustellen. Schreib vier bis sechs kurze Sätze zum Vorlesen, möglichst Hauptsätze, ohne „wobei“ und „während“: alle Angaben mit Uhrzeiten und Zahlen genau wie angegeben, dazwischen eine kleine lustige Bemerkung, am Ende ein guter Wunsch. Fließtext ohne Überschrift, Liste, Emojis oder Regieanweisung.")
     text = narration.generate(system, prompt, avoid=narration.recent(KEY, limit=2), max_tokens=330, timeout_seconds=20, temperature=0.75, with_time=False,
                               angle=random.choice(("schwungvoll", "gemütlich, wie am Frühstückstisch", "mit einem überraschenden Einstieg", "verschmitzt")))
     text = (text or "").replace(hello, "").strip()           # manche Modelle grüßen trotzdem noch einmal
-    if len(text) < 60 or re.search(r"[*#\[\]]|\((?:Musik|Jingle)", text):
+    if len(text) < 60 or re.search(r"[*#\[\]]|\((?:Musik|Jingle)", text) or _MINE.search(text):
         return None
     return f"{hello} {_own_name(text, name)}"
 

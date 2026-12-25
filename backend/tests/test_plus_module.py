@@ -181,6 +181,11 @@ def test_moderation_never_loses_an_appointment(temp_db, monkeypatch):
     assert "um 14:30 Uhr Zahnarzt" in moderation.build("Alex", FACTS)
 
 
+def test_moderation_rejects_wrong_owner(temp_db, monkeypatch):
+    _say(monkeypatch, "Draußen regnet es bei 4 Grad und höchstens 7 Grad. Ich habe heute um 14:30 Uhr einen Termin beim Zahnarzt. Hab einen schönen Tag!")
+    assert "Heute hast du 1 Termin" in moderation.build("Alex", FACTS)
+
+
 def test_moderation_without_model(temp_db, monkeypatch):
     _say(monkeypatch, None)
     out = moderation.build("Alex", FACTS)
