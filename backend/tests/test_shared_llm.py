@@ -104,3 +104,35 @@ def test_old_provider_flag_is_ignored(temp_db):
     with get_connection() as conn:
         write_state(conn, shared_llm.STATE_KEY, {"use": "aus", "share": True})
     assert "share" not in shared_llm.load() and shared_llm.set_from_operator("zuerst")["use"] == "zuerst"
+
+
+def test_license_switches_on_but_keeps_an_own_model(temp_db, monkeypatch):
+    monkeypatch.setattr(home_llm, "load", lambda: {"enabled": True})
+    assert shared_llm.set_from_operator("zuerst", auto=True) == {"use": "aus", "by": ""}
+    assert shared_llm.set_from_operator("zuerst")["use"] == "zuerst"                # von Hand im Portal
+    assert shared_llm.set_from_operator("aus")["use"] == "aus"
+    monkeypatch.setattr(home_llm, "load", lambda: {})
+    assert shared_llm.set_from_operator("zuerst", auto=True) == {"use": "zuerst", "by": "betreiber"}
+
+
+def test_reported_license_has_only_signed_fields(monkeypatch):
+    from app.modules.remote import agent
+    from app.services.license_service import LicenseService
+    doc = {"plan": "plus", "device_id": "d", "signature": "s", "sync_password": "x", "sync_device_token": "y", "sync_email": "z"}
+    monkeypatch.setattr(LicenseService, "load", lambda self: doc)
+    monkeypatch.setattr(LicenseService, "status", lambda self: {"valid": True})
+    assert agent._license() == {"plan": "plus", "device_id": "d", "signature": "s"}
+    monkeypatch.setattr(LicenseService, "status", lambda self: {"valid": False, "reason": "expired"})
+    assert agent._license() == {}
+
+
+def test_without_release_the_service_is_no_model(temp_db, monkeypatch):
+    from app.brain import local_llm, no_llm
+    monkeypatch.setattr(ExternalLLMClient, "__init__", lambda self, *a, **k: setattr(self, "api_url", "") or setattr(self, "api_key", ""))
+    monkeypatch.setattr("app.brain.llm_client.secondary_client", lambda **k: None)
+    monkeypatch.setattr(local_llm, "mode", lambda: "off")
+    shared_llm.save("zuerst")
+    assert no_llm._detect() is False
+    shared_llm.failed("nicht freigegeben")
+    assert no_llm._detect() is True
+    shared_llm._pause.update(until=0.0, reason="")

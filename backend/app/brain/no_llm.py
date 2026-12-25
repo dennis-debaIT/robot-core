@@ -25,7 +25,10 @@ def _detect() -> bool:
     # Cloud-Adresse ohne Schlüssel ist kein Sprachmodell, eine Adresse im eigenen Netz schon
     if url and (ext.api_key or re.search(r"//(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|[\w-]+(?::|/|$))", url)):
         return False
-    if secondary_client(require_fallback=True) is not None or home_llm.load().get("enabled") or shared_llm.load().get("use") != "aus":
+    if secondary_client(require_fallback=True) is not None or home_llm.load().get("enabled"):
+        return False
+    # ohne Lizenz (oder Freigabe) antwortet der Dienst nicht, dann zählt er auch nicht als Sprachmodell
+    if shared_llm.load().get("use") != "aus" and shared_llm._pause["reason"] != "nicht freigegeben":
         return False
     return not (local_llm.mode() != "off" and local_llm.installed_models())
 

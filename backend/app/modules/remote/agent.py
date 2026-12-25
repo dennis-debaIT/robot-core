@@ -148,6 +148,18 @@ def _llm_use() -> dict[str, str]:
         return {"use": "aus", "by": ""}
 
 
+def _license() -> dict[str, Any]:
+    """Eingetragene, gültige Lizenz (nur die signierten Felder), sonst leer. Danach richtet sich das Premium-Sprachmodell."""
+    try:
+        from app.services.license_service import LicenseService, _SIGNED_FIELDS
+        svc = LicenseService()
+        if not svc.status().get("valid"):
+            return {}
+        return {k: v for k, v in (svc.load() or {}).items() if k in _SIGNED_FIELDS or k == "signature"}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def _hello() -> dict[str, Any]:
     from app.services.license_service import LicenseService
     name, edition = "Erika", "community"
@@ -171,6 +183,7 @@ def _hello() -> dict[str, Any]:
         "edition": edition,
         "targets": list(TARGETS),
         "llm_use": _llm_use(),
+        "license": _license(),
     }
 
 
@@ -262,10 +275,10 @@ async def _session() -> None:
         state.update(connected=True, since=time.time(), last_error="")
         streams: set[asyncio.Task] = set()
 
-        told = hello.get("llm_use")
+        told, told_license = hello.get("llm_use"), hello.get("license")
 
         async def pinger() -> None:
-            nonlocal told
+            nonlocal told, told_license
             while True:
                 await asyncio.sleep(PING_S)
                 if not _enabled():
@@ -275,6 +288,9 @@ async def _session() -> None:
                 if (now := await asyncio.to_thread(_llm_use)) != told:
                     told = now            # am Gerät geändert → das Portal zeigt es an
                     await ws.send(json.dumps({"type": "llm_use", **now}))
+                if (lic := await asyncio.to_thread(_license)) != told_license:
+                    told_license = lic    # eingetragen, verlängert, entfernt oder abgelaufen
+                    await ws.send(json.dumps({"type": "license", "license": lic}))
 
         ping_task = asyncio.create_task(pinger())
         try:
@@ -289,7 +305,7 @@ async def _session() -> None:
                     t.add_done_callback(streams.discard)
                 elif msg.get("type") == "llm_use":
                     from app.brain import shared_llm
-                    told = await asyncio.to_thread(shared_llm.set_from_operator, msg.get("use"))
+                    told = await asyncio.to_thread(shared_llm.set_from_operator, msg.get("use"), bool(msg.get("auto")))
                     await ws.send(json.dumps({"type": "llm_use", "answer": True, **told}))
         finally:
             ping_task.cancel()

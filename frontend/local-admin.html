@@ -751,9 +751,10 @@
 
           <section class="module-card">
             <div class="section-copy">
-              <div class="section-title">Sprachmodell vom Sync-Server</div>
-              <div class="section-text">Erika nutzt das Sprachmodell des Betreibers. Gesprächstexte gehen dabei an den Sync-Server
-                und an dessen PC; sie werden dort nicht gespeichert. Das Gerät muss vom Betreiber freigegeben werden.</div>
+              <div class="section-title">Premium-Sprachmodell</div>
+              <div class="section-text">In Plus und Family enthalten: Solange die Lizenz eingetragen ist, nutzt Erika das Sprachmodell des Betreibers,
+                ohne eigenen Schlüssel. Gesprächstexte gehen dabei an den Sync-Server und an dessen PC; sie werden dort nicht
+                gespeichert. Mit der Lizenz schaltet es sich von selbst ein. Du kannst es hier jederzeit ausschalten.</div>
             </div>
             <label class="field-block"><span class="field-label">Verwendung</span>
               <select id="shared-llm-use" class="field-input" onchange="saveSharedLlm({ use: this.value })">
@@ -2699,6 +2700,20 @@
               <span id="sync-cred-result" style="font-size:.8rem;color:var(--muted);margin-left:6px;"></span>
             </div>
             <p style="font-size:.78rem;color:var(--muted);margin:8px 0 0;">"Als eigenständiges Gerät koppeln" nutzt E-Mail/Passwort oben nur einmalig, um dieses Erika-Gerät eine eigene Kennung zu geben — danach kann es z.B. Nachrichten an dich senden, ohne "sich selbst" anzuschreiben.</p>
+          </section>
+
+          <section class="module-card">
+            <div class="section-copy">
+              <div class="section-title">Lizenz</div>
+              <p>Mit dem gekauften Lizenzcode schaltest du Plus oder Family auf diesem Gerät frei, samt Premium-Sprachmodell. Beides gilt, solange die Lizenz hier eingetragen ist.</p>
+            </div>
+            <div id="license-current" style="margin-bottom:12px;"></div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <input id="license-code" class="field-input" type="text" placeholder="EZ-XXXX-XXXX-XXXX" aria-label="Lizenzcode" autocomplete="off" style="max-width:260px;">
+              <button type="button" class="primary" onclick="activateLicense()">Aktivieren</button>
+              <button type="button" class="secondary" id="license-remove-btn" style="display:none;" onclick="removeLicense()">Lizenz entfernen</button>
+            </div>
+            <div id="license-status" style="font-size:0.8rem;color:var(--muted);margin-top:8px;"></div>
           </section>
 
           <section class="module-card">
@@ -8084,10 +8099,10 @@
       const st = document.getElementById('shared-llm-status'), s = d.server || {};
       document.getElementById('shared-llm-use').value = d.use || 'aus';
       st.textContent = d.use === 'aus' ? '' : s.error ? s.error
-        : !s.allowed ? 'Angefragt — wartet auf die Freigabe durch den Betreiber. Bis dahin antwortet das externe Modell.'
+        : !s.allowed ? 'Nicht freigegeben — dafür muss eine gültige Plus- oder Family-Lizenz eingetragen sein.'
         : !s.online ? 'Freigegeben, aber das Modell ist gerade nicht online — das externe Modell übernimmt.'
         : `✓ Bereit — heute ${s.used} von ${s.limit} Anfragen genutzt`;
-      if (d.by === 'betreiber' && d.use !== 'aus') st.textContent += ' · Vom Betreiber eingeschaltet. Stellst du es auf „Aus“, bleibt es aus.';
+      if (d.by === 'betreiber' && d.use !== 'aus') st.textContent += ' · Mit der Lizenz eingeschaltet. Stellst du es auf „Aus“, bleibt es aus.';
     }
 
     async function loadSharedLlm() {
@@ -9224,6 +9239,8 @@
     if (!box) return;
     try {
       const d = await fetchJson('/license/status');
+      const rm = document.getElementById('license-remove-btn');
+      if (rm) rm.style.display = d.reason === 'no_license' || d.reason === 'no_signature' ? 'none' : '';
       if (d.valid) {
         box.innerHTML = `<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:10px;
           border:1px solid var(--success);background:rgba(0,230,118,0.08);">
@@ -9234,7 +9251,7 @@
           </div></div>`;
       } else {
         const reason = { no_license:'Keine Lizenz installiert', expired:'Lizenz abgelaufen',
-          bad_signature:'Lizenz ungültig', wrong_device:'Lizenz für anderes Gerät',
+          bad_signature:'Lizenz ungültig', no_signature:'Keine Lizenz installiert', wrong_device:'Lizenz für anderes Gerät',
           license_file_corrupt:'⚠️ Lizenzdatei beschädigt — bitte Lizenz neu installieren' }[d.reason] || 'Community';
         box.innerHTML = `<div style="font-size:0.82rem;color:var(--muted);">${reason}
           <span style="opacity:0.6;"> · Geräte-ID: ${d.device_id || '–'}</span></div>`;
@@ -9256,7 +9273,7 @@
       const d = await r.json();
       if (!r.ok) throw new Error(d.detail || 'Aktivierung fehlgeschlagen');
       if (d.valid) {
-        if (statusEl) { statusEl.textContent = 'Aktiviert ✓ — Plus wird installiert, das Gerät baut automatisch neu (~2–5 Min)'; setTimeout(() => statusEl.textContent = '', 9000); }
+        if (statusEl) { statusEl.textContent = 'Aktiviert ✓ — Plus wird installiert, das Gerät baut automatisch neu (~2–5 Min). Danach schaltet sich das Premium-Sprachmodell ein: Gesprächstexte gehen dann an den Betreiber. Abschalten kannst du es unter „Sprachmodell“.'; setTimeout(() => statusEl.textContent = '', 30000); }
         if (codeEl) codeEl.value = '';
       } else {
         if (statusEl) statusEl.textContent = 'Ungültig: ' + (d.reason || '');
@@ -9269,9 +9286,11 @@
 
   async function removeLicense() {
     const statusEl = document.getElementById('license-status');
+    if (!confirm('Lizenz wirklich entfernen? Plus-Funktionen und Premium-Sprachmodell gehen aus, und die Verbindung zum Erika-Konto muss danach neu eingerichtet werden.')) return;
     if (statusEl) statusEl.textContent = 'Entferne…';
     try {
-      await fetch('/license', { method: 'DELETE' });
+      const r = await fetch('/license', { method: 'DELETE' });
+      if (!r.ok) throw new Error('nicht entfernt (' + r.status + ')');
       if (statusEl) { statusEl.textContent = 'Entfernt — zurück auf Community'; setTimeout(() => statusEl.textContent = '', 4000); }
       loadLicenseStatus();
     } catch (e) {

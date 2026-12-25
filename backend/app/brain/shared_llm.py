@@ -3,7 +3,8 @@
 Diese Erika fragt über den Sync-Server das Modell des Betreibers. „zuerst“ = vor dem externen Anbieter,
 „ersatz“ = erst, wenn dieser nicht antwortet. Die Texte des Gesprächs gehen dabei an den Sync-Server und
 an den PC des Betreibers. Bereitgestellt wird das Modell nie von einer Erika, sondern vom Modell-Anschluss
-neben LM Studio (``tools/modell-anschluss``); wer fragen darf, bestimmt das Support-Portal.
+neben LM Studio (``tools/modell-anschluss``). Fragen darf, wer eine gekaufte Lizenz eingetragen hat (Ausnahmen im
+Support-Portal). Mit der Lizenz schaltet es sich ein, ohne sie wieder aus.
 
 Ausweis ist die Geräte-Bindung der Fernwartung; der Schlüssel des Servers wird geprüft (Pinning).
 """
@@ -50,10 +51,15 @@ def save(use: str | None = None, by: str = "besitzer") -> dict[str, Any]:
     return cfg
 
 
-def set_from_operator(use: Any) -> dict[str, str]:
+def set_from_operator(use: Any, auto: bool = False) -> dict[str, str]:
     """Ein- oder Ausschalten aus dem Support-Portal. Hat der Besitzer den Dienst selbst abgeschaltet,
-    bleibt er aus; was er selbst eingeschaltet hat, schaltet das Portal nicht ab (es sperrt nur)."""
+    bleibt er aus; was er selbst eingeschaltet hat, schaltet das Portal nicht ab (es sperrt nur).
+    ``auto``: kommt von der Lizenz, nicht von Hand. Wer schon ein eigenes Modell im Haus nutzt, behält es."""
     cfg = load()
+    if auto:
+        from app.brain import home_llm
+        if home_llm.load().get("enabled"):
+            return {"use": cfg["use"], "by": cfg["by"]}
     change = None
     if use == "zuerst" and cfg["use"] == "aus" and cfg["by"] != "besitzer":
         change = "zuerst"
@@ -64,7 +70,7 @@ def set_from_operator(use: Any) -> dict[str, str]:
         try:
             from app.audit.service import AuditService
             AuditService().log(action="llm.shared_updated", target_type="llm_config", actor_type="remote", actor_id="support-portal",
-                               summary=f"Sprachmodell vom Sync-Server vom Betreiber {'eingeschaltet' if change != 'aus' else 'ausgeschaltet'}.",
+                               summary=f"Sprachmodell vom Sync-Server {'mit der Lizenz' if auto else 'vom Betreiber'} {'eingeschaltet' if change != 'aus' else 'ausgeschaltet'}.",
                                details={"use": change}, level="info")
         except Exception:  # noqa: BLE001
             pass
