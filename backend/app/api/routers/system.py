@@ -73,6 +73,13 @@ def _git(*args: str, timeout: int = 30) -> str:
     return r.stdout.strip()
 
 
+def _fetch(refspec: str) -> None:
+    """Holt einen Zweig; scheitert laut, sonst hieße es ohne Internet „Alles aktuell“."""
+    r = subprocess.run(["git", "-c", "safe.directory=*", "fetch", _REPO_URL, refspec], cwd=_GIT_DIR, capture_output=True, text=True, timeout=20)
+    if r.returncode:
+        raise RuntimeError("Der Update-Server ist gerade nicht erreichbar.")
+
+
 def _version_from_count(commit_ref: str = "HEAD") -> str:
     try:
         with open(_VERSION_FILE) as f:
@@ -84,6 +91,26 @@ def _version_from_count(commit_ref: str = "HEAD") -> str:
         return f"{base}.{count}"
     except Exception:
         return base
+
+
+def _channel() -> str:
+    """„stabil“ (nur Freigegebenes) oder „main“ (jeder Stand), wie in update.sh."""
+    try:
+        name = _git("config", "--get", "erika.channel")
+    except Exception:  # noqa: BLE001
+        name = ""
+    return name if name in ("main", "stabil") else "stabil"
+
+
+def _rolled_back() -> dict[str, Any] | None:
+    """Hat dieses Gerät das letzte Update selbst zurückgenommen?"""
+    try:
+        bad = _git("config", "--get", "erika.badcommit")
+        if not bad or bad == _built_hash():
+            return None
+        return {"version": _version_from_count(bad), "at": _git("config", "--get", "erika.badat"), "tries": int(_git("config", "--get", "erika.badcount") or 1)}
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _built_hash() -> str:
@@ -125,21 +152,24 @@ def get_update_status() -> dict[str, Any]:
     with get_connection() as conn:
         cached = read_state(conn, "git_update_status", {}) or {}
     cached["current_version"] = _current_version()
+    cached["channel"], cached["rolled_back"] = _channel(), _rolled_back()
     return cached
 
 
 @router.post("/system/update/check", dependencies=[Depends(require_admin)])
 def check_for_update() -> dict[str, Any]:
     try:
-        _git("fetch", _REPO_URL, "+main:refs/remotes/origin/main", timeout=20)
+        ref = f"origin/{(channel := _channel())}"
+        _fetch(f"+{channel}:refs/remotes/{ref}")
         # Laufender Build-Hash (gebacken beim docker build)
         built = _built_hash() or _git("rev-parse", "HEAD")
-        latest_hash = _git("rev-parse", "origin/main")
-        available = (built[:12] != latest_hash[:12]) and bool(latest_hash)
+        latest_hash = _git("rev-parse", "--verify", "--quiet", ref)
+        # Ist dieses Gerät schon weiter als die Freigabe, gibt es nichts zu holen
+        available = bool(latest_hash) and built[:12] != latest_hash[:12] and _git("merge-base", built, latest_hash) != latest_hash
         result: dict[str, Any] = {
             "update_available": available,
             "current_version": _current_version(),
-            "latest_version":  _version_from_count("origin/main"),
+            "latest_version":  _version_from_count(ref) if latest_hash else _current_version(),
             "current_hash": built[:12],
             "latest_hash":  latest_hash[:12],
             "checked_at": datetime.now(timezone.utc).isoformat(),
@@ -157,6 +187,7 @@ def check_for_update() -> dict[str, Any]:
         }
     with get_connection() as conn:
         write_state(conn, "git_update_status", result)
+    result["channel"], result["rolled_back"] = _channel(), _rolled_back()
     return result
 
 

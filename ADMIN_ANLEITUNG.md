@@ -34,7 +34,7 @@ Vollständige Schritt-für-Schritt-Anleitung: [`INSTALL_MANUAL.md`](INSTALL_MANU
 **Kurzform** auf einem frischen **Debian 12** / **Raspberry Pi OS (64-bit)** System:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/stabil/install.sh | bash
 ```
 
 Das Script fragt interaktiv nach:

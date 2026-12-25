@@ -11,13 +11,13 @@ set -e
 #   --ha-url=URL          URL des vorhandenen HA (impliziert --ha=existing)
 #   --no-kiosk            ohne Display-Kiosk (reiner Server)
 #
-#   curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/main/install-complete.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/stabil/install-complete.sh | bash
 #   oder: curl -fsSL ... -o /tmp/install.sh && sudo bash /tmp/install.sh
 # ──────────────────────────────────────────────────────────
 
 if [ "$EUID" -ne 0 ]; then
     _TMP=$(mktemp /tmp/erika-install-XXXXX.sh)
-    curl -fsSL "https://raw.githubusercontent.com/dennis-debaIT/robot-core/main/install-complete.sh" -o "$_TMP"
+    curl -fsSL "https://raw.githubusercontent.com/dennis-debaIT/robot-core/stabil/install-complete.sh" -o "$_TMP"
     exec sudo bash "$_TMP" "$@"
 fi
 
@@ -145,8 +145,9 @@ if [ -d "$INSTALL_DIR/.git" ]; then
     info "Repo bereits vorhanden — aktualisiere..."
     # fetch mit "+" und reset statt eines Fast-Forward-Pulls: übersteht auch eine
     # umgeschriebene Historie, statt das Repo (samt .env) neu zu klonen
-    if (cd "$INSTALL_DIR" && sudo -u "$USER_NAME" git fetch origin +main:refs/remotes/origin/main \
-            && sudo -u "$USER_NAME" git reset --hard origin/main); then
+    if (cd "$INSTALL_DIR" && KANAL=$(sudo -u "$USER_NAME" git config --get erika.channel || echo stabil) \
+            && sudo -u "$USER_NAME" git fetch origin "+$KANAL:refs/remotes/origin/$KANAL" \
+            && sudo -u "$USER_NAME" git reset --hard "origin/$KANAL"); then
         _REPO_OK=true
         success "Repository aktualisiert"
     else
@@ -155,7 +156,9 @@ if [ -d "$INSTALL_DIR/.git" ]; then
     fi
 fi
 if [ "$_REPO_OK" = false ]; then
-    sudo -u "$USER_NAME" git clone "$REPO" "$INSTALL_DIR"
+    # „stabil“ = nur freigegebene Stände, siehe update.sh
+    sudo -u "$USER_NAME" git clone -b "${ERIKA_KANAL:-stabil}" "$REPO" "$INSTALL_DIR"
+    sudo -u "$USER_NAME" git -C "$INSTALL_DIR" config erika.channel "${ERIKA_KANAL:-stabil}"
     success "Repository geklont nach $INSTALL_DIR"
 fi
 chown -R "$REAL_USER:$REAL_USER" "$INSTALL_DIR"

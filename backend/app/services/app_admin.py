@@ -134,9 +134,10 @@ def status() -> dict[str, Any]:
         add("Cloud-Backup", _backup_row)
     up = S.get_update_status()
     waiting = _newer(up)
-    hint = f"Neu verfügbar: {up.get('latest_version')}" if waiting else "Update wird eingespielt" if up.get("installing") \
+    back = up.get("rolled_back")
+    hint = f"Update auf {back['version']} hat nicht geklappt, die vorherige Fassung läuft" if back else f"Neu verfügbar: {up.get('latest_version')}" if waiting else "Update wird eingespielt" if up.get("installing") \
         else f"Geprüft {_ago(up.get('checked_at'))[0]}" if up.get("checked_at") else ""
-    rows.append(_row("Erika-Version", str(up.get("current_version") or "unbekannt"), "warn" if waiting else "ok", hint))
+    rows.append(_row("Erika-Version", str(up.get("current_version") or "unbekannt"), "warn" if waiting or back else "ok", hint))
     outages = [{"title": str(o.get("module") or k), "text": f"seit {_since(o.get('since'))} nicht erreichbar ({o.get('target') or 'unbekanntes Ziel'})"}
                for k, o in last_good.open_outages().items()]
     return {"items": rows, "outages": outages, "log": _recent(), "actions": _actions(waiting, backup)}

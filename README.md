@@ -47,7 +47,7 @@ Vollständige Anleitung: [`INSTALL_MANUAL.md`](INSTALL_MANUAL.md)
 Kurzform auf einem frischen **Debian 12** / **Raspberry Pi OS (64-bit)** System:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/stabil/install.sh | bash
 ```
 
 Das Script fragt interaktiv nach Home Assistant (vorhandene Instanz / HA Supervised neu installieren / später), LLM-Endpunkt und TTS-Provider, befüllt die `.env` automatisch und startet den Container. Vollständige manuelle Anleitung: [`INSTALL_MANUAL.md`](INSTALL_MANUAL.md)

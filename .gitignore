@@ -39,6 +39,8 @@ printer-start.flag
 # Fehlte bisher → update.sh sah jede Nacht "uncommitted Änderungen" und legte
 # einen auto-update-safety-Stash an (die Liste wuchs täglich)
 tts-model.flag
+local-llm.flag
+.setup-watcher.md5
 wifi-scan.json
 host-ip.txt
 ha_config/

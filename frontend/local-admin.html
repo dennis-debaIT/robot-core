@@ -8655,7 +8655,7 @@
     let _updateStartVersion = null;
     let _updateStartTime = null;
     let _updateAbgeschlossenBefore = 0;
-    const _UPDATE_TIMEOUT_MS = 5 * 60 * 1000;
+    const _UPDATE_TIMEOUT_MS = 20 * 60 * 1000;   // neue Bibliotheken dauern auf dem Raspberry Pi
 
     async function installUpdate() {
       if (!await showConfirm('Update jetzt installieren?\nErika lädt die neueste Version und startet danach neu.', 'Installieren')) return;
@@ -8722,6 +8722,14 @@
         // Mehr "Abgeschlossen"-Zeilen als vor dem Start → neuer Run fertig
         const currentCount = logLines.filter(l => l.includes('Abgeschlossen')).length;
         newAbgeschlossen = currentCount > _updateAbgeschlossenBefore;
+        const lastStart = logLines.map(l => l.includes('Starte Update')).lastIndexOf(true);
+        if (elapsed > 15000 && lastStart >= 0 && logLines.slice(lastStart).some(l => l.includes('Zurückgenommen'))) {
+          clearInterval(_updatePollInterval);
+          document.getElementById('update-check-btn').disabled = false;
+          const st = await fetchJson('/system/update/status').catch(() => null);
+          if (st) renderUpdateStatus(st);
+          return;
+        }
         if (phaseEl) {
           const tail = logLines.slice(-6).join(' ');
           if (newAbgeschlossen)                                                 phaseEl.textContent = 'Container startet neu…';
@@ -8790,6 +8798,9 @@
           '<span style="color:var(--muted);font-size:0.75rem;">Geprüft: ' + when + '</span>';
         installBtn.style.display = 'none';
       }
+      if (d.rolled_back) box.innerHTML = '<span style="color:var(--warning);font-weight:700;">↩️ Das Update auf ' + escapeHtml(d.rolled_back.version) +
+        ' hat nicht geklappt.</span><br><span style="color:var(--muted);">Erika ist von selbst zur vorherigen Fassung zurückgekehrt. Deine Daten sind unverändert.</span><br>' + box.innerHTML;
+      if (d.channel === 'main') box.innerHTML += '<br><span style="color:var(--muted);font-size:0.75rem;">Kanal: Vorab (bekommt jeden Stand sofort)</span>';
     }
 
     // Beim Laden aktuellen Update-Status zeigen

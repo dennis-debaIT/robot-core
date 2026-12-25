@@ -3,7 +3,7 @@ set -e
 
 # ── Erika Robot-Core Installations-Script ─────────────────────
 # Führe dieses Script auf einem frischen Debian 12 / Raspberry Pi OS System aus:
-#   curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/stabil/install.sh | bash
 # ─────────────────────────────────────────────────────────────
 
 REPO="https://github.com/dennis-debaIT/robot-core.git"
@@ -83,7 +83,7 @@ if [ -d "$INSTALL_DIR/.git" ]; then
     info "Repo bereits vorhanden — aktualisiere..."
     # fetch mit "+" und reset statt eines Fast-Forward-Pulls: übersteht auch eine
     # umgeschriebene Historie, statt das Repo (samt .env) neu zu klonen
-    if (cd "$INSTALL_DIR" && git fetch origin +main:refs/remotes/origin/main && git reset --hard origin/main); then
+    if (cd "$INSTALL_DIR" && KANAL=$(git config --get erika.channel || echo stabil) && git fetch origin "+$KANAL:refs/remotes/origin/$KANAL" && git reset --hard "origin/$KANAL"); then
         _REPO_OK=true
         success "Repository aktualisiert"
     else
@@ -92,7 +92,9 @@ if [ -d "$INSTALL_DIR/.git" ]; then
     fi
 fi
 if [ "$_REPO_OK" = false ]; then
-    git clone "$REPO" "$INSTALL_DIR"
+    # „stabil“ = nur freigegebene Stände, siehe update.sh
+    git clone -b "${ERIKA_KANAL:-stabil}" "$REPO" "$INSTALL_DIR"
+    git -C "$INSTALL_DIR" config erika.channel "${ERIKA_KANAL:-stabil}"
     success "Repository geklont nach $INSTALL_DIR"
 fi
 cd "$INSTALL_DIR"

@@ -5,7 +5,7 @@ set -e
 # Für frisches Ubuntu 22.04 / 24.04 LTS (Server oder Desktop)
 #
 # Schnellstart:
-#   curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/main/install-display.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/stabil/install-display.sh | sudo bash
 #
 # Mit eigener Erika-IP:
 #   sudo ERIKA_URL="https://192.168.1.10:8000/display" bash install-display.sh

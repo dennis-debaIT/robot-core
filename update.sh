@@ -14,6 +14,8 @@ cd "$INSTALL_DIR"
 
 # Lock-Datei: verhindert parallele Runs (z.B. durch Cron + manuellem Aufruf)
 LOCKFILE="/tmp/robot-core-update.lock"
+# Nach Stromausfall mitten im Update bliebe die Sperre bis zum Neustart liegen; älter als 3 Stunden zählt sie nicht mehr.
+if [ -d "$LOCKFILE" ] && [ -n "$(find "$LOCKFILE" -maxdepth 0 -mmin +180 2>/dev/null)" ]; then rmdir "$LOCKFILE" 2>/dev/null || true; fi
 if ! mkdir "$LOCKFILE" 2>/dev/null; then
     echo "[update] Bereits aktiv, ueberspringe: $(date)" >> "$LOG"
     exit 0
@@ -25,17 +27,24 @@ trap "rmdir '$LOCKFILE' 2>/dev/null || true" EXIT
 exec 1>>"$LOG" 2>&1
 
 echo "[update] Starte Update: $(date)"
+
+# Kanal: „stabil“ bekommt nur freigegebene Stände (tools/freigeben.sh), „main“ jeden Push.
+# Steht in der Git-Konfiguration des Geräts, übersteht also jedes Update und ist auch im
+# Container lesbar. Umstellen: git config erika.channel main
+CHANNEL=$(git -c safe.directory=. config --get erika.channel 2>/dev/null || true)
+case "$CHANNEL" in main|stabil) ;; *) CHANNEL=stabil ;; esac
+echo "[update] Kanal: $CHANNEL"
 # SSH-Fetch (falls Key vorhanden), Fallback auf HTTPS (Public Repo, kein Token nötig).
 # timeout schützt vor unbegrenztem Haengen bei Netzwerkproblemen (z.B. TLS-Handshake-
 # Timeout beim GitHub-Zugriff) — ohne das konnte ein einzelner haengender Lauf die
 # Admin-Oberflaeche weit ueber ihr 5-Minuten-Warten hinaus blockieren, ohne jede
 # Fehlermeldung im Log.
-if timeout 60 git -c safe.directory=. fetch git@github.com:dennis-debaIT/robot-core.git +main:refs/remotes/origin/main 2>&1; then
+if timeout 60 git -c safe.directory=. fetch git@github.com:dennis-debaIT/robot-core.git "+$CHANNEL:refs/remotes/origin/$CHANNEL" 2>&1; then
     echo "[update] Fetch via SSH"
 else
     echo "[update] SSH nicht verfügbar, versuche HTTPS..."
     if ! GIT_TERMINAL_PROMPT=0 timeout 60 git -c safe.directory=. -c credential.helper= \
-        fetch https://github.com/dennis-debaIT/robot-core.git +main:refs/remotes/origin/main 2>&1; then
+        fetch https://github.com/dennis-debaIT/robot-core.git "+$CHANNEL:refs/remotes/origin/$CHANNEL" 2>&1; then
         echo "[update] FEHLER: git fetch (HTTPS) fehlgeschlagen oder Timeout nach 60s — Update abgebrochen: $(date)"
         exit 1
     fi
@@ -55,7 +64,73 @@ if [ -n "$(git -c safe.directory=. status --porcelain 2>/dev/null)" ]; then
         exit 1
     fi
 fi
-git -c safe.directory=. reset --hard origin/main 2>&1
+
+# Wohin? Normalerweise auf den neuesten Stand des Kanals, mit zwei Ausnahmen.
+PREV=$(git -c safe.directory=. rev-parse HEAD)
+# Was wirklich läuft, zählt: Nach einem Stromausfall mitten im Update ist der Code schon neu, Erika noch alt.
+_running=$(docker inspect robot-core --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null | sed -n 's/^GIT_HASH=//p' | head -1 || true)
+if [ -n "$_running" ] && git -c safe.directory=. cat-file -e "$_running^{commit}" 2>/dev/null; then PREV=$(git -c safe.directory=. rev-parse "$_running^{commit}"); fi
+NEW=$(git -c safe.directory=. rev-parse "refs/remotes/origin/$CHANNEL")
+TARGET=$NEW
+_bad=$(git -c safe.directory=. config --get erika.badcommit 2>/dev/null || true)
+_bad_n=$(git -c safe.directory=. config --get erika.badcount 2>/dev/null || true)
+if [ "$NEW" != "$PREV" ] && [ "$CHANNEL" = "stabil" ] && git -c safe.directory=. merge-base --is-ancestor "$NEW" "$PREV" 2>/dev/null; then
+    echo "[update] Dieses Gerät ist schon weiter als die Freigabe — bleibt auf ${PREV:0:7}"
+    TARGET=$PREV
+elif [ "$NEW" != "$PREV" ] && [ "$NEW" = "$_bad" ] && [ "${_bad_n:-0}" -ge 2 ]; then
+    echo "[update] ${NEW:0:7} ist hier schon ${_bad_n}-mal gescheitert — übersprungen, bis es eine neuere Fassung gibt"
+    TARGET=$PREV
+fi
+
+_healthy() { curl -skf -o /dev/null --max-time 5 https://localhost:8000/status 2>/dev/null; }
+_wait_healthy() {       # $1 = Versuche im Sekundenabstand
+    local _i
+    for _i in $(seq 1 "$1"); do _healthy && return 0; sleep 1; done
+    return 1
+}
+# Rückweg vorbereiten. Lief Erika schon vorher nicht, wäre „zurück“ keine Hilfe.
+_can_go_back=0
+_prev_image=$(docker inspect robot-core --format '{{.Image}}' 2>/dev/null || true)
+if [ "$TARGET" != "$PREV" ] && [ -n "$_prev_image" ] && _wait_healthy 5; then
+    docker tag "$_prev_image" robot-core-robot-core:vorher 2>&1 && _can_go_back=1
+    # Kopie der Datenbank, falls doch einmal etwas verloren geht. Wird nie von selbst zurückgespielt.
+    timeout 180 docker exec -i robot-core python - <<'PY' 2>&1 || echo "[update] WARNUNG: keine Kopie der Datenbank vor dem Update"
+import os, shutil, sqlite3
+src = os.environ.get("ROBOT_CORE_DB_PATH", "/data/robot_core.db")
+if shutil.disk_usage("/data").free > 3 * os.path.getsize(src) + 500_000_000:
+    a, b = sqlite3.connect(f"file:{src}?mode=ro", uri=True), sqlite3.connect("/data/vor_update.tmp")
+    with b:
+        a.backup(b)
+    b.close(); a.close()
+    os.replace("/data/vor_update.tmp", "/data/vor_update.db")
+    print("[update] Datenbank kopiert")
+else:
+    print("[update] WARNUNG: zu wenig Platz für eine Kopie der Datenbank")
+PY
+fi
+
+_go_back() {            # $1 = Grund
+    echo "[update] FEHLER: $1 — zurück auf ${PREV:0:7}: $(date)"
+    docker logs --tail 60 robot-core 2>&1 | grep -v -i -E 'token|passwor|secret|api_key|bearer' > "$INSTALL_DIR/update-fehler.log" || true
+    git -c safe.directory=. reset --hard "$PREV" 2>&1 || true
+    chmod +x "$INSTALL_DIR/update.sh" "$INSTALL_DIR/reboot-watcher.sh" "$INSTALL_DIR/setup-watcher.sh" 2>/dev/null || true
+    local _n=1
+    [ "$NEW" = "$_bad" ] && _n=$(( ${_bad_n:-0} + 1 ))
+    git -c safe.directory=. config erika.badcommit "$NEW" || true
+    git -c safe.directory=. config erika.badcount "$_n" || true
+    git -c safe.directory=. config erika.badat "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || true
+    if [ "$2" = "container" ] && [ "$_can_go_back" = "1" ]; then
+        docker tag robot-core-robot-core:vorher robot-core-robot-core:latest 2>&1 || true
+        timeout 180 docker compose up -d --no-build --force-recreate robot-core 2>&1 | tail -3 || true
+        if _wait_healthy 180; then echo "[update] Zurückgenommen, vorherige Fassung läuft wieder: $(date)"
+        else echo "[update] FEHLER: auch die vorherige Fassung antwortet nicht: $(date)"; fi
+    else
+        echo "[update] Zurückgenommen: $(date)"
+    fi
+    exit 1
+}
+
+git -c safe.directory=. reset --hard "$TARGET" 2>&1
 
 # Alte automatische Sicherungen aufräumen: bis zur Korrektur des Dateimodus
 # (ad8c9f1) entstand auf manchen Geräten jede Nacht ein auto-update-safety-Stash.
@@ -119,14 +194,30 @@ EDITION=$(cat "$INSTALL_DIR/edition" 2>/dev/null | tr -d '[:space:]')
 export EDITION
 echo "[update] Build startet (GIT_HASH=$GIT_HASH, EDITION=$EDITION)..."
 # timeout schützt vor unbegrenztem Haengen (z.B. Registry-Pull mit TLS-Handshake-Timeout —
-# schon selbst erlebt). 600s sind grosszuegig fuer einen echten Rebuild mit neuen
-# Abhaengigkeiten; ein reiner Cache-Hit (haeufigster Fall) dauert nur Sekunden.
+# schon selbst erlebt). 1800s, weil neue Abhaengigkeiten auf dem Raspberry Pi dauern und ein
+# abgebrochener Schritt beim naechsten Mal von vorn beginnt; meist sind es nur Sekunden.
+# Erst bauen, dann umschalten: Waehrenddessen laeuft die alte Fassung weiter.
 # robot-core zuerst und allein: der Transfermarkt-Dienst wird direkt aus einem
 # fremden GitHub-Repo gebaut — war GitHub nicht erreichbar (z.B. IPv4-Ausfall,
 # GitHub hat kein IPv6), brach vorher das GANZE Update samt robot-core ab.
-if ! timeout 600 docker compose up -d --build robot-core 2>&1 | tail -4; then
-    echo "[update] FEHLER: docker build/up (robot-core) fehlgeschlagen oder Timeout nach 600s — Update abgebrochen: $(date)"
+if ! timeout 1800 docker compose build robot-core 2>&1 | tail -4; then
+    [ "$TARGET" != "$PREV" ] && _go_back "Bauen fehlgeschlagen oder Timeout nach 1800s" build
+    echo "[update] FEHLER: docker build (robot-core) fehlgeschlagen — Update abgebrochen: $(date)"
     exit 1
+fi
+if ! timeout 300 docker compose up -d robot-core 2>&1 | tail -4; then
+    [ "$_can_go_back" = "1" ] && _go_back "Neue Fassung startet nicht" container
+    echo "[update] FEHLER: docker up (robot-core) fehlgeschlagen — Update abgebrochen: $(date)"
+    exit 1
+fi
+# Antwortet die neue Fassung, und nach einer Weile immer noch? Sonst selbst zurück.
+if [ "$_can_go_back" = "1" ]; then
+    _wait_healthy 180 || _go_back "Neue Fassung antwortet nach 3 Minuten nicht" container
+    sleep "${ERIKA_NACHSEHEN_S:-20}"
+    _wait_healthy 20 || _go_back "Neue Fassung ist kurz nach dem Start abgestürzt" container
+fi
+if [ "$TARGET" = "$NEW" ]; then
+    for _k in badcommit badcount badat; do git -c safe.directory=. config --unset-all "erika.$_k" 2>/dev/null || true; done
 fi
 # Transfermarkt (nur Kaderdaten im Liga-Modul): Fehler blockieren das Update nicht.
 # Klappt der Neubau nicht, mit vorhandenem Image (neu) starten.

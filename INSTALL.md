@@ -5,7 +5,7 @@
 Auf einem frischen Ubuntu/Debian System — **kein GitHub-Account nötig**:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/stabil/install.sh | bash
 ```
 
 Das Script übernimmt automatisch:
@@ -38,7 +38,7 @@ Für ein einzelnes Gerät, das sowohl das Backend als auch das Touch-Display im
 Kiosk-Modus betreiben soll (z.B. ein Tablet oder Mini-PC direkt am Einsatzort):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/main/install-complete.sh | bash
+curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/stabil/install-complete.sh | bash
 ```
 
 Zusätzlich zur Schnellinstallation richtet dieses Script einen eigenen

@@ -3,7 +3,7 @@
 Diese Anleitung beschreibt alle Schritte für eine manuelle Installation ohne das `install.sh`-Script.  
 Empfohlen wenn: das Script fehlschlägt, du ein anderes System nutzt, oder du jeden Schritt selbst kontrollieren möchtest.
 
-**Schnellinstallation (empfohlen):** `curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/main/install.sh | bash`
+**Schnellinstallation (empfohlen):** `curl -fsSL https://raw.githubusercontent.com/dennis-debaIT/robot-core/stabil/install.sh | bash`
 
 ---
 
