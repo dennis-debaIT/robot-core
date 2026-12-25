@@ -2345,6 +2345,10 @@
     </svg>`;
   }
   window._svgEnergyBar = _svgEnergyBar; // display-chores.js kann den Renderer mitnutzen
+  function _plusRow(line, title, text) {
+    return `<button type="button" onclick="_showUpgradePrompt({title:'${title}',text:'${text}'})"
+      style="width:100%;text-align:left;padding:12px 14px;border-radius:10px;border:1px dashed var(--border);background:none;color:var(--muted);font-size:0.8rem;cursor:pointer;">⭐ ${line}</button>`;
+  }
   function _renderEnergySensorCard(s, view) {
     const fmtKwh = v => typeof v === 'number' ? v.toLocaleString('de-DE', {maximumFractionDigits:1}) + ' kWh' : '–';
     const fmtEur = v => typeof v === 'number' ? v.toLocaleString('de-DE', {minimumFractionDigits:2, maximumFractionDigits:2}) + ' €' : '–';
@@ -2370,6 +2374,19 @@
       }
 
       const labels = s.labels || [];
+      if (s.feed_in_locked) {
+        return `
+        <div style="margin-bottom:24px;padding-bottom:20px;border-bottom:1px solid var(--border);">
+          <div style="font-size:0.78rem;font-weight:800;color:var(--text);margin-bottom:12px;">${label}</div>
+          <div style="font-size:0.72rem;font-weight:700;color:var(--warning);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:8px;">↓ Netzbezug</div>
+          ${labels.length ? _svgEnergyBar(labels, s.netzbezug || [], 'kWh', 680, 160, '#ffa032') : '<div style="color:var(--muted);text-align:center;padding:20px 0;font-size:0.85rem;">Keine Daten verfügbar</div>'}
+          <div style="display:flex;justify-content:space-between;margin:6px 0 14px;">
+            <span style="font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.1em;">Gesamt</span>
+            <span style="font-size:1rem;font-weight:800;color:var(--warning);">${fmtKwh(s.netzbezug_total)}</span>
+          </div>
+          ${_plusRow('Was ihr eingespeist habt, zeigt Erika Plus', 'Rückblick der Solaranlage', 'Einspeisung, Ertrag, Ersparnis und Autarkie für jeden Zeitraum. Der Stand von heute bleibt kostenlos.')}
+        </div>`;
+      }
       const einChart = labels.length ? _svgEnergyBar(labels, s.einspeisung || [], 'kWh', 680, 160, '#00ff78') : '<div style="color:var(--muted);text-align:center;padding:20px 0;font-size:0.85rem;">Keine Daten verfügbar</div>';
       const bezChart = labels.length ? _svgEnergyBar(labels, s.netzbezug  || [], 'kWh', 680, 160, '#ffa032') : '';
       return `
@@ -2386,6 +2403,14 @@
             <span style="font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.1em;">Gesamt</span>
             <span style="font-size:1rem;font-weight:800;color:var(--warning);">${fmtKwh(s.netzbezug_total)}</span>
           </div>
+        </div>`;
+    }
+
+    if (s.locked) {
+      return `
+        <div style="margin-bottom:24px;padding-bottom:20px;border-bottom:1px solid var(--border);">
+          <div style="font-size:0.78rem;font-weight:800;color:var(--text);margin-bottom:12px;">${label}</div>
+          ${_plusRow('Den Ladeverlauf zeigt Erika Plus', 'Ladeverlauf', 'Wann und wie viel das Auto geladen hat, mit Kosten. Was es heute geladen hat, bleibt kostenlos.')}
         </div>`;
     }
 
@@ -8694,13 +8719,34 @@
           <button onclick="document.getElementById('upgrade-prompt')?.remove()"
             style="padding:9px 18px;border-radius:10px;background:none;border:1px solid var(--border);
                    color:var(--muted);font-size:0.84rem;font-weight:700;cursor:pointer;">Schließen</button>
-          <button onclick="document.getElementById('upgrade-prompt')?.remove()"
+          <button id="upgrade-more" onclick="_showPlusForHouse()"
             style="padding:9px 22px;border-radius:10px;background:rgba(0,200,255,0.12);
                    border:1px solid var(--accent);color:var(--accent);font-size:0.84rem;font-weight:800;cursor:pointer;">
-            ${cta || 'Mehr erfahren'}</button>
+            Was bringt es uns?</button>
         </div>
       </div>`;
     box.style.display = 'flex';
+  }
+
+  // Was Erika Plus in genau diesem Haushalt könnte (ohne Werte, nur Beispiele zum Fragen)
+  async function _showPlusForHouse() {
+    const card = document.querySelector('#upgrade-prompt > div');
+    if (!card) return;
+    let items = [];
+    try { items = (await fetchJson('/plus/info')).for_you || []; } catch {}
+    if (!document.getElementById('upgrade-prompt')) return;
+    const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    card.style.maxWidth = '460px';
+    card.innerHTML = `
+      <div style="font-size:1.05rem;font-weight:800;color:var(--text);margin-bottom:12px;">Das könnte Erika Plus bei euch</div>
+      <div style="max-height:52vh;overflow-y:auto;text-align:left;">${items.map(i => `
+        <div style="padding:9px 0;border-bottom:1px solid var(--border);">
+          <div style="font-size:0.88rem;font-weight:700;color:var(--text);">${esc(i.label)}</div>
+          <div style="font-size:0.8rem;color:var(--muted);line-height:1.45;">${esc(i.benefit)} <span style="color:var(--accent);">„${esc(i.example)}“</span></div>
+        </div>`).join('') || '<div style="font-size:0.86rem;color:var(--muted);">Rückblick, Auswertung und alles, was Erika persönlich macht.</div>'}</div>
+      <div style="font-size:0.76rem;color:var(--muted);margin:14px 0;">Den Lizenzcode trägst du im Admin unter „Konto und Edition“ ein.</div>
+      <button onclick="document.getElementById('upgrade-prompt')?.remove()"
+        style="padding:9px 22px;border-radius:10px;background:none;border:1px solid var(--border);color:var(--muted);font-size:0.84rem;font-weight:700;cursor:pointer;">Schließen</button>`;
   }
 
   // ── PANEL LAYOUT CONFIG ───────────────────────────────────

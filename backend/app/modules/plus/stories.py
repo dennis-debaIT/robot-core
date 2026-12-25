@@ -122,6 +122,11 @@ def handle(text: str, person: str | None) -> str | None:
     """Nur ohne Sprachmodell; mit Modell erzählt der normale Gesprächsweg."""
     from app.brain import no_llm
     from app.services import premium
-    if len(text or "") > 160 or not wanted(text) or not no_llm.active():
+    if len(text or "") > 160 or not wanted(text):
+        return None
+    if premium.has("stories"):
+        from . import discover
+        discover.note("stories")
+    if not no_llm.active():
         return None
     return fixed(text, person) if premium.has("stories") else premium.refusal("stories")

@@ -258,6 +258,9 @@ def run(plan: dict[str, Any], core: Any = None, person: str | None = None, clien
         said = f"{lead} {said}".strip()
         with _lock:
             _done[(person or "").lower()] = (time.monotonic(), plan, said)
+        if not keep_undo:
+            from . import discover
+            discover.note("wishes")
     return said
 
 

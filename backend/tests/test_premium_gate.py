@@ -205,3 +205,58 @@ def test_erika_knows_what_plus_is(house, free_tier):
 
 def test_erika_knows_plus_is_active(house):
     assert "aktiv" in import_module("app.skills.007_upgrade").about("Habe ich Erika Plus?")
+
+
+def test_past_feed_in_and_charging_stay_closed(free_tier, temp_db, monkeypatch):
+    """Per Sprache war die Einspeisung vergangener Tage gesperrt, der Verlauf am Display gab sie trotzdem heraus."""
+    import asyncio
+    er = import_module("app.modules.energy.router")
+    monkeypatch.setattr(er, "_energy_sensors", lambda c: [{"id": "g", "label": "Netz", "entity_id": "sensor.g", "role": "grid"}, {"id": "v", "label": "Zoe", "role": "vehicle", "vehicle_id": "x"},
+                                                         {"id": "w", "label": "Waschmaschine", "entity_id": "sensor.w", "role": "device"}])
+
+    async def daily(*a, **k):
+        return {datetime.now().strftime("%Y-%m-%d"): {"einspeisung": 7.7, "netzbezug": 3.3}}
+    monkeypatch.setattr(er, "_integrate_power_daily", daily)
+    monkeypatch.setattr(er, "_vehicle_charged_daily", lambda *a: {datetime.now().strftime("%Y-%m-%d"): {"einspeisung": 0.0, "netzbezug": 8.8}})
+    for view in ("7days", "month", "year"):
+        out = asyncio.run(er.get_energy_history(view=view))
+        assert "7.7" not in str(out) and "8.8" not in str(out) and "3.3" in str(out), view
+    assert "7.7" in str(asyncio.run(er.get_energy_history(view="today")))
+    monkeypatch.setattr("app.services.premium.has", lambda f: True)
+    full = str(asyncio.run(er.get_energy_history(view="month")))
+    assert "7.7" in full and "8.8" in full
+
+
+def test_bell_time_and_app_charging_history_closed(free_tier, temp_db, monkeypatch):
+    cr = import_module("app.modules.cameras.router")
+    from app.search.providers.homeassistant import HomeAssistantProvider as P
+    row = {"entity_id": "binary_sensor.tuer_ding", "name": "Tür", "state": "off", "last_changed": "2026-12-25T13:57:46+00:00"}
+    monkeypatch.setattr(P, "get_doorbell_sensors", lambda self: [dict(row)])
+    a = cr.get_doorbell_sensors()["doorbells"][0]
+    assert "2026" not in a["last_changed"] and a == cr.get_doorbell_sensors()["doorbells"][0]
+    row["last_changed"] = "2026-12-25T14:00:00+00:00"
+    assert cr.get_doorbell_sensors()["doorbells"][0]["last_changed"] != a["last_changed"]        # das Display merkt das Klingeln trotzdem
+    from app.services import app_info
+    monkeypatch.setattr(app_info, "_cfg", lambda: CFG)
+    monkeypatch.setattr(import_module("app.modules.vehicles.router"), "get_vehicle_charging_history", lambda *a: pytest.fail("Ladeverlauf ohne Lizenz"))
+    monkeypatch.setattr(P, "_post", lambda *a, **k: [])
+    assert app_info.view("vehicle_details", args={"vehicle_id": "x"})["charging_history"] == {}
+
+
+def test_car_charging_of_a_period(monkeypatch, temp_db):
+    """„Wie viel hat das Auto letzte Woche geladen?“ kam mit dem Akkustand von jetzt zurück."""
+    from app.database.db import get_connection
+    from app.services import equipment, period
+    skill = import_module("app.skills.068_car_range")
+    monkeypatch.setattr(equipment, "config", lambda: CFG)
+    monkeypatch.setattr(skill, "_cars", lambda t: [{"id": "x", "label": "Zoe", "battery": {"state": "50"}, "battery_capacity_kwh": 50}])
+    monday = period.parse("letzte Woche").first
+    with get_connection() as conn:
+        conn.execute("INSERT INTO vehicle_charging_daily(vehicle_id, day, charged_pct, min_pct, max_pct, updated_at) VALUES ('x', ?, 40, 20, 60, 'x')", (monday.isoformat(),))
+    from types import SimpleNamespace
+    ask = lambda t: skill._handle(SimpleNamespace(message=t, person_name=None))[0]  # noqa: E731
+    assert "40 Prozent einer Akkufüllung, das sind etwa 20 Kilowattstunden" in ask("Wie viel Strom hat das Auto letzte Woche geladen?")
+    assert ask("Wie viel hat die Zoe letzte Woche verbraucht?").startswith("Den Verbrauch beim Fahren messe ich nicht")
+    monkeypatch.setattr("app.services.premium.has", lambda f: False)
+    said = ask("Wie viel Strom hat das Auto letzte Woche geladen?")
+    assert "Erika Plus" in said and "40" not in said

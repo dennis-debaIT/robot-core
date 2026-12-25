@@ -136,3 +136,17 @@ def test_lan_never_trusts_a_name(home):
     assert c.get("/app/info/settings", headers=h).json()["allowed"] is True
     assert c.post("/app/action", json=body, headers=h).status_code == 200
     assert IntegrationConfigService().get_config()["threads"]["enabled"] is False
+
+
+def test_switching_a_rule_on_reports_nothing_old(home, monkeypatch):
+    from app.services import notification_service as ns
+    monkeypatch.setattr(ns.NotificationService, "_send_push", lambda *a, **k: None)
+    ha = type("HA", (), {"value": "mowing", "get_state": lambda self, e: {"state": self.value}, "get_states": lambda self: []})()
+    svc = ns.NotificationService(ha=ha)
+    svc.create_rule({"label": "Mäher", "entity_id": "lawn_mower.x", "condition_type": "changed_to", "condition_value": "docked", "message": "Zu Hause", "enabled": True})
+    rid = svc.list_rules()[0]["id"]
+    svc.check_rules()
+    svc.set_rule_enabled(rid, False)
+    ha.value = "docked"
+    svc.set_rule_enabled(rid, True)
+    assert svc.check_rules() == []

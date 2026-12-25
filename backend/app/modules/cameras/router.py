@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import urllib.request as _req
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response, StreamingResponse
 
 from .stream import CameraStreamService
+from app.api.admin_auth import require_admin
 from app.services import premium
 from app.services.homeassistant_runtime_config_service import HomeAssistantRuntimeConfigService
 
@@ -185,7 +187,7 @@ def serve_hls_segment(entity_id: str, filename: str) -> Response:
     return Response(content=payload, media_type="video/mp2t", headers={"Cache-Control": "no-store"})
 
 
-@router.get("/ha/debug/ring-entities")
+@router.get("/ha/debug/ring-entities", dependencies=[Depends(require_admin)])
 def debug_ring_entities() -> dict[str, Any]:
     from app.search.providers.homeassistant import HomeAssistantProvider
 
@@ -222,6 +224,7 @@ def get_ha_camera_events() -> dict[str, Any]:
     return {"events": HomeAssistantProvider().get_camera_events()}
 
 
+_RING_SALT = secrets.token_hex(8)
 _last_ring: dict[str, Any] = {"until": 0.0, "at": None}
 
 
@@ -249,4 +252,9 @@ def get_last_ring() -> dict[str, Any]:
 def get_doorbell_sensors() -> dict[str, Any]:
     from app.search.providers.homeassistant import HomeAssistantProvider
 
-    return {"doorbells": HomeAssistantProvider().get_doorbell_sensors()}
+    rows = HomeAssistantProvider().get_doorbell_sensors()
+    if not premium.has("camera_events"):
+        # Das Display braucht nur eine Kennung, die sich beim Klingeln ändert; der Zeitpunkt gehört zu Erika Plus
+        import hashlib
+        rows = [{**r, "last_changed": hashlib.sha256(f"{r['entity_id']}|{r['last_changed']}|{_RING_SALT}".encode()).hexdigest()[:16]} for r in rows]
+    return {"doorbells": rows}

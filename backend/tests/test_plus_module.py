@@ -281,9 +281,9 @@ def test_week_review_once_on_sunday(temp_db, monkeypatch):
     week_review.tick({}, sunday, said.append)
     week_review.tick({}, sunday + timedelta(minutes=1), said.append)
     week_review.tick({}, sunday - timedelta(days=1), said.append)
-    assert said == ["Text"]
+    assert len(said) == 1 and said[0].startswith("Text Und ein Tipp von mir: Sag doch mal „")
     week_review.tick({"plus": {"week_review": False}}, sunday + timedelta(days=7), said.append)
-    assert said == ["Text"]
+    assert len(said) == 1 and said[0].startswith("Text Und ein Tipp von mir: Sag doch mal „")
 
 
 def test_config_is_cleaned():

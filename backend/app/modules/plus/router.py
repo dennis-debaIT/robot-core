@@ -16,7 +16,26 @@ def plus_info() -> dict[str, Any]:
     from .character import CHARACTERS
     on = {f: premium.has(f) for f in FEATURES}
     return {"licensed": all(on.values()), "features": on,
-            "characters": [{"id": k, "label": c["label"], "about": c["about"], "sample": c["sample"]} for k, c in CHARACTERS.items()]}
+            "characters": [{"id": k, "label": c["label"], "about": c["about"], "sample": c["sample"]} for k, c in CHARACTERS.items()],
+            "for_you": _for_house()}
+
+
+def _for_house() -> list[dict[str, str]]:
+    from . import discover
+    try:
+        return discover.for_house()
+    except Exception:  # noqa: BLE001 — die Seite soll auch ohne diese Liste gehen
+        return []
+
+
+@router.get("/plus/overview", dependencies=[Depends(require_admin)])
+def plus_overview() -> dict[str, Any]:
+    """Was in diesem Monat genutzt wurde (nur mit Lizenz) und was in diesem Haus noch ginge."""
+    from . import discover
+    data = discover.overview()
+    if not premium.has("wishes"):
+        data["items"] = [{**r, "used": 0, "new": True} for r in data["items"]]
+    return data
 
 
 @router.post("/plus/example/{what}", dependencies=[Depends(require_admin)])

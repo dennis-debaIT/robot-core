@@ -47,7 +47,6 @@ class DecisionEngine:
         r"\b(?:ich hei(?:ss|ß)e|mein name ist)\s+([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß-]*)",
         re.IGNORECASE,
     )
-    LIKE_PATTERN = re.compile(r"\b(?:ich mag|ich liebe)\s+(.+?)(?:[.!?]|$)", re.IGNORECASE)
     RESPONSE_STYLE_PREFERENCE_PATTERN = re.compile(
         r"\b(?:ich mag es|ich hätte es gern|bitte)\s+(sachlich|locker|nüchtern|direkt)(?:e?r?)?\b"
         r"|\bsei(?:\s+ruhig)?\s+(sachlicher|lockerer|nüchterner|direkter)\b",
@@ -1038,9 +1037,8 @@ class DecisionEngine:
                 )
                 return ChatDecisionResult(True, "chat_message", candidates)
 
-            likes_match = self.LIKE_PATTERN.search(normalized)
-            if likes_match:
-                preference = likes_match.group(1).strip().rstrip(".!?")
+            from app.memory.likes import statement
+            if preference := statement(normalized):
                 lowered_preference = preference.casefold()
                 if (
                     not lowered_preference.startswith("die farbe ")

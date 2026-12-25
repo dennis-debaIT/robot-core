@@ -8,11 +8,26 @@ ErikaAdmin.registerPage({
     const cfg = await ErikaAdmin.getConfig('plus');
     const info = await (await fetch('/plus/info', { cache: 'no-store' })).json();
     const on = info.features || {};
+    let mine = { month: '', items: [] };
+    try { const r = await fetch('/plus/overview', { cache: 'no-store' }); if (r.ok) mine = await r.json(); } catch (e) { /* Seite geht auch ohne */ }
+    const used = mine.items.filter(i => i.used).sort((a, b) => b.used - a.used);
+    const open = mine.items.filter(i => i.new);
+    const line = i => `<li style="margin:7px 0;"><strong>${esc(i.label)}:</strong> ${esc(i.benefit)} <span style="color:var(--muted);">„${esc(i.example)}“</span></li>`;
+    const list = rows => `<ul style="margin:6px 0 0;padding-left:18px;">${rows.map(line).join('')}</ul>`;
     const lock = id => (on[id] ? '' : ' disabled');
     const listen = (id, what) => (on[id] ? `<button type="button" class="secondary plus-try" data-what="${what}">Beispiel anzeigen</button>` : '');
     el.innerHTML = `
       ${info.licensed ? '' : `<section class="module-card"><p style="margin:0;">Diese Funktionen gehören zu <strong>Erika Plus</strong>.
         Trag deinen Lizenzcode unter „Konto und Edition“ ein, dann sind sie sofort da.</p></section>`}
+      ${!mine.items.length ? '' : info.licensed ? `<section class="module-card">
+        <div class="section-copy"><div class="section-title">Euer Erika Plus im ${esc(mine.month)}</div>
+          <p>Gezählt wird nur auf eurem Gerät und nur, wie oft etwas genutzt wurde.</p></div>
+        ${used.length ? `<p style="margin:0 0 10px;">${used.map(i => `${esc(i.label)} <strong>${Number(i.used)}×</strong>`).join(' · ')}</p>` : '<p style="margin:0 0 10px;">In diesem Monat noch nichts gezählt.</p>'}
+        ${open.length ? `<div class="field-label">Noch nicht ausprobiert, sag einfach:</div>${list(open)}` : ''}
+      </section>` : `<section class="module-card">
+        <div class="section-copy"><div class="section-title">Das könnte Erika Plus bei euch</div>
+          <p>Passend zu dem, was bei euch eingerichtet ist. So würdest du danach fragen:</p></div>${list(mine.items)}
+      </section>`}
       <section class="module-card">
         <div class="section-copy"><div class="section-title">Charakter</div>
           <p>So klingt Erika in Gesprächen und bei Meldungen. Zahlen und Fakten bleiben gleich, bei ernsten Themen lässt sie die Späße.

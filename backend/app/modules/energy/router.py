@@ -348,9 +348,17 @@ async def get_energy_history(view: str = Query("today")) -> dict[str, Any]:
 
     period_start_loc = now_loc if view == "today" else period_start_utc.astimezone(_LOCAL_TZ)
 
+    # Frei ist der Verbrauch; Einspeisung und Ladeverlauf vergangener Tage sind Rückblick (docs/ERIKA_PLUS.md)
+    past = view != "today"
+    hide_feed_in = past and not premium.has("pv_stats")
+    hide_charging = past and not premium.has("vehicle_history")
+
     result_sensors: list[dict[str, Any]] = []
     for sensor in sensors_cfg:
         signed = sensor.get("role") == "grid"
+        if hide_charging and sensor.get("role") == "vehicle":
+            result_sensors.append({"id": sensor["id"], "label": sensor["label"], "role": "device", "unit": "kWh", "source": "vehicle", "locked": True})
+            continue
         if sensor.get("role") == "vehicle":
             daily = _vehicle_charged_daily(sensor.get("vehicle_id") or "", period_start_utc, now_utc, config)
         else:
@@ -404,6 +412,10 @@ async def get_energy_history(view: str = Query("today")) -> dict[str, Any]:
                 if grid_price_ct > 0:
                     entry["cost"] = round(bez_total * grid_price_ct / 100, 2)
 
+        if signed and hide_feed_in:
+            entry.pop("einspeisung", None)
+            entry.pop("einspeisung_total", None)
+            entry["feed_in_locked"] = True
         result_sensors.append(entry)
 
     return {"view": view, "sensors": result_sensors}

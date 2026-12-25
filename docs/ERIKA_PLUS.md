@@ -44,3 +44,13 @@ Die App zeichnet nur die Liste, die Erika liefert (`/app/info/settings`, `/app/a
 - Nur Personen aus `sync.settings_persons` (Admin → Companion-App, anfangs niemand). Im Heimnetz zählt allein der Geräteschlüssel (`app_keys.verified_person`), unterwegs das Konto; dort lässt der Sync-Server nur den Hauptnutzer durch.
 - Nicht hinein gehören Passwörter, Schlüssel, Lizenz, Home Assistant, Netzwerk, Personen und die Freigabe selbst.
 - Plus-Punkte tragen `feature`, sind ohne Lizenz sichtbar, aber gesperrt. Jede Änderung steht im Protokoll.
+
+## Mehrwert zeigen (`app/modules/plus/discover.py`)
+
+- `THINGS` listet jede Plus-Funktion mit Beispielsatz und der Bedingung, ob es das Gerät im Haus gibt. Jedes Beispiel muss wirklich zur Funktion führen (`test_every_example_really_leads_to_that_feature`).
+- **Mit Lizenz:** Admin → Erika Plus zeigt, was im Monat genutzt wurde und was noch nicht ausprobiert ist. „Was hat mir Erika Plus gebracht?“ und „Was kann ich noch ausprobieren?“ antworten daraus. Der Wochenrückblick am Sonntag endet mit einem Tipp, jeder kommt nur einmal. Gezählt wird nur die Anzahl, nur auf dem Gerät, drei Monate lang.
+- **Ohne Lizenz:** dieselbe Liste ohne Zahlen, passend zum Haus: im Admin, am Display hinter „Was bringt es uns?“ und auf „Was bringt mir Erika Plus?“.
+
+## Geschlossene Wege (25.12.2026)
+
+Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladeverlauf vergangener Tage in `/ha/energy/history`, Klingelzeitpunkt in `/ha/doorbell` (jetzt eine Kennung statt der Uhrzeit), Kamera-Zeitpunkte in `/ha/debug/ring-entities` (jetzt nur Admin), Ladeverlauf in `/app/info/vehicle_details`, „im Juli erzeugt“ und „Ertrag von gestern“ per Sprache. Der Stromverbrauch bleibt für jeden Zeitraum frei, der Anteil der Solaranlage daran nicht.

@@ -300,6 +300,9 @@ def reply(text: str, person: str | None = None, answering: bool = False, core: A
     who = (person or "").lower()
     if not _HEALTH.search(t) and (said := comfort(t, person)):
         return said
+    from app.memory.likes import statement
+    if person and (liked := statement(t)):
+        return pick(f"{who}:mag", [f"Schön, das merke ich mir: Du magst {liked}.", f"Gute Wahl. Ich habe mir gemerkt, dass du {liked} magst.", f"{liked}, das merke ich mir."])
     if answering:
         return pick(f"{who}:antwort", ["Danke fürs Erzählen!", "Schön, dass du mir das sagst.", "Alles klar, danke!"])
     if core is not None and not _HEALTH.search(t):

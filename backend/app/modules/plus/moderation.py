@@ -110,4 +110,8 @@ def handle(text: str, person: str | None) -> str | None:
     if not wanted(text):
         return None
     from app.services import premium
-    return build(person) if premium.has("moderation") else premium.refusal("moderation")
+    if not premium.has("moderation"):
+        return premium.refusal("moderation")
+    from . import discover
+    discover.note("moderation")
+    return build(person)

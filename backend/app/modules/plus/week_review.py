@@ -289,6 +289,9 @@ def tick(cfg: dict[str, Any], now: datetime, announce: Any = None) -> str | None
     text = build(cfg, now)
     if not text:
         return None
+    from . import discover
+    if new := discover.tip(cfg, remember=True):         # höchstens ein Tipp pro Woche, jeder nur einmal
+        text += f" Und ein Tipp von mir: Sag doch mal {new}{'' if new.endswith('?“') else '.'}"
     if announce is None:
         from app.services.notification_service import NotificationService
         announce = lambda t: NotificationService().create_manual_notification(t, entity_id="week_review", title="Wochenrückblick")  # noqa: E731
@@ -298,11 +301,17 @@ def tick(cfg: dict[str, Any], now: datetime, announce: Any = None) -> str | None
 
 def handle(text: str) -> str | None:
     from . import day_review
-    if said := day_review.handle(text) or robots_week(text):
+    from . import discover
+    from app.services import premium
+    if said := day_review.handle(text):
+        if premium.has("week_review"):
+            discover.note("day")
+        return said
+    if said := robots_week(text):
         return said
     if not wanted(text):
         return None
-    from app.services import premium
     if not premium.has("week_review"):
         return premium.refusal("week_review")
+    discover.note("week")
     return build(said=said_week(text)) or "Für einen Rückblick habe ich noch zu wenig aufgezeichnet. Frag mich in ein paar Tagen noch einmal."

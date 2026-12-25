@@ -45,6 +45,10 @@ def answer(text: str) -> str | None:
         return None
     from app.services import equipment
     from app.services import premium
+    from app.services.period import parse
+    asked = parse(t)
+    if asked and asked.label not in ("Heute", "Gestern", "Diese Woche", "Diesen Monat", "Dieses Jahr"):
+        return None                     # „im November“ kam als „Heute bisher“ zurück; das rechnet modules/pv/past.py
     cfg = equipment.config()
     if not equipment.meter(cfg):
         return "Eure Stromkosten kenne ich nicht, dafür ist kein Stromzähler eingerichtet."
@@ -69,6 +73,8 @@ def answer(text: str) -> str | None:
     used = f"{label} {_de(kwh, 1)} Kilowattstunden aus dem Netz"
     if not premium.has("energy_costs"):
         return f"{used}. Die Kosten rechne ich in Erika Plus aus."
+    from app.modules.plus import discover
+    discover.note("energy_costs")
     price = float(((cfg.get("energy") or {}).get("tariffs") or {}).get("grid_price_ct") or 0)
     if not price:
         return f"{used}. Für die Kosten fehlt noch der Strompreis, den trägst du im Admin unter Energie ein."

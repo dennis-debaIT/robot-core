@@ -152,14 +152,6 @@ class InsightService:
                              r"|(?:garagen|hof|garten|einfahrts?|roll|scheunen|haus)_?tor|(?<![a-zäöü])tor(?![a-zäöü])")
 
     @staticmethod
-    def _since_minutes(state: dict[str, Any], now: datetime) -> float | None:
-        try:
-            changed = datetime.fromisoformat(str(state.get("last_changed")).replace("Z", "+00:00"))
-        except (TypeError, ValueError):
-            return None
-        return (now - changed).total_seconds() / 60
-
-    @staticmethod
     def _dauer(minutes: float) -> str:
         if minutes < 90:
             return f"{int(minutes)} Minuten"
@@ -168,53 +160,93 @@ class InsightService:
 
     def _check_anomalies(self, config: dict[str, Any], states: list[dict[str, Any]] | None = None,
                          now: datetime | None = None) -> list[dict[str, Any]]:
-        """Offene Türen/Fenster/Tore, nachts offenes Schloss, nicht erreichbare
-        Erika-Geräte — je Vorfall genau einmal (Schlüssel: Zeitpunkt der Änderung)."""
+        """Offene Türen/Fenster/Tore, nachts offenes Schloss, nicht erreichbare Erika-Geräte — je Vorfall genau einmal.
+
+        Ein Vorfall endet erst, wenn das Gerät wieder in Ordnung ist. Ein Aussetzer oder Neustart von Home Assistant ist kein
+        neuer Vorfall: ``last_changed`` steht danach auf der Startzeit, und jedes offene Fenster wurde noch einmal gemeldet."""
         now = now or datetime.now(timezone.utc)
         if states is None:
             states = self.ha.provider._get("/states") or []
+        if not states:
+            return []                       # Home Assistant antwortet nicht: nichts vergessen
         with get_connection() as conn:
-            seen: dict[str, str] = read_state(conn, "insight_anomalies_seen", {}) or {}
+            saved = {k: self._incident(v) for k, v in (read_state(conn, "insight_anomalies_seen", {}) or {}).items()}
         local = now.astimezone()
         mine = set()
         for section in ("lights", "cameras", "robots"):
             mine.update((config.get(section) or {}).get("selected_entities") or [])
+        changes = sorted(t for s in states if (t := self._changed(s)))
         out: list[dict[str, Any]] = []
-        active_keys = set()
+        keep = dict(saved)
         for st in states:
             eid = str(st.get("entity_id") or "")
             domain = eid.split(".", 1)[0]
             attrs = st.get("attributes") or {}
             name = attrs.get("friendly_name") or eid
             raw = str(st.get("state") or "")
-            since = self._since_minutes(st, now)
-            if since is None:
+            changed = self._changed(st)
+            if changed is None:
                 continue
-            msg = title = None
             dc = str(attrs.get("device_class") or "")
             if dc == "opening" and not self._OPENING_RE.search(f"{eid} {name}".lower()):
                 dc = ""   # „opening“ ist allgemein (z. B. Tankstelle geöffnet) — nur echte Türen/Fenster
             if (domain == "binary_sensor" and raw == "on" and dc in self._OPEN_LIMITS) or \
                (domain == "cover" and raw == "open" and dc in ("garage", "door", "gate")):
-                if since >= self._OPEN_LIMITS.get(dc, 30):
-                    msg, title = f"{name} ist seit {self._dauer(since)} offen.", "🚪 Offen"
-            elif domain == "lock" and raw == "unlocked" and (local.hour >= 23 or local.hour < 5) and since >= 15:
+                kind = "open"
+            elif domain == "lock" and raw == "unlocked":
+                kind = "lock"
+            elif eid in mine and raw == "unavailable":
+                kind = "away"
+            else:
+                if raw not in ("unavailable", "unknown"):
+                    keep.pop(eid, None)     # wieder in Ordnung
+                continue
+            old = saved.get(eid)
+            if old and old["kind"] in (kind, "") and (changed <= old["since"] or self._came_back(changes, changed)):
+                entry = {**old, "kind": kind}
+            else:
+                entry = {"kind": kind, "since": changed, "told": False}
+            keep[eid] = entry
+            since = (now - entry["since"]).total_seconds() / 60
+            if entry["told"] or len(out) >= 5:
+                continue
+            if kind == "open" and since >= self._OPEN_LIMITS.get(dc, 30):
+                msg, title = f"{name} ist seit {self._dauer(since)} offen.", "🚪 Offen"
+            elif kind == "lock" and (local.hour >= 23 or local.hour < 5) and since >= 15:
                 msg, title = f"{name} ist noch nicht abgeschlossen.", "🔓 Schloss offen"
-            elif eid in mine and raw == "unavailable" and since >= self._UNREACHABLE_MIN:
+            elif kind == "away" and since >= self._UNREACHABLE_MIN:
                 msg, title = f"{name} ist seit {self._dauer(since)} nicht erreichbar.", "📡 Nicht erreichbar"
-            if not msg:
+            else:
                 continue
-            key = f"{eid}@{st.get('last_changed')}"
-            active_keys.add(eid)
-            if seen.get(eid) == key:
-                continue
-            seen[eid] = key
+            entry["told"] = True
             out.append({"kind": "anomaly", "message": msg, "entity_id": eid, "title": title})
-        # Erledigte Vorfälle vergessen, damit die Liste nicht wächst
-        seen = {k: v for k, v in seen.items() if k in active_keys}
-        with get_connection() as conn:
-            write_state(conn, "insight_anomalies_seen", seen)
-        return out[:5]
+        known = {str(s.get("entity_id") or "") for s in states}
+        with get_connection() as conn:      # Geräte, die Home Assistant beim Start noch nicht kennt, bleiben einen Monat gemerkt
+            write_state(conn, "insight_anomalies_seen", {
+                k: {**v, "since": v["since"].isoformat()} for k, v in keep.items() if k in known or (now - v["since"]).days < 30})
+        return out
+
+    @staticmethod
+    def _changed(state: dict[str, Any]) -> datetime | None:
+        try:
+            at = datetime.fromisoformat(str(state.get("last_changed")).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+        return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+    @staticmethod
+    def _incident(value: Any) -> dict[str, Any]:
+        """Gemerkter Vorfall; früher stand dort nur „entity@Zeitpunkt“ eines schon gemeldeten."""
+        kind, since, told = ("", str(value).rpartition("@")[2], True) if not isinstance(value, dict) else (str(value.get("kind") or ""), value.get("since"), bool(value.get("told")))
+        at = InsightService._changed({"last_changed": since}) or datetime.fromtimestamp(0, timezone.utc)
+        return {"kind": kind, "since": at, "told": told}
+
+    @staticmethod
+    def _came_back(changes: list[datetime], at: datetime) -> bool:
+        """Sprangen mit diesem Gerät viele andere gleichzeitig um? Dann war es ein Neustart, keine Tür."""
+        from bisect import bisect_left, bisect_right
+        near = timedelta(seconds=2)
+        return bisect_right(changes, at + near) - bisect_left(changes, at - near) >= 10
 
     @staticmethod
     def _log_error(kind: str, exc: Exception) -> None:

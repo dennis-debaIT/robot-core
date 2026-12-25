@@ -79,8 +79,20 @@ class NotificationService:
             )
 
     def set_rule_enabled(self, rule_id: int, enabled: bool) -> None:
+        """Beim Einschalten zählt der Zustand von jetzt als bekannt, sonst meldet die Regel sofort etwas Altes."""
+        now_value = ""
+        if enabled:
+            rule = next((r for r in self.list_rules() if r["id"] == rule_id), None)
+            if rule and not rule["enabled"] and rule["condition_type"] in ("changed", "changed_to"):
+                try:
+                    now_value = str((self.ha.get_state(rule["entity_id"]) or {}).get("state") or "").strip()
+                except Exception:  # noqa: BLE001 — Home Assistant weg: dann gilt der letzte bekannte Zustand
+                    now_value = ""
         with get_connection() as conn:
             conn.execute("UPDATE notification_rules SET enabled=? WHERE id=?", (1 if enabled else 0, rule_id))
+            if now_value and now_value not in ("unavailable", "unknown"):
+                conn.execute("INSERT OR IGNORE INTO notification_rule_state(rule_id, last_value, condition_active) VALUES (?,?,0)", (rule_id, now_value))
+                conn.execute("UPDATE notification_rule_state SET last_value=? WHERE rule_id=?", (now_value, rule_id))
 
     def delete_rule(self, rule_id: int) -> None:
         with get_connection() as conn:

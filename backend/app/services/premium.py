@@ -61,7 +61,7 @@ _PAST = (r"(?:\b(?:vor)?gestern\w*\b|\b(?:letzte|vorige|vergangene|diese)[nmrs]?
          r"|\b(?:am|vom|seit(?:\s+dem)?)\s+\d{1,2}\.|\bvor\s+(?:\w+)\s+(?:tag|woche|monat|jahr)\w*\b|\b(?:insgesamt|bisher\s+(?:im|dieses)|jemals|rekord\w*|statistik\w*|verlauf\w*|"
          r"durchschnitt\w*|im\s+schnitt|pro\s+(?:tag|woche|monat|jahr)|beste\w*\s+tag|meisten|vergleich\w*|jahres\w*|monats\w*|wochen\w*|20\d\d)\b|\b(?:woche|monat|jahr)\b)")
 _PAST_RX = re.compile(_PAST, _I)
-_SUN = re.compile(r"\b(?:solar\w*|pv\w*|photovoltaik\w*|sonnenstrom\w*|sonnenenergie|balkonkraftwerk\w*|wechselrichter\w*|einspeis\w*|eingespeist\w*|speisen\s+wir)\b"
+_SUN = re.compile(r"\b(?:haben|hatten)\s+wir\b.*\b(?:erzeugt|produziert|geerntet)\b|\b(?:tages|monats|jahres|gesamt)?ertrag\b|\b(?:solar\w*|pv\w*|photovoltaik\w*|sonnenstrom\w*|sonnenenergie|balkonkraftwerk\w*|wechselrichter\w*|einspeis\w*|eingespeist\w*|speisen\s+wir)\b"
                   r"|\bvom\s+dach\b|\bmit\s+der\s+sonne\b|\bvon\s+der\s+sonne\b|\b(?:strom|energie|kwh|kilowattstunden|ertrag|erträge)\w*\b.*\b(?:produzier\w*|erzeug\w*|gemacht|gewonnen|geerntet|geliefert)\b"
                   r"|\b(?:produzier\w*|erzeug\w*)\b.*\b(?:strom|energie|kwh)\b|\bstrom(?:ertrag|produktion|erzeugung)\w*\b"
                   r"|\bsonne\b.*\b(?:geerntet|eingefangen|eingesammelt|ertrag)\b|\b(?:die|unsere)\s+anlage\b.*\b(?:gebracht|gemacht|geliefert|geschafft|produziert|erzeugt)\b", _I)
@@ -84,11 +84,12 @@ _NOT = re.compile(r"\b(?:erinner\w*|merk\s+dir|notier\w*|liste|termin\w*|beschei
 _ALL_WASTE = re.compile(r"\b(?:rausgebracht|draußen|erledigt|rausgestellt)\b", _I)
 
 
-def blocked(text: str, cfg: dict[str, Any] | None = None) -> str | None:
+def blocked(text: str, cfg: dict[str, Any] | None = None, _has: Any = None) -> str | None:
     """Funktion, die für diese Frage fehlt; ``None``, wenn sie frei ist oder es das Gerät hier gar nicht gibt."""
     t = " ".join((text or "").split())
     if not t or len(t) > 200:
         return None
+    has = _has or globals()["has"]
     from app.services import equipment as E
     lazy: list[dict[str, Any]] = []
 
@@ -124,6 +125,11 @@ def prompt_line(text: str) -> str:
                                               (re.compile(r"\bstromkosten\b|\bkostet\b.*\bstrom\b", _I), "energy_costs", "Stromkosten"), (_LIGA, "liga_plus", "Marktwerte und Transfers"))
                if rx.search(t) and not has(feature)]
     return f"NICHT FREIGESCHALTET: {', '.join(missing)}. Danach gefragt, sag kurz, dass das zu Erika Plus gehört. Nenne oder schätze dazu keine Werte." if missing else ""
+
+
+def topic(text: str) -> str | None:
+    """Zu welcher Plus-Funktion gehört die Frage, egal ob freigeschaltet?"""
+    return blocked(text, _has=lambda _f: False)
 
 
 def private_history(entity_id: str, cfg: dict[str, Any], state: dict[str, Any] | None = None) -> str | None:

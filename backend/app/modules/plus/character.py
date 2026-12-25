@@ -129,4 +129,6 @@ def command(text: str) -> str | None:
     if who == current():
         return "So bin ich doch schon."
     save(who)
+    from . import discover
+    discover.note("character")
     return CHARACTERS[who]["sample"]

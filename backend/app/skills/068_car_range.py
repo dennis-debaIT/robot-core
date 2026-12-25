@@ -67,28 +67,16 @@ def refuel(text: str) -> str | None:
 
 def _span(text: str) -> tuple[Any, Any, str] | None:
     """(erster Tag, letzter Tag, „Diesen Monat“) aus der Frage; None ohne Zeitraum."""
-    from datetime import timedelta
-    from app.services.situation_service import now_local
-    today = now_local().date()
-    old = bool(re.search(r"\b(?:letzte|vorige|vergangene)[nmrs]?\s+(?:woche|monat|jahr)\b", text, _I))
-    if re.search(r"\bgestern\b", text, _I):
-        return today - timedelta(days=1), today - timedelta(days=1), "Gestern"
-    if re.search(r"\bheute\b", text, _I):
-        return today, today, "Heute"
-    if re.search(r"\bwoche\b", text, _I):
-        first = today - timedelta(days=today.weekday() + (7 if old else 0))
-        return first, first + timedelta(days=6), "Letzte Woche" if old else "Diese Woche"
-    if re.search(r"\bmonat\b", text, _I):
-        first = today.replace(day=1)
-        return ((first - timedelta(days=1)).replace(day=1), first - timedelta(days=1), "Letzten Monat") if old else (first, today, "Diesen Monat")
-    if re.search(r"\bjahr\b", text, _I):
-        first = today.replace(month=1, day=1)
-        return (first.replace(year=first.year - 1), first - timedelta(days=1), "Letztes Jahr") if old else (first, today, "Dieses Jahr")
-    return None
+    from app.services.period import parse
+    p = parse(text)
+    return (p.first, p.last, p.label) if p else None
 
 
 _OFTEN = re.compile(r"\bwie\s+oft\b.*\b(?:geladen|aufgeladen|an\s+der\s+(?:lade)?säule)\b", _I)
 _LAST = re.compile(r"\bwann\b.*\b(?:zuletzt|letzte\w*\s+mal)\b.*\b(?:geladen|aufgeladen|(?:lade)?säule|steckdose)\b", _I)
+
+
+_MUCH = re.compile(r"\bwie\s*viel\w*\b.*\b(?:geladen|aufgeladen|verbraucht|nachgeladen)\b", _I)
 
 
 def charging_log(text: str) -> str | None:
@@ -110,7 +98,10 @@ def charging_log(text: str) -> str | None:
             rows = [r for r in rows if span[0].isoformat() <= str(r["day"]) <= span[1].isoformat()]
             pct = sum(float(r["charged_pct"]) for r in rows)
             many = "einem Tag" if len(rows) == 1 else f"{len(rows)} Tagen"
-            out.append(f"{span[2]} hat der {label} an {many} geladen, zusammen {round(pct)} Prozent einer Akkufüllung." if rows else f"{span[2]} habe ich beim {label} keine Ladung aufgezeichnet.")
+            size = float(car.get("battery_capacity_kwh") or 0)
+            kwh = f", das sind etwa {round(pct / 100 * size)} Kilowattstunden" if size else ""
+            drive = "Den Verbrauch beim Fahren messe ich nicht, nur das Laden. " if re.search(r"\bverbraucht\b", text, _I) and not out else ""
+            out.append(f"{drive}{span[2]} hat der {label} an {many} geladen, zusammen {round(pct)} Prozent einer Akkufüllung{kwh}." if rows else f"{span[2]} habe ich beim {label} keine Ladung aufgezeichnet.")
         elif rows:
             day = date.fromisoformat(str(rows[0]["day"]))
             today = now_local().date()
@@ -119,6 +110,15 @@ def charging_log(text: str) -> str | None:
         else:
             out.append(f"Beim {label} habe ich noch keine Ladung aufgezeichnet.")
     return equipment.car_grammar(" ".join(out), [str(v.get("label") or "") for v in _cars(text)]) if out else None
+
+
+def _much(text: str) -> bool:
+    """„Wie viel hat das Auto letzte Woche geladen?“ kam mit dem Akkustand von jetzt zurück."""
+    if not _MUCH.search(text) or not (span := _span(text)) or span[2] == "Heute":
+        return False
+    from app.services import equipment
+    names = "".join(f"|{re.escape(n)}" for n in equipment.car_names(equipment.config()))
+    return bool(re.search(rf"\b(?:auto|wagen|e-?auto{names})\b", text, _I))
 
 
 def solar_share(ctx: SkillContext, text: str) -> str | None:
@@ -253,7 +253,7 @@ def _handle(ctx: SkillContext):
     try:
         if len(text) < 110 and (said := solar_share(ctx, text)):
             return said, None
-        if len(text) < 110 and (_OFTEN.search(text) or _LAST.search(text)) and not re.search(r"\b(?:handy|telefon|roller|fahrrad|e-?bike|speicher|batterie|muss|soll\w*)\b", text, _I) and (said := charging_log(text)):
+        if len(text) < 110 and (_OFTEN.search(text) or _LAST.search(text) or _much(text)) and not re.search(r"\b(?:handy|telefon|roller|fahrrad|e-?bike|speicher|batterie|muss|soll\w*)\b", text, _I) and (said := charging_log(text)):
             return said, None
     except Exception:  # noqa: BLE001
         pass

@@ -1243,6 +1243,24 @@ class RobotCore:
             return None
         return self.relationship.apply_user_message(person_id=person["id"], message=message)
 
+    def _keep_preferences(self, person_name: str | None, decision: Any, memories: list[dict[str, Any]]) -> None:
+        """„Wir mögen …“, „ich mag keine …“: klar gesagt gilt sofort, ohne Freigabe. Sichtbar und löschbar in der App."""
+        if not person_name:
+            return
+        clear = {c.content: c for c in decision.candidates
+                 if c.reason in ("explicit_preference_statement", "explicit_dislike_statement") and c.subject == person_name}
+        for i, m in enumerate(memories):
+            c = clear.get(str(m.get("content")))
+            if c is None or m.get("status") != "pending":
+                continue
+            try:
+                kept = self.approve_memory(int(m["id"]))
+                if kept:
+                    memories[i] = {**m, "status": "approved"}
+                    self._travel_notes[person_name.lower()] = f"Ich habe mir gemerkt, dass du {c.profile_value} {'nicht magst' if c.category == 'dislike' else 'magst'}."
+            except Exception as exc:  # noqa: BLE001 — bleibt dann ein Vorschlag
+                self.audit.log_warn(source="memory", message=f"Vorliebe nicht übernommen: {type(exc).__name__}: {exc}")
+
     def _get_last_user_message(self, person_name: str | None) -> str | None:
         with get_connection() as conn:
             if person_name:
@@ -1294,6 +1312,8 @@ class RobotCore:
             for candidate in decision.candidates
             if candidate.kind in {CandidateKind.MEMORY, CandidateKind.PROFILE}
         ]
+
+        self._keep_preferences(person_name, decision, proposed_memories)
 
         interest_signal = self.conversation.detect_interest_signal(
             person_name=person_name,
@@ -1420,6 +1440,7 @@ class RobotCore:
         note = self._travel_notes.get((person_name or "").lower())
         msgs = payload.get("messages") or []
         if note and msgs and msgs[0].get("role") == "system":
+            payload["just_noted"] = note        # der kurze Prompt ersetzt die Systemnachricht
             msgs[0]["content"] = (f"{msgs[0]['content']}\n\nGerade eben neu gemerkt: {note} "
                                   "Bestätige das der Person in einem kurzen Halbsatz.")
         self._log_event("speech_input", {"text": logged_as or captured, "person_name": person_name})
@@ -1561,7 +1582,9 @@ class RobotCore:
             # „Was weißt du über Trade Republic / meinen Verein / den Lauf …“ — keine Person
             return None
 
+        me = match.group(1).strip().lower() in ("mich", "mir")
         profile_facts = []
+        likes: dict[str, list[str]] = {"preference": [], "dislike": []}
         if profile:
             from app.conversation.house_words import clean_facts
             for fact in clean_facts(profile["facts"]):
@@ -1570,14 +1593,12 @@ class RobotCore:
                 if trait == "person_profile":
                     continue
                 if trait == "birthday":
-                    line = self._birthday_line(value, you=False, name=person_name)
+                    line = self._birthday_line(value, you=me, name=person_name)
                     if line:
                         profile_facts.append(line)
                     continue
-                if trait == "preference":
-                    profile_facts.append(f"{person_name} mag {value}.")
-                elif trait == "dislike":
-                    profile_facts.append(f"{person_name} mag {value} nicht.")
+                if trait in likes:
+                    likes[trait].insert(0, str(value))          # zuletzt Gesagtes zuerst
                 elif trait == "height":
                     profile_facts.append(f"{person_name} ist {value} groß.")
                 elif trait == "favorite_color":
@@ -1624,8 +1645,15 @@ class RobotCore:
             if item.get("candidate_kind") == CandidateKind.MEMORY.value
         ]
 
-        if profile_facts:
-            details = " ".join(profile_facts[:3])
+        # Alle Vorlieben in einem Satz: vorher fiel nach drei Punkten alles Weitere weg
+        joined = lambda items: items[0] if len(items) == 1 else f"{', '.join(items[:-1])} und {items[-1]}"  # noqa: E731
+        spoken = [f"{person_name} mag {joined(likes['preference'][:6])}."] if likes["preference"] else []
+        spoken += [f"Nicht so gern {'magst du' if me else f'mag {person_name}'} {joined(likes['dislike'][:4])}."] if likes["dislike"] else []
+        if profile_facts or spoken:
+            details = " ".join(profile_facts[:3] + spoken)
+            if me:
+                said = self._to_second_person(details, person_name)
+                return f"Über dich weiß ich zum Beispiel: {said}"
             return f"Über {person_name} weiß ich aktuell Folgendes: {details}"
 
         if memory_only_items:

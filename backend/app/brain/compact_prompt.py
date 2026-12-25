@@ -350,6 +350,8 @@ def adapt(payload: dict[str, Any]) -> dict[str, Any]:
         history = [{"role": "user", "content": "Hallo Erika."}, *history]     # manche Modelle verlangen das
     out["messages"] = [{"role": "system", "content": system_prompt(ctx, message, names, history)},
                        *history[-HISTORY:], *tail]
+    if payload.get("just_noted"):
+        out["messages"][0]["content"] += f"\nGERADE GEMERKT: {payload['just_noted']} Deine Antwort enthält deshalb ausdrücklich den Hinweis, dass du dir das merkst, zum Beispiel „das merke ich mir“."
     out["llm_max_tokens"] = min(int(payload.get("llm_max_tokens") or MAX_TOKENS), MAX_TOKENS)
     from app.modules.plus import stories
     story = stories.instruction(message, ctx.get("known_person")) if payload.get("llm_long") else ""

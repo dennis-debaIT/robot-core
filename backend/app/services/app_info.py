@@ -186,7 +186,8 @@ def _vehicle_details(vehicle_id: str) -> dict[str, Any]:
                  if str(v.get("id") or "") == vehicle_id), None)
     if not item:
         raise AppInfoError("Fahrzeug unbekannt.")
-    history = get_vehicle_charging_history(vehicle_id, "7days")
+    from app.services import premium
+    history = get_vehicle_charging_history(vehicle_id, "7days") if premium.has("vehicle_history") else {}
     cap = float(item.get("battery_capacity_kwh") or 0)
     if cap and history.get("charged_pct"):
         history["charged_kwh"] = [round(cap * float(p or 0) / 100, 1) for p in history["charged_pct"]]
