@@ -37,6 +37,11 @@ FEATURES: dict[str, str] = {
     "liga_plus":       "plus",   # Liga-Modul Plus: Marktwerte, Spielerprofile, letzte Spiele, Mini-Tabelle
     "sync":            "plus",   # Companion-App & Einkaufslisten-Sync (Erika Plus)
     "backup":          "plus",   # Cloud-Backup (verschlüsseltes Backup + Restore)
+    "wishes":          "plus",   # Freie Wünsche: Stimmungen vorschlagen, merken, zurückstellen
+    "moderation":      "plus",   # Morgensendung
+    "character":       "plus",   # Charakter wählbar
+    "stories":         "plus",   # Lange Gutenachtgeschichten mit Namen aus dem Haus
+    "week_review":     "plus",   # Wochenrückblick
     "admin_members":   "family", # Mitgliederverwaltung (Erika Family)
 }
 

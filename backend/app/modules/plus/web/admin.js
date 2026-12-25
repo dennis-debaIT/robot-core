@@ -1,0 +1,87 @@
+// Admin-Seite „Erika Plus“: Charakter, Morgensendung und Wochenrückblick
+ErikaAdmin.registerPage({
+  id: 'plus',
+  title: 'Erika Plus',
+  icon: '⭐',
+  async render(el) {
+    const esc = ErikaAdmin.escapeHtml;
+    const cfg = await ErikaAdmin.getConfig('plus');
+    const info = await (await fetch('/plus/info', { cache: 'no-store' })).json();
+    const on = info.features || {};
+    const lock = id => (on[id] ? '' : ' disabled');
+    const listen = (id, what) => (on[id] ? `<button type="button" class="secondary plus-try" data-what="${what}">Beispiel anzeigen</button>` : '');
+    el.innerHTML = `
+      ${info.licensed ? '' : `<section class="module-card"><p style="margin:0;">Diese Funktionen gehören zu <strong>Erika Plus</strong>.
+        Trag deinen Lizenzcode unter „Konto und Edition“ ein, dann sind sie sofort da.</p></section>`}
+      <section class="module-card">
+        <div class="section-copy"><div class="section-title">Charakter</div>
+          <p>So klingt Erika in Gesprächen und bei Meldungen. Zahlen und Fakten bleiben gleich, bei ernsten Themen lässt sie die Späße.
+          Ohne Sprachmodell gilt der Charakter für Begrüßung, Dank und Abschied. Per Sprache: „Sei ein bisschen frecher“, „Sei wieder normal“.</p></div>
+        <div>${(info.characters || []).map(c => `
+          <label style="display:flex;align-items:flex-start;gap:10px;margin:8px 0;">
+            <input type="radio" name="plus-char" value="${esc(c.id)}" style="width:auto;margin-top:4px;" ${c.id === (cfg.character || 'normal') ? 'checked' : ''}${lock('character')}>
+            <span><strong>${esc(c.label)}</strong>, ${esc(c.about)}<br><span style="color:var(--muted);font-size:0.82rem;">„${esc(c.sample)}“</span></span>
+          </label>`).join('')}</div>
+      </section>
+      <section class="module-card">
+        <div class="section-copy"><div class="section-title">Morgensendung</div>
+          <p>Das Morgenbriefing als kleine Radiomoderation mit Wetter, Terminen und einem Witz. Per Sprache: „Mach deine Morgensendung“.</p></div>
+        <label style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+          <input id="plus-moderation" type="checkbox" style="width:auto;" ${cfg.moderation !== false ? 'checked' : ''}${lock('moderation')}>
+          <span>Morgens so begrüßen, statt mit dem sachlichen Überblick</span></label>
+        ${listen('moderation', 'moderation')}
+      </section>
+      <section class="module-card">
+        <div class="section-copy"><div class="section-title">Wochenrückblick</div>
+          <p>Was im Haus los war, aus den Daten, die es bei euch gibt. Per Sprache: „Wie war unsere Woche?“</p></div>
+        <label style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+          <input id="plus-week" type="checkbox" style="width:auto;" ${cfg.week_review !== false ? 'checked' : ''}${lock('week_review')}>
+          <span>Sonntags von selbst erzählen, um</span>
+          <input id="plus-week-time" type="time" style="width:auto;" aria-label="Uhrzeit für den Wochenrückblick" value="${esc(cfg.week_review_time || '18:30')}"${lock('week_review')}></label>
+        ${listen('week_review', 'week_review')}
+      </section>
+      <section class="module-card">
+        <div class="section-copy"><div class="section-title">Das geht einfach per Sprache</div>
+          <p><strong>Freie Wünsche:</strong> „Mach es gemütlich“, „Wir schauen einen Film“, „Mach eine Stimmung wie am Strand“. Erika schlägt etwas vor und wartet auf dein Ja.
+          Nach dem dritten Ja zur selben Stimmung macht sie es gleich. „Mach es wieder wie vorher“ stellt das Licht zurück.</p>
+          <p><strong>Gutenachtgeschichten:</strong> „Erzähl eine Gutenachtgeschichte mit …“ und einem Namen aus eurem Haus, am nächsten Abend „Wie geht die Geschichte weiter?“</p></div>
+        <button type="button" class="secondary" id="plus-forget"${lock('wishes')}>Gemerkte Stimmungen vergessen</button>
+      </section>
+      <div class="stack-actions" style="align-items:center;padding:0 18px 18px;">
+        <button type="button" class="primary" id="plus-save"${info.licensed ? '' : ' disabled'}>Speichern</button>
+        <span id="plus-status" role="status" style="font-size:0.8rem;color:var(--muted);margin-left:10px;"></span>
+      </div>
+      <section class="module-card" id="plus-box" hidden><div class="field-label">Beispiel</div><p id="plus-text" style="margin:8px 0 0;"></p></section>`;
+    const status = el.querySelector('#plus-status');
+    el.querySelector('#plus-save').addEventListener('click', async () => {
+      status.textContent = 'Speichere…';
+      try {
+        await ErikaAdmin.saveConfig('plus', {
+          character: el.querySelector('input[name="plus-char"]:checked')?.value || 'normal',
+          moderation: el.querySelector('#plus-moderation').checked,
+          week_review: el.querySelector('#plus-week').checked,
+          week_review_time: el.querySelector('#plus-week-time').value || '18:30',
+        });
+        status.textContent = 'Gespeichert ✓';
+      } catch (e) { status.textContent = 'Fehler: ' + e.message; }
+    });
+    el.querySelectorAll('.plus-try').forEach(btn => btn.addEventListener('click', async () => {
+      status.textContent = 'Erika schreibt, das dauert bis zu einer halben Minute…';
+      btn.disabled = true;
+      try {
+        const r = await fetch('/plus/example/' + btn.dataset.what, { method: 'POST' });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.detail || r.status);
+        el.querySelector('#plus-box').hidden = false;
+        el.querySelector('#plus-text').textContent = d.text;
+        el.querySelector('#plus-box').scrollIntoView({ block: 'nearest' });
+        status.textContent = '';
+      } catch (e) { status.textContent = 'Fehler: ' + e.message; }
+      btn.disabled = false;
+    }));
+    el.querySelector('#plus-forget').addEventListener('click', async () => {
+      const r = await fetch('/plus/wishes', { method: 'DELETE' });
+      status.textContent = r.ok ? 'Vergessen ✓' : 'Das hat nicht geklappt.';
+    });
+  },
+});

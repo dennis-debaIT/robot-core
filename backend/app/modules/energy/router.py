@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, HTTPException, Query
 
 from app.search.providers.homeassistant import HomeAssistantProvider
+from app.services import premium
 from app.services.integration_config_service import IntegrationConfigService
 
 router = APIRouter()
@@ -324,6 +325,8 @@ async def get_energy_history(view: str = Query("today")) -> dict[str, Any]:
         raise HTTPException(404, "Keine Energie-Sensoren konfiguriert")
 
     feed_in_ct, grid_price_ct, base_price_eur_year, extra_fees_eur_year = _energy_tariffs(config)
+    if not premium.has("energy_costs"):       # Kosten gibt es nur mit Lizenz, auch nicht als Rohdaten
+        feed_in_ct = grid_price_ct = base_price_eur_year = extra_fees_eur_year = 0.0
     annual_fixed_eur = base_price_eur_year + extra_fees_eur_year
     costs_enabled = feed_in_ct > 0 or grid_price_ct > 0 or annual_fixed_eur > 0
 

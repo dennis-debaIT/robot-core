@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response, StreamingResponse
 
 from .stream import CameraStreamService
+from app.services import premium
 from app.services.homeassistant_runtime_config_service import HomeAssistantRuntimeConfigService
 
 
@@ -214,6 +215,8 @@ def stop_all_camera_streams() -> dict[str, Any]:
 
 @router.get("/ha/cameras/events")
 def get_ha_camera_events() -> dict[str, Any]:
+    if not premium.has("camera_events"):
+        return {"events": []}
     from app.search.providers.homeassistant import HomeAssistantProvider
 
     return {"events": HomeAssistantProvider().get_camera_events()}

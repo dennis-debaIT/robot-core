@@ -226,6 +226,9 @@ def generate(
         parts.append(time_context())
     parts.append(prompt)
     parts.append(f"Stil dieses Mal: {angle}")
+    from app.modules.plus import character
+    if "DEIN CHARAKTER" not in system and (own := character.prompt_line(prompt)):
+        system = f"{system}\n{own}"
     parts.append(
         "Regeln: korrektes, natürliches Deutsch mit echten Wörtern; Zahlen, Uhrzeiten und Minuten "
         "exakt wie angegeben übernehmen; keine Ratschläge, Ursachen oder Handlungen erfinden, die "
@@ -286,5 +289,5 @@ def generate(
 
 
 # Anweisungs-Wörter, die in einer Ansage nichts verloren haben („Nichts hinzuerfinden; der Termin …“)
-_ECHO = re.compile(r"hinzu(?:zu)?erfinden|\bmarkdown\b|anführungszeichen|\bangaben\b|\bstil dieses",
+_ECHO = re.compile(r"hinzu(?:zu)?erfinden|\bmarkdown\b|anführungszeichen|\bangaben\b|\bstil dieses|\bcharakter\b",
                    re.IGNORECASE)

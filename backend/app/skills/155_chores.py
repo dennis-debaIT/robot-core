@@ -140,7 +140,8 @@ def _service():
         from app.modules.chores.service import ChoreService
     except ImportError:
         return None
-    return ChoreService()
+    from app.services import premium
+    return ChoreService() if premium.has("chores") else None
 
 
 def _recently_logged(task_id: int, person_id: int, minutes: int = 10) -> bool:

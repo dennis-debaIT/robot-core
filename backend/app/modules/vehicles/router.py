@@ -4,9 +4,9 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
-from app.services import last_good
+from app.services import last_good, premium
 from app.services.integration_config_service import IntegrationConfigService
 
 from .ev import EvService
@@ -97,12 +97,12 @@ def _vehicle_with_last_good(vehicle: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-@router.get("/vehicles/{vehicle_id}/location-history")
+@router.get("/vehicles/{vehicle_id}/location-history", dependencies=[Depends(premium.require("vehicle_history"))])
 def get_vehicle_location_history(vehicle_id: str, days: int = 14) -> dict[str, Any]:
     return VehicleService().location_history(vehicle_id, days)
 
 
-@router.get("/vehicles/{vehicle_id}/location-history/addresses")
+@router.get("/vehicles/{vehicle_id}/location-history/addresses", dependencies=[Depends(premium.require("vehicle_history"))])
 def get_vehicle_location_addresses(vehicle_id: str, days: int = 14) -> dict:
     return VehicleService().location_history_clustered(vehicle_id, days)
 
@@ -114,7 +114,7 @@ def geocode_single(lat: float, lon: float) -> dict:
     return {"address": address, "lat": lat, "lon": lon}
 
 
-@router.get("/vehicles/{vehicle_id}/charging-history")
+@router.get("/vehicles/{vehicle_id}/charging-history", dependencies=[Depends(premium.require("vehicle_history"))])
 def get_vehicle_charging_history(vehicle_id: str, period: str = "7days") -> dict[str, Any]:
     config = IntegrationConfigService().get_config()
     svc = VehicleService()

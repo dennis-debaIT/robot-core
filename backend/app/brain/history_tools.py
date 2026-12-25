@@ -126,8 +126,13 @@ def _sensor_history(args: dict[str, Any], ctx: ToolContext) -> str:
     matches = find_entities(states, query)
     if not matches:
         return f"DATEN: Kein Sensor oder Gerät passt zu „{query}“."
-    lines = []
+    from app.services import premium
+    from app.services.integration_config_service import IntegrationConfigService
+    cfg, lines = IntegrationConfigService().get_config() or {}, []
     for st in matches:
+        if missing := premium.private_history(st["entity_id"], cfg, st):
+            lines.append(f"Nicht freigeschaltet: {premium.refusal(missing)}")
+            continue
         rows = ha.get_history(st["entity_id"], start, end, chunk_hours=24) or []
         lines.append(describe_history(st, rows, start, end))
     return "DATEN:\n" + "\n".join(lines)

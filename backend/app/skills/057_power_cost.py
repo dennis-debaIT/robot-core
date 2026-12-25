@@ -44,7 +44,7 @@ def answer(text: str) -> str | None:
     if len(t) > 120 or not _COST.search(t) or _NOT.search(t):
         return None
     from app.services import equipment
-    from app.services.feature_service import FeatureService
+    from app.services import premium
     cfg = equipment.config()
     if not equipment.meter(cfg):
         return "Eure Stromkosten kenne ich nicht, dafür ist kein Stromzähler eingerichtet."
@@ -67,7 +67,7 @@ def answer(text: str) -> str | None:
         kwh, fixed = values[day], fixed / 7
     kwh = float(kwh or 0)
     used = f"{label} {_de(kwh, 1)} Kilowattstunden aus dem Netz"
-    if not FeatureService().has_feature("energy_costs"):
+    if not premium.has("energy_costs"):
         return f"{used}. Die Kosten rechne ich in Erika Plus aus."
     price = float(((cfg.get("energy") or {}).get("tariffs") or {}).get("grid_price_ct") or 0)
     if not price:

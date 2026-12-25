@@ -351,7 +351,8 @@ class RobotCore:
     def _tells_story(cls, message: str, prev: list[str]) -> bool:
         """„Erzähl mir eine Gutenachtgeschichte“ (auch „noch eine“) darf länger werden als zwei Sätze."""
         ask = re.compile(r"\b(?:erzähl\w*|lies|les\w*|schreib\w*|kennst|noch)\b", re.IGNORECASE)
-        return bool(cls._STORY.search(message) and ask.search(message)
+        from app.modules.plus import stories
+        return bool(cls._STORY.search(message) and ask.search(message) or stories.continues(message)
                     or re.match(r"\W*(?:bitte\s+)?noch\s+(?:eine?|mal)\b", message, re.IGNORECASE) and prev and cls._STORY.search(prev[-1]))
 
     @staticmethod
@@ -964,13 +965,14 @@ class RobotCore:
                 "Kein 'Wie kann ich helfen?'. Kein Markdown. Nichts erfinden, was nicht im Kontext steht."
             )
 
+            from app.modules.plus import character
             result = self.llm.generate(
                 {
                     "messages": [
                         {"role": "system", "content": (
                             "Du bist Erika, ein sozialer KI-Roboter im Haushalt. "
                             "Antworte ausschließlich auf Deutsch. "
-                            "Formuliere ausschließlich die Begrüßung selbst — keinen Zusatz, keine Erklärung."
+                            "Formuliere ausschließlich die Begrüßung selbst — keinen Zusatz, keine Erklärung. " + character.prompt_line()
                         )},
                         {"role": "user", "content": prompt},
                     ],
@@ -1771,6 +1773,8 @@ class RobotCore:
         payload["llm_max_tokens"] = self._dynamic_max_tokens(
             captured, payload.get("llm_max_tokens", settings.llm_max_tokens)
         )
+        if self._tells_story(captured, [str(m.get("content")) for m in (payload.get("messages") or [])[1:-1] if m.get("role") == "user"][-1:]):
+            payload["llm_long"] = True
         try:
             from app.brain import no_llm
             if no_llm.active():

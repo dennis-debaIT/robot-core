@@ -43,7 +43,8 @@ def examples() -> list[tuple[str, str]]:
         out.append(("Auto", f"Sag Bescheid, wenn der {cars[0]} voll ist"))
     if on("pv"):
         out.append(("Strom", "Wie viel Strom haben wir gestern verbraucht?"))
-    if on("waste"):
+    from app.services import premium
+    if on("waste") and premium.has("waste"):
         out.append(("Müll", "Wann kommt die nächste Mülltonne?"))
     if on("radio") or "radio" not in cfg:
         out.append(("Radio", "Spiel Radio Hamburg"))

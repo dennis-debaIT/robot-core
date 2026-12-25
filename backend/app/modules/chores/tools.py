@@ -48,7 +48,8 @@ def _done(args: dict[str, Any], ctx: ToolContext) -> str:
 
 
 def tools(config: dict[str, Any]) -> list[Tool]:
-    if not (config.get("chores") or {}).get("enabled", False):
+    from app.services import premium
+    if not (config.get("chores") or {}).get("enabled", False) or not premium.has("chores"):
         return []
     return [Tool(
         name="hausaufgabe_erledigt", label="Hausaufgaben abhaken",

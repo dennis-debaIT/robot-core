@@ -12,6 +12,9 @@ async def chore_reminders_loop() -> None:
         try:
             from app.services.integration_config_service import IntegrationConfigService
             from .reminders import check
+            from app.services import premium
+            if not premium.has("chores"):
+                return
             for text in check(IntegrationConfigService().get_config()):
                 audit.log_info(source="chore_reminders", message=text)
         except ImportError:

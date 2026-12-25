@@ -52,6 +52,9 @@ class WasteService:
         self.ha = ha or HomeAssistantProvider()
 
     def get_display_data(self, config: dict[str, Any]) -> dict[str, Any]:
+        from app.services import premium
+        if not premium.has("waste"):
+            return {"bins": []}
         waste_cfg = config.get("waste") or {}
         entity = (waste_cfg.get("calendar_entity") or DEFAULT_CALENDAR).strip()
         bins_cfg = waste_cfg.get("bins") or _DEFAULT_BINS

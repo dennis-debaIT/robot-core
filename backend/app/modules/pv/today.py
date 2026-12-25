@@ -263,6 +263,9 @@ def consumption_reply(e: dict[str, Any], when: str = "Heute") -> str:
     house = e["house_kwh"]
     so_far = " bisher" if e.get("partial_day", when == "Heute") else ""
     text = f"{when} habt ihr{so_far} etwa {_n(house)} Kilowattstunden Strom verbraucht."
+    from app.services import premium
+    if not so_far and not premium.has("pv_stats"):
+        return text                     # der Anteil der Solaranlage an vergangenen Tagen gehört zu Plus
     imp = e.get("import_kwh")
     if imp is not None and house > 0 and e.get("pv_kwh") is not None:
         own = max(0.0, house - imp)
@@ -274,6 +277,18 @@ def consumption_reply(e: dict[str, Any], when: str = "Heute") -> str:
     if exp and exp >= 0.05:
         text += f" Eingespeist {'hast du' if so_far or when == 'Heute' else 'wurden'} {_n(exp)} Kilowattstunden."
     return text
+
+
+def _usage_only(config: dict[str, Any], first: date, last: date, ha: Any, now: datetime, states: list[dict]) -> str:
+    """Vergangene Tage ohne Plus: nur der Hausverbrauch, nichts über die Solaranlage."""
+    rows, total, day = [], 0.0, first
+    while day <= last:
+        used = float((energy_for_day(config, day, ha, now, states) or {}).get("house_kwh") or 0)
+        rows.append(f"{_WD[day.weekday()]} {day:%d.%m.%Y}: Verbrauch {_n(used)} kWh" if used else f"{day:%d.%m.%Y}: keine Daten")
+        total, day = total + used, day + timedelta(days=1)
+    if not total:
+        return "Für diesen Zeitraum gibt es keine Aufzeichnungen."
+    return "\n".join(rows + [f"Summe: Verbrauch {_n(total)} kWh"])
 
 
 def energy_summary(config: dict[str, Any], first: date, last: date, ha: Any = None,
@@ -292,6 +307,9 @@ def energy_summary(config: dict[str, Any], first: date, last: date, ha: Any = No
     states = ha._get("/states") or []
     from app.services.equipment import energy_config
     solar = not ((energy_config(config) or {}).get("pv") or {}).get("only_meter")
+    from app.services import premium
+    if solar and first < today and not premium.has("pv_stats"):
+        return _usage_only(config, first, last, ha, now, states)
     rows, total = [], {"house_kwh": 0.0, "pv_kwh": 0.0, "import_kwh": 0.0, "export_kwh": 0.0}
     day, no_meter = first, False
     while day <= last:

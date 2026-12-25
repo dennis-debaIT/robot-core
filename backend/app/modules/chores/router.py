@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from .service import ChoreService, TaskNameTaken
+from app.services import premium
 from app.services.integration_config_service import IntegrationConfigService
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(premium.require("chores"))])
 
 
 @router.get("/chores/tasks")

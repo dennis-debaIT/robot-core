@@ -7,6 +7,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
+from app.services import premium
 from app.skills.base import Skill, SkillContext
 
 _I = re.IGNORECASE
@@ -36,11 +37,23 @@ def _at_door(rows: list[dict]) -> datetime | None:
     return D.last(door)[0] if door else None
 
 
+def _live(rows: list[dict], yes: str, no: str) -> str:
+    """Ohne Lizenz zählt nur, was gerade ist, nicht was war."""
+    from app.services import door_events as D
+    now = datetime.now(timezone.utc)
+    for s in rows:
+        event = str(s.get("entity_id")).startswith("event.")
+        at = D._time(s.get("state")) if event else now if str(s.get("state")) == "on" else None
+        if at and now - at < timedelta(minutes=2):
+            return yes
+    return f"{no} {premium.refusal('camera_events')}"
+
+
 def ring(text: str) -> str:
     from app.services import door_events as D
     rows = D.states()
     bells = [s for s in rows if D.is_bell(s)]
-    if bells and re.search(r"(?<!vor)\bgestern\b", text, _I):
+    if bells and premium.has("camera_events") and re.search(r"(?<!vor)\bgestern\b", text, _I):
         from app.services.situation_service import now_local
         today = now_local().replace(hour=0, minute=0, second=0, microsecond=0)
         hits = D.between(bells, today - timedelta(days=1), today)
@@ -48,9 +61,11 @@ def ring(text: str) -> str:
             return "Für gestern habe ich dazu keine Aufzeichnungen."
         clocks = list(dict.fromkeys(f"{h.astimezone(today.tzinfo):%H:%M}" for h in hits))
         return f"Gestern hat es um {', '.join(clocks[:6])} Uhr geklingelt." if clocks else "Nein, gestern hat niemand geklingelt."
+    if bells and not premium.has("camera_events"):
+        return _live(bells, "Ja, gerade eben.", "Gerade klingelt niemand.")
     who = "Wer es war, kann ich nicht erkennen. " if re.search(r"\bwer\b", text, _I) else ""
     if not bells:
-        if at := _at_door(rows):
+        if premium.has("camera_events") and (at := _at_door(rows)):
             return f"{who}Bewegung an der Haustür gab es zuletzt {D.when(at)}."
         return "Eine Klingel ist bei mir nicht eingerichtet, das bekomme ich nicht mit."
     at, covered = D.last(bells)
@@ -74,6 +89,8 @@ def motion(place: str) -> str:
     rows = [s for s in D.states() if D.is_motion(s) and (key in s["entity_id"] or key in _norm(str((s.get("attributes") or {}).get("friendly_name") or "")))]
     if not rows:
         return f"{where} habe ich keinen Bewegungsmelder, das kann ich dir nicht sagen."
+    if not premium.has("camera_events"):
+        return _live(rows, f"{where} bewegt sich gerade etwas. Wer oder was es ist, erkenne ich nicht.", f"{where} bewegt sich gerade nichts.")
     at, covered = D.last(rows)
     if at is None:
         return f"{where} hat sich in den letzten 24 Stunden nichts bewegt." if covered else f"{where} meldet der Bewegungsmelder gerade nichts."

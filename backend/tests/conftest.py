@@ -43,6 +43,21 @@ def _reset_llm_limits():
 
 
 @pytest.fixture(autouse=True)
+def _licensed(monkeypatch, request):
+    """Die meisten Tests prüfen das volle Haus. Was ohne Lizenz gilt, prüft die Fixture ``free_tier``."""
+    if "free_tier" in request.fixturenames or "test_sync_service_fixes" in request.node.nodeid:
+        return
+    from app.services import premium
+    monkeypatch.setattr(premium, "has", lambda feature: True)
+
+
+@pytest.fixture()
+def free_tier(monkeypatch):
+    from app.services import premium
+    monkeypatch.setattr(premium, "has", lambda feature: False)
+
+
+@pytest.fixture(autouse=True)
 def _no_live_situation(monkeypatch, request):
     """Das Lagebild (Wetter, HA, Kalender …) würde in Gesprächs-Tests echte
     Dienste abfragen. Standardmäßig leer; test_situation.py prüft es gezielt."""

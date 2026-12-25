@@ -52,7 +52,7 @@ def _home_assistant() -> str:
 
 
 def answer(text: str, names: list[str] | None = None) -> str | None:
-    from app.services import equipment as E
+    from app.services import equipment as E, premium
     t = " ".join((text or "").split())
     if not t or len(t) > 160 or _ELSE.search(t) and not _WHY_LIGHT.search(t) and not _WHY_MOW.search(t):
         return None
@@ -75,6 +75,8 @@ def answer(text: str, names: list[str] | None = None) -> str | None:
         power = import_module("app.skills.063_power_advice")
         if power._ASK.search(t):
             return "Das macht keinen Unterschied: Mit einem festen Stromtarif ist die Uhrzeit egal, und eine Solaranlage ist bei mir nicht eingerichtet."
+    if _WASTE.search(t) and not premium.has("waste"):
+        return premium.refusal("waste")
     if _WASTE.search(t) and not E.waste(cfg):
         return "Einen Abfuhrkalender habe ich nicht, deshalb kenne ich die Termine nicht. Er lässt sich im Admin unter Müll einrichten."
     if _FUEL.search(t) and not E.fuel(cfg):
@@ -82,7 +84,7 @@ def answer(text: str, names: list[str] | None = None) -> str | None:
     if _PRINT.search(t) and not E.printer(cfg):
         return "Ein 3D-Drucker ist bei mir nicht eingerichtet."
     if _POINTS.search(t) and not E.chores(cfg) and not re.search(r"\b(?:liga|verein|tabelle|mannschaft)\b", t, _I):
-        return "Hausaufgaben mit Punkten sind bei euch nicht eingeschaltet."
+        return premium.refusal("chores") if not premium.has("chores") else "Hausaufgaben mit Punkten sind bei euch nicht eingeschaltet."
     if _NEWS.search(t) and not E.news(cfg):
         return "Die Nachrichten sind bei mir ausgeschaltet. Einschalten kannst du sie im Admin."
     if _CAMERA.search(t) and not E.cameras(cfg):
@@ -92,7 +94,7 @@ def answer(text: str, names: list[str] | None = None) -> str | None:
     if (_CAR.search(t) or re.search(r"\bmuss\s+ich\b", t, _I)) and _CHARGE.search(t) and E.vehicles(cfg) and not E.electric_cars(cfg):
         return "Ein E-Auto ist bei mir nicht eingerichtet, zum Laden kann ich nichts sagen."
     if _TODO.search(t) and not E.chores(cfg):
-        return "Aufgaben im Haushalt sind bei euch nicht eingeschaltet, einen Plan habe ich deshalb nicht."
+        return premium.refusal("chores") if not premium.has("chores") else "Aufgaben im Haushalt sind bei euch nicht eingeschaltet, einen Plan habe ich deshalb nicht."
     if _MOW.search(t) and not re.search(r"^(?!.*\bzuletzt\b).*\bgemäht\b|\bich\b", t, _I) and not E.robots(cfg, "lawn_mower"):
         return _home_assistant() or "Ein Mähroboter ist bei mir nicht eingerichtet."
     radio = import_module("app.skills.035_radio").parse(t)

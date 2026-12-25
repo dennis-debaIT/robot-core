@@ -165,6 +165,8 @@ def smalltalk(text: str, person: str | None = None) -> str | None:
         if asks and key in _NOT_IN_QUESTIONS:
             continue
         if re.search(rx, t, _I):
+            from app.modules.plus import character
+            options = character.smalltalk(key) or options
             return pick(f"{who}:{key}", [o.replace(" {n}", f" {name}" if name else "") for o in options])
     return None
 

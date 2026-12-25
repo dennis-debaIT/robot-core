@@ -257,6 +257,9 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
         parts.append(people)
     if robots := _named_robots(f"{message} {prev_said}" if _HER.search(low) else message):
         parts.append(robots)
+    from app.services import premium
+    if line := premium.prompt_line(message):
+        parts.append(line)
     if _HEALTH.search(low):
         parts.append("GESUNDHEIT: Du ersetzt keinen Arzt. Nur wenn es ernst klingt, nenne genau diese Nummern: Notruf 112, ärztlicher Bereitschaftsdienst 116117. Nie andere.")
     far = bool(_TRIP_TIME.search(low) or _LEAVE.search(low)) and not re.search(r"\bnoch\b|\bofen\b|\b(?:der|die|das)\s+(?:nächste|andere|zweite)\b", low)
@@ -302,6 +305,8 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
         parts.append(SEARCH)
     if answering:
         parts.append(f"Die Person antwortet jetzt auf deine Frage „{question[-1].strip()}“. Beziehe ihre Antwort darauf.")
+    from app.modules.plus import character
+    parts.append(character.prompt_line(message))        # zuletzt, sonst gewinnt der freundliche Grundton
     return "\n".join(p for p in parts if p)
 
 
@@ -346,7 +351,12 @@ def adapt(payload: dict[str, Any]) -> dict[str, Any]:
     out["messages"] = [{"role": "system", "content": system_prompt(ctx, message, names, history)},
                        *history[-HISTORY:], *tail]
     out["llm_max_tokens"] = min(int(payload.get("llm_max_tokens") or MAX_TOKENS), MAX_TOKENS)
-    if payload.get("llm_long"):
+    from app.modules.plus import stories
+    story = stories.instruction(message, ctx.get("known_person")) if payload.get("llm_long") else ""
+    if story:
+        out["llm_max_tokens"] = stories.MAX_TOKENS
+        out["messages"][0]["content"] += story
+    elif payload.get("llm_long"):
         out["llm_max_tokens"] = LONG_TOKENS
         out["messages"][0]["content"] += "\nLÄNGE: Diesmal darf es länger sein: acht bis zehn kurze Sätze mit Anfang, Mitte und Schluss, kindgerecht."
     return out

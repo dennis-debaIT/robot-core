@@ -116,6 +116,9 @@ async def waste_push_loop() -> None:
             from app.services.notification_service import NotificationService
 
             from .service import format_waste_date
+            from app.services import premium
+            if not premium.has("waste"):
+                return
 
             cfg = IntegrationConfigService().get_config()
             waste_cfg = cfg.get("waste") or {}

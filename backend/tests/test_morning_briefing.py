@@ -29,7 +29,7 @@ def fake_summary(monkeypatch):
     return calls
 
 
-def test_briefing_once_per_day_in_morning(temp_db, monkeypatch, fake_summary):
+def test_briefing_once_per_day_in_morning(temp_db, monkeypatch, fake_summary, free_tier):
     _at(monkeypatch, 7)
     assert ss.maybe_morning_briefing(1, "Dennis") == "Guten Morgen Dennis. Briefing."
     assert fake_summary == [ss._BRIEFING_TYPES]

@@ -217,11 +217,12 @@ def _sources(brief: bool = False) -> list[tuple[str, Callable[[], str | None]]]:
     config = IntegrationConfigService().get_config()
     if not is_enabled(config):
         return []
+    from app.services import premium
     chosen = _settings(config).get("sources") or {}
     sources: list[tuple[str, Callable[[], str | None]]] = list(_CORE_BRIEF if brief else _CORE)
     for m in all_modules():
         fn = m.highlight if brief else m.context
-        if fn is not None:
+        if fn is not None and (m.id not in premium.SITUATION or premium.has(premium.SITUATION[m.id])):
             sources.append((m.id, (lambda fn=fn: fn(config))))
     return [(sid, fn) for sid, fn in sources if chosen.get(sid, True)]
 

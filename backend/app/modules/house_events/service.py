@@ -91,7 +91,8 @@ def check(config: dict[str, Any], now: datetime | None = None, send: Send | None
 # ── Müll am Vorabend ─────────────────────────────────────────────────────────
 
 def _check_waste(config, section, state, now, ha):
-    if not (config.get("waste") or {}).get("enabled", False):
+    from app.services import premium
+    if not (config.get("waste") or {}).get("enabled", False) or not premium.has("waste"):
         return []
     today = now.strftime("%Y-%m-%d")
     if state.get("waste_day") == today:

@@ -17,9 +17,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.search.providers.homeassistant import HomeAssistantProvider
+from app.services import premium
 from app.services.integration_config_service import IntegrationConfigService
 
 router = APIRouter()
@@ -402,7 +403,7 @@ async def _integrate_signed_power_to_daily_kwh(
     return imp_d, exp_d
 
 
-@router.get("/ha/pv/history")
+@router.get("/ha/pv/history", dependencies=[Depends(premium.require("pv_stats"))])
 async def get_pv_history(view: str = Query("today")) -> dict[str, Any]:
     config = IntegrationConfigService().get_config()
     sensors = _pv_sensors(config)

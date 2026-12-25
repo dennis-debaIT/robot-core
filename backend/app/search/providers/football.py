@@ -280,8 +280,15 @@ class FootballProvider:
                     "card": self._table_card(table, f"{league_name} {year}/{str(year + 1)[2:]}", rank)}
         return None
 
+    # „Wie viele Einwohner hat Kiel?“ nannte den Tabellenplatz, „Ich habe im Lotto gewonnen“ die Tabelle der 2. Liga
+    _CITY = re.compile(r"\b(?:einwohner\w*|bürgermeister\w*|bevölkerung|leute\s+(?:wohnen|leben)|bundesland|postleitzahl|vorwahl|sehenswürdigkeit\w*|altstadt|hafen|geschichte|liegt|gegründet|wie\s+groß\s+ist)\b", re.IGNORECASE)
+    _OWN_LUCK = re.compile(r"\b(?:lotto\w*|lotterie|los|gewinnspiel|tombola|quiz|kartenspiel|schach|wette|geld|euro|schlüssel|handy|portemonnaie|geduld|lust|kilo)\b.*\b(?:gewonnen|verloren)\b"
+                           r"|\b(?:gewonnen|verloren)\b.*\b(?:lotto\w*|lotterie|gewinnspiel|tombola)\b|^\W*(?:erika\W+)?(?:ich|mein\w*)\b(?!.*\?).*\b(?:gewonnen|verloren)\b", re.IGNORECASE)
+
     def can_handle(self, query: str) -> bool:
         if self._NOT_IN_DATA.search(query):
+            return False
+        if (self._CITY.search(query) or self._OWN_LUCK.search(query)) and not re.search(r"\b(?:tabelle|bundesliga|fu(?:ß|ss)ball|spieltag|verein|tore)\b", query, re.IGNORECASE):
             return False
         if self._WHO_SCORED.search(query):
             return True

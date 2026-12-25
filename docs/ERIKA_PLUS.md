@@ -1,0 +1,38 @@
+# Erika kostenlos und Erika Plus
+
+Grundsatz: Kostenlos ist Erika eine vollständige Haussteuerung mit dem Stand von jetzt. Plus liefert Rückblick, Auswertung und alles, was Erika persönlich macht.
+Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_feature`), nie die Vorschau im Admin.
+
+| Bereich | Kostenlos | Erika Plus |
+|---|---|---|
+| Licht, Szenen, Timer, Notizen, Kalender, Wetter, Radio, Roboter | alles | alles |
+| Solaranlage | gerade und heute | jeder Zeitraum, Ersparnis, Autarkie, Statistik |
+| Strom | Verbrauch und Netzbezug in kWh | dazu Kosten |
+| Auto | aktueller Stand, Befehle | Lade- und Standortverlauf |
+| Klingel und Bewegung | nur, was gerade ist | Rückblick, Ereignisliste |
+| Müll | feste Erinnerung zu einer Uhrzeit | Abfuhrkalender, Fragen, Push |
+| Hausaufgaben mit Punkten | nein | ja |
+| Fußball | Spielplan, Ergebnisse, Kader | Marktwerte, Transfers, Profile |
+| Freie Gespräche | mit eigenem Schlüssel | dazu das Premium-Sprachmodell |
+| Gutenachtgeschichte | kurz (mit Sprachmodell) | lang, mit Namen und Roboter aus dem Haus, mit Fortsetzung |
+| Freie Wünsche, Morgensendung, Charakter, Wochenrückblick | nein | ja |
+
+## Wo gesperrt wird
+
+Neue Plus-Funktion: in `FEATURES` (`services/feature_service.py`) eintragen, Absage in `premium.TEXT`, dann alle Wege schließen:
+
+1. **Sprache:** `skills/007_upgrade.py` mit `premium.blocked()`, vor allen Skills mit Hausdaten. Wer das Gerät nicht hat, bekommt keine Werbung, sondern „nicht eingerichtet“.
+2. **Endpunkte:** `Depends(premium.require("…"))` oder leere Daten, wenn das Display den Endpunkt immer abfragt.
+3. **Datenquelle selbst** (`WasteService`, `equipment.waste`, `today.energy_summary`), damit kein vergessener Weg antwortet.
+4. **Sprachmodell:** Lagebild (`premium.SITUATION`), Werkzeuge (`premium.private_history`) und der Hinweis `premium.prompt_line`, dass nichts geschätzt wird.
+5. **Hintergrundmeldungen:** Schleifen prüfen die Lizenz bei jedem Durchlauf.
+
+Tests: `tests/test_premium_gate.py` (Fixture `free_tier`), Probelauf mit `bash modelltest/run.sh <Name> "@frei" QWEN frei`.
+
+## Modul `app/modules/plus`
+
+- **Freie Wünsche:** Erika schlägt vor und wartet auf ein Ja. Nur Licht, Rollläden, Jalousien, Vorhänge (`shutter`, `blind`, `curtain`, `shade`) und Radio, nie Tore oder Türen. Änderungen („ja, aber heller“, „lieber im Flur“) gelten sofort. Nach dem dritten unveränderten Ja fragt sie nicht mehr. Das Sprachmodell nennt bei unbekannten Stimmungen nur Helligkeit und Farbe.
+- **Morgensendung:** ersetzt das Morgenbriefing (abschaltbar). Begrüßung und Witz sind fest, das Modell schreibt den Mittelteil; fehlende Uhrzeiten werden ergänzt, erfundene Zahlen führen zur festen Fassung.
+- **Charakter:** Zeile am Ende des Prompts, mit zwei Tonbeispielen. Bei ernsten Themen und Wissensfragen aus.
+- **Geschichten:** Anweisung für den normalen Gesprächsweg mit vorgegebenem Kern (Problem, Helfer). Ohne Sprachmodell vier feste Geschichten.
+- **Wochenrückblick:** jede Quelle liefert einen Satz oder nichts. Der Vergleich zur Vorwoche beginnt mit der zweiten ausgewerteten Woche.

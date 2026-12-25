@@ -12,6 +12,7 @@ from fastapi.responses import Response
 
 from app.api.admin_auth import mask_secrets, require_admin, resolve_masked
 
+from app.services import premium
 from app.services.integration_config_service import IntegrationConfigService
 from app.services.liga_service import LigaService
 
@@ -107,7 +108,7 @@ def get_liga_teams() -> dict[str, Any]:
     return {"teams": _with_last_good_teams(teams)}
 
 
-@router.get("/liga/tm/profile")
+@router.get("/liga/tm/profile", dependencies=[Depends(premium.require("liga_plus"))])
 def get_tm_profile(team_name: str = Query("")) -> dict[str, Any]:
     from app.services.transfermarkt_service import TransfermarktService
     if not team_name.strip():
@@ -118,7 +119,7 @@ def get_tm_profile(team_name: str = Query("")) -> dict[str, Any]:
     return profile
 
 
-@router.get("/liga/tm/players")
+@router.get("/liga/tm/players", dependencies=[Depends(premium.require("liga_plus"))])
 def get_tm_players(team_name: str = Query("")) -> dict[str, Any]:
     from app.services.transfermarkt_service import TransfermarktService
     if not team_name.strip():
@@ -142,7 +143,7 @@ def get_person_profile(person_id: int) -> dict[str, Any]:
     return data
 
 
-@router.get("/liga/tm/club-transfers")
+@router.get("/liga/tm/club-transfers", dependencies=[Depends(premium.require("liga_plus"))])
 def get_club_transfers(team_name: str = Query("")) -> dict[str, Any]:
     """Zugänge + Abgänge der laufenden Saison mit echten Ablösesummen."""
     from app.services.transfermarkt_service import TransfermarktService
@@ -154,7 +155,7 @@ def get_club_transfers(team_name: str = Query("")) -> dict[str, Any]:
     return result
 
 
-@router.get("/liga/tm/player-search")
+@router.get("/liga/tm/player-search", dependencies=[Depends(premium.require("liga_plus"))])
 def search_tm_player(name: str = Query("")) -> dict[str, Any]:
     """Spieler per Name auf TM suchen — liefert tm_id, marketValue, club, position, age, nationalities."""
     from app.services.transfermarkt_service import TransfermarktService
@@ -166,7 +167,7 @@ def search_tm_player(name: str = Query("")) -> dict[str, Any]:
     return result
 
 
-@router.get("/liga/tm/player/{player_id}")
+@router.get("/liga/tm/player/{player_id}", dependencies=[Depends(premium.require("liga_plus"))])
 def get_tm_player_profile(player_id: str) -> dict[str, Any]:
     """Einzelnes Spieler-Profil — 30-Tage-Disk-Cache, lazy auf Profilaufruf."""
     from app.services.transfermarkt_service import TransfermarktService
@@ -188,10 +189,13 @@ def get_full_kader(team_id: int = Query(0), team_name: str = Query("")) -> dict[
         raise HTTPException(400, "team_name fehlt")
     cfg = _get_cfg()
     svc = LigaService(_get_api_key(cfg))
-    return svc.get_full_kader(team_id or None, team_name.strip())
+    kader = svc.get_full_kader(team_id or None, team_name.strip())
+    if not premium.has("liga_plus"):         # Namen und Positionen sind frei, Marktwerte nicht
+        kader = {**kader, "players": [{k: v for k, v in p.items() if k != "marketValue"} for p in kader.get("players") or []]}
+    return kader
 
 
-@router.get("/liga/team-detail")
+@router.get("/liga/team-detail", dependencies=[Depends(premium.require("liga_plus"))])
 def get_team_detail(team_id: int = Query(...)) -> dict[str, Any]:
     """Team-Fokus (letzte 5 Spiele + nächstes Spiel) für beliebigen Verein."""
     cfg = _get_cfg()

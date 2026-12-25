@@ -73,6 +73,13 @@ def maybe_morning_briefing(person_id: int, person_name: str) -> str | None:
         if read_state(conn, key) == today:
             return None
         write_state(conn, key, today)     # vor dem Aufbau merken → nie doppelt
+    from app.modules.plus import moderation
+    if moderation.enabled():
+        try:
+            return moderation.build(person_name)
+        except Exception as exc:  # noqa: BLE001 — dann der sachliche Überblick
+            from app.audit.service import AuditService
+            AuditService().log_warn(source="plus.moderation", message=f"{type(exc).__name__}: {exc}")
     return build_summary(person_id, person_name, only_types=_BRIEFING_TYPES)
 
 
@@ -243,6 +250,22 @@ def _tz() -> Any:
         return ZoneInfo(os.environ.get("TZ", "Europe/Berlin"))
     except Exception:
         return timezone.utc
+
+
+def collect(person_name: str | None, types: tuple[str, ...]) -> list[str]:
+    """Nur die Angaben, ohne Begrüßung und Datum — für die Morgensendung."""
+    from app.services.integration_config_service import IntegrationConfigService
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    ha, cfg, tz = HomeAssistantProvider(), IntegrationConfigService().get_config(), _tz()
+    out: list[str] = []
+    for mtype in types:
+        try:
+            if segment := _build_module(mtype, {"type": mtype, "enabled": True}, ha, cfg, person_name or "", datetime.now(tz), tz):
+                out.append(segment)
+        except Exception as exc:  # noqa: BLE001
+            from app.audit.service import AuditService
+            AuditService().log_warn(source="summary", message=f"Morgensendung ohne '{mtype}': {type(exc).__name__}: {exc}")
+    return out
 
 
 def build_summary(person_id: int, person_name: str, only_types: tuple[str, ...] | None = None) -> str:

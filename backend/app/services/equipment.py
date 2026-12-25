@@ -81,8 +81,9 @@ def car_grammar(text: str, labels: list[str]) -> str:
 
 
 def waste(cfg: dict[str, Any]) -> bool:
+    from app.services import premium
     w = _on(cfg, "waste", False)
-    return bool(w.get("calendar_entity") or w.get("bins"))
+    return premium.has("waste") and bool(w.get("calendar_entity") or w.get("bins"))
 
 
 def fuel(cfg: dict[str, Any]) -> bool:
@@ -95,7 +96,8 @@ def chores(cfg: dict[str, Any]) -> bool:
         import app.modules.chores.service  # noqa: F401 — fehlt in der kostenlosen Fassung
     except ImportError:
         return False
-    return bool(_on(cfg, "chores"))
+    from app.services import premium
+    return premium.has("chores") and bool(_on(cfg, "chores"))
 
 
 def printer(cfg: dict[str, Any]) -> bool:

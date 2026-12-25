@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from app.services import last_good
+from app.services import last_good, premium
 from app.services.integration_config_service import IntegrationConfigService
 
 from .service import WasteService, format_waste_date
@@ -42,6 +42,8 @@ def _waste_from_last_good() -> dict[str, Any] | None:
 
 @router.get("/ha/waste")
 def get_waste() -> dict[str, Any]:
+    if not premium.has("waste"):
+        return {"bins": []}                 # auch nicht der gemerkte Stand
     config = IntegrationConfigService().get_config()
     data = WasteService().get_display_data(config)
     if data.get("bins"):

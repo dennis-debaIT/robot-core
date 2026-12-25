@@ -79,9 +79,8 @@ def test_calendar_conversation(diary):
 
 
 def test_power_cost_like_the_display(home, monkeypatch):
-    from app.services.feature_service import FeatureService as F
+    from app.services import premium
     home.cfg = {"energy": {"enabled": True, "sensors": [{"id": "n", "entity_id": "sensor.g", "role": "grid"}], "tariffs": {"grid_price_ct": 30}}}
-    monkeypatch.setattr(F, "has_feature", lambda self, f: True)
     monkeypatch.setattr(cost, "display_data", lambda view: {"sensors": [{"role": "grid", "netzbezug": 10.0, "netzbezug_total": 100.0, "costs": {"netzbezug_cost": 3.0 if view == "today" else 30.0, "fixed_costs": 0.5, "einspeisung_value": 0.0}}]})
     assert cost.answer("wie hoch waren meine Stromkosten heute?") == "Heute bisher 10,0 Kilowattstunden aus dem Netz, das kostet 3,00 Euro. Mit Grundpreis und festen Gebühren sind es 3,50 Euro."
     assert cost.answer("Was hat der Strom diesen Monat gekostet?").startswith("Diesen Monat bisher 100,0")
@@ -89,7 +88,7 @@ def test_power_cost_like_the_display(home, monkeypatch):
     assert cost._handle(_ctx("und diesen Monat?", home))[0].startswith("Diesen Monat bisher") and cost._handle(_ctx("und morgen?", home))[0] is None
     for other in ("Was kostet der Strom gerade?", "Lohnt sich ein anderer Stromanbieter?", "Was hat das Laden gekostet?", "Wie viel Strom verbrauchen wir?"):
         assert cost.answer(other) is None, other
-    monkeypatch.setattr(F, "has_feature", lambda self, f: False)
+    monkeypatch.setattr(premium, "has", lambda f: False)
     assert "Erika Plus" in cost.answer("Stromkosten heute")
     home.cfg = {}
     assert "kein Stromzähler" in cost.answer("Wie hoch waren meine Stromkosten heute?")
