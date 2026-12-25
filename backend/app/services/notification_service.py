@@ -78,6 +78,10 @@ class NotificationService:
                  rule_id),
             )
 
+    def set_rule_enabled(self, rule_id: int, enabled: bool) -> None:
+        with get_connection() as conn:
+            conn.execute("UPDATE notification_rules SET enabled=? WHERE id=?", (1 if enabled else 0, rule_id))
+
     def delete_rule(self, rule_id: int) -> None:
         with get_connection() as conn:
             conn.execute("DELETE FROM notification_rules WHERE id=?", (rule_id,))
@@ -340,7 +344,12 @@ class NotificationService:
             with get_connection() as conn:
                 style_examples = self._sibling_style_examples(conn, label, rule_id)
             history_key = f"rule:{rule_id}"
-            llm_msg = self._llm_message(label, condition_type, condition_value, current_value,
+            from app.services import phrase_stock
+            # Sagt die Regel immer dasselbe, kommt der Satz aus dem gegengelesenen Vorrat
+            fixed = condition_type in ("changed_to", "eq") and bool(custom_msg.strip())
+            llm_msg = phrase_stock.take(history_key, custom_msg, device_name, device_kind,
+                                        "Ein Saugroboter hat Bürsten, keine Klingen, und mäht nicht. " if device_kind == "Saugroboter" else "",
+                                        ) if fixed else self._llm_message(label, condition_type, condition_value, current_value,
                                         style_examples, narration.recent(history_key),
                                         meaning=custom_msg, device_name=device_name, device_kind=device_kind)
             if llm_msg:

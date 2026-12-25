@@ -14,9 +14,9 @@ import re
 from datetime import datetime
 from typing import Any
 
-VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "cameras", "vehicle_details")
-CLOUD_VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "vehicle_details")
-ACTIONS = ("timer_set", "timer_cancel", "calendar_create")
+VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "cameras", "vehicle_details", "settings")
+CLOUD_VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "vehicle_details", "settings")
+ACTIONS = ("timer_set", "timer_cancel", "calendar_create", "setting_set")
 _SKIP_CALENDARS = ("feiertag", "holiday", "germany", "deutschland", "waste", "abfall", "müll", "mull", "geburtstag")
 _SKIP_DETAIL_DOMAINS = ("button.", "device_tracker.", "camera.", "image.", "update.")
 
@@ -220,6 +220,9 @@ def view(name: str, person: str | None = None, args: dict[str, Any] | None = Non
     args = args or {}
     if name not in (CLOUD_VIEWS if cloud else VIEWS):
         raise AppInfoError("Ansicht unbekannt.")
+    if name == "settings":
+        from app.services import app_settings
+        return app_settings.view(person)
     if name == "today":
         return _today(person)
     if name == "timers":
@@ -258,6 +261,12 @@ def action(name: str, person: str | None, args: dict[str, Any]) -> dict[str, Any
         return cancel_timer_by_id(tid)
     if name == "calendar_create":
         return _calendar_create(person, args)
+    if name == "setting_set":
+        from app.services import app_settings
+        try:
+            return app_settings.change(person, str(args.get("id") or ""), args.get("value"))
+        except app_settings.SettingsError as exc:
+            raise AppInfoError(str(exc))
     raise AppInfoError("Aktion unbekannt.")
 
 

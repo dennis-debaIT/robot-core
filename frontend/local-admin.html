@@ -2540,6 +2540,12 @@
             </div>
           </section>
           <section class="panel-section" style="margin-top:18px;">
+            <h3 style="margin:0 0 4px;">Einstellungen in der App</h3>
+            <p style="font-size:.85rem;color:var(--muted);margin:0 0 10px;">Wer darf Alltags-Einstellungen am Handy ändern, zu Hause und unterwegs: Charakter, Ruhezeiten, Meldungen, Display und Stimme. Passwörter, Schlüssel, Lizenz und Geräte bleiben hier im Admin. Jede Änderung steht im Protokoll. Von unterwegs geht es nur mit dem Hauptkonto und wenn „Gespräch von unterwegs“ an ist.</p>
+            <div id="appset-persons" style="display:flex;flex-direction:column;gap:6px;">Lädt…</div>
+            <div id="appset-status" style="font-size:.85rem;margin-top:8px;color:var(--muted);"></div>
+          </section>
+          <section class="panel-section" style="margin-top:18px;">
             <h3 style="margin:0 0 4px;">Handys im Heimnetz</h3>
             <p style="font-size:.85rem;color:var(--muted);margin:0 0 10px;">Die App koppelt sich automatisch über ihre Anmeldung und weist sich im WLAN mit einem eigenen Schlüssel aus. Verlorene Handys hier sperren.</p>
             <div id="appdev-list" style="display:flex;flex-direction:column;gap:6px;">Lädt…</div>
@@ -5939,6 +5945,36 @@
     onTabOpen('tab-chores', _loadChoresConfig);
     onTabOpen('tab-sync', _loadSyncConfig);
     onTabOpen('tab-sync', _loadAppDevices);
+    onTabOpen('tab-sync', _loadAppSettingsPersons);
+
+    async function _loadAppSettingsPersons() {
+      const box = document.getElementById('appset-persons');
+      if (!box) return;
+      try {
+        const [cfg, people] = await Promise.all([fetchJson('/local-admin/integrations/config'), fetchJson('/profiles')]);
+        const on = new Set(((cfg.config || cfg).sync || {}).settings_persons || []);
+        const items = people.items || [];
+        box.innerHTML = items.length ? items.map(p => `
+          <label class="switch-row">
+            <input type="checkbox" data-person="${Number(p.id)}" ${on.has(p.id) ? 'checked' : ''} onchange="_saveAppSettingsPersons()">
+            <span class="switch-slider" aria-hidden="true"></span>
+            <span class="switch-copy"><span class="switch-title">${escapeHtml(p.name)}</span></span>
+          </label>`).join('') : '<span style="color:var(--muted);">Noch keine Personen angelegt.</span>';
+      } catch (e) {
+        box.textContent = 'Konnte die Personen nicht laden.';
+      }
+    }
+
+    async function _saveAppSettingsPersons() {
+      const st = document.getElementById('appset-status');
+      const ids = [...document.querySelectorAll('#appset-persons input:checked')].map(i => Number(i.dataset.person));
+      try {
+        await fetchJson('/local-admin/integrations/config', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sync: { settings_persons: ids } }) });
+        st.textContent = 'Gespeichert ✓'; setTimeout(() => st.textContent = '', 2500);
+      } catch (e) {
+        st.textContent = 'Fehler: ' + e.message; _loadAppSettingsPersons();
+      }
+    }
 
     async function _loadAppDevices() {
       const box = document.getElementById('appdev-list');

@@ -36,3 +36,11 @@ Tests: `tests/test_premium_gate.py` (Fixture `free_tier`), Probelauf mit `bash m
 - **Charakter:** Zeile am Ende des Prompts, mit zwei Tonbeispielen. Bei ernsten Themen und Wissensfragen aus.
 - **Geschichten:** Anweisung für den normalen Gesprächsweg mit vorgegebenem Kern (Problem, Helfer). Ohne Sprachmodell vier feste Geschichten.
 - **Wochenrückblick:** jede Quelle liefert einen Satz oder nichts. Der Vergleich zur Vorwoche beginnt mit der zweiten ausgewerteten Woche.
+
+## Einstellungen in der App (`services/app_settings.py`)
+
+Die App zeichnet nur die Liste, die Erika liefert (`/app/info/settings`, `/app/action` mit `setting_set`, unterwegs `app_info`/`app_action` über den Sync-Server). Neue Einstellung: ein `Item` in `_catalog`, keine neue App-Version.
+
+- Nur Personen aus `sync.settings_persons` (Admin → Companion-App, anfangs niemand). Im Heimnetz zählt allein der Geräteschlüssel (`app_keys.verified_person`), unterwegs das Konto; dort lässt der Sync-Server nur den Hauptnutzer durch.
+- Nicht hinein gehören Passwörter, Schlüssel, Lizenz, Home Assistant, Netzwerk, Personen und die Freigabe selbst.
+- Plus-Punkte tragen `feature`, sind ohne Lizenz sichtbar, aber gesperrt. Jede Änderung steht im Protokoll.

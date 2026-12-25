@@ -37,7 +37,7 @@ SIMILARITY_LIMIT = 0.72
 # Blickwinkel/Satzbau — eines davon wird pro Ansage zufällig vorgegeben.
 ANGLES = [
     "Beginne direkt mit der wichtigsten Information, ganz knapp.",
-    "Formuliere es als beiläufige Bemerkung, wie im Vorbeigehen gesagt.",
+    "Formuliere es als beiläufige Bemerkung, wie nebenbei gesagt.",
     "Beginne mit einer kurzen, passenden Einleitung (z.B. 'Kurzer Hinweis:', 'Übrigens', 'Gut zu wissen:') — aber nicht immer dieselbe.",
     "Formuliere es als freundliche Frage oder Anregung an die Familie.",
     "Halte es trocken und nüchtern, mit höchstens einem Hauch Ironie.",
@@ -289,5 +289,5 @@ def generate(
 
 
 # Anweisungs-Wörter, die in einer Ansage nichts verloren haben („Nichts hinzuerfinden; der Termin …“)
-_ECHO = re.compile(r"hinzu(?:zu)?erfinden|\bmarkdown\b|anführungszeichen|\bangaben\b|\bstil dieses|\bcharakter\b",
+_ECHO = re.compile(r"hinzu(?:zu)?erfinden|\bmarkdown\b|anführungszeichen|\bangaben\b|\bstil dieses|\bcharakter\b|im vorbeigehen",
                    re.IGNORECASE)

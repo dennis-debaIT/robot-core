@@ -34,6 +34,9 @@ def normalize_config(sync: dict[str, Any]) -> dict[str, Any]:
     for area, default in SYNC_AREAS.items():
         modules[area] = bool(modules.get(area, default))
     sync["modules"] = modules
+    # Personen, die Alltags-Einstellungen in der App ändern dürfen (services/app_settings.py), anfangs niemand
+    ids = sync.get("settings_persons") if isinstance(sync.get("settings_persons"), list) else []
+    sync["settings_persons"] = sorted({i for i in ids if isinstance(i, int) and not isinstance(i, bool)})
     return sync
 
 

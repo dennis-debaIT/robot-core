@@ -337,8 +337,8 @@ def app_info_view(view: str, person_name: str | None = None, vehicle_id: str | N
     """Tagesüberblick, Timer, Spritpreise, Kalender, Kameras, Fahrzeug-Details."""
     from app.services import app_info
     try:
-        from app.services.app_keys import bound_person
-        return app_info.view(view, bound_person(person_name),
+        from app.services.app_keys import bound_person, verified_person
+        return app_info.view(view, verified_person() if view == "settings" else bound_person(person_name),
                              {"vehicle_id": vehicle_id or "", "entity_id": entity_id or "", "days": days or 7})
     except app_info.AppInfoError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -348,8 +348,10 @@ def app_info_view(view: str, person_name: str | None = None, vehicle_id: str | N
 def app_info_action(body: dict[str, Any]) -> dict[str, Any]:
     from app.services import app_info
     try:
-        from app.services.app_keys import bound_person
-        return app_info.action(str(body.get("action") or ""), bound_person(body.get("person_name")), body.get("args") or {})
+        from app.services.app_keys import bound_person, verified_person
+        name = str(body.get("action") or "")
+        person = verified_person() if name == "setting_set" else bound_person(body.get("person_name"))
+        return app_info.action(name, person, body.get("args") or {})
     except app_info.AppInfoError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

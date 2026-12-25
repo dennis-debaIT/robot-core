@@ -192,6 +192,11 @@ def bound_person(fallback: str | None) -> str | None:
     return fallback
 
 
+def verified_person() -> str | None:
+    """Nur die Person aus dem Geräteschlüssel, nie ein mitgeschickter Name (für Einstellungen)."""
+    return _person.get() if _keyed.get() else None
+
+
 def _audit(level: str, msg: str) -> None:
     try:
         from app.audit.service import AuditService
