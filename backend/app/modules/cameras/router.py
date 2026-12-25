@@ -222,6 +222,29 @@ def get_ha_camera_events() -> dict[str, Any]:
     return {"events": HomeAssistantProvider().get_camera_events()}
 
 
+_last_ring: dict[str, Any] = {"until": 0.0, "at": None}
+
+
+@router.get("/ha/doorbell/last")
+def get_last_ring() -> dict[str, Any]:
+    """Wann wirklich zuletzt geklingelt wurde (24 Stunden, Erika Plus).
+
+    Das Display nahm dafür ``last_changed``. Das springt aber auch, wenn der Sensor nach einem Ausfall von Internet oder
+    Home Assistant zurückkommt: „Klingel um 17:41“, ohne dass jemand da war."""
+    import time
+    if not premium.has("camera_events"):
+        return {"at": None}
+    if time.monotonic() >= _last_ring["until"]:
+        from app.services import door_events as D
+        try:
+            bells = [s for s in D.states() if D.is_bell(s)]
+            at = D.last(bells)[0] if bells else None
+        except Exception:  # noqa: BLE001 — lieber kein Hinweis als ein falscher
+            at = None
+        _last_ring.update(until=time.monotonic() + 60, at=at.isoformat() if at else None)
+    return {"at": _last_ring["at"]}
+
+
 @router.get("/ha/doorbell")
 def get_doorbell_sensors() -> dict[str, Any]:
     from app.search.providers.homeassistant import HomeAssistantProvider

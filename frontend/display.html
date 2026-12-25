@@ -3268,9 +3268,8 @@
             .slice(0, 2).forEach(ev => hints.push(['🎂', String(ev.title).replace(/^🎂\s*/, '')]));
         }).catch(() => {}),
         // Klingel in den letzten 2 Stunden (verpasst?)
-        fetchJson('/ha/doorbell').then(d => {
-          const rings = (d?.doorbells || []).map(b => Date.parse(b.last_changed || '')).filter(t => !isNaN(t));
-          const last = rings.length ? Math.max(...rings) : NaN;
+        fetchJson('/ha/doorbell/last').then(d => {
+          const last = Date.parse(d?.at || '');
           const ago = Date.now() - last;
           if (!isNaN(last) && ago > 2 * 60 * 1000 && ago < 2 * 60 * 60 * 1000) {
             const t = new Date(last);
