@@ -70,7 +70,8 @@ def _my_day(word: str, person: str | None) -> str:
     if not home:
         return f"{word.capitalize()} warst du laut deinem Standort nicht zu Hause."
     if home == [(start, end)]:
-        return f"{word.capitalize()} warst du laut deinem Standort die ganze Zeit zu Hause."
+        # Ein hängender Standort meldet tagelang „zu Hause“, das ist kein Beleg
+        return f"Das kann ich nicht sicher sagen. Home Assistant meldet dich für {word} durchgehend als zu Hause, aber so ein Standort bleibt manchmal hängen."
     parts = [f"ab {a:%H:%M} Uhr" if b == end else f"bis {b:%H:%M} Uhr" if a == start else f"von {a:%H:%M} bis {b:%H:%M} Uhr" for a, b in home]
     return f"{word.capitalize()} warst du laut deinem Standort {_join(parts)} zu Hause."
 

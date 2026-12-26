@@ -247,3 +247,11 @@ def test_time_at_home_comes_from_the_location():
     got = P.spans([row(-3, "home"), row(9, "unavailable"), row(10, "not_home"), row(15, "home")], start, end)
     assert got == [(start, start + timedelta(hours=10)), (start + timedelta(hours=15), end)]
     assert P._WHEN_ME.match("Wann war ich gestern zu Hause?") and not P._WHEN_ME.match("Wann war Lina gestern zu Hause?")
+
+
+def test_a_stuck_location_is_no_proof(monkeypatch):
+    from app.search.providers.homeassistant import HomeAssistantProvider as H
+    P = import_module("app.skills.016_presence")
+    monkeypatch.setattr(H, "_get", lambda self, path: [{"entity_id": "person.t", "attributes": {"friendly_name": "Tobias"}, "state": "home"}])
+    monkeypatch.setattr(H, "get_history", lambda self, e, a, b, chunk_hours=2: [{"state": "home", "last_changed": (a - timedelta(days=3)).isoformat()}])
+    assert "nicht sicher" in P._my_day("gestern", "Tobias")
