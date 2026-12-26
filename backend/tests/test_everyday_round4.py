@@ -26,7 +26,7 @@ def core(temp_db, monkeypatch):
 
 @pytest.mark.parametrize("text,reply", [
     ("ist das Licht in der Küche an?", "Küche Tresen ist an."), ("Ist das Licht im Flur aus?", "Flur ist aus."),
-    ("brennt im Bad noch Licht", "Bad ist an."), ("ist das Licht im Keller an?", None),
+    ("brennt im Bad noch Licht", "Bad ist an."), ("ist das Licht im Keller an?", "Im Keller kenne ich kein Licht. Schalten kann ich: Flur, Bad."),
 ])
 def test_question_never_switches(core, text, reply):
     assert core._try_light_command(text, "Tobias") == reply and core.done == []

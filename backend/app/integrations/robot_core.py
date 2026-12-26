@@ -55,6 +55,10 @@ def _of_person(name: str) -> str | None:
     return f"das Zimmer von {name}" if name.lower().endswith(("s", "x", "z", "ß")) else f"{name}s Zimmer"
 
 
+def _and_list(parts: list[str]) -> str:
+    return " und ".join(x for x in (", ".join(parts[:-1]), parts[-1]) if x)
+
+
 def _room_accusative(name: str) -> str:
     """„Flur“ → „den Flur“, „Küche“ → „die Küche“, „Wohnzimmer“ → „das Wohnzimmer“.
     Mehrwortnamen („Linas Zimmer“) und Unbekanntes bleiben wie sie sind."""
@@ -2984,6 +2988,13 @@ class RobotCore:
             return pend["query"], pend["robots"]
         if kind != "choice":                      # Angebot gilt nur für die nächste Antwort
             self._robot_choice.pop(key, None)
+        if kind == "time":                        # „Um wie viel Uhr?“ — „um neun“, „halb zehn“
+            said = query.lower().strip(" .!")
+            if len(said.split()) > 6 or query.rstrip().endswith("?") or robot_speech._NOT.search(query):
+                return None
+            if not time_parse_de.parse_when(said).at:
+                said = f"um {said}"
+            return (f"{pend['query']} {said}", pend["robots"]) if time_parse_de.parse_when(said).at else None
         if kind == "rooms":
             if len(query.split()) > 10 or query.rstrip().endswith("?") or robot_speech._NOT.search(query):
                 return None
@@ -3045,11 +3056,58 @@ class RobotCore:
             return None
         return "later" if cls._ROBOT_COND_PATTERN.search(q) else "now"
 
+    _GREETING = re.compile(r"\b(?:guten?|schönen?)\s+(?:morgen|mittag|tag|abend|nacht)\b", re.IGNORECASE)
+
+    @classmethod
+    def _robot_later(cls, q: str) -> bool:
+        """Soll es nicht sofort losgehen? „um halb neun“ und „am Samstag“ fuhren sofort los."""
+        q = cls._GREETING.sub(" ", q)
+        if cls._ROBOT_COND_PATTERN.search(q):
+            return True
+        w = time_parse_de.parse_when(q)
+        return bool(w.at or (w.day_offset or 0) > 0 or w.spans and (w.daypart or w.unsupported))
+
+    def _known_room(self, q: str, rooms: list[str]) -> str:
+        """„bei Nina“ statt „Mina“: verhörten Namen durch den Raum ersetzen."""
+        if any(self._room_in_text(x, q) for x in rooms):
+            return q
+        from importlib import import_module
+        hist = import_module("app.skills.135_robot_history")
+        near, said = hist._misheard(q, {x for x in rooms if x})
+        return re.sub(r"\b" + re.escape(said) + r"\b", near.lower(), q, flags=re.IGNORECASE) if near and not hist._known_person(said) else q
+
+    def _two_modes(self, q: str, vacuums: list[dict[str, Any]], vacuum_configs: dict[str, Any], svc: Any,
+                   person_name: str | None, rooms: list[str]) -> str | None:
+        """„Saug unten und wisch oben“: zwei Aufträge, nicht beides überall."""
+        from app.modules.floors import service as F
+        from app.services import robot_speech
+        parts = re.split(r"\s*(?:,\s*)?\b(?:und|sowie)\b\s*(?:(?:dann|danach|auch)\s+)?", q)
+        if len(parts) != 2 or robot_speech.EXCEPT.search(q) or robot_speech._NOT.search(q) or q.rstrip().endswith("?") or self._robot_later(q):
+            return None
+        modes = [robot_speech.mode_words(p) for p in parts]
+        if modes not in ([(True, False), (False, True)], [(False, True), (True, False)]):
+            return None
+        who = []
+        for p in parts:
+            floors = F.pick(p, names=rooms + [r["name"] for r in vacuums])
+            here = [r for r in vacuums if floors is None or F.robot_floor(r["entity_id"]) in floors]
+            hit = [r["entity_id"] for r in here if any(self._room_in_text(str(x.get("name") or ""), p) for x in (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or [])]
+            who.append(hit or ([r["entity_id"] for r in here] if floors else []))
+        if len(who[0]) != 1 or len(who[1]) != 1:
+            return None
+        if who[0] == who[1]:
+            name = next(r["name"] for r in vacuums if r["entity_id"] == who[0][0])
+            return f"{name} kann immer nur einen Auftrag auf einmal. Sag mir bitte zuerst den einen und danach den anderen."
+        said = [self._vacuum_command(p, vacuums, vacuum_configs, svc, person_name) for p in parts]
+        return " ".join(s for s in said if s) or None
+
     def _whole_house(self, q: str, vacuums: list[dict[str, Any]], named: list[dict[str, Any]], wish: str,
                      resumed: bool, svc: Any, person_name: str | None) -> str | None:
         """Saugroboter ohne eingerichtete Räume (andere Marke, frisch angeschlossen): Er kann nur alles reinigen."""
         from app.services import robot_speech
-        if self._ROBOT_COND_PATTERN.search(q):
+        if robot_speech.EXCEPT.search(q):
+            return "Einzelne Räume kann ich erst auslassen, wenn die Räume im Admin unter Roboter eingerichtet sind."
+        if self._robot_later(q):
             return "Zu einer bestimmten Zeit kann ich nur Räume reinigen lassen, und die sind noch nicht eingerichtet."
         if len(named or vacuums) > 1:
             self._remember_robot_choice(person_name, q)
@@ -3073,12 +3131,31 @@ class RobotCore:
             return None   # "Wurde die Küche gesaugt?" ist keine Aufforderung
         alle = bool(re.search(r"\ball(?:e|en)?\s*r[äa]ume?\b|\bganze[ns]?\s+(?:haus|wohnung)\b|\büberall\b", q))
         all_rooms = [str(x.get("name") or "") for c in vacuum_configs.values() for x in (c or {}).get("rooms") or []]
+        q = robot_speech.without_other_mode(q)
+        said, skip, skip_floors, cut = q, [], None, robot_speech.EXCEPT.search(q)
+        if any(all_rooms):
+            if resumed is None and (both := self._two_modes(q, vacuums, vacuum_configs, svc, person_name, all_rooms)):
+                return both
+            if cut:
+                from app.modules.floors import service as F
+                tail = self._known_room(q[cut.end():], all_rooms)
+                skip = [x for x in dict.fromkeys(all_rooms) if x and self._room_in_text(x, tail)]
+                skip_floors = F.pick(tail, names=all_rooms)
+                q = f"{q[:cut.start()].strip(' ,')} {robot_speech.without_places(F.strip(tail) if skip_floors else tail, skip)}".strip()
+                alle = alle or not any(self._room_in_text(x, q) for x in all_rooms)
+            else:
+                q = self._known_room(q, all_rooms)
         dirt = robot_speech._UNCLEAN.search(q) is not None
         alle = alle and not dirt                  # „im Bad liegen überall Krümel“
         named = [r for r in vacuums if r["entity_id"] in resumed] if resumed else \
             [] if dirt else self._robots_named(q, vacuums)          # „Krümel im Bad“ meint nicht Krümel Knecht
-        if resumed is None and not named and re.search(r"\b(?:alle|beide|die)\b.{0,20}\b(?:\w*roboter|\w*sauger)\b", q) and robot_speech.steer(q):
-            named = list(vacuums)
+        if resumed is None and not named and re.search(r"\b(?:alle|beide|die|den|dem|der)\b.{0,20}\b(?:\w*roboter|\w*sauger)\b|\bbeide\W*$", q) and robot_speech.steer(q):
+            out = [r for r in vacuums if str(r.get("base_state") or r.get("state") or "").lower() not in ("docked", "unavailable")]
+            if not out:
+                return "Gerade ist kein Saugroboter unterwegs."
+            named = list(vacuums) if re.search(r"\b(?:alle|beide)\b", q) else out
+        if resumed is None and not named and re.search(r"\bbeide\b(?!\s+\w*(?:zimmer|räume|bäder|flure|etagen|male?)\b)", q) and len(vacuums) == 2:
+            named = list(vacuums)                 # „Schick beide los“
         if resumed is None and named and (cmd := robot_speech.steer(q)):
             for r in named:
                 svc.command(r["entity_id"], cmd)
@@ -3092,7 +3169,15 @@ class RobotCore:
         wish = "start" if resumed is not None else robot_speech.intent(
             q, all_rooms, self._person_names(), bool(named), bool(self._VACUUM_TIMES.search(q)))
         if wish is None:
-            return None
+            return "Alles klar, ich schicke jetzt keinen Saugroboter los." if resumed is None and not cut and robot_speech.REFUSED.search(q) and not q.rstrip().endswith("?") else None
+        if cut and any(all_rooms):
+            if not skip and not skip_floors:
+                return "Was ich auslassen soll, habe ich nicht verstanden, deshalb fährt noch keiner los. Ich kenne diese Räume: " + ", ".join(sorted({x for x in all_rooms if x})) + "."
+            if skip_floors and not skip:          # „alles außer oben“
+                vacuums = [r for r in vacuums if F.robot_floor(r["entity_id"]) not in skip_floors]
+                named = [r for r in named if r in vacuums]
+                if not vacuums:
+                    return "Dann bleibt kein Saugroboter übrig."
         whole_floor = False
         if floors is not None and resumed is None:
             here = [r for r in vacuums if F.robot_floor(r["entity_id"]) in floors]
@@ -3115,6 +3200,8 @@ class RobotCore:
         for r in (named or vacuums):
             rooms = (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or []
             hit = rooms if (alle and (named or whole_floor or len(vacuums) == 1)) else [x for x in rooms if self._room_in_text(str(x.get("name") or ""), q)]
+            if skip and (not skip_floors or F.robot_floor(r["entity_id"]) in skip_floors):
+                hit = [x for x in hit if not any(self._room_in_text(s, str(x.get("name") or "").lower()) for s in skip)]
             if hit:
                 plans.append((r, hit))
         if not plans and named and not alle:
@@ -3123,18 +3210,18 @@ class RobotCore:
                       for x in (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or [] if self._room_in_text(str(x.get("name") or ""), q)]
             if others:
                 r, x = others[0]
-                self._remember_robot_choice(person_name, q, "offer", [r["entity_id"]])
+                self._remember_robot_choice(person_name, said, "offer", [r["entity_id"]])
                 return f"{named[0]['name']} kann {_room_accusative(str(x['name']))} nicht reinigen. Soll {r['name']} das übernehmen?"
         if not plans and not alle and resumed is None and wish == "start" and not q.rstrip().endswith("?") \
-                and not robot_speech.leftover(time_parse_de.strip_time_expressions(q), [r["name"] for r in vacuums] + (["karsten"] if named else [])):
-            self._remember_robot_choice(person_name, q, "rooms", [r["entity_id"] for r in named])
+                and not robot_speech.leftover(time_parse_de.strip_time_expressions(q), [r["name"] for r in vacuums] + (["karsten", "beide"] if named else [])):
+            self._remember_robot_choice(person_name, said, "rooms", [r["entity_id"] for r in named])
             return f"Welche Räume soll {named[0]['name']} reinigen?" if len(named) == 1 else "Welche Räume sollen gereinigt werden?"
         if not plans:
             if dirt and re.search(r"\b(?:boden|fußboden|hier|überall|teppich)\b", q) and not re.search(r"\bnicht\b", q):
                 self._remember_robot_choice(person_name, "reinige", "rooms", [r["entity_id"] for r in vacuums] if len(vacuums) == 1 else [])
                 return "In welchem Raum? Dann schicke ich einen Saugroboter los." if len(vacuums) > 1 else f"In welchem Raum? Dann schicke ich {vacuums[0]['name']} los."
             if alle and not named and len(vacuums) > 1:
-                self._remember_robot_choice(person_name, q)
+                self._remember_robot_choice(person_name, said)
                 return "Welcher Roboter soll alle Räume reinigen: " + " oder ".join(r["name"] for r in vacuums) + (" oder beide?" if len(vacuums) == 2 else " oder alle?")
             return None
         if not named and len(plans) > 1:
@@ -3146,7 +3233,7 @@ class RobotCore:
             doppelt = {k: v for k, v in per_room.items() if len(v) > 1}
             if doppelt:
                 room, who = next(iter(doppelt.items()))
-                self._remember_robot_choice(person_name, q)
+                self._remember_robot_choice(person_name, said)
                 spots = [(r["name"], F.place(F.robot_floor(r["entity_id"]))) for r, _ in plans if r["name"] in who]
                 if all(p for _, p in spots) and len({p for _, p in spots}) == len(spots):
                     where = _room_accusative(room.capitalize())
@@ -3171,13 +3258,19 @@ class RobotCore:
         if wish == "offer":
             what = "saugen" if saug and not wisch else "wischen" if wisch and not saug else "saugen und wischen"
             times = {1: "", 2: " in zwei Durchgängen", 3: " in drei Durchgängen"}[cycles]
-            self._remember_robot_choice(person_name, q, "offer", [r["entity_id"] for r, _ in plans])
+            self._remember_robot_choice(person_name, said, "offer", [r["entity_id"] for r, _ in plans])
             return "Soll " + " und ".join(
                 f"{r['name']} {' und '.join(_room_accusative(str(x['name'])) for x in hit)}" for r, hit in plans) + f"{times} {what}?"
 
         cond = None
-        if self._ROBOT_COND_PATTERN.search(q):
-            cond = self._parse_vehicle_condition(q, "start")
+        if self._robot_later(q):
+            when = time_parse_de.parse_when(q)
+            cond = {"at": when.at} if when.at else self._parse_vehicle_condition(q, "start")
+            if not when.at and "vorbei" in (when.reason or ""):
+                return "Die Uhrzeit ist heute schon vorbei. Sag mir bitte, wann es stattdessen losgehen soll."
+            if (not cond or "at" not in cond) and not when.unsupported and when.spans and not re.search(r"\b(?:wenn|sobald|falls)\b", q):
+                self._remember_robot_choice(person_name, said, "time", [r["entity_id"] for r, _ in plans])
+                return "Um wie viel Uhr soll es losgehen?"
             if not cond or "at" not in cond:
                 return ("Mit dieser Bedingung kann ich das noch nicht selbst erledigen, deshalb ist kein Roboter "
                         "losgefahren. Zu einer Uhrzeit geht es, z. B. „sauge das Wohnzimmer um 14 Uhr“.")
@@ -3203,7 +3296,7 @@ class RobotCore:
                     body[k] = mode[k]
             what = {"sweeping": "saugen", "mopping": "wischen"}.get(mode["key"], "saugen und wischen")
             known = (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or []
-            room_str = "alle Räume" if (len(hit) > 3 or whole_floor) and len(hit) == len(known) else " und ".join(_room_accusative(str(x["name"])) for x in hit)
+            room_str = "alle Räume" if (len(hit) > 3 or whole_floor) and len(hit) == len(known) else _and_list([_room_accusative(str(x["name"])) for x in hit])
             times = {1: "", 2: " in zwei Durchgängen", 3: " in drei Durchgängen"}[cycles]
             if cond:
                 from app.modules.watches import service as ws
@@ -4786,7 +4879,7 @@ class RobotCore:
     _LIGHT_SCHEDULE_PATTERN = re.compile(
         r"^(?=.*\b(?:licht(?:er)?|lampe[n]?|beleuchtung)\b)"
         r"(?=.*\b(?:schalte?n?|mach(?:e|en)?|stell(?:e|en)?|dimm(?:e|en)?|dreh(?:e|en)?"
-        r"|ein|aus|an|einschalten|ausschalten|anschalten|anmachen|ausmachen)\b)",
+        r"|ein|aus|an|einschalten|ausschalten|anschalten|anmachen|ausmachen|heller|dunkler|\d+\s*prozent)\b|.*\d\s*%)",
         re.IGNORECASE | re.DOTALL,
     )
     _LIGHT_QUESTION_START = re.compile(
@@ -4800,7 +4893,13 @@ class RobotCore:
             return None
         if self._REMINDER_PATTERN.search(captured) or re.search(r"einkaufs(?:liste|zettel)", captured, re.IGNORECASE):
             return None   # „Erinnere mich um 8 an die Lampe“ ist kein Lichtbefehl
-        when = time_parse_de.parse_when(captured)
+        when = time_parse_de.parse_when(self._GREETING.sub(" ", captured))
+        if not self._LIGHT_CONDITION.search(captured) and not self._LIGHT_NEGATION.search(captured) and when.at is None:
+            # ohne brauchbare Uhrzeit schaltete es sofort
+            if "vorbei" in (when.reason or ""):
+                return "Die Uhrzeit ist heute schon vorbei. Sag mir bitte, wann ich das Licht stattdessen schalten soll."
+            if not when.unsupported and when.day_offset is not None and (when.day_offset > 0 or when.daypart):
+                return f"Um wie viel Uhr denn? Sag zum Beispiel: Licht im Flur {'morgen um 7' if when.day_offset else 'heute um 22'} Uhr aus."
         if not when.unsupported and when.at is None and re.search(r"\bin\s+(?:\d|\w+\s+(?:halben\s+|viertel\s*)?(?:minute|stunde|viertelstunde))", captured, re.IGNORECASE) \
                 and 0 < (seconds := time_parse_de.parse_duration_seconds(captured) or 0) <= 86400:
             when.at = time_parse_de.now_local() + timedelta(seconds=seconds)      # „in 10 Minuten“ wurde nur ein Timer
@@ -4886,19 +4985,22 @@ class RobotCore:
 
     def _try_light_command(self, captured: str, person_name: str | None = None) -> str | None:
         """Führt Lichtbefehl via HA aus und gibt Bestätigungstext zurück oder None."""
-        if re.search(r"^\W*(?:(?:erika|und|sag\s+mal)\W+)*(?:welche[srnm]?|was|wo|wie\s*viele?|wieviele?|wer|wann|warum|wieso|weshalb)\b", captured, re.IGNORECASE):
+        asked = re.search(r"^\W*(?:(?:erika|und|sag\s+mal)\W+)*(?:welche[srnm]?|was|wo|wie\s*viele?|wieviele?|wer|wann|warum|wieso|weshalb|seit\s+wann|wie\s+(?:lange|oft|hell|dunkel))\b", captured, re.IGNORECASE)
+        if asked:
             from app.modules.floors import service as F
             if F.pick(captured) is not None:      # „Welche Lichter sind unten an?“ schaltete sie ein
                 return self._light_state(captured) if re.search(r"\b(?:an|aus|brenn\w*|leuchte\w*)\b", captured, re.IGNORECASE) else None
+            if not re.search(r"\bwie\s*viele?\s*prozent\b", captured, re.IGNORECASE):
+                return None                       # „Seit wann ist das Licht im Flur an?“ schaltete es ein
         if self._LIGHT_STATE_ASK.search(captured) and re.search(r"\b(?:licht\w*|lampe\w*)\b", captured, re.IGNORECASE):
-            return self._light_state(captured)
+            return self._light_state(captured) or self._light_elsewhere(captured)
         if re.search(r"\balle\s+(?:aus|an|ein)\s+(?:dem|der|den|die|das|einem?r?|unserem)\b|\b(?:wir|sie|ihr)\s+(?:gehen|fahren|sind|kommen|geht|seid)\b.*\balle\s+(?:aus|an)\b", captured, re.IGNORECASE) \
                 and not re.search(r"\b(?:licht\w*|lampe\w*|mach|schalt\w*)\b", captured, re.IGNORECASE):
             return None                     # „Wir gehen jetzt alle aus dem Haus“ schaltete alle Lichter aus
         if not self.LIGHT_COMMAND_PATTERN.search(captured):
             from app.modules.floors import service as F
             bare = self._bare_light_command(captured) or (
-                f"{captured} licht" if re.match(r"^\W*(?:bitte\s+)?dimm\w*\b", captured, re.IGNORECASE) and F.pick(captured) else None)
+                f"{captured} licht" if re.search(r"^\W*(?:bitte\s+)?dimm\w*\b|^\W*(?:bitte\s+)?(?:mach|stell)\w*\b.*\b(?:heller|dunkler)\W*$", captured, re.IGNORECASE) and F.pick(captured) else None)
             if not bare:
                 return None
             captured = bare
@@ -4916,12 +5018,37 @@ class RobotCore:
         if later := self._light_like_before(captured, person_name):
             return later
         from app.search.providers.homeassistant import HomeAssistantProvider
-        return HomeAssistantProvider().execute_light_command(captured)
+        return HomeAssistantProvider().execute_light_command(captured) or self._light_elsewhere(captured)
+
+    _LIGHT_PLACE = re.compile(r"\b(?P<at>im|in\s+der|in\s+dem|bei|zimmer\s+von)\s+(?:(?:der|dem)\s+)?(?P<name>[a-zäöüß-]{3,})", re.IGNORECASE)
+
+    def _light_elsewhere(self, captured: str) -> str | None:
+        """Raum ohne bekanntes Licht: verhörten Namen richtigstellen oder es offen sagen. Das Modell behauptete sonst, es sei an."""
+        m = self._LIGHT_PLACE.search(captured)
+        if not m or not re.search(r"\b(?:licht\w*|lampe\w*)\b", captured, re.IGNORECASE):
+            return None
+        from importlib import import_module
+        from app.search.providers.homeassistant import HomeAssistantProvider
+        ha = HomeAssistantProvider()
+        lights = ha.get_lights()
+        if not lights or ha._find_lights(captured.lower(), lights):
+            return None
+        hist = import_module("app.skills.135_robot_history")
+        groups = [" ".join(str(l["name"]).split()) for l in lights if l["is_group"]] or [" ".join(str(l["name"]).split()) for l in lights if l["entity_id"].startswith("light.")]
+        near, said = hist._misheard(captured, set(groups))
+        if near and not hist._known_person(said):
+            fixed = re.sub(r"\b" + re.escape(said) + r"\b", near, captured, flags=re.IGNORECASE)
+            return self._light_state(fixed) if self._LIGHT_STATE_ASK.search(captured) else ha.execute_light_command(fixed)
+        name = m["name"]
+        if not groups or not (name.lower().endswith(_ROOM_DEN + _ROOM_DAS + _ROOM_DIE) or hist._known_person(name)):
+            return None
+        place = f"{m['at'][0].upper()}{m['at'][1:].lower()} {name[0].upper()}{name[1:]}"
+        return f"{place} kenne ich kein Licht. Schalten kann ich: {', '.join(groups[:8])}."
 
     _BARE_LIGHT = re.compile(
-        r"^\s*(?:schalte?\s+|mach\w*\s+)?(?:bitte\s+)?(?:das\s+|im\s+|in\s+der\s+)?(?P<name>[a-zäöüß]+(?:\s+[a-zäöüß]+)?)"
+        r"^\s*(?:schalte?\s+|mach\w*\s+)?(?:bitte\s+)?(?:das\s+|den\s+|die\s+|im\s+|in\s+der\s+)?(?P<name>[a-zäöüß]+(?:\s+[a-zäöüß]+)?)"
         r"\s+(?:bitte\s+)?(?P<act>aus|an|ein|ausschalten|einschalten|anschalten|ausmachen|anmachen|auf\s+\d{1,3}\s*(?:%|prozent)"
-        r"|\d{1,3}\s*(?:%|prozent))\s*(?:bitte)?\s*[.!]?\s*$", re.IGNORECASE)
+        r"|(?:(?:etwas|ein\s+bisschen|bisschen|viel)\s+)?(?:heller|dunkler)|\d{1,3}\s*(?:%|prozent))\s*(?:bitte)?\s*[.!]?\s*$", re.IGNORECASE)
 
     def _bare_light_command(self, captured: str) -> str | None:
         """„Wohnzimmer ausschalten“, „Flur aus.“ — ohne das Wort Licht. Nur wenn der Name
@@ -4937,7 +5064,7 @@ class RobotCore:
             return None
         if not any(str(l.get("name") or "").strip().lower() == name for l in lights):
             return None
-        return f"Licht {m.group('name')} {m.group('act')}"
+        return f"Licht {m.group('name')} {m.group('act')}" + (" an" if m.group("act").lower().endswith(("heller", "dunkler")) else "")
 
     _LIGHT_CONDITION = re.compile(r"\b(?:wenn|sobald|falls|nachdem)\b", re.IGNORECASE)
     _ROBOT_DONE = re.compile(r"\b(?:fertig|durch|zurück|zurueck|beendet|an\s+der\s+(?:station|basis)|geladen)\b",

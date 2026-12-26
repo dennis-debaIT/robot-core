@@ -18,9 +18,11 @@ _OFTEN = re.compile(r"\b(?:wie\s+oft|wie\s*viele?\s*mal\w*)\b.*\b" + _CLEAN + r"
 _MUCH = re.compile(r"\bwie\s+(?:lange|viel\w*|groß\w*)\b.*\b(?:" + _CLEAN + r"|unterwegs)\b", _I)
 _YESNO = re.compile(r"^\W*(?:erika\W+)?(?:hat|haben|wurden?|ist|sind)\b.*\b" + _CLEAN + r"(?:\s+worden)?\W*$", _I)
 _LEFT_OUT = re.compile(r"\b(?:nicht|noch\s+nicht|kein\w*)\b", _I)
-_DID = re.compile(r"\bwas\s+(?:hat|haben)\b.*\b" + _CLEAN + r"\W*$|\bwelche\s+(?:räume|zimmer)\b.*\b(?:hat|haben|wurden?)\b.*\b" + _CLEAN + r"\b", _I)
+_DID = re.compile(r"\bwas\s+(?:hat|haben|wurden?)\b.*\b" + _CLEAN + r"\W*$|\bwelche\s+(?:räume|zimmer)\b.*\b(?:hat|haben|wurden?)\b.*\b" + _CLEAN + r"\b", _I)
 _LONGEST = re.compile(r"\b(?:welche[rs]?\s+(?:raum|räume|zimmer)|wo)\b.*\b(?:am\s+längsten|(?:schon\s+)?lange|länger)\s+(?:nicht|nichts)\b"
-                      r"|\b(?:welche[rs]?\s+(?:raum|räume|zimmer)|wo)\b.*\b(?:muss|müsste|sollte)\b.*\b(?:wieder|mal)\b.*\b(?:gesaugt|gewischt|geputzt)\s+werden\b", _I)
+                      r"|\b(?:welche[rs]?\s+(?:raum|räume|zimmer)|wo)\b.*\b(?:muss|müsste|sollte)\b.*\b(?:wieder|mal)\b.*\b(?:gesaugt|gewischt|geputzt)\s+werden\b"
+                      r"|\bwelche[nrs]?\s+(?:raum|räume|zimmer)\b.*\b(?:sollte\w*|muss|müsste\w*|müssen|könnte\w*)\b.*\b(?:wieder|mal)\b.*\b(?:saugen|wischen|putzen|reinigen)\W*$", _I)
+_MORE = re.compile(r"^\W*(?:erika\W+)?(?:wer|welcher)\b.*\b(?:mehr|fleißiger|am\s+(?:meisten|fleißigsten)|öfter|häufiger)\b", _I)
 _USUAL = re.compile(r"\bwie\s+lange\s+(?:dauert|braucht)\b", _I)
 _USUAL_WORD = re.compile(r"\b(?:normalerweise|gewöhnlich|üblicherweise|sonst|meistens|im\s+schnitt|durchschnittlich|für|saugen|wischen|putzen|zu\s+\w+en)\b", _I)
 _NOT = re.compile(r"\b(?:ich|wir|du|erinner\w*|auto|fenster|wäsche|rasen|mäh\w*|noch(?!\s+nicht))\b", _I)
@@ -149,9 +151,9 @@ def _misheard(text: str, names: set[str]) -> tuple[str | None, str]:
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
     usual = _USUAL.search(text) and _USUAL_WORD.search(text)
-    kind = ("yesno" if _YESNO.search(text) else "longest" if _LONGEST.search(text) else "often" if _OFTEN.search(text) else "did" if _DID.search(text)
+    kind = ("yesno" if _YESNO.search(text) else "longest" if _LONGEST.search(text) else "often" if _OFTEN.search(text) or _MORE.search(text) else "did" if _DID.search(text)
             else "much" if _MUCH.search(text) else "last" if _LAST.search(text) else "usual" if usual else None)
-    if not kind or _NOT.search(text) or len(text.split()) > 14:
+    if not kind or _NOT.search(text) and not (kind == "longest" and not re.search(r"\b(?:auto|fenster|wäsche|rasen|mäh\w*)\b", text, _I)) or len(text.split()) > 14:
         return None, None
     from app.brain.tools import local_tz
     from app.modules.robots import history as H
@@ -172,6 +174,7 @@ def _handle(ctx: SkillContext):
         picked = [r for r in picked if F.robot_floor(r["entity_id"], cfg) in floors]
         if not picked:
             return F.missing(text, "kein Saugroboter") if about or kind == "longest" else None, None
+        about = about or bool(re.search(r"\b(?:wurden?|worden)\b.*\b" + _CLEAN, text, _I))      # „Wann wurde oben zuletzt gewischt?“
     if kind == "usual":
         return _usual(ctx.core, text, picked, conf), None
     known = {str(x["name"]) for r in picked for x in (conf.get(r["entity_id"]) or {}).get("rooms") or [] if x.get("name")}
@@ -205,9 +208,15 @@ def _handle(ctx: SkillContext):
         other = {str(x["name"]) for r in robots for x in (conf.get(r["entity_id"]) or {}).get("rooms") or [] if x.get("name")}
         if miss := [n for n in other if ctx.core._room_in_text(n, text.lower())]:
             return f"{_cap(_the(miss[0]))} macht {named[0]['name']} nicht.", None
+    if kind == "last" and not asked and floors is not None and runs and not period:
+        wiped = [x for x in runs if x["wet"]] if re.search(r"\bgewischt\b", text, _I) else runs
+        if not wiped:
+            return f"{_cap(F.spoken(text))} wurde, seit ich mitschreibe, nicht gewischt.", None
+        hit = wiped[-1]
+        return f"{_cap(F.spoken(text))} hat {hit['robot']} zuletzt {_when(hit['start'], now)} {_join([_the(x) for x in hit['rooms']])} {_verb(hit)}.", None
     if kind == "last" and not asked or not runs:
         return None, None                         # „Wann zuletzt gefahren?“ beantwortet robot_facts aus dem Gerät
-    wet = bool(re.search(r"\bgewischt\b", text, _I))
+    wet = bool(re.search(r"\b(?:gewischt|wischen)\b", text, _I))
     if wet:
         runs = [x for x in runs if x["wet"]]
     if asked:
@@ -217,7 +226,7 @@ def _handle(ctx: SkillContext):
     what = "gewischt" if wet else "gesaugt" if re.search(r"\bgesaugt\b", text, _I) else "geputzt"
     where = f" {_join([_the(n) for n in asked])}" if asked else ""
     if kind == "yesno":
-        if not asked and not named:
+        if not asked and not named and floors is None:
             return None, None
         period = period or _period("heute", now)
         if period[2] != "heute" and not premium.has("robot_history"):

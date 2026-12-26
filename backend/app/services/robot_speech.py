@@ -59,6 +59,27 @@ STEER = (
 )
 
 
+# „Saug alles außer Linas Zimmer“ reinigte genau dieses Zimmer
+EXCEPT = re.compile(r"\b(?:außer|ausser|bis\s+auf|ausgenommen|(?:aber|nur|bloß)\s+nicht(?!\s+(?:so|zu|mehr|nass|feucht|saug\w*|wisch\w*)\b))\b", _I)
+# „Saug die Küche, aber nicht wischen“
+_ONLY = re.compile(r"[\s,]*\b(?:(?:und|aber)\s+)?(?:bitte\s+)?nicht\s+(?:saugen|wischen)\b", _I)
+_PLACE_WORDS = re.compile(r"\b(?:zimmer(?:\s+von)?|raum|räume|im|in|bei|beim|von|dem|den|der|die|das|und|oder|auch)\b", _I)
+# „Saug heute nicht“, „Saug nicht bei Lina“
+REFUSED = re.compile(r"^\W*(?:erika\W+)?(?:(?:bitte|heute|jetzt|morgen)\s+)*(?:saug|wisch|putz|reinig)\w*\b.*\bnicht\b(?!\s+(?:nur|so)\b)", _I)
+
+
+def without_places(text: str, rooms: list[str]) -> str:
+    """Was hinter „außer“ außer den Räumen noch steht: „… dem Bad um 20 Uhr saugen“ → „um 20 Uhr saugen“."""
+    for r in sorted(rooms, key=len, reverse=True):
+        text = re.sub(r"\b" + re.escape(r.lower()) + r"\w*", " ", text, flags=_I)
+    return " ".join(_PLACE_WORDS.sub(" ", text).split())
+
+
+def without_other_mode(text: str) -> str:
+    rest = _ONLY.sub(" ", text).strip()
+    return rest if rest != text and _VERB.search(rest) and not _POLITE_NOT.search(text) else text
+
+
 def is_yes(text: str) -> bool:
     return bool(_YES.match(text or "") or _POLITE.match(text or ""))
 

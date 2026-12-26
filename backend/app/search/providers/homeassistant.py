@@ -159,7 +159,7 @@ class HomeAssistantProvider:
         "warmweiß":      "warm",
         "gemütlich":     "warm",
         "kalt":          "cool",
-        "kaltwei":       "cool",
+        "kaltweiß":      "cool",
         "tageslichtweiß":"cool",
         "neutral":       "neutral",
     }
@@ -213,7 +213,14 @@ class HomeAssistantProvider:
     def _extract_light_settings(self, seg: str) -> dict:
         """Extrahiert Helligkeit, Farbe und Aktion aus einem Segment."""
         bri = self._BRIGHTNESS_RE.search(seg)
-        brightness_pct = int(bri.group(1)) if bri else None
+        brightness_pct = min(100, int(bri.group(1))) if bri else None
+        seg = re.sub(r"\bnicht\s+(?:mehr\s+)?(?:ganz\s+)?(?:so|zu)\s+(hell|grell|dunkel)\b", lambda m: "heller" if m[1] == "dunkel" else "dunkler", seg)
+        way = re.search(r"\b(heller|dunkler|runter\s*dimmen)\b", seg)
+        size = 0
+        if way:
+            size = 50 if re.search(r"\b(?:viel|deutlich)\s+(?:heller|dunkler)\b", seg) else 15 if re.search(r"\b(?:bisschen|wenig|minimal|tick)\b", seg) else 25
+            if brightness_pct and not re.search(r"\bauf\s+\d", seg):      # „10 Prozent dunkler“ stellte auf 10 Prozent
+                size, brightness_pct = brightness_pct, None
         cm = self._COLOR_RE.search(seg)
         color_name = cm.group(1).lower() if cm else None
         color_value = self._COLOR_MAP.get(color_name) if color_name else None
@@ -228,7 +235,7 @@ class HomeAssistantProvider:
             "is_off": is_off,
             "is_on": is_on,
             # „etwas dunkler“ ist kein Einschaltbefehl
-            "step": 0 if brightness_pct or is_off else -25 if re.search(r"\b(?:dunkler|runter\s*dimmen)\b", seg) else 25 if re.search(r"\bheller\b", seg) else 0,
+            "step": 0 if brightness_pct or is_off or not way else size if way.group(1) == "heller" else -size,
         }
 
     def _build_svc_data(self, settings: dict, target: dict) -> tuple[str, dict, str]:
@@ -241,11 +248,18 @@ class HomeAssistantProvider:
         action_parts: list[str] = []
         domain = target["entity_id"].split(".")[0]
         if s.get("step") and domain == "light" and str(target.get("state")).lower() == "on":
-            return "turn_on", {"brightness_step_pct": s["step"]}, "etwas dunkler" if s["step"] < 0 else "etwas heller"
+            now = int(target.get("brightness_pct") or 0)
+            if s["step"] < 0 and now and now + s["step"] < 1:      # Home Assistant schaltet sonst ganz aus
+                less = max(1, now // 2)
+                return "turn_on", {"brightness_pct": less}, f"auf {less}%"
+            return "turn_on", {"brightness_step_pct": s["step"]}, ("viel " if abs(s["step"]) >= 50 else "etwas ") + ("dunkler" if s["step"] < 0 else "heller")
         if is_on and brightness_pct and domain == "light" and target.get("supports_brightness"):
             data["brightness_pct"] = brightness_pct
             action_parts.append(f"{brightness_pct}%")
-        if is_on and color_value is not None and domain == "light" and target.get("supports_color"):
+        if color_name == "weiß" and not target.get("supports_color"):
+            color_value = "neutral"
+        white = isinstance(color_value, str) and target.get("supports_color_temp")      # Lampen, die nur warm und kalt können
+        if is_on and color_value is not None and domain == "light" and (target.get("supports_color") or white):
             if isinstance(color_value, tuple):
                 data["rgb_color"] = list(color_value)
                 action_parts.append(color_name or "")
@@ -258,6 +272,9 @@ class HomeAssistantProvider:
             elif color_value == "neutral":
                 data["color_temp_kelvin"] = 4000
                 action_parts.append("neutralweiß")
+            if "color_temp_kelvin" in data:
+                low, high = target.get("min_color_temp_kelvin") or 0, target.get("max_color_temp_kelvin") or 99999
+                data["color_temp_kelvin"] = max(low, min(high, data["color_temp_kelvin"]))
         if is_off:
             label = "aus"
         elif action_parts:
@@ -320,6 +337,8 @@ class HomeAssistantProvider:
         Unterstützt: ein/aus, Helligkeit, Farben, alle Lichter, Raumname,
         Einzellampen und Multi-Target in einem Satz.
         """
+        from app.services.light_words import amounts
+        query = amounts(query)
         if not self._LIGHT_CMD.search(query):
             return None
 
@@ -437,7 +456,7 @@ class HomeAssistantProvider:
         if not results:
             return None
         if len(results) == 1:
-            return f"Licht {results[0]}." if calls or not floors else f"{results[0]}."
+            return f"Licht {' '.join(results[0].split())}." if calls or not floors else f"{results[0]}."
         return "Lichter gesetzt: " + ", ".join(results) + "."
 
     def call_service(self, domain: str, service: str, data: dict) -> bool:
