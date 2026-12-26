@@ -48,7 +48,7 @@ def test_timer_note_shopping(T):
     assert T.execute(_call("einkaufsliste_hinzufuegen", artikel=["Milch", "Eier"]), ctx) == \
         "OK: auf die Einkaufsliste gesetzt: Milch, Eier."
     assert T.execute(_call("einkaufsliste_hinzufuegen", artikel=["milch", "Brot"]), ctx) == \
-        "OK: auf die Einkaufsliste gesetzt: Brot; stand schon drauf: milch."
+        "OK: auf die Einkaufsliste gesetzt: Brot; stand schon drauf: Milch."
 
 
 def test_execute_errors_never_raise(T, monkeypatch):
@@ -170,7 +170,7 @@ def test_chat_confirms_success_without_second_request(temp_db, monkeypatch):
     ])
     monkeypatch.setattr(core.llm, "generate", gen)
     # „Wir brauchen noch …“ erledigt inzwischen der Skill quick_action ganz ohne Modell
-    result = core.chat("Die Hafermilch ist alle", person_name=None)
+    result = core.chat("Uns fehlt langsam wieder Hafermilch", person_name=None)
     assert result["reply"] == "Auf die Einkaufsliste gesetzt: Hafermilch."
     assert len(seen) == 1                                   # keine zweite Anfrage (Kontingent)
     assert any(t["function"]["name"] == "einkaufsliste_hinzufuegen" for t in seen[0]["tools"])

@@ -11,6 +11,8 @@ _I = re.IGNORECASE
 _ROBOT = re.compile(r"\b(?:\w*roboter\w*|\w*sauger|sauger\w*)\b", _I)
 _LAST = re.compile(r"\bwann\b.*\b(?:zuletzt|letzte[sn]?\s+mal|das\s+letzte\s+mal)\b|\bwann\s+(?:ist|war|hat)\b.*\b(?:gefahren|unterwegs|gesaugt|gewischt|gelaufen)\b"
                    r"|\bwie\s+(?:groß|viel\w*)\b.*\b(?:fläche|quadratmeter|m²)\b.*\b(?:gereinigt|gesaugt|geschafft|gewischt|gemacht)\b", _I)
+_DID = re.compile(r"\bwas\s+(?:hat|haben)\b.*\b(?:gemacht|gereinigt|gesaugt|gewischt|geschafft|geputzt)\W*$", _I)
+_OUT = re.compile(r"^\W*(?:erika\W+)?(?:ist|sind)\b.*\b(?:unterwegs|am\s+(?:saugen|wischen|putzen|arbeiten|fahren))(?:\s+(?:gerade|noch))?\W*$|^\W*(?:saugt|wischt|putzt|fährt|arbeitet)\b.*\b(?:gerade|noch|jetzt)\W*$", _I)
 _LONG = re.compile(r"\bwie\s+lange\s+(?:hat|war)\b.*\b(?:gebraucht|gedauert|unterwegs|gefahren|gesaugt)\b", _I)
 _CLEANED = re.compile(r"^\W*wann\s+(?:wurde|ist)\s+(?:(?:hier|denn|eigentlich|das\s+letzte\s+mal|zuletzt)\s+)*(?:gesaugt|gewischt|geputzt|gereinigt)(?:\s+worden)?\W*$"
                       r"|^\W*(?:hat|wurde)\s+(?:(?:heute|hier|schon|denn|eigentlich)\s+)+(?:jemand\s+)?(?:gesaugt|gewischt)(?:\s+worden)?\W*$", _I)
@@ -87,9 +89,14 @@ def _handle(ctx: SkillContext):
         except Exception:  # noqa: BLE001
             return None, None
     full = _BIN.search(text) and text.endswith("?")
-    last, who, home, care = _LAST.search(text) or _LONG.search(text) or _CLEANED.match(text), _WHO.search(text), _HOME.search(text), _CARE.search(text)
+    last, who, home, care = _LAST.search(text) or _LONG.search(text) or _CLEANED.match(text) or _DID.search(text), _WHO.search(text), _HOME.search(text), _CARE.search(text)
     can_do = _CAN.search(text) and text.endswith("?")
-    if not (last or who or home or care or can_do or full) or len(text.split()) > 14 or re.search(r"\b(?:ich|wir|erinner\w*|auto)\b", text, _I):
+    out_now = _OUT.match(text)
+    if re.match(r"^\W*welche\s+(?:räume|zimmer)\s+(?:hat|haben)\b.*\b(?:schon|bereits|fertig|geschafft|gemacht)\b", text, _I) and len(text.split()) <= 10:
+        named = ctx.core._robots_named(text, __import__("app.services.equipment", fromlist=["x"]).robots(__import__("app.services.equipment", fromlist=["x"]).config()))
+        if named:
+            return f"Welche Räume schon fertig sind, meldet {named[0]['name']} mir nicht.", None
+    if not (last or who or home or care or can_do or full or out_now) or len(text.split()) > 14 or re.search(r"\b(?:ich|wir|erinner\w*|auto)\b", text, _I):
         return None, None
     try:
         from app.services.integration_config_service import IntegrationConfigService
@@ -105,6 +112,13 @@ def _handle(ctx: SkillContext):
         return None, None
     from app.brain.tools import local_tz
     from app.services import robot_speech, robot_status
+    if out_now:
+        rows = named or robots
+        busy = [r for r in rows if str(r.get("base_state") or "").lower() not in ("docked", "idle", "unknown", "")]
+        if busy:
+            return ". ".join(robot_status.line(svc, r) for r in busy) + ".", None
+        names = " und ".join(r["name"] for r in rows)
+        return (f"Nein, {names} {'steht' if len(rows) == 1 else 'stehen'} in der Station." if all(str(r.get("base_state")) == "docked" for r in rows) else f"Nein, {names} {'fährt' if len(rows) == 1 else 'fahren'} gerade nicht."), None
     if full:
         return dust_bin(svc, named or robots), None
     if last:

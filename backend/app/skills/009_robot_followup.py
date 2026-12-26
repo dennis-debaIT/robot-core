@@ -64,6 +64,8 @@ def _handle(ctx: SkillContext):
     words = re.findall(r"[\wäöüß']+", text.lower())
     if not words or len(words) > 14:
         return None, None
+    if re.search(r"\b(?:gemacht|gereinigt|gesaugt|gewischt|geschafft|geputzt)\W*$", text, _I):
+        return None, None                       # „Was hat er heute gemacht?“ meint die letzte Fahrt (137_robot_facts)
     named_q = bool(_NAMED.search(text)) and not _NOT_NAMED.search(text)
     clear, weak = _CLEAR.search(text), _WEAK.search(text)
     bare = bool(clear or weak) and all(w in _WORDS for w in words)

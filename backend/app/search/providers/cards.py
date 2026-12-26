@@ -192,7 +192,7 @@ _CHARGING_STATES = {"on", "charging", "in_charge", "charge_in_progress", "plugge
                     "true", "1", "laden", "lädt", "active", "start"}
 _NOT_CHARGING_STATES = {"not_charging", "not charging", "charge_error", "charge error", "stopped", "stop",
                         "error", "off", "false", "0", "nicht am laden", "nicht_am_laden", "no_charging"}
-_PLUGGED_STATES = _CHARGING_STATES | {"plugged", "plug_in", "angeschlossen"}
+_PLUGGED_STATES = _CHARGING_STATES | {"plugged", "plugged_waiting_for_charge", "plug_in", "angeschlossen"}
 _UNPLUGGED_STATES = {"off", "unplugged", "disconnected", "not_connected", "false", "0"}
 _PLACE_STATES = {"home": "Zuhause", "not_home": "Unterwegs"}
 

@@ -1388,15 +1388,15 @@ class RobotCore:
         if not no_llm.active() and self.search.needs_search(captured) and not self._answer_from_own_data(captured) \
                 and not self._local_only() and not self._answers_followup(captured, person_name) \
                 and not household_people.named(captured) and not self._PERSONAL.search(captured) and not self._COMMON.search(captured) and not self._VAGUE.search(captured):
-            query = self.search.extract_query(captured)
+            query = self.search.extract_query(captured) if not self._elliptic(captured, person_name) else ""
             if self._NOT_DATES.search(captured):
                 query = "TV Programm heute Abend 20:15" if re.search(r"fernseh|\btv\b", captured, re.IGNORECASE) else captured
             # Pronomen/Verweisworte ("danach", "das") → Thema aus vorheriger Nutzernachricht
-            if self.search.is_reference_query(query):
+            if query and self.search.is_reference_query(query):
                 prev = self._get_last_user_message(person_name)
                 if prev:
                     query = self.search.extract_query(prev)
-            search_result = self.search.search(query)
+            search_result = self.search.search(query) if query else None
             asked_web = re.match(r"\W*suche im internet nach\b", captured, re.IGNORECASE)
             if not search_result and asked_web:
                 search_result = self.search.search(query)          # zugesagt, also ein zweiter Versuch
@@ -1458,6 +1458,17 @@ class RobotCore:
 
         return captured, payload, proposed_memories, decision, search_result
 
+    def _elliptic(self, text: str, person_name: str | None) -> bool:
+        """„Wer war als Erster oben?“ nach dem Mount Everest: Ohne das Thema fand die Suche den Großglockner."""
+        nouns = [w for w in re.findall(r"[\wäöüß-]+", text)[1:] if w[:1].isupper() and not re.match(r"(?:Erste|Zweite|Dritte|Letzte|Erika)", w)]
+        if nouns or len(text.split()) > 7 or re.search(r"\d|wetter|temperatur|regen|termin|internet|öffnungszeit", text, re.IGNORECASE):
+            return False
+        try:
+            from app.services import followup
+            return bool(followup._earlier(person_name)[1])
+        except Exception:  # noqa: BLE001
+            return False
+
     def _build_search_query_from_context(
         self,
         llm_reply: str,
@@ -1511,7 +1522,9 @@ class RobotCore:
     def _complete_followup(self, captured: str, person_name: str | None) -> str | None:
         from app.services import followup
         try:
-            full = followup.complete(captured, person_name, self)
+            from app.services import rephrase
+            plain = rephrase.smooth(captured)
+            full = followup.complete(plain, person_name, self) or (plain if plain != captured else None)
         except Exception as exc:  # noqa: BLE001 — dann bleibt der Satz, wie er ist
             self.audit.log_warn(source="followup", message=f"{type(exc).__name__}: {exc}")
             full = None
@@ -2739,9 +2752,9 @@ class RobotCore:
     _PERSONAL = re.compile(r"\bwird\s+(?:es\s+)?(?:langsam|schon|bald|früh)\s+(?:dunkel|hell)\b(?!.*\?)|\b(?:mir|uns|ihr|ihm)\s+ist\b|\bist\s+(?:mir|uns)\b|\bich\s+(?:friere|schwitze)\b|\bwas\s+(?:denkst|hältst|meinst)\s+du\b|\bwas\s+ist\s+(?:besser|schöner|leckerer)\b|\bwie\s+findest\s+du\b"
                            r"|\bmagst\s+du\b|^\W*und\s+(?:über|von|bei|wenn)\b", re.IGNORECASE)
     # Allgemeinwissen: Die Websuche lieferte zu „Was ist ein Vulkan?“ einen Aufsatz über Eisvulkane
-    _COMMON = re.compile(r"\bwas\s+(?:ist|sind)\s+(?:denn\s+|eigentlich\s+)*(?:ein|eine|die\s+hauptstadt|der\s+unterschied)\b|\bwie\s+funktionier\w+\s+(?:ein|eine)\b|\bjemand\b|\bwas\s+(?:war|ist)\s+(?:gestern|heute|hier|da|denn)\s+(?:\w+\s+)?los\b|\bwie\s+weit\s+ist\s+(?:der|die|das)\s+(?:3d-?\s?)?(?:druck\w*|wäsche|essen)\b", re.IGNORECASE)
+    _COMMON = re.compile(r"\bwas\s+(?:ist|sind)\s+(?:denn\s+|eigentlich\s+)*(?:ein|eine|die\s+hauptstadt|der\s+unterschied)\b|\bwie\s+funktionier\w+\s+(?:ein|eine)\b|\bjemand\b|\bwas\s+(?:war|ist)\s+(?:gestern|heute|hier|da|denn)\s+(?:\w+\s+)?los\b|\bwas\s+(?:war|ist)\s+(?:denn\s+)?das\b.*\b(?:für\s+ein\w*)\b|\bwie\s+weit\s+ist\s+(?:der|die|das)\s+(?:3d-?\s?)?(?:druck\w*|wäsche|essen)\b", re.IGNORECASE)
     # „Wie weit ist der nächste weg?“ (nach Sternen): ohne das Gespräch davor sucht das Internet Unsinn
-    _VAGUE = re.compile(r"^\W*(?:und\s+)?(?:wer|was|welche[rs]?|wo)\s+(?:ist|sind|war)\s+(?:es\s+|da\s+|davon\s+|jetzt\s+)*(?:besser|schlechter|größer|kleiner|wärmer|kälter|teurer|billiger|schneller|schöner|näher|weiter)\W*$|\bwie\s+(?:weit|groß|alt|hoch|lang)\s+ist\s+(?:denn\s+)?(?:der|die|das)\s+(?:nächste|erste|zweite|andere|letzte|größte|kleinste)\w*(?:\s+(?:denn|weg|entfernt|davon))*\W*$", re.IGNORECASE)
+    _VAGUE = re.compile(r"\bwie\s*viel\s+(?:geld|euro)\s+(?:ist|sind|wäre|macht)\s+(?:das|es)\b|\bmein\w*\s+(?:punkte\w*|platz)\b|^\W*(?:und\s+)?(?:wer|was|welche[rs]?|wo)\s+(?:ist|sind|war)\s+(?:es\s+|da\s+|davon\s+|jetzt\s+)*(?:besser|schlechter|größer|kleiner|wärmer|kälter|teurer|billiger|schneller|schöner|näher|weiter)\W*$|\bwie\s+(?:weit|groß|alt|hoch|lang)\s+ist\s+(?:denn\s+)?(?:der|die|das)\s+(?:nächste|erste|zweite|andere|letzte|größte|kleinste)\w*(?:\s+(?:denn|weg|entfernt|davon))*\W*$", re.IGNORECASE)
     _NOT_DATES = re.compile(r"\b(?:im\s+(?:fernseh\w*|tv|kino|radio)|zu\s+(?:essen|trinken|mittag))\b", re.IGNORECASE)
     _STORY = re.compile(r"\b(?:geschichte|märchen|gutenachtgeschichte|gedicht)\b", re.IGNORECASE)
 
@@ -2963,6 +2976,8 @@ class RobotCore:
             return f"{pend['query']} {query.lower()}", pend["robots"]
         if len(query.split()) > 5 or robot_speech._NOT.search(query):
             return None
+        if robot_speech.is_yes(query) and len(query.split()) <= 3:
+            return "?", []                          # „ja gerne“ auf „Welcher soll fahren?“
         from app.services.robot_service import RobotService
         from app.services.integration_config_service import IntegrationConfigService
         vacuums = [r for r in RobotService().list_robots_with_config(IntegrationConfigService().get_config() or {})
@@ -3192,6 +3207,10 @@ class RobotCore:
         except Exception:  # noqa: BLE001
             resumed = None
         chosen: list[str] | None = None
+        if resumed and resumed[0] == "?":
+            from app.services import equipment
+            names = [r["name"] for r in equipment.robots(equipment.config())]
+            return f"Welcher denn: {', '.join(names[:-1])} oder {names[-1]}?" if len(names) > 1 else None
         if resumed:
             query, chosen = resumed
         elif not self.ROBOT_COMMAND_PATTERN.search(query):
@@ -3769,6 +3788,10 @@ class RobotCore:
                         battery = None
                     if battery is not None and battery >= 100:
                         return f"Der {label} ist schon voll geladen."
+                    from app.modules.vehicles.service import is_unplugged
+                    if is_unplugged((state.get("plug") or {}).get("state")):
+                        return (f"Der {label} ist laut Home Assistant nicht angesteckt, deshalb starte ich nichts. "
+                                "Hast du das Kabel gerade erst eingesteckt, sag es in ein paar Minuten noch einmal.")
 
             ok = self._press_vehicle_button(entity, action, label)
             if not ok:
@@ -4069,7 +4092,7 @@ class RobotCore:
                 "stopped", "stop", "error", "off", "false", "0",
                 "nicht am laden", "nicht_am_laden", "no_charging",
             }
-            _PLUGGED_STATES = _CHARGING_STATES | {"plugged", "plug_in", "angeschlossen"}
+            _PLUGGED_STATES = _CHARGING_STATES | {"plugged", "plugged_waiting_for_charge", "plug_in", "angeschlossen"}
 
             charge_state = (charging.get("state") or "").lower() if charging else ""
             plug_state   = (plug.get("state")    or "").lower() if plug    else ""
@@ -4321,7 +4344,7 @@ class RobotCore:
             notes = svc.list_notes(person_id=person_id)
             if not notes:
                 return "Ich habe noch keine Notizen gespeichert."
-            lines = [f"• {n['title']}: {n['content']}" for n in notes[:8]]
+            lines = [f"• {n['content']}" if str(n["content"]).startswith(str(n["title"])) else f"• {n['title']}: {n['content']}" for n in notes[:8]]
             return "Meine Notizen: " + ". ".join(lines)
 
         return None
@@ -4706,6 +4729,8 @@ class RobotCore:
         when = time_parse_de.parse_when(captured)
         if when.unsupported or when.at is None:
             return None
+        if 17 <= when.at.hour <= 22 and (when.at - time_parse_de.now_local()).total_seconds() >= 3600 and not re.search(r"\b(?:heute|abends?|nachmittags?|mittags?|\w+zehn\s+uhr|\w*zwanzig\s+uhr)\b|(?<![:.])\b(?:1[3-9]|2[0-4])\s*(?:uhr|[:.]\d)|\b(?:um|für|auf|gegen)\s+(?:1[3-9]|2[0-4])\b", captured, re.IGNORECASE):
+            when.at += timedelta(hours=12)         # „Wecker für 7 Uhr“, mittags gesagt, stellte 19 Uhr; gemeint ist der Morgen
         seconds = int((when.at - time_parse_de.now_local()).total_seconds())
         if seconds <= 0 or seconds > 86400:
             return None
@@ -4990,8 +5015,8 @@ class RobotCore:
         return None
 
     def _try_shopping_command(self, text: str) -> str | None:
-        if not self.SHOPPING_COMMAND_PATTERN.search(text):
-            return None
+        if not self.SHOPPING_COMMAND_PATTERN.search(text) or "was hier genannt wird" in text:
+            return None                 # ergänzter Satz fürs Sprachmodell (followup), kein Artikel
         result = self._extract_shopping_item(text)
         if not result:
             return None

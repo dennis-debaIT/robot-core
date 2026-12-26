@@ -14,6 +14,7 @@ _REST = (r"(?:\s+(?:bitte|mal|doch))*(?:\s+(?:(?:eine?|ne)\s+(?:kurze\s+)?)?(?:n
          r"(?:\s+(?:aus|mit|bescheid))?(?:\s*,?\s+(?P<dass>dass)\s+|\s*[,:]\s*|\s+(?=(?:er|sie|es|ich|wir|das\s+essen|komm\w*|bring\w*|ruf\w*)\s+\S))(?P<text>\S.*)$")
 # Endet mit dem Tätigkeitswort: „ich später komme“ → „ich komme später“
 _SUBJECT = re.compile(r"^(?P<s>(?:der|die|das|mein\w*|unser\w*)\s+(?-i:[A-ZÄÖÜ])[\wäöüß-]+|ich|wir|er|sie|es|das|[A-ZÄÖÜ][a-zäöüß]+)\s+(?P<mid>.+\s)?(?P<v>[\wäöüß]+)$", _I)
+_LOWER_NOUN = re.compile(r"^(?:der|die|das|mein\w*|unser\w*)\s+[a-zäöüß]")
 _PREFIX = re.compile(r"^(?P<p>zurück|los|weg|heim|vorbei|rein|raus|runter|hoch|an|ab|auf|aus|ein|mit|vor|nach|her|hin)(?P<v>[a-zäöüß]{3,}(?:e|t|en))$", _I)
 _NO_PREFIX = re.compile(r"^(?:antwort|arbeit|einig|abend|heirat|vorder|hinder|herrsch|anker)", _I)
 
@@ -22,13 +23,16 @@ def main_clause(text: str) -> str:
     """Nebensatz nach „dass“ in einen Hauptsatz drehen; klappt es nicht, bleibt „…, dass …“."""
     t = " ".join(text.split()).strip(" .!")
     m = _SUBJECT.match(t)
+    if _LOWER_NOUN.match(t):                   # klein getippt: „der schornsteinfeger am 12. kommt“
+        head, rest = t.split(" ", 1)
+        m = _SUBJECT.match(f"{head} {rest[:1].upper()}{rest[1:]}")
     if not m or "," in t:
         return f"Es geht darum, dass {t}."
     verb, tail = m["v"], ""
     if (p := _PREFIX.match(verb)) and not _NO_PREFIX.match(verb):
         verb, tail = p["v"], " " + p["p"]
     out = f"{m['s']} {verb} {(m['mid'] or '').strip()}".strip() + tail
-    return out[0].upper() + out[1:] + "."
+    return out[0].upper() + out[1:] + ("" if out.endswith(".") else ".")
 
 
 def parse(text: str, names: list[str], speaker: str | None = None) -> tuple[str, str] | None:

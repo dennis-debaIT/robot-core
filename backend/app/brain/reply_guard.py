@@ -39,7 +39,8 @@ _ROBOT = re.compile(r"\b(?:roboter|sauger|ihn)\b.*\b(?:angewiesen|beauftragt|los
 _REMOVE = re.compile(r"\b(?:ich\s+(?:\w+\s+)?(?:streich|lösch|entfern)e?|(?:streich|lösch|entfern)e?\s+ich)\b|\bich\s+hab\w*\b.*\b(?:gestrichen|gelöscht|entfernt)\b")
 # „Ich habe den Termin auf 16 Uhr geändert“ — ändern und verschicken kann nur ein Skill
 _CHANGED = re.compile(r"\b(?:ich\s+hab(?:e)?|hab(?:e)?\s+ich)\b.*\b(?:geändert|korrigiert|aktualisiert|verringert|verschoben|verlegt|umgestellt|angerufen|abgeschickt|verschickt|gesendet|bestellt|gebucht|reserviert|storniert|abgesagt)\b"
-                      r"|\bich\s+(?:werde|spreche|rede)\b.*\b(?:leiser|lauter|langsamer|schneller)\b")
+                      r"|\bich\s+(?:werde|spreche|rede)\b.*\b(?:leiser|lauter|langsamer|schneller)\b"
+                      r"|\b(?:ihr|ihm|ihnen)\s+(?:\w+\s+){0,2}(?:gesagt|ausgerichtet|geschrieben|mitgeteilt|bescheid\s+gegeben)\b|\bich\s+(?:werde\s+|weck\w*\s+)?dich\b.*\buhr\b.*\b(?:wecken|wachrütteln|aufwecken)\b|\bich\s+schalte\s+auf\s+\w+.*\bum\b")
 # Kurzform ohne Verb: „Nachricht gesendet.“, „Fernseher leiser gestellt.“, „Fenster geschlossen.“ (gpt-oss-120b, 26.12.2026)
 _CLIPPED = re.compile(r"^\W*(?!.*\b(?:ist|sind|war|waren|hat|haben|hatte|wird|werden|wurde|wurden|hab|habe|von|bis|uhr)\b)(?:"
                       r"(?:[\wäöüß%-]+\s+){1,6}(?:gesendet|geschickt|verschickt|abgeschickt|weitergeleitet|gestellt|gesetzt|bestellt|gebucht|reserviert|überwiesen|angerufen|gestartet|gestoppt|eingeschaltet|ausgeschaltet|angemacht|ausgemacht|abgeschlossen|heruntergefahren|hochgefahren)"
@@ -51,6 +52,7 @@ _PRESENT = re.compile(r"\b(?:ich\s+(?:\w+\s+)?(?:stell|setz|speicher|trag|schalt
                       r"|(?:stell|setz|speicher|trag|schalt|dimm|notier|erinner|schreib|leg|füg|merk|mach)(?:e|ere)?\s+ich"
                       r"|ich\s+werde\b.*\b(?:erinnern|stellen|setzen|speichern|eintragen|erstellen|notieren|einschalten|ausschalten|dimmen))\b")
 _LOOKING = re.compile(r"\bich\s+(?:schau\w*|seh\w*|guck\w*|prüf\w*|ruf\w*|schlag\w*)\b.*\b(?:nach|ab|kalender|daten|kurz|mal)\b"
+                      r"|\b(?:schaue?|sehe?|gucke?)\s+ich\s+(?:\w+\s+){0,3}nach\b"
                       r"|\bich\s+(?:muss|werde)\b.*\b(?:nachschauen|nachsehen|nachschlagen|prüfen|abrufen)\b"
                       r"|\b(?:einen\s+)?moment\b.*\bich\b")
 # Angebot, Bedingung oder Verneinung ist keine Behauptung
@@ -178,7 +180,7 @@ WEB = "websuche"
 _NO_DATA = re.compile(r"\b(?:das|dies|es|dazu|davon|darüber)\s+(?:weiß|kann)\s+ich\s+(?:\w+\s+){0,4}(?:nicht|nichts)\b|\bich\s+(?:weiß|kann)\s+(?:es|das|dir\s+das)?\s*(?:\w+\s+){0,3}nicht\s+(?:genau\s+)?(?:sagen|beantworten|wissen)\b"
                       r"|\bliegen\s+mir\s+(?:\w+\s+){0,4}(?:keine|nicht)\b|\bfehlen\s+mir\b.*\b(?:daten|informationen|angaben)\b|\b(?:ich\s+habe|habe\s+ich)\s+(?:\w+\s+){0,3}keine\s+(?:\w+\s+)?(?:daten|information(?:en)?|infos?|angaben)\b|\bich\s+weiß\s+(?:leider|gerade|momentan|es|das)\s+(?:\w+\s+){0,2}nicht\b", re.IGNORECASE)
 # Fragen nach dem eigenen Haus oder der Person kann das Internet nicht beantworten
-_PRIVATE = re.compile(r"\b(?:ich|mein\w*|mir|mich|wir|uns|unser\w*|du|dein\w*|dir|dich|hier|haus\w*|zuhause|jemand|auto|\w*roboter|\w*sauger|licht\w*|tür\w*|küche|bad|flur|wäsche|maschine|post|paket\w*|"
+_PRIVATE = re.compile(r"\b(?:ich|mein\w*|mir|mich|wir|uns|unser\w*|du|dein\w*|dir|dich|hier|haus\w*|zuhause|geräusch\w*|geld|jemand|auto|\w*roboter|\w*sauger|licht\w*|tür\w*|küche|bad|flur|wäsche|maschine|post|paket\w*|"
                       r"termin\w*|kalender|timer|wecker|liste|heute\s+abend\s+essen)\b", re.IGNORECASE)
 _WISSEN = re.compile(r"^\W*(?:erika\W+)?(?:und\s+)?(?:wer|wann|wie|was|wo|welch\w*|gibt|ist|sind|hat|haben|läuft|warum)\b", re.IGNORECASE)
 

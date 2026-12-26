@@ -65,7 +65,7 @@ def _have(text: str) -> list[str]:
 
 
 # „die Äpfel wieder weg“, gleich nachdem es um die Liste ging
-_AWAY = re.compile(r"^\W*(?:(?:und|ach|nein|doch)\W+)*(?:die|der|das|den)?\s*(?P<x>[\wäöüß-]{2,30}(?:\s+[\wäöüß-]{2,30})?)\s+(?:doch\s+)?(?:wieder\s+|doch\s+)?(?:weg|runter|raus|streichen)\W*$", _I)
+_AWAY = re.compile(r"^\W*(?:(?:und|ach|nein|doch)\W+)*(?:die|der|das|den)?\s*(?P<x>[\wäöüß-]{2,30}(?:\s+[\wäöüß-]{2,30})?)\s+(?:(?:doch\s+)?(?:wieder\s+|doch\s+)?(?:weg|runter|raus|streichen)|doch\s+nicht|brauch\w*\s+(?:ich|wir)\s+(?:doch\s+)?nicht(?:\s+mehr)?)\W*$", _I)
 _IS_ON = re.compile(rf"^\W*(?:erika\W+)?(?:ist|sind|steht|stehen|haben\s+wir)\s+(?:schon\s+|noch\s+|die\s+|der\s+|das\s+)*(?P<x>[\wäöüß -]{{2,40}}?)\s+(?:(?:schon|noch|auch)\s+)*auf\s+(?:der|unserer|meiner)\s+{_LIST}\b", _I)
 _CLEAR = re.compile(rf"^\W*(?:erika\W+)?(?:bitte\s+)?(?:leer\w*|lösch\w*)\s+(?:bitte\s+)?(?:die|den|meine|unsere)\s+(?:ganze\s+|komplette\s+)?{_LIST}\W*$|\b(?:alles|alle\s+(?:sachen|artikel|einträge))\s+(?:von|aus)\s+der\s+{_LIST}\b.*\b(?:lösch\w*|streich\w*|runter|weg|entfern\w*)\b"
                     rf"|^\W*(?:lösch|streich|entfern)\w*\s+(?:bitte\s+)?alles\s+(?:von|aus)\s+der\s+{_LIST}\W*$", _I)
@@ -105,7 +105,7 @@ def _more(ctx: SkillContext, text: str) -> str | None:
             new = f"{m['n'][:1].upper()}{m['n'][1:]} {m['x'][:1].upper()}{m['x'][1:]}"
             create_item(new)
             return f"Okay, auf der Einkaufsliste steht jetzt: {new}."
-    if (m := _IS_ON.search(text)) and not re.search(r"\b(?:was|etwas|alles|noch\s+was)\b", m["x"], _I):
+    if (m := _IS_ON.search(text) or (re.match(r"^\W*(?:und\s+)?(?:ist|sind|steht|stehen)\s+(?:(?:die|der|das|da|denn|auch|noch|schon)\s+)*(?P<x>[\wäöüß -]{2,40}?)\s+(?:(?:schon|noch|auch)\s+)*(?:drauf|darauf|dabei)\W*$", text, _I) if re.search(r"einkaufsliste", said, _I) else None)) and not re.search(r"\b(?:was|etwas|alles|noch\s+was)\b", m["x"], _I):
         key = _ART.sub("", m["x"]).strip().casefold()
         hit = [str(i["text"]).strip() for i in names() if key and (key in str(i["text"]).casefold() or str(i["text"]).strip().casefold() in key.split())]
         return f"Ja, {', '.join(hit)} steht drauf." if hit else f"Nein, {m['x'].strip()} steht nicht auf der Einkaufsliste."

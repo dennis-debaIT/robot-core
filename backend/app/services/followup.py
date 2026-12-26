@@ -24,17 +24,17 @@ _QUESTION = re.compile(r"\?\s*$|^\W*(?:erika\W+)?(?:was|wie|wer|wo|wann|welche\w
 _ORDER = re.compile(r"^\W*(?:erika\W+)?(?:erinner\w*|stell\w*|mach\w*|schalt\w*|trag\w*|setz\w*|spiel\w*|saug\w*|schick\w*|weck\w*|notier\w*|merk\w*)\b", _I)
 _FEAST = r"ostern|ostersonntag|ostermontag|karfreitag|pfingsten|pfingstmontag|himmelfahrt|christi\s+himmelfahrt|weihnachten|heiligabend|silvester|neujahr|nikolaus|halloween|muttertag|vatertag|rosenmontag|aschermittwoch|fasching|karneval|fronleichnam|valentinstag|erster\s+advent"
 _AND_WORD = re.compile(r"^\W*(?:und|was\s+ist\s+mit)\s+(?:(?P<p>nach|in|bis|bei|für|von|mit)\s+)?(?:(?:der|die|das|den|dem)\s+)?(?P<x>[\wäöüß-]+(?:\s+[\wäöüß-]+)?)\W*$", _I)
-_COST = re.compile(r"^\W*(?:und\s+)?(?:was|wie\s*viel|wie\s+teuer)\s+(?:(?:kostet|kosten|ist|war|macht|sind)\s+)(?:(?:uns|mich|das|es|dann|denn|in\s+euro|an\s+geld)\W*)+$", _I)
+_COST = re.compile(r"^\W*(?:und\s+)?(?:was|wie\s*viel|wie\s+teuer)\s+(?:(?:kostet|kosten|ist|war|macht|sind)\s+)(?:(?:uns|mich|das|es|dann|denn|in\s+euro|an\s+geld)\W*)+$|^\W*(?:und\s+)?(?:was|wie\s*viel)\s+(?:hat|haben)\s+(?:uns\s+|mich\s+)?(?:das|es|die)\s+(?:uns\s+|denn\s+|so\s+)*gekostet\W*$", _I)
 _LIST_THAT = re.compile(r"^\W*(?:(?:ja|gut|ok|okay|dann|super|bitte)\W+)*(?:setz|pack|schreib|tu|nimm|mach)\w*\s+(?:mir\s+|bitte\s+|dann\s+)*(?:das|die|es|sie|alles|diese|den\s+rest|die\s+(?:zutaten|sachen|artikel)|alle\s+zutaten)(?:\s+(?:alles|auch|noch|mit|bitte|da|alle|fehlenden|zutaten|dann|dafür))*\s+(?:drauf|dazu|rauf|auf\s+(?:die|den|unsere)\s+(?:einkaufs)?(?:liste|zettel))\W*$", _I)
 _REST_TOO = re.compile(r"^\W*(?:und\s+)?(?:(?:den|der)\s+rest|die\s+(?:anderen|übrigen|restlichen)|alle\s+anderen)(?:\s+(?:auch|noch|bitte|aus))*\W*$", _I)
 _BALL = re.compile(r"\b(?:platz|spiel\w*|gegen\s+wen|punkte|tore|gewonnen|verloren|steigen|tabelle|meister|anpfiff|trainer)\b", _I)
 _THEY = re.compile(r"\b(?P<v>stehen|spielen|haben|sind|steigen|werden|steht|spielt|hat|ist)\s+(?P<p>die|sie|er|der)\b", _I)
 _SINGULAR = {"stehen": "steht", "spielen": "spielt", "haben": "hat", "sind": "ist", "steigen": "steigt", "werden": "wird"}
-_ROBOT_ASK = re.compile(r"\b(?:zuletzt|gebraucht|gefahren|gereinigt|gesaugt|gewischt|geschafft|unterwegs|fertig)\b", _I)
+_ROBOT_ASK = re.compile(r"\b(?:zuletzt|gemacht|gebraucht|gefahren|gereinigt|gesaugt|gewischt|geschafft|unterwegs|fertig)\b", _I)
 # „und was könnte drin sein?“ nach der Frage, was die Solaranlage heute schafft
 _SUN_MORE = re.compile(r"^\W*(?:(?:und|aber|ok|okay|hm+|na|ja)\W+)*(?:was|wie\s*viel)\s+(?:(?:könnte|kann|wäre|ist|wird|würde|geht|kommt|käme|schafft\s+(?:sie|die)|dürfte)\b)(?:\s+(?:es|das|da|denn|sie|heute|noch|insgesamt|maximal|ungefähr|etwa|so|voraussichtlich|am\s+ende))*"
-                       r"(?:\s+(?:drin|möglich|werden|sein|schaffen|zusammen\w*|dazu\w*|rein\w*|rauskommen|kommen|rum\w*))+\W*$|^\W*(?:und\s+)?wie\s*viel\s+(?:kommt|wird|geht)\s+(?:da\s+|es\s+)?(?:heute\s+)?noch(?:\s+(?:dazu|rein))?\W*$", _I)
-_SUN_TALK = re.compile(r"\b(?:solar\w*|pv\S*|photovoltaik\w*|sonnenstrom)\b|\bstrom\b.*\b(?:produzier\w*|erzeug\w*)", _I)
+                       r"(?:\s+(?:drin|möglich|werden|mehr|sein|schaffen|zusammen\w*|dazu\w*|rein\w*|rauskommen|kommen|rum\w*))+\W*$|^\W*(?:und\s+)?(?:wird|kommt)\s+(?:das|es|da|die)\s+(?:(?:heute|noch|etwas|was|dann|denn)\s+)*(?:mehr|besser|dazu)\W*$|^\W*(?:und\s+)?wie\s*viel\s+(?:kommt|wird|geht)\s+(?:da\s+|es\s+)?(?:heute\s+)?noch(?:\s+(?:dazu|rein))?\W*$", _I)
+_SUN_TALK = re.compile(r"\bvom\s+dach\b|\b(?:solar\w*|pv\S*|photovoltaik\w*|sonnenstrom)\b|\bstrom\b.*\b(?:produzier\w*|erzeug\w*)", _I)
 _full: dict[str, tuple[float, str, str]] = {}
 _lock = threading.Lock()
 
@@ -120,7 +120,123 @@ def _team(base: str) -> str | None:
     if not provider.detect_team_in_query(base):
         return None
     words = [w for w in re.findall(r"[A-ZÄÖÜ][\wäöüß.-]+(?:\s+[A-ZÄÖÜ][\wäöüß-]+)?|\bhsv\b|\bbvb\b", base) if provider.detect_team_in_query(w)]
+    if not words:                                          # klein getippt: „wie hat darmstadt gespielt“
+        words = [w.capitalize() for w in re.findall(r"[a-zäöüß]{4,}", base) if provider.detect_team_in_query(w)]
     return words[-1] if words else None
+
+
+_TV_PCT = re.compile(r"(?P<p>\d+(?:,\d+)?)\s*(?:%|prozent)\s+von\s+(?P<n>[\d.,]+)", _I)
+_RANK = re.compile(r"^\W*(?:und\s+)?wer\s+(?:ist|steht)\s+(?:auf\s+)?(?:(?P<l>letzter|schlusslicht|ganz\s+unten|auf\s+dem\s+letzten\s+platz)|(?P<w>zweiter|dritter|vierter|platz\s+\d{1,2}))\W*$", _I)
+_HOW_LONG = re.compile(r"^\W*(?:und\s+)?wie\s+(?P<k>lange|weit)\s+(?:brauch\w*|fahr\w*|dauert|ist|sind)\s+(?:(?:ich|wir|man|das|es|die\s+fahrt|denn|da|dann|etwa|ungefähr)\s*)*(?:da|dahin|dorthin|hin|bis\s+dahin)?\W*$", _I)
+_GOAL = re.compile(r"\b(?:nach|bis)\s+(?P<x>[A-ZÄÖÜ][\wäöüß-]{2,})")
+_THERE = re.compile(r"^\W*(?:und\s+)?(?:wie\s+(?:ist|wird)\s+(?:das|es)?\s*(?:wetter\s+)?|regnet\s+es\s+)(?:heute\s+|gerade\s+|morgen\s+|das\s+wetter\s+|denn\s+)*(?:da|dort)(?:\s+(?:heute|morgen|gerade|so))?\W*$", _I)
+_CITY = re.compile(r"\b(?i:in|nach|ist|bis|von)\s+(?P<x>[A-ZÄÖÜ][a-zäöüß]{3,}(?:\s+[A-ZÄÖÜ][a-zäöüß]{3,})?)(?=\s+(?:leben|wohnen|hat|ist|liegt)\b|\W*$|[.,?])")
+_PRICE = re.compile(r"^\W*(?:und\s+)?(?:was|wie\s*viel)\s+kostet\s+(?:(?:da|dort|denn|der)\s+)*(?:eintritt|es|das|ein\s+ticket|eine\s+karte)(?:\s+(?:da|dort|denn))*\W*$|^\W*(?:und\s+)?(?:wie\s+teuer\s+ist\s+(?:der\s+)?eintritt|eintrittspreise?)\W*$", _I)
+_LEFT = re.compile(r"^\W*(?:und\s+)?was\s+(?:ist|steht|bleibt|gibt\s+es)\s+(?:(?:denn|jetzt|sonst|heute|da)\s+)*noch(?:\s+(?:alles|zu\s+tun|offen|übrig|an|zu\s+erledigen))+\W*$", _I)
+_REGULAR = re.compile(r"\b(?:jeden\s+(?:tag|morgen|werktag)|täglich|unter\s+der\s+woche|werktags|wochentags|(?:von\s+)?montags?\s+bis\s+freitags?|am\s+wochenende)\b", _I)
+_DONE_YET = re.compile(r"^\W*(?:und\s+)?(?P<a>wann\s+(?:ist|wird)|ist|läuft|wie\s+lange\s+(?:läuft|braucht|dauert))\s+(?:sie|er|die|der)\s+(?P<b>(?:denn\s+|noch\s+|schon\s+)*(?:fertig|noch))?\W*$", _I)
+_MACHINE = re.compile(r"\b(?:waschmaschine|trockner|geschirrspüler|spülmaschine)\b", _I)
+
+
+_STATION = re.compile(r"^\W*(?:(?:und|oder|dann|lieber|nein|doch|jetzt|bitte)\W+)*(?P<s>(?:n-?joy|ndr|wdr|swr|hr|mdr|br|rbb|sr|ffn|antenne|r\.?\s?sh|radio|rock|delta|bayern|1\s?live|dlf|deutschlandfunk|energy|ffh|bigfm|klassik)\b[\wäöüß .-]{0,20})\W*$", _I)
+_MATH = re.compile(r"^\W*(?:(?:und|dann|das|jetzt|noch)\W+)*(?P<o>geteilt\s+durch|durch|mal|plus|minus|mal\s+genommen\s+mit)\s+(?P<n>\d+(?:,\d+)?)\W*$", _I)
+_CAR_IT = re.compile(r"\b(?:ist|wird)\s+(?P<e>es|er|sie)\s+(?:(?:denn|eigentlich|gerade|schon|noch|auch|wieder)\s+)*(?:voll|abgeschlossen|zu|offen|geladen|angesteckt|fertig(?:\s+geladen)?)\W*$", _I)
+_HE = re.compile(r"\b(?:wie\s+alt\s+(?:ist|war|wurde)|(?:wann|wo)\s+(?:ist|wurde)|ist|lebt|mit\s+wem\s+ist)\s+(?P<e>er|sie)\b(?=.*\b(?:geboren|gestorben|verheiratet|noch)\b|\W*$)", _I)
+_FULL_NAME = re.compile(r"\b(?P<x>[A-ZÄÖÜ][a-zäöüß]+(?:-[A-ZÄÖÜ][a-zäöüß]+)?\s+(?:(?:von|van|de|der)\s+)?[A-ZÄÖÜ][a-zäöüß]{2,})\b")
+_FACT = re.compile(r"^(?P<h>\W*(?:erika\W+)?(?:und\s+)?wie\s+(?:hoch|groß|alt|lang|schwer|tief|breit|viele\s+(?:einwohner|menschen|leute)|schnell)\s+(?:ist|sind|hat|wird|wohnen\s+in|leben\s+in)\s+)(?P<x>.+?)\W*$", _I)
+_AND_X = re.compile(r"^\W*(?i:und)\s+(?P<x>(?:(?:der|die|das|in)\s+)?[A-ZÄÖÜ][\wäöüß-]+(?:\s+(?:(?:in|von|der|am)\s+)*[A-ZÄÖÜ][\wäöüß-]+)*)\W*$")
+
+
+def _named(t: str, person: str | None) -> str | None:
+    """Bezüge, bei denen das Falsche geschah: „Schick ihn nach Hause“ traf einen anderen Roboter, „und dass sie nicht warten soll“
+    wurde nur behauptet, „NDR 2“ nach dem Radio ebenso."""
+    him = re.search(r"\b(?:ihn|dem|er)\b", t, _I) and re.match(r"^\W*(?:(?:dann|bitte|und|ok|okay)\W+)*(?:schick|stopp|halt|lass|ruf|hol)\w*\s+(?P<h>ihn|den)\b", t, _I)
+    rooms = re.match(r"^\W*(?:und\s+)?welche\s+(?:räume|zimmer)\s+hat\s+er\b", t, _I)
+    tell = re.match(r"^\W*und\s+(?:sag\s+(?:ihr|ihm)\s+(?:auch\s+)?(?:noch\s+)?,?\s*)?(?:auch\s+)?dass\s+(?P<x>.+)$", t, _I)
+    station, math, car, he, more = _STATION.match(t), _MATH.match(t), _CAR_IT.search(t), _HE.search(t), _AND_X.match(t)
+    drop = re.match(r"^\W*(?:und\s+|bitte\s+)*(?:lösch|streich|entfern)\w*\s+(?:bitte\s+)?die\s+(?P<n>erste|zweite|dritte|letzte)\W*$", t, _I)
+    average = re.search(r"\bstrom\w*\b", t, _I) and re.search(r"\b(?:durchschnitt\w*|im\s+schnitt)\b", t, _I) and re.search(r"verbrauch\w*|\bbrauch\w*", t, _I)
+    better = re.match(r"^\W*(?:und\s+)?wann\s+(?:(?:denn|dann|ist\s+es|wäre\s+es|wird\s+es)\s+)*(?:besser|am\s+besten|sonst)\W*$", t, _I)
+    if average and not re.search(r"\b(?:nacht\w*|deutschland|haushalt\w*|person\w*|monat|woche|jahr)\b", t, _I):
+        return "Wie viel Strom haben wir letzten Monat verbraucht?"          # nennt den Schnitt am Tag
+    if not any((him, rooms, tell, station, math, car, he, more, drop, better)) and not re.search(r"\bmach\w*\s+(?:es|das)\s+(?:bitte\s+)?(?:an|aus)\W*$", t, _I):
+        return None
+    base, reply = _before(person, t)
+    asked, replies = _earlier(person)
+    if him or rooms:
+        try:
+            from app.services import equipment
+            names = [r["name"] for r in [*equipment.robots(equipment.config()), *equipment.robots(equipment.config(), "lawn_mower")]]
+        except Exception:  # noqa: BLE001
+            names = []
+        for line in [reply, base, *replies[1:3], *asked[1:3]]:
+            hit = [n for n in names if n.lower() in line.lower()]
+            if len(hit) == 1:
+                return re.sub(r"\b(?:ihn|den|er)\b", hit[0], t, count=1, flags=_I)
+        return None
+    if tell and (m := re.match(r"Ist unterwegs an (?P<n>[^:]+):", reply)):
+        return f"Sag {m['n']}, dass {tell['x']}"
+    if station and re.match(r"Ich spiele ", reply):
+        return f"Spiel {station['s'].strip()}"
+    if math and (m := re.match(r"Das ergibt (?P<n>-?[\d.]+(?:,\d+)?)\.", reply)):
+        return f"Was ist {m['n'].replace('.', '')} {' '.join(math['o'].lower().split())} {math['n']}?"
+    if car and re.search(r"\b(?:auto|wagen)\b", f"{base} {reply}", _I) and not re.search(r"\bwaschmaschine|trockner\b", base, _I):
+        if re.match(r"\W*(?:und\s+)?wann\b", t, _I):
+            return "Lädt das Auto gerade?"                # die Antwort nennt Akkustand und, wenn es lädt, die Restzeit
+        return f"{t[:car.start('e')]}das Auto{t[car.end('e'):]}"
+    if he:
+        who = next((m["x"] for r in [reply, *replies[1:2]] if (m := _FULL_NAME.search(re.sub(r"^\w+\s", "", r)))), None)
+        return f"{t[:he.start('e')]}{who}{t[he.end('e'):]}" if who and not re.match(r"(?:Der|Die|Das|In|Am|Im)\b", who) else None
+    if more and (m := _FACT.match(base)):
+        return f"{re.sub(r'^\W*(?:und )?', '', m['h'], flags=_I)}{more['x']}?"
+    if drop and (m := re.match(r"Deine Erinnerungen: (?P<x>.+)$", reply)):
+        rows = [x.strip(" .•") for x in re.split(r"[;•]|,\s+(?=\S+.*?\b(?:um|morgen|heute|am)\b)", m["x"]) if x.strip(" .•")]
+        i = {"erste": 0, "zweite": 1, "dritte": 2, "letzte": -1}[drop["n"].lower()]
+        if -1 <= i < len(rows):
+            text = re.split(r"\s+(?:heute|morgen|übermorgen|am|um|in)\s+", rows[i])[0]
+            return f"Lösche die Erinnerung {re.sub(r'^(?:den|die|das|der|dem) ', '', text)}"
+    if (off := re.match(r"^\W*(?:(?:dann|bitte|ok|okay)\W+)*mach\w*\s+(?:es|das)\s+(?:bitte\s+)?(?P<w>an|aus)\W*$", t, _I)) and (m := re.search(r"\b(?P<p>im|in\s+der)\s+(?P<r>[A-ZÄÖÜ][\wäöüß-]+)\b.*\blicht", base, _I)):
+        return f"Mach das Licht {m['p']} {m['r']} {off['w']}"
+    if better and (m := _MACHINE.search(base)):
+        return f"Wann soll ich {'den' if m.group(0).lower() in ('trockner', 'geschirrspüler') else 'die'} {m.group(0)} anmachen?"
+    return None
+
+
+def _short(t: str, person: str | None) -> str | None:
+    """Nachfragen, die das Modell falsch bezog: Auf „15 Prozent von 240“ und „und 20 Prozent?“ fragte Erika, welches Licht gemeint ist."""
+    if said := _named(t, person):
+        return said
+    pct = re.match(r"^\W*(?:und\s+)?(?:was\s+(?:sind|ist)\s+)?(?:mit\s+|bei\s+)?(?P<p>\d+(?:,\d+)?)\s*(?:%|prozent)\W*$", t, _I)
+    rank, far, there, price, left, regular, ready = _RANK.match(t), _HOW_LONG.match(t), _THERE.match(t), _PRICE.match(t), _LEFT.match(t), len(t.split()) <= 7 and _REGULAR.search(t), _DONE_YET.match(t)
+    if not any((pct, rank, far, there, price, left, regular, ready)):
+        return None
+    base, reply = _before(person, t)
+    asked, replies = _earlier(person)
+    if pct:
+        return f"Was ist {pct['p']} Prozent von {m['n'].rstrip('.,')}?" if (m := _TV_PCT.search(base)) else None
+    if rank and (m := re.search(r"\b(?:Tabelle|Platz \d+)\b.*?\b(?P<x>(?:[12]\. Bundesliga|3\. Liga|Bundesliga))", reply)):
+        return f"Wer steht auf dem letzten Platz der {m['x']}?" if rank["l"] else f"Wer steht auf {({'zweiter': 'Platz 2', 'dritter': 'Platz 3', 'vierter': 'Platz 4'}.get(rank['w'].lower()) or rank['w'].capitalize())} der {m['x']}?"
+    if far:
+        from app.services.rephrase import places
+        goal = next((m["x"] for q in [base, *asked[:3]] if (m := _GOAL.search(places(q)))), None)
+        return (f"Wie lange fahre ich nach {goal}?" if far["k"].lower() == "lange" else f"Wie weit ist es nach {goal}?") if goal else None
+    if there:
+        city = next((m["x"] for q in [reply, base, *asked[:2]] if (m := _CITY.search(q))), None)
+        day = re.search(r"\bmorgen\b", t, _I)
+        return f"Wie wird das Wetter {'morgen' if day else 'heute'} in {city}?" if city else None
+    if price and (m := re.match(r"Suche im Internet nach (?P<x>.+)$", next((q for q in [base] if q), ""))):
+        what = re.sub(r"\b(?:Öffnungszeiten|heute|morgen|übermorgen|Wochenende|\w+tag|Mittwoch)\b", " ", m["x"], flags=_I)
+        return f"Suche im Internet nach Eintrittspreise {' '.join(what.split())}" if what.strip() else None
+    if left and re.search(r"^(?:Eingetragen:|Fällig:|Hausaufgaben:)|\bHausaufgabe", reply):
+        return "Welche Hausaufgaben sind fällig?"
+    if regular and (m := re.match(r"Wecker\b.*?(\d\d:\d\d) Uhr", reply)):
+        return f"Weck mich {regular.group(0)} um {m[1]} Uhr"
+    if regular and reply.startswith("Einen Wecker kann ich nur einmal"):
+        return f"Weck mich {regular.group(0)} um 6 Uhr"           # dieselbe ehrliche Antwort statt „nenn mir die Tage einzeln“
+    if ready and (m := _MACHINE.search(base)):
+        head = " ".join(ready["a"].split())
+        return f"{head[:1].upper()}{head[1:]} {'der' if m.group(0).lower() in ('trockner', 'geschirrspüler') else 'die'} {m.group(0)[:1].upper()}{m.group(0)[1:]} {ready['b'] or 'noch'}?"
+    return None
 
 
 def complete(text: str, person: str | None, core: Any) -> str | None:
@@ -133,12 +249,17 @@ def complete(text: str, person: str | None, core: Any) -> str | None:
         said, replies = _earlier(person)
         what = lookup_offer.query(replies[0], [x for x in said if x.strip() != text.strip()]) if replies else None
         return f"Suche im Internet nach {what}" if what else None
+    if said := _short(t, person):
+        return said
     if _SUN_MORE.match(t):
         base, reply = _before(person, t)
         if _SUN_TALK.search(f"{base} {reply}") and not re.search(r"verbrauch|\bakku\b|\bgestern\b|\bletzte", base, _I):
             day = re.search(r"\b(?:morgen|übermorgen)\b", base, _I)
             return f"Wie viel Strom könnte die Solaranlage {day.group(0).lower() if day else 'heute'} noch produzieren?"
         return None
+    if (m := re.match(rf"^\W*(?:und\s+)(?:am|an|zu|über)\s+(?P<x>{_FEAST})\W*$", t, _I)):
+        base, _reply = _before(person, t)
+        return _swap_time(base, f"an {m['x'][:1].upper()}{m['x'][1:]}") if base and len(base) < 140 and _QUESTION.search(base) and not _ORDER.match(base) else None
     when, after, word = _AND_TIME.match(t), _DAY_AFTER.match(t), _AND_WORD.match(t)
     they, cost, that, rest = _BALL.search(t) and _THEY.search(t), _COST.match(t), _LIST_THAT.match(t), _REST_TOO.match(t)
     if re.match(r"\W*(?:und\s+)?wer\s+hat\s+(?:da\s+)?(?:die\s+tore|das\s+tor)\b", t, _I):
@@ -157,6 +278,8 @@ def complete(text: str, person: str | None, core: Any) -> str | None:
     if same:
         old = re.search(r"\b(?:diese|letzte|vorige|vergangene|nächste|kommende)(?P<e>[nrms]?)\s+(?P<u>woche|monat|jahr|wochenende)\b", base, _I)
         return f"{base[:old.start()]}{same['w'].lower()}{old['e']} {old['u']}{base[old.end():]}" if old and not _ORDER.match(base) else None
+    if that and (m := re.match(r"Nein, (?P<x>.+?) steht nicht auf der Einkaufsliste", reply)):
+        return f"Setz {m['x']} auf die Einkaufsliste"
     if that:
         if reply and len(reply) < 600 and not re.match(r"Auf die Einkaufsliste|Von der Einkaufsliste|Die Einkaufsliste", reply) and re.search(r",|\bund\b", reply):
             return f"Setz auf die Einkaufsliste, was hier genannt wird: {reply}"

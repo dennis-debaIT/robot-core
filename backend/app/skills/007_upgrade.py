@@ -39,11 +39,19 @@ def about(text: str) -> str | None:
     return f"{what} {random.choice(('Probier es aus, sag zum Beispiel: Sei frech.', 'Sag doch mal: Mach es gemütlich.', 'Frag mich zum Beispiel: Was war heute los?')) if on else discover.value()}"
 
 
+def _before(ctx) -> str:
+    try:
+        from app.services import followup
+        return (followup._earlier(ctx.person_name)[0] or [""])[0]
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _handle(ctx: SkillContext):
     from app.services import premium
     try:
         from app.modules.plus import discover
-        if said := about(ctx.message) or discover.handle(ctx.message):
+        if said := about(ctx.message) or discover.handle(ctx.message, _before(ctx)):
             return said, None
         about_plus = premium.topic(ctx.message)
         missing = premium.blocked(ctx.message) if about_plus else None

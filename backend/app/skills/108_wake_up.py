@@ -36,6 +36,8 @@ def _handle(ctx: SkillContext):
         if when.at is not None and when.has_time and not when.unsupported:
             return f"Soll ich dich morgen um {when.at:%H:%M} Uhr wecken?", None
         return ASK, None
+    if re.match(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:(?:kannst|könntest)\s+du\s+)?(?:(?:stell|mach|setz)\w*\s+)?(?:(?:mir|uns|bitte|mal)\s+)*(?:einen\s+|den\s+)?wecker(?:\s+(?:für|auf))?(?:\s+(?:morgen|früh))*(?:\s+stellen)?\W*$|^\W*(?:erika\W+)?weck\w*\s+mich(?:\s+(?:bitte|morgen|früh))*\W*$", text, _I):
+        return ASK, None                     # das Modell fragte selbst nach und versprach dann einen Wecker, den es nicht gab
     if len(text.split()) > 6:
         return None, None
     said = import_module("app.skills.004_never_mind").last_reply(ctx.person_name).strip()

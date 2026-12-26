@@ -30,7 +30,7 @@ def more(ctx: SkillContext) -> str | None:
     """„Erzähl mir mehr dazu“ nach den Schlagzeilen: der Vorspann der Quelle. Das Modell dachte sich den Inhalt aus."""
     from datetime import datetime, timedelta, timezone
     from app.database.db import get_connection
-    m = _MORE.match(" ".join((ctx.message or "").split()))
+    m = _MORE.match(" ".join((ctx.message or "").split())) or re.match(r"^\W*(?:(?:und|ok|okay|ja|bitte)\W+)*(?:(?:das|die|zum|zur)\s+)(?P<n>erste[nrms]?|zweite[nrms]?|dritte[nrms]?|letzte[nrms]?)(?P<n2>)(?:\s+(?:meldung|nachricht|bitte|mal|noch|genauer|ausführlicher|mehr|näher))*\W*$", " ".join((ctx.message or "").split()), re.I)
     if not m:
         return None
     since = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()

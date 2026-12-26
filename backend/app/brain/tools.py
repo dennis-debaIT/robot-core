@@ -186,7 +186,7 @@ def _shopping(args: dict[str, Any], ctx: ToolContext) -> str:
     raw = args.get("artikel")
     items = raw if isinstance(raw, list) else [raw]
     items = [" ".join(str(i or "").split())[:80] for i in items]
-    items = [i for i in items if i][:15]
+    items = [i[:1].upper() + i[1:] for i in items if i][:15]
     if not items:
         return "FEHLER: Keine Artikel genannt."
     present = {str(i.get("text") or "").strip().lower() for i in (list_items() or [])}

@@ -13,7 +13,7 @@ from app.skills.base import Skill, SkillContext
 
 _I = re.IGNORECASE
 _BEST = re.compile(r"^\W*(?:und\s+|ok\w*\s+)?(?:wann|um\s+wie\s+viel\s+uhr|zu\s+welcher\s+uhrzeit)\s+(?:(?:denn|wäre\s+es|ist\s+es|geht\s+(?:es|das)|da|dann)\s+)*am\s+besten\W*$", _I)
-_DRY = re.compile(r"\bwäsche\b.*\b(?:draußen|raus\w*)\b.*\?|\bwann\b.*\b(?:hört|hoert)\b.*\b(?:regen|regnen|schnei\w*)\b.*\bauf\b|\bwann\b.*\b(?:trocken|regenfrei)\b|\bwann\b.*\bregnet\s+es\b.*\bnicht\b|\bwie\s+lange\s+regnet\s+es\b", _I)
+_DRY = re.compile(r"\bwäsche\b.*\b(?:draußen|raus\w*)\b.*\?|^\W*(?:erika\W+)?(?:soll\w*|kann|könnte|lohnt)\b.*\bwäsche\b.*\b(?:draußen|raus\w*|aufhängen)\b|\bwann\b.*\b(?:hört|hoert)\b.*\b(?:regen|regnen|schnei\w*)\b.*\bauf\b|\bwann\b.*\b(?:trocken|regenfrei)\b|\bwann\b.*\bregnet\s+es\b.*\bnicht\b|\bwie\s+lange\s+regnet\s+es\b", _I)
 _OUTSIDE = re.compile(r"\b(?:spazier\w*|wander\w*|rad\w*|fahrrad\w*|jogg\w*|draußen|raus\w*|gassi|grill\w*|wetter|regen\w*|regnet|schirm|garten)\b", _I)
 DAY = (8, 20)
 

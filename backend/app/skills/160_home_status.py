@@ -368,7 +368,7 @@ def answer(text: str, core: Any, last: str = "") -> str | None:
         from app.services import date_de
         if (hit := date_de.find(last, now_local().date())) and hit[0] == hit[1]:      # „Welcher Wochentag ist das?“ meint das Datum davor
             return f"Der {hit[0].day}. {_MONTHS[hit[0].month - 1]} {hit[0].year} ist ein {_WEEKDAYS[hit[0].weekday()]}."
-    if _DATE.search(text):
+    if _DATE.search(text) and not re.search(r"\b(?:besser|schlechter|wärmer|kälter|sonniger|am\s+besten|der\s+beste)\b", text, re.I):
         n = now_local()
         if other := re.search(r"\b(übermorgen|morgen|vorgestern|gestern)\b", text, re.I):
             from datetime import timedelta

@@ -82,6 +82,7 @@ class SearchService:
             r"\böffnungszeit\w*|\bwann\s+(?:hat|haben|macht|machen|ist|sind)\s+(?!.*\b(?:\w*tür\w*|\w*tor|fenster\w*|\w*ll[äa]den|garage\w*|licht\w*|wir|ich|du)\b).{3,60}\b(?:geöffnet|auf|zu|offen)\W*$",
             re.IGNORECASE,
         ),
+        re.compile(r"\bwann\s+(?:öffnet|schließt)\s+(?!.*\b(?:tür\w*|tor|fenster|garage\w*)\b).{3,60}|\bwie\s*viele\s+(?:einwohner|menschen|leute)\b.*\b(?:hat|haben|wohnen|leben)\b", re.IGNORECASE),
         # Faktenfragen: Wer/Was ist X, Wie alt/groß/hoch, Wann wurde X gegründet/geboren
         re.compile(
             # „wer sind denn wir?“ meint die Leute im Haus, nicht Wikipedia
@@ -212,6 +213,7 @@ class SearchService:
         if m and len(m.group(1).strip()) >= 3:
             cleaned = m.group(1).strip(" ,?!.")
         # Führenden Artikel entfernen ("den Lauf zwischen..." → "Lauf zwischen...")
+        cleaned = re.sub(r"^wie\s+(?P<k>alt|hoch|groß|lang|tief|schwer|breit)\s+(?:ist|war|sind)\s+(?:(?:der|die|das|ein|eine)\s+)?(?P<x>.+)$", lambda m: f"{m['x']} {'Geburtsdatum' if m['k'].lower() == 'alt' and re.search(r'[A-ZÄÖÜ]\w+ [A-ZÄÖÜ]', m['x']) else {'alt': 'Alter', 'hoch': 'Höhe', 'groß': 'Größe', 'lang': 'Länge', 'tief': 'Tiefe', 'schwer': 'Gewicht', 'breit': 'Breite'}[m['k'].lower()]}", cleaned, flags=re.IGNORECASE)
         cleaned = self._QUERY_ARTICLE.sub("", cleaned).strip(" ,?!.")
         # Für Faktenfragen: Kernbegriff extrahieren (bessere DDG/Wikipedia-Treffer)
         core = self._QUERY_SUBJECT.sub("", cleaned).strip(" ,?!.")
@@ -277,7 +279,7 @@ class SearchService:
             f"(Quelle: {result.title or result.url}) "
             f"Beantworte die Frage auf Basis dieser Information — fasse sie kurz und natürlich zusammen. "
             f"Angaben wie 'vor 50 Jahren' oder 'heute' stammen vom Tag des Textes: lass sie weg."
-            f"{hint}"
+            f"{hint or ' Fehlt die Antwort darin, nimm dein Allgemeinwissen, wenn du sicher bist, sonst sag, dass du es nicht weißt. Erwähne den Text nicht.'}"
         )
 
     _RANGE = re.compile(r"(\d{1,2})\.\s*(?:bis(?:\s+zum)?|-|–)\s*(\d{1,2})\.\s*(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)", re.IGNORECASE)
@@ -291,7 +293,7 @@ class SearchService:
     @staticmethod
     def _open_hint(query: str, url: str = "", text: str = "") -> str:
         """Bei Öffnungszeiten den Wochentag mitgeben: Aus „24. bis 26. geschlossen“ wurde „morgen geschlossen“ (am 26.)."""
-        if not re.search(r"öffnungszeit|geöffnet|\bauf\b|\boffen\b|geschlossen", query, re.IGNORECASE):
+        if not re.search(r"öffnungszeit|geöffnet|öffnet|\bauf\b|\boffen\b|geschlossen", query, re.IGNORECASE):
             return ""
         from datetime import timedelta
         from app.services.period import DAYS

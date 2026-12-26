@@ -218,6 +218,10 @@ def ev_charge_suggestion(config, ha) -> tuple[str, list[dict[str, str]]] | None:
         label = v.get('label') or 'Wagen'
         actions = []
         start = str(v.get("start_charging_button_entity") or "").strip()
+        from app.modules.vehicles.service import find_plug_entity, is_unplugged
+        plug = find_plug_entity(v)
+        if plug and is_unplugged(_entity_state(ha, plug)):
+            return f"Guter Moment, den {label} anzustecken und zu laden ({_fmt_num(battery)} %).", []
         if start.startswith("button."):
             actions.append({"type": "button", "label": f"{label} laden", "entity_id": start})
         return f"Guter Moment, den {label} zu laden ({_fmt_num(battery)} %).", actions

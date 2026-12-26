@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -10,6 +12,40 @@ from app.services.homeassistant_service import HomeAssistantService
 _DE_WEEKDAYS_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 _DE_MONTHS_SHORT = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun",
                     "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
+
+
+_plugs: dict[str, tuple[float, str]] = {}
+
+
+def find_plug_entity(item: dict[str, Any]) -> str:
+    """Stecker-Sensor: der eingestellte, sonst der vom selben Gerät in Home Assistant. Ohne ihn bot das Display „Laden starten“ an,
+    obwohl kein Kabel steckte und Home Assistant das wusste (26.12.2026)."""
+    chosen = str(item.get("plug_entity") or "").strip()
+    anchor = str(item.get("charging_entity") or item.get("battery_entity") or "").strip().replace("'", "")
+    if chosen or not anchor or not item.get("ev_profile_enabled"):
+        return chosen
+    at, hit = _plugs.get(anchor, (-1e9, ""))
+    if time.monotonic() - at < (6 * 3600 if hit else 600):
+        return hit
+    found = ""
+    try:
+        from app.search.providers.homeassistant import HomeAssistantProvider
+        raw = HomeAssistantProvider()._post("/template", {"template": (
+            "{% set ns = namespace(b='', s='') %}{% for e in device_entities(device_id('" + anchor + "')) %}"
+            "{% if e.startswith('binary_sensor.') and state_attr(e, 'device_class') == 'plug' %}{% set ns.b = e %}"
+            "{% elif e.startswith('sensor.') and 'unplugged' in (state_attr(e, 'options') or []) %}{% set ns.s = e %}{% endif %}{% endfor %}"
+            "{{ ns.b or ns.s }}")})
+        found = str(raw or "").strip().strip('"')
+        found = found if re.fullmatch(r"(?:binary_)?sensor\.[a-z0-9_]+", found) else ""
+    except Exception:  # noqa: BLE001 — dann bleibt der Stecker unbekannt
+        found = ""
+    _plugs[anchor] = (time.monotonic(), found)
+    return found
+
+
+def is_unplugged(state: Any) -> bool:
+    """Nur wenn der Sensor es ausdrücklich meldet; „unknown“ heißt nicht abgesteckt."""
+    return str(state or "").strip().lower() in ("off", "unplugged", "disconnected", "not_connected", "false", "0")
 
 
 class VehicleService:
@@ -68,7 +104,7 @@ class VehicleService:
                 except (TypeError, ValueError):
                     continue
                 charging_entity = self._read_entity(vehicle_cfg.get("charging_entity"))
-                plug_entity = self._read_entity(vehicle_cfg.get("plug_entity"))
+                plug_entity = self._read_entity(find_plug_entity(vehicle_cfg))
                 is_charging_bool = self._is_charging_state((charging_entity or {}).get("state", ""))
                 plug_connected_bool = (
                     self._is_plug_connected_state((plug_entity or {}).get("state", ""))
@@ -539,11 +575,13 @@ class VehicleService:
                 entity = self._read_entity(vehicle_cfg.get(key))
                 if entity:
                     result[target] = entity
-            plug = self._read_entity(vehicle_cfg.get("plug_entity"))
+            plug = self._read_entity(find_plug_entity(vehicle_cfg))
             if plug:
                 result["plug"] = plug
             result["stop_charging_button_entity"] = str(vehicle_cfg.get("stop_charging_button_entity") or "").strip()
             result["start_charging_button_entity"] = str(vehicle_cfg.get("start_charging_button_entity") or "").strip()
+            if plug and is_unplugged(plug.get("state")):
+                result["start_charging_button_entity"] = ""        # ohne Kabel kein Knopf, in Display und App
             cap = vehicle_cfg.get("battery_capacity_kwh")
             if cap is not None:
                 try:
@@ -678,5 +716,5 @@ class VehicleService:
     @staticmethod
     def _is_plug_connected_state(value: str) -> bool:
         return (value or "").strip().lower() in (
-            "on", "plugged_in", "connected", "true", "1", "charging", "in_charge",
+            "on", "plugged_in", "plugged", "plugged_waiting_for_charge", "connected", "true", "1", "charging", "in_charge",
         )

@@ -14,7 +14,7 @@ _CALM = re.compile(r"^\W*(?:erika\W+)?(?:was\s+(?:ist|sind|bedeutet|heißt)\s+(?
                    r"|\b(?:im|einem?|der|die)\s+(?:film|serie|krimi)\b|\bdamals\b|\bfrüher\b|\b(?:hatte|war|waren)\b(?!.*\b(?:gerade|eben|jetzt)\b)"
                    r"|\bkeine?\s+(?:brust)?schmerz\w*|\bnicht\s+(?:mehr\s+)?(?:bewusstlos|ohnmächtig)\b|\bprobealarm\b", _I)
 _LIFE = re.compile(r"\bbrustschmerz\w*|\bschmerz\w*\s+(?:in|auf)\s+der\s+brust\b|\bbrust\s+(?:tut|schmerzt)\b|\bherzinfarkt\b|\bschlaganfall\b|\bbewusstlos\w*|\bohnmächtig\b"
-                   r"|\b(?:ist|liegt)\b.*\b(?:umgekippt|zusammengebrochen|zusammengesackt|nicht\s+ansprechbar)\b|\b(?:keine|kaum(?:\s+noch)?)\s+luft\b|\b(?:atmet|atme)\s+(?:nicht|kaum)\b|\bnicht\s+(?:mehr\s+)?atmen\b|\berstick\w*|\bblutet\s+(?:sehr\s+)?stark\b|\bstark\s+blutet\b"
+                   r"|\b(?:ist|liegt)\b.*\b(?:umgekippt|zusammengebrochen|zusammengesackt|nicht\s+ansprechbar)\b|\b(?:keine|kaum(?:\s+noch)?)\s+luft\b|\b(?:atmet|atme)\s+(?:nicht|kaum)\b|\bnicht\s+(?:mehr\s+)?atmen\b|\berstick\w*|\bblutet\s+(?:(?:sehr|ziemlich|richtig|echt|wirklich|so)\s+)*stark\b|\bstark\s+blutet\b"
                    r"|\bvergiftet\b|\b(?:tabletten?|reiniger|spülmittel|knopfzelle|batterie|putzmittel|waschmittel)\b.*\b(?:verschluckt|getrunken|gegessen)\b"
                    r"|\b(?:ruf|hol)\w*\s+(?:(?:bitte|schnell|sofort|mir|uns)\s+)*(?:(?:einen|den)\s+)?(?:notarzt|krankenwagen|rettungswagen|notruf|hilfe)\b", _I)
 # Schlaganfall: „gestürzt und redet ganz komisch“

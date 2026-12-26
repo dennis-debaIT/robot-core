@@ -50,6 +50,10 @@ def find_day(text: str, today: date, birthdays: dict[str, tuple[int, int]] | Non
     if re.search(r"\boster\w*\b", text, _I):
         day = easter(today.year)
         return "Ostern", day if day >= today else easter(today.year + 1)
+    for label, rx, off in (("Karfreitag", r"karfreitag", -2), ("Christi Himmelfahrt", r"(?:christi\s+)?himmelfahrt|vatertag", 39), ("Pfingsten", r"pfingst\w*", 49), ("Rosenmontag", r"rosenmontag", -48)):
+        if re.search(rf"\b(?:{rx})\b", text, _I):          # das Modell verrechnete sich bei Pfingsten um sechs Tage
+            day = easter(today.year) + timedelta(days=off)
+            return label, day if day >= today else easter(today.year + 1) + timedelta(days=off)
     if m := _DATE.search(text):
         month = int(m[2]) if m[2] else _MONTHS.index(m[3].lower()) + 1
         try:

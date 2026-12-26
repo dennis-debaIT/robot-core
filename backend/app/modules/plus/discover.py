@@ -209,10 +209,12 @@ def value(cfg: dict[str, Any] | None = None) -> str:
     return f"Bei euch kämen mit Erika Plus zum Beispiel dazu: {_join([r['label'] for r in own])}. Dann kannst du sagen: {' oder '.join(asks[:2])}"
 
 
-def handle(text: str) -> str | None:
+def handle(text: str, before: str = "") -> str | None:
     t = " ".join((text or "").split())
     if len(t) > 90 or not _NEW.match(t):
         return None
+    if re.search(r"\btipps?\W*$", t, _I) and before and not re.search(r"\b(?:tipps?|ausprobier\w*|erika)\b", before, _I):
+        return None                             # „Ich kann nicht schlafen“ — „Hast du einen Tipp?“
     from app.services import capabilities, premium
     if premium.has("wishes") and (new := tip()):
         return f"Probier mal {new}."

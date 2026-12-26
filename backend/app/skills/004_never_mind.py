@@ -12,7 +12,7 @@ _I = re.IGNORECASE
 WITHIN = timedelta(minutes=3)
 _UNDO = re.compile(r"^\W*(?:(?:ach|oh|nein|nee|ne|nö|halt|stopp|moment|quatsch|sorry|erika)\b\W*)*(?:doch\s+(?:lieber\s+)?nicht\b|vergiss\s+(?:es|das)\b|lass\s+(?:es|das|mal|gut)\b"
                    r"|das\s+war\s+falsch\b|(?:mach|nimm)\s+(?:das|es|den|die)?\s*(?:wieder\s+)?(?:rückgängig|weg|runter)\b"
-                   r"|(?:streich|lösch)\w*\s+(?:das|es|den|die)?\s*(?:wieder)?\W*$|brauch\w*\s+(?:ich|wir)\s+doch\s+nicht\b)", _I)
+                   r"|(?:streich|lösch)\w*\s+(?:das|es|den|die)?\s*(?:wieder)?\W*$|brauch\w*\s+(?:ich|wir)\s+doch\s+nicht\b|doch\s+kein\w*\s+(?:wecker|timer|erinnerung)\b)", _I)
 _OTHER = re.compile(r"^\W*(?:(?:ach|nein|nee|ne|halt|doch|lieber|besser|eher|mach|mache|stell|bitte|erika)\b\W*)*(?:auf\s+)?(?P<n>\d+|[a-zäöü]+)\s*(?P<u>sekunden?|minuten?|min|stunden?)?\s*(?:draus|daraus)?\W*$", _I)
 _HINT = re.compile(r"\b(?:nein|nee|doch|lieber|besser|eher|draus|daraus)\b", _I)
 
@@ -100,6 +100,8 @@ def change_time(text: str, said: str, person: str | None, core) -> str | None:
     alarm = re.match(r"Wecker\b.*\bgestellt", said)
     if not alarm and not re.match(r"(?:Erinnerung\b.*angelegt|Ich erinnere dich)", said):
         return None
+    if (m := re.match(r"^\W*(?:(?:ach|nein|doch|lieber|bitte)\W+)*(?:mach|nimm|stell)\w*\s+(?:(?:da|lieber|doch|bitte)\s+)*(?P<n>[a-zäöü]+|\d{1,2})(?:\s+uhr)?\s+dr?aus\W*$", text, _I)):
+        text = f"lieber um {m['n']}"          # „Mach sieben draus“
     when, seconds = tp.parse_when(text), tp.parse_duration_seconds(text)
     if when.unsupported or when.at is None and not seconds:
         return None

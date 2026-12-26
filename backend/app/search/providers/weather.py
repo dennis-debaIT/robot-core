@@ -140,6 +140,8 @@ class WeatherProvider:
     def can_handle(self, query: str) -> bool:
         if re.search(r"\b(?:unterschied|klima(?:wandel|zone\w*)?|entsteh\w*|warum|wieso|was\s+(?:ist|bedeutet)\s+(?:ein|eine)|erklär\w*)\b", query, re.IGNORECASE):
             return False   # Wissensfrage: „Wetter und Klima“ ergab das Wetter in Klíma
+        if re.search(r"\bzu\s+(?:kalt|warm)\b.*\b(?:schlafen|baby|kind\w*|im\s+\w*zimmer)\b", query, re.IGNORECASE):
+            return False   # gemeint ist drinnen
         if re.search(r"\b(?:nicht|kein)\w*\s+(?:das|nach\s+dem|übers?)\s+wetter", query, re.IGNORECASE):
             return False   # „nicht das Wetter, einfach so“
         return bool(self._PATTERN.search(query))

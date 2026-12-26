@@ -8,11 +8,11 @@ from app.skills.base import Skill, SkillContext
 
 
 # „Wie lange läuft der noch?“, „wie lange noch?“ gleich nach dem Stellen: das Modell schätzte „etwa 8 Minuten“
-_BARE = re.compile(r"^\W*(?:und\s+)?wie\s+lange\s+(?:(?:läuft|geht|dauert|braucht)\s+(?:der|er|das|es|die|sie)\s+)?(?:denn\s+)?noch\W*$", re.IGNORECASE)
+_BARE = re.compile(r"^\W*(?:und\s+)?wie\s+lange\s+(?:(?:läuft|geht|dauert|braucht)\s+(?:der|er|das|es|die|sie)\s+)?(?:denn\s+)?noch\W*$|^\W*(?:und\s+)?wie\s*viel\s+(?:zeit|minuten)\s+(?:ist|bleibt|bleiben|habe?\s+ich|sind)\s+(?:(?:es|denn|da|jetzt)\s+)*(?:noch|übrig)(?:\s+übrig)?\W*$", re.IGNORECASE)
 
 
 _LONGER = re.compile(r"^\W*(?:(?:und|bitte|gib\s+(?:ihm|mir)|mach|stell)\s+)*(?:noch\s+(?:mal\s+)?)?(?P<d>.{2,30}?\b(?:sekunden?|minuten?|stunden?|min))\s+(?:länger|dazu|mehr|drauf|obendrauf|extra)\W*$", re.IGNORECASE)
-_TWO = re.compile(r"\s*(?:,|\bund\b)\s*(?=(?:(?:noch\s+)?einen?\s+)?\w*-?timer\b)", re.IGNORECASE)
+_TWO = re.compile(r"\s*(?:,|\bund\b)\s*(?=(?:(?:noch\s+)?einen?\s+)?\w*-?timer\b|(?:noch\s+)?einen?\s+(?:weiteren?\s+|zweiten\s+)?(?:für|auf|von|über)\b)", re.IGNORECASE)
 _PAUSE = re.compile(r"\b(?:halt\w*\b.*\btimer\b.*\ban|pausier\w*\b.*\btimer|timer\b.*\b(?:pausieren|anhalten|pause))\b", re.IGNORECASE)
 
 

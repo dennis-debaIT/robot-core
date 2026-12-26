@@ -290,6 +290,8 @@ class FootballProvider:
             return False
         if (self._CITY.search(query) or self._OWN_LUCK.search(query)) and not re.search(r"\b(?:tabelle|bundesliga|fu(?:ß|ss)ball|spieltag|verein|tore)\b", query, re.IGNORECASE):
             return False
+        if re.search(r"\bmein\w*\s+(?:punkte\w*|platz|ergebnis)\b", query, re.IGNORECASE):
+            return False                     # „Was ist mein Punktestand?“ im Quiz
         if self._WHO_SCORED.search(query):
             return True
         if (self._ANY_TODAY.search(query) or self._BREAK.search(query)) and not self._NOT_SCHEDULE.search(query):
@@ -308,6 +310,8 @@ class FootballProvider:
                 re.search(r"\b(?i:wann|gegen\s+wen)\s+(?i:spielt|spielen)\s+(?:(?i:der|die|das)\s+)?(?-i:[A-ZÄÖÜ1])", query))
         # Auch handeln wenn ein bekannter Vereinsname im Query vorkommt
         team = self.detect_team_in_query(query)
+        if team is not None and re.search(r"\b(?:in|nach|bis|aus|bei|von)\s+[\wäöüß-]+\W*$", query, re.IGNORECASE):
+            return False                     # „und nach Kiel?“, „der Fernsehturm in Berlin“ meinen die Stadt
         return team is not None
 
     def search(self, query: str) -> dict[str, Any] | None:
@@ -413,10 +417,16 @@ class FootballProvider:
             # Die Tabelle wird angezeigt (App-Karte, Display-Liga-Ansicht), nicht
             # vorgelesen: gesprochen wird nur, wer vorne liegt.
             top = table[0]
-            snippet = (
-                f"Hier ist die Tabelle der {league_name}. Vorne liegt "
-                f"{top.get('teamName', '?')} mit {top.get('points', '?')} Punkten."
-            )
+            asked = re.search(r"\bplatz\s+(\d{1,2})\b|\b(?P<l>letzte[nrms]?\s+platz|letzter|schlusslicht|tabellenletzter?)\b", query, re.IGNORECASE)
+            rank = len(table) if asked and asked["l"] else int(asked[1]) if asked and asked[1] else 0
+            if 1 < rank <= len(table) and not re.search(r"\bmal\b", query):
+                e = table[rank - 1]
+                snippet = f"{'Letzter' if rank == len(table) else f'Auf Platz {rank}'} in der {league_name} ist {e.get('teamName', '?')} mit {e.get('points', '?')} Punkten."
+            else:
+                snippet = (
+                    f"Hier ist die Tabelle der {league_name}. Vorne liegt "
+                    f"{top.get('teamName', '?')} mit {top.get('points', '?')} Punkten."
+                )
             return {
                 "snippet": snippet,
                 "title": f"{league_name} Tabelle",

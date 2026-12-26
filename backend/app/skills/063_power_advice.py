@@ -299,6 +299,10 @@ def cause(ctx: SkillContext, cfg: dict) -> str | None:
         if str((state.get("attributes") or {}).get("unit_of_measurement") or "W").lower() in ("w", "kw"):
             rows.append((watt, str(s.get("label") or s["entity_id"])))
     now = current_use(cfg) or ""
+    if re.search(r"^(?:Diese[nr]? |Letzte[nr]? |Gestern|Heute)", import_module("app.skills.004_never_mind").last_reply(ctx.person_name)):
+        now = ""                                # die Frage gilt dem Zeitraum davor, nicht dem Moment
+        if not rows:
+            return "Das kann ich nicht aufschlüsseln: Ich messe nur den Verbrauch vom ganzen Haus, nicht die einzelnen Geräte."
     if not rows:
         return f"{now} Welche Geräte das sind, sehe ich nicht, einzeln gemessen wird bei euch keins.".strip()
     busy = [f"{n} mit {round(w / 10) * 10:g} Watt" for w, n in sorted(rows, reverse=True) if w >= 20][:4]

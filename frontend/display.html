@@ -991,7 +991,7 @@
     const chargingRaw = String(vehicle.charging?.state || '').toLowerCase();
     const plugRaw = String(vehicle.plug?.state || '').toLowerCase();
     const _EV_NOT_CHARGING = ['off','false','0','not_in_charge','not charging','no_charging','charge error','charge_error','stopped'];
-    const _EV_PLUGGED = ['on','plugged_in','connected','true','1','charging','in_charge','plugged','charge error','charge_error'];
+    const _EV_PLUGGED = ['on','plugged_in','connected','true','1','charging','in_charge','plugged','plugged_waiting_for_charge','charge error','charge_error'];
     const isCharging = ['an','true','1','charging','ja','yes','on','in_charge','charge_in_progress'].includes(chargingRaw);
     const isPlugged = _EV_PLUGGED.includes(plugRaw) || (!vehicle.plug && ['charging','in_charge','plugged_in'].includes(chargingRaw));
     // Ohne verlässlichen Stecker-Sensor (Renault/Dacia meldet "unknown") trotzdem anbieten
@@ -1023,7 +1023,7 @@
       </div>` : '';
     const statusHtml = isEv && vehicle.charging != null ? `
       <div style="font-size:0.74rem;margin-bottom:5px;color:${isCharging ? 'var(--success)' : 'var(--muted)'};">
-        ${isCharging ? `&#9679; L&auml;dt gerade${chargeTime ? ` &bull; Restladezeit ${chargeTime}` : ''}` : (isPlugged ? '&#9675; Angesteckt &ndash; nicht am Laden' : '&#9675; Nicht am Laden')}
+        ${isCharging ? `&#9679; L&auml;dt gerade${chargeTime ? ` &bull; Restladezeit ${chargeTime}` : ''}` : (isPlugged ? '&#9675; Angesteckt &ndash; nicht am Laden' : plugUnknown ? '&#9675; Nicht am Laden' : '&#9675; Nicht angesteckt')}
       </div>` : '';
     const rangeHtml = range ? `
       <div style="font-size:0.78rem;color:var(--text);margin-bottom:8px;">&#128663; ${range} ${unit} Reichweite</div>` : '';
@@ -3293,7 +3293,7 @@
             // Steckt, lädt aber nicht (nur wenn ein Stecker-Sensor existiert und der Akku nicht voll ist)
             const plug = String(x?.plug?.state || '').toLowerCase();
             const chg = String(x?.charging?.state || x?.activity?.state || '').toLowerCase();
-            const plugged = ['on', 'plugged_in', 'connected', 'true', '1', 'plugged'].includes(plug);
+            const plugged = ['on', 'plugged_in', 'connected', 'true', '1', 'plugged', 'plugged_waiting_for_charge'].includes(plug);
             const notCharging = ['off', 'false', '0', 'not_in_charge', 'not charging', 'no_charging', 'stopped', 'charge error', 'charge_error'].includes(chg);
             if (plugged && notCharging && !(pct >= 99)) hints.push(['🔌', (x.label || 'Auto') + ' steckt, lädt aber nicht']);
           });
@@ -4999,7 +4999,7 @@
     const plugState = (vehicle.plug?.state || '').toLowerCase();
     const chargingState = (vehicle.charging?.state || '').toLowerCase();
     const _NOT_CHARGING = ['off','false','0','not_in_charge','not charging','no_charging','charge error','charge_error','stopped'];
-    const _PLUGGED_STATES = ['on','plugged_in','connected','true','1','charging','in_charge','plugged','charge error','charge_error'];
+    const _PLUGGED_STATES = ['on','plugged_in','connected','true','1','charging','in_charge','plugged','plugged_waiting_for_charge','charge error','charge_error'];
     // Stecker gesteckt = Steckerzustand-Sensor sagt "drin" ODER kein Steckersensor aber Ladestatus ist charging/plugged
     const isPlugged = _PLUGGED_STATES.includes(plugState)
                    || (!vehicle.plug && ['charging','in_charge','plugged_in'].includes(chargingState));

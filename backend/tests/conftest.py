@@ -11,6 +11,21 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _base_db(tmp_path_factory):
+    """Tests ohne ``temp_db`` brauchen auch Tabellen. Sonst hängt es davon ab, welcher Test vorher lief."""
+    before = os.environ.get("ROBOT_CORE_DB_PATH")
+    os.environ["ROBOT_CORE_DB_PATH"] = str(tmp_path_factory.mktemp("base") / "base.db")
+    import app.database.db as db_module
+    importlib.reload(db_module)
+    db_module.init_db()
+    yield
+    if before is None:
+        os.environ.pop("ROBOT_CORE_DB_PATH", None)
+    else:
+        os.environ["ROBOT_CORE_DB_PATH"] = before
+
+
 @pytest.fixture()
 def temp_db(monkeypatch, tmp_path):
     db_path = tmp_path / "test_robot_core.db"
