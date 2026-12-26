@@ -35,6 +35,7 @@ def test_button_needs_a_cable(temp_db, found, plug, button):
 
 def test_search_once_and_setting_wins(found):
     assert vs.find_plug_entity(CAR) == vs.find_plug_entity(CAR) == "binary_sensor.stecker" and len(found) == 1 and "binary_sensor.laden" in found[0]
+    assert found[0].rstrip().endswith("| tojson }}")          # HomeAssistantProvider._post liest JSON
     assert vs.find_plug_entity({**CAR, "plug_entity": "sensor.mein_stecker"}) == "sensor.mein_stecker"
     assert vs.find_plug_entity({**CAR, "ev_profile_enabled": False}) == ""
 

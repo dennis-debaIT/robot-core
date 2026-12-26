@@ -34,7 +34,7 @@ def find_plug_entity(item: dict[str, Any]) -> str:
             "{% set ns = namespace(b='', s='') %}{% for e in device_entities(device_id('" + anchor + "')) %}"
             "{% if e.startswith('binary_sensor.') and state_attr(e, 'device_class') == 'plug' %}{% set ns.b = e %}"
             "{% elif e.startswith('sensor.') and 'unplugged' in (state_attr(e, 'options') or []) %}{% set ns.s = e %}{% endif %}{% endfor %}"
-            "{{ ns.b or ns.s }}")})
+            "{{ (ns.b or ns.s) | tojson }}")})      # ohne tojson verwirft _post die Antwort
         found = str(raw or "").strip().strip('"')
         found = found if re.fullmatch(r"(?:binary_)?sensor\.[a-z0-9_]+", found) else ""
     except Exception:  # noqa: BLE001 — dann bleibt der Stecker unbekannt
