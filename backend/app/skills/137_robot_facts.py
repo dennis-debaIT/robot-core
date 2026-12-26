@@ -34,8 +34,9 @@ def mower(core, text: str) -> str | None:
     from datetime import timedelta, timezone
     from app.services import equipment, robot_status
     from app.services.robot_service import RobotService
-    why, last = _WHY.search(text), re.search(r"\bwann\b.*\b(?:zuletzt|letzte\w*\s+mal)\b", text, _I)
-    if not (why or last) or re.search(r"\bich\b", text, _I):
+    why, last = _WHY.search(text), re.search(r"\bwann\b.*\b(?:zuletzt|letzte\w*\s+mal)\b|^\W*(?:erika\W+)?(?:hat|wurde|ist)\b.*\bgemäht\b", text, _I)
+    ahead = re.search(r"\bwann\s+(?:mäht|fährt|startet)\b(?!.*\bzuletzt\b)", text, _I)      # die Websuche erklärte den Spindelmäher
+    if not (why or last or ahead) or re.search(r"\bich\b", text, _I):
         return None
     robots = equipment.robots(equipment.config(), "lawn_mower")
     if not robots:
@@ -53,7 +54,7 @@ def mower(core, text: str) -> str | None:
         runs = [datetime.fromisoformat(str(h["last_changed"]).replace("Z", "+00:00")) for h in rows if str(h.get("state")).lower() == "mowing" and h.get("last_changed")]
         out.append(f"{r['name']} ist zuletzt {when(max(runs).astimezone(local_tz()), now.astimezone(local_tz()))} losgefahren." if runs
                    else f"{r['name']} hat in den letzten sieben Tagen nicht gemäht." if rows else f"Wann {r['name']} zuletzt gemäht hat, habe ich nicht aufgezeichnet.")
-    return " ".join(out)
+    return ("Seinen Mähplan sehe ich nicht, der steht in seiner eigenen App. " if ahead and not why else "") + " ".join(out)
 
 
 def dust_bin(svc, robots: list) -> str:

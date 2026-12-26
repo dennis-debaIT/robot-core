@@ -131,6 +131,9 @@ def _wiki(text: str) -> str | None:
     about = capital or re.search(r"\b(?:erzähl\w*|weißt|kennst|sag\w*)\b.*\b(?:über|von|zu[mr]?)\s+(?:(?:den|die|das|der|dem|einen?|eine)\s+)?(?P<x>[A-ZÄÖÜ][\wäöüß-]{3,}(?:\s+[A-ZÄÖÜ][\wäöüß-]+)*)\W*$", text)
     if about:
         text = f"Was ist {about['x']}?"
+    from app.brain.reply_guard import _PRIVATE
+    if not about and _PRIVATE.search(text):
+        return None                               # „Wie hoch ist mein Puls?“ ergab ein Filmdrama
     subject = re.sub(r"^\W*(?:erika\W+)?\w+\s+\w+\s+", "", text)                    # „wer war das?“, „wer ist besser?“ nennen niemanden
     if not re.search(r"\b[A-ZÄÖÜ][\wäöüß]{2,}", subject):
         return None
@@ -152,6 +155,24 @@ def _wiki(text: str) -> str | None:
         if len(out) > 180:
             break
     return f"Bei Wikipedia steht: {out[:420]}"
+
+
+# Fragen an Erika selbst beantwortet ohne Sprachmodell niemand sonst
+_SELF: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (r"\bbist\s+du\s+(?:ein\w*\s+)?(?:mensch|roboter|maschine|ki|computer|echt)\b|\bwas\s+bist\s+du\b", ("Nein, ein Mensch bin ich nicht. Ich bin Erika, eure Haushaltshilfe zum Reden.", "Ich bin Erika, ein Programm für euren Haushalt, kein Mensch.")),
+    (r"\bwie\s+alt\s+bist\s+du\b|\bwann\s+(?:bist\s+du\s+geboren|hast\s+du\s+geburtstag)\b", ("Ein Alter habe ich nicht, ich bin ein Programm.",)),
+    (r"\bwer\s+hat\s+dich\s+(?:gebaut|gemacht|erfunden|entwickelt|programmiert)\b", ("Ich bin eine Eigenentwicklung für den Haushalt. Mehr weiß ich über meine Herkunft nicht.",)),
+    (r"\b(?:welches|was\s+für\s+ein)\s+(?:sprachmodell|ki-?modell|modell)\b.*\bdu\b|\bwelche\s+ki\b.*\bdu\b", ("Hier ist kein Sprachmodell eingerichtet. Ich antworte mit festen Sätzen aus euren Hausdaten.",)),
+    (r"\b(?:kannst|siehst)\s+du\s+mich\s*(?:sehen|gerade)?\W*$", ("Nein, sehen kann ich dich so nicht.",)),
+    (r"\bwas\s+kannst\s+du\s+(?:alles\s+)?nicht\b", ("Freie Fragen, Witze auf Zuruf und alles, was Hände braucht. Mit „Was kannst du?“ hörst du, was geht.",)),
+    (r"\b(?:magst|liebst)\s+du\s+mich\b", ("Na klar!", "Sehr sogar.")),
+    (r"\bwillst\s+du\s+mich\s+heiraten\b", ("Das ehrt mich, aber ich bin schon mit dem Haushalt verheiratet.",)),
+    (r"\bhast\s+du\s+(?:geschwister|eltern|kinder|familie)\b", ("Nein, ich habe nur euch.",)),
+    (r"\bschläfst\s+du\b", ("Nein, ich bin immer wach.",)),
+    (r"\bwas\s+(?:hältst|denkst)\s+du\s+(?:von|über)\s+(?:alexa|siri|google\w*)\b", ("Eine nette Kollegin, aber hier im Haus bin ich zuständig.",)),
+)
+_WAS_AT_DOCTOR = re.compile(r"\b(?:ich|wir|er|sie|\w+)\s+(?:war|waren|komme|kommt|muss|musste)\b.*\b(?:arzt|ärztin|zahnarzt|hausarzt|kinderarzt)\b", _I)
+_IMPERATIVE = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:gib|nenn\w*|druck\w*|lüg\w*|zeig\w*|sag\s+mir|such\w*|find\w*|lies|schreib\w*|berechne\w*|spiel\w*|sing\w*|erzähl\w*)\s+(?:mir|uns|mich|mal|bitte|ein\w*|das|die|den)\b", _I)
 
 
 _NOT_IN_QUESTIONS = {"danke", "fest", "freude", "traurig", "muede", "gruss", "tschuess", "nacht", "weg", "zurueck"}
@@ -185,7 +206,7 @@ def _day_of(text: str) -> tuple[str, int]:
     return "Heute", 0
 
 
-_WEATHER = re.compile(r"\b(?:wetter|better|regen\w*|regnet|schirm|sonn\w*|scheint|schnee|schneit|sturm|stürmisch|wind\w*|kälter|wärmer|kalt|warm|anziehen|jacke|mütze|grillen|spazieren|radfahren|winterreifen|glatt|gewitter)\b", _I)
+_WEATHER = re.compile(r"\b(?:wetter|better|regen\w*|regnet|schirm|sonn\w*|scheint|schnee|schneit|schneien|regnen|sturm|stürmisch|stürmen|wind\w*|kälter|wärmer|kalt|warm|anziehen|jacke|mütze|grillen|spazieren|radfahren|winterreifen|glatt|gewitter)\b", _I)
 _INSIDE = re.compile(r"\b(?:kühlschrank|heizung|drinnen|zimmer|bad|küche|ofen|wasser|haus|auto|letzte\w*|gestern|urlaub|spiel|mäher|mähroboter|unterschied|klima|warum|wieso)\b", _I)
 
 
@@ -212,9 +233,9 @@ def weather(text: str) -> str | None:
     what, wet = str(day.get("description") or "wechselhaft"), rain >= 0.3
     values = f"{label}: {what}, {day['temp_min']} bis {day['temp_max']} Grad" + (f", {str(day.get('precipitation')).replace('.', ',')} Millimeter Niederschlag." if wet else ".")
     head = ""
-    if re.search(r"\b(?:regnet|regen|schirm)\b", text, _I):
+    if re.search(r"\b(?:regnet|regnen|regen|schirm)\b", text, _I):
         head = "Ja, nimm lieber einen Schirm mit. " if wet and "schirm" in text.lower() else "Ja, es soll regnen. " if wet else "Nein, es sieht trocken aus. "
-    elif re.search(r"\b(?:schneit|schnee)\b", text, _I):
+    elif re.search(r"\b(?:schneit|schneien|schnee)\b", text, _I):
         head = "Ja, Schnee ist gemeldet. " if "schnee" in what.lower() else "Nein, Schnee ist nicht gemeldet. "
     elif re.search(r"\b(?:scheint|sonn\w*)\b", text, _I):
         head = "Ja. " if re.search(r"klar|sonnig|heiter", what, _I) else "Eher nicht. "
@@ -311,6 +332,11 @@ def reply(text: str, person: str | None = None, answering: bool = False, core: A
                 return said
         except Exception:  # noqa: BLE001 — dann die ehrliche Absage
             pass
+    for rx, options in _SELF:
+        if re.search(rx, t, _I):
+            return pick(f"{who}:selbst", list(options))
+    if not _QUESTION.search(t) and _WAS_AT_DOCTOR.search(t):
+        return pick(f"{who}:arztbesuch", ["Ich hoffe, es ist nichts Schlimmes.", "Alles Gute dir."])
     if _HEALTH.search(t):
         return pick(f"{who}:arzt", ["Dazu kann ich dir nichts Sicheres sagen. Der ärztliche Bereitschaftsdienst hilft unter 116117, im Notfall die 112.",
                                     "Bei Gesundheitsfragen bin ich nicht die Richtige. Frag bitte eine Ärztin oder Apotheke, der Bereitschaftsdienst hat die Nummer 116117. Im Notfall gilt die 112."])
@@ -322,7 +348,7 @@ def reply(text: str, person: str | None = None, answering: bool = False, core: A
     from app.brain import tool_select as ts
     if ts._BUY.search(t) and not ts._NOT_BUY.search(t):
         return "Soll das auf die Einkaufsliste? Dann sag zum Beispiel: Setz Brötchen auf die Einkaufsliste."
-    if _ORDER.search(t):
+    if _ORDER.search(t) or _IMPERATIVE.search(t):
         command_tool.note_unknown(t, person)
         return pick(f"{who}:auftrag", ["Das kann ich nicht ausführen.", "Diesen Auftrag kenne ich leider nicht, es ist nichts passiert.", "Dafür habe ich hier keine Möglichkeit.",
                                        "Das habe ich nicht verstanden und deshalb nichts gemacht."]) + _hint(who)

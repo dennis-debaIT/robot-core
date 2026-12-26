@@ -12,6 +12,7 @@ from app.skills.base import Skill, SkillContext
 _I = re.IGNORECASE
 _ASK = re.compile(r"\b(?:störung\w*|fehler\w*|probleme?|fehlermeldung\w*)\b", _I)
 _PAST = re.compile(r"\b(?:hatten?|gab|gewesen|war|waren|gemeldet|heute|gestern|vorgestern|woche|monat|letzte\w*|zuletzt)\b", _I)
+_GENERAL = re.compile(r"^\W*(?:erika\W+)?(?:und\s+)?(?:welche\s+(?:störungen|fehlermeldungen)\b|(?:gab|gibt)\s+es\b.*\b(?:störung\w*|fehlermeldung\w*)\b)", _I)
 _ROBOT = re.compile(r"\b(?:\w*roboter\w*|\w*sauger|\w*mäher)\b", _I)
 
 
@@ -28,7 +29,7 @@ def _handle(ctx: SkillContext):
     except Exception:  # noqa: BLE001 — ohne Home Assistant antwortet der normale Weg
         return None, None
     named = ctx.core._robots_named(text, robots)
-    if not robots or not (named or _ROBOT.search(text)):
+    if not robots or not (named or _ROBOT.search(text) or _GENERAL.match(text)):
         return None, None
     if not named and re.search(r"mäher", text, _I):
         named = [r for r in robots if r.get("domain") == "lawn_mower"]

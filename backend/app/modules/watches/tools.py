@@ -87,6 +87,9 @@ def _create(args: dict[str, Any], ctx: ToolContext) -> str:
         value = str(args.get("wert") or "").strip()
         if not value:
             return "FEHLER: wert fehlt (z. B. 'offen', 'aus' oder eine Zahl)."
+        if re.search(r"\b(?:zu\s*hause|home|daheim|anwesend|weg|abwesend)\b", value, re.IGNORECASE) and str(ent["entity_id"]).split(".")[0] not in ("person", "device_tracker", "binary_sensor", "group", "input_boolean"):
+            return (f"FEHLER: {ent['name']} meldet nicht, wer zu Hause ist. Dafür braucht es einen Personen- oder Standortsensor in Home Assistant. "
+                    "Biete stattdessen eine Erinnerung zu einer Uhrzeit an.")
         params = {"entity_id": ent["entity_id"], "name": ent["name"], "op": op}
         if op in ("lt", "gt"):
             n = _num(re.sub(r"[^0-9,.\-]", "", value))

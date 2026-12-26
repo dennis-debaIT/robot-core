@@ -90,6 +90,8 @@ class SearchService:
             r"(?:du|ich|wir|ihr|er|sie|das|hier|da|dran|mein\w*|dein\w*|unser\w*|euer|eure\w*)\b).{2,50}"
             r"|\bwas\s+(?:ist|war|bedeutet|heißt)\s+(?!(?:(?:denn|eigentlich)\s+)*(?:du|dein|los|passiert|hier|da)\b).{2,50}"
             r"|\bwie\s+funktioniert\s+.{2,50}"
+            # Das Modell nannte den Bundeskanzler von früher
+            r"|\bwie\s+heißt\s+(?:der|die)\s+(?:aktuelle\s+|neue\s+|deutsche\s+)*(?:\w*kanzler|\w*präsident|\w*minister|papst|könig)(?:in)?\b.{0,40}"
             r"|\bwie\s+(?:alt|groß|hoch|lang|weit)\s+ist\s+.{2,50}"
             r"|\bwann\s+(?:wurde|ist|hat)\s+.{2,40}\s+(?:geboren|gegründet|erfunden|gebaut|entdeckt|gestorben|erschienen)\b",
             re.IGNORECASE,
@@ -219,7 +221,7 @@ class SearchService:
         core = self._QUERY_SUBJECT.sub("", cleaned).strip(" ,?!.")
         if core and len(core) >= 3 and len(core) < len(cleaned):
             # „Bundeskanzler“ allein liefert das Amt, nicht den Namen
-            return f"wer ist aktuell {core}" if self._OFFICE.search(core) and re.match(r"\W*(?:und\s+)?wer\s+ist\b", message, re.IGNORECASE) else core
+            return f"wer ist aktuell {core}" if self._OFFICE.search(core) and re.match(r"\W*(?:erika\W+)?(?:und\s+)?(?:wer\s+ist|wie\s+heißt)\b", message, re.IGNORECASE) else core
         return cleaned or message.strip()
 
     def is_reference_query(self, query: str) -> bool:

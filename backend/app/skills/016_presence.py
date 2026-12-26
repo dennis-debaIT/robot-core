@@ -4,6 +4,8 @@ Die Websuche lieferte auf „Wer ist zu Hause?“ ein Lied von Adel Tawil."""
 from __future__ import annotations
 
 import re
+from datetime import datetime, timedelta
+from typing import Any
 
 from app.skills.base import Skill, SkillContext
 
@@ -26,6 +28,53 @@ def people() -> dict[str, bool | None]:
     return out
 
 
+_WHEN_ME = re.compile(rf"^\W*(?:erika\W+)?(?:wann|von\s+wann\s+bis\s+wann)\s+war\s+ich\s+(?P<d>heute|gestern|vorgestern)\s+{_HOME}\W*$", _I)
+
+
+def spans(rows: list[dict[str, Any]], start: datetime, end: datetime) -> list[tuple[datetime, datetime]]:
+    """Zeiten zu Hause aus dem Standortverlauf. „Unbekannt“ ändert nichts am letzten Stand."""
+    out: list[tuple[datetime, datetime]] = []
+    since = None
+    points = sorted((datetime.fromisoformat(str(r["last_changed"]).replace("Z", "+00:00")), str(r.get("state")).lower()) for r in rows if r.get("last_changed"))
+    for at, state in points:
+        at = max(at.astimezone(start.tzinfo), start)
+        if state in ("unknown", "unavailable", "none", "") or at >= end:
+            continue
+        if state == "home":
+            since = since or at
+        elif since:
+            out.append((since, at))
+            since = None
+    if since:
+        out.append((since, end))
+    return [(a, b) for a, b in out if b - a >= timedelta(minutes=2)]
+
+
+def _my_day(word: str, person: str | None) -> str:
+    """Das Modell nannte bei jeder Nachfrage andere Uhrzeiten."""
+    from app.brain.tools import local_tz
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    ha, first = HomeAssistantProvider(), (person or "").split()[0].lower() if person else ""
+    entity = next((s["entity_id"] for s in ha._get("/states") or [] if str(s.get("entity_id", "")).startswith("person.")
+                   and str((s.get("attributes") or {}).get("friendly_name") or "").split()[:1] and str(s["attributes"]["friendly_name"]).split()[0].lower() == first), None) if first else None
+    if not entity:
+        return "Das weiß ich nicht, von dir bekomme ich keinen Standort."
+    now = datetime.now(local_tz())
+    day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    start = day - timedelta(days={"heute": 0, "gestern": 1, "vorgestern": 2}[word])
+    end = min(now, start + timedelta(days=1))
+    rows = ha.get_history(entity, start, end, chunk_hours=24) or []
+    if not any(str(r.get("state")).lower() not in ("unknown", "unavailable") for r in rows):
+        return f"Das weiß ich nicht, für {word} liegt kein Standortverlauf vor."
+    home = spans(rows, start, end)
+    if not home:
+        return f"{word.capitalize()} warst du laut deinem Standort nicht zu Hause."
+    if home == [(start, end)]:
+        return f"{word.capitalize()} warst du laut deinem Standort die ganze Zeit zu Hause."
+    parts = [f"ab {a:%H:%M} Uhr" if b == end else f"bis {b:%H:%M} Uhr" if a == start else f"von {a:%H:%M} bis {b:%H:%M} Uhr" for a, b in home]
+    return f"{word.capitalize()} warst du laut deinem Standort {_join(parts)} zu Hause."
+
+
 def _join(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " und " + names[-1]
 
@@ -33,6 +82,8 @@ def _join(names: list[str]) -> str:
 def _handle(ctx: SkillContext):
     text = ctx.message or ""
     names = ctx.core._person_names()
+    if m := _WHEN_ME.match(text):
+        return _my_day(m["d"].lower(), ctx.person_name), None
     one = _ONE.match(text)
     name = next((n for n in names if one and n.lower() == one["n"].lower()), None)
     if not _WHO.match(text) and not name:

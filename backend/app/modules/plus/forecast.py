@@ -373,7 +373,7 @@ _WHEN = re.compile(r"\bwann\b.*\b(?:soll\w*|sollte\w*|kann|könnte|lohnt|am\s+be
 _THING = (("wash", re.compile(r"\bwaschmaschine\b|\bwäsche\b|\bwaschen\b", _I)), ("dryer", re.compile(r"\btrockner\b|\bwäsche\s+trocknen\b", _I)), ("dish", re.compile(r"\b(?:geschirrspüler|spülmaschine)\b", _I)))
 _CHARGE = re.compile(r"\b(?:laden|aufladen|lade|geladen)\b", _I)
 _FUEL = re.compile(r"\b(?:tanken|tanke|sprit|diesel|benzin|volltanken)\b", _I)
-_SUN = re.compile(r"\b(?:sonnen|solar|pv|ertrags?|strom)-?\s?(?:prognose|vorhersage)\b|\b(?:solaranlage|pv|solarstrom|sonnenstrom|photovoltaik)\b.*\b(?:morgen|übermorgen|die\s+nächsten\s+tage|nächste\w*\s+tage)\b"
+_SUN = re.compile(r"\bwie\s*viel\w*\b.*\b(?:bringt|liefert|schafft|macht|erzeugt|produziert)\b.*\banlage\b.*\b(?:morgen|übermorgen)\b|\b(?:sonnen|solar|pv|ertrags?|strom)-?\s?(?:prognose|vorhersage)\b|\b(?:solaranlage|pv|solarstrom|sonnenstrom|photovoltaik)\b.*\b(?:morgen|übermorgen|die\s+nächsten\s+tage|nächste\w*\s+tage)\b"
                   r"|\b(?:morgen|übermorgen|nächste\w*\s+tage)\b.*\b(?:solaranlage|pv|solarstrom|sonnenstrom|photovoltaik)\b", _I)
 # „Wie viel Strom könnte ich heute produzieren?“ — das Modell sah nur die Leistung von jetzt und riet
 _MAKE = re.compile(r"\b(?:produzier\w*|erzeug\w*|ernte\w*|einfang\w*)\b", _I)

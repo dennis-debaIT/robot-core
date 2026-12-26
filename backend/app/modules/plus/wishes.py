@@ -396,6 +396,9 @@ def _adjust(word: str, too: bool, who: str, core: Any, person: str | None, clien
     return run(better, core, person, client_id, lead=f"{'Dunkler' if better['recipe']['bri'] < plan['recipe']['bri'] else 'Heller'}: {describe(better)}.", keep_undo=True) if better["steps"] else None
 
 
+_OTHER_ORDER = re.compile(r"\b(?:heizung\w*|thermostat\w*|grad|\w*roboter|\w*sauger|saug\w*|wisch\w*|timer|wecker|weck\w*|erinner\w*|termin\w*|einkaufsliste|auto|lautstärke|uhr|minuten?|stunden?)\b", _I)
+
+
 def handle(text: str, person: str | None, core: Any = None, client_id: str | None = None) -> str | None:
     from app.services import premium, robot_speech
     who, t = (person or "").lower(), " ".join((text or "").split())
@@ -416,6 +419,8 @@ def handle(text: str, person: str | None, core: Any = None, client_id: str | Non
                 return f"Und wo? {_join([str(x['name']).strip() for x in ([x for x in lights if x['is_group']] or lights)][:4])}?"
         elif _NO.match(t) and not re.search(r"\b(?:heller|dunkler|lieber|nur|sondern|ohne)\b|\d", t, _I):
             return random.choice(("Gut, dann bleibt alles, wie es ist.", "Alles klar, ich lasse es so."))
+        elif _OTHER_ORDER.search(t):                             # „Stell die Heizung auf 22 Grad“ galt als „ja, aber mit 22“
+            pass
         elif len(t.split()) <= 12 and not t.endswith("?") and (better := _change(plan, t)) and better["steps"]:
             return run(better, core, person, client_id, lead=_short(better))
         elif robot_speech.is_yes(t) and len(t.split()) <= 6 or re.match(r"^\W*(?:passt|einverstanden|gute\s+idee|perfekt|so\s+machen)\b", t, _I):

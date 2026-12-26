@@ -1435,7 +1435,7 @@ class RobotCore:
                 if prev:
                     query = self.search.extract_query(prev)
             unclear = not query or query.strip().lower() == captured.strip().lower() and lookup_open.wanted(captured)       # „such im Internet“ ohne Thema
-            search_result = None if unclear else self.search.search(query)
+            search_result = None if unclear else self._looked_up.pop(query, None) or self.search.search(query)
             asked_web = re.match(r"\W*suche im internet nach\b", captured, re.IGNORECASE)
             if not search_result and asked_web:
                 search_result = self.search.search(query)          # zugesagt, also ein zweiter Versuch
@@ -2798,8 +2798,10 @@ class RobotCore:
         new, n = re.subn(rf"\b(?:am\s+)?{self._WHEN}\b", when, prev, count=1, flags=re.IGNORECASE)
         return new if n else f"{prev.rstrip(' ?!.')} {when}?"
 
+    _looked_up: dict[str, Any] = {}          # schon gesucht (skills/011), nicht noch einmal
     _PERSONAL = re.compile(r"\bwird\s+(?:es\s+)?(?:langsam|schon|bald|früh)\s+(?:dunkel|hell)\b(?!.*\?)|\b(?:mir|uns|ihr|ihm)\s+ist\b|\bist\s+(?:mir|uns)\b|\bich\s+(?:friere|schwitze)\b|\bwas\s+(?:denkst|hältst|meinst)\s+du\b|\bwas\s+ist\s+(?:besser|schöner|leckerer)\b|\bwie\s+findest\s+du\b"
-                           r"|\bmagst\s+du\b|^\W*und\s+(?:über|von|bei|wenn)\b", re.IGNORECASE)
+                           r"|\bmagst\s+du\b|^\W*und\s+(?:über|von|bei|wenn)\b"
+                           r"|\bwie\s+(?:groß|alt|hoch|lang|breit|schwer)\s+ist\s+(?:mein|unser)\w*\b", re.IGNORECASE)
     # Allgemeinwissen: Die Websuche lieferte zu „Was ist ein Vulkan?“ einen Aufsatz über Eisvulkane
     _COMMON = re.compile(r"\bwas\s+(?:ist|sind)\s+(?:denn\s+|eigentlich\s+)*(?:ein|eine|die\s+hauptstadt|der\s+unterschied)\b|\bwie\s+funktionier\w+\s+(?:ein|eine)\b|\bjemand\b|\bwas\s+(?:war|ist)\s+(?:gestern|heute|hier|da|denn)\s+(?:\w+\s+)?los\b|\bwas\s+(?:war|ist)\s+(?:denn\s+)?das\b.*\b(?:für\s+ein\w*)\b|\bwie\s+weit\s+ist\s+(?:der|die|das)\s+(?:3d-?\s?)?(?:druck\w*|wäsche|essen)\b", re.IGNORECASE)
     # „Wie weit ist der nächste weg?“ (nach Sternen): ohne das Gespräch davor sucht das Internet Unsinn
@@ -4110,6 +4112,7 @@ class RobotCore:
         r"pv[\s-]?anlage|photovoltaik|solaranlage"
         r"|\bpv\b"
         r"|(?:wie\s*viel|wieviel)\b.{0,30}\b(?:strom|energie|leistung)\b.{0,30}\b(?:pv|photovoltaik|solar|produziert|erzeugt|eingespeist)"
+        r"|(?:wie\s*viel|wieviel)\s+sonne\b.{0,30}\b(?:geerntet|eingefangen|gesammelt|produziert)"
         r"|(?:strom|energie|leistung)\b.{0,20}\b(?:produziert|erzeugt)\b.{0,20}\b(?:pv|photovoltaik|solar)"
         r"|(?:pv|solar)[- ]?(?:ertrag|leistung|produktion|erzeugung)"
         r")",

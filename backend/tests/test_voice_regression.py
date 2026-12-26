@@ -179,7 +179,7 @@ ROWS = [
     ("Erinnere mich kurz nach acht an den Anruf", None),
     ("Erinnere mich am Wochenende an den Rasen.", None),
     ("Erinnere mich heute um 9 Uhr morgens an den Bäcker", None),
-    ("Erinnere mich um 25:10 Uhr an den Müll", None),
+    ("Erinnere mich um 25:10 Uhr an den Müll", ("straight_answers", "gibt es nicht")),
     ("Erinnere mich nächste Woche an den Reifenwechsel", None),
     ("Erinnerst du dich an unseren Urlaub?", None),
     ("Kannst du dich an gestern erinnern?", None),

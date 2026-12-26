@@ -10,6 +10,7 @@ _I = re.IGNORECASE
 _HERE = r"(?:zu\s*hause|daheim|im\s+haus|hier)"
 _FINE = re.compile(rf"\b{_HERE}\b.*\balles\s+(?:in\s+ordnung|okay|ok|gut|klar)\b.*\?|\balles\s+(?:in\s+ordnung|okay|ok|gut)\s+{_HERE}\b.*\?", _I)
 _ON = re.compile(r"\bwas\s+ist\s+(?:(?:im\s+haus|zu\s*hause|hier|gerade|denn|alles|noch)\s+)*(?:an|eingeschaltet)\W*$", _I)
+_ALL_OFF = re.compile(r"^\W*(?:erika\W+)?(?:ist|sind)\s+(?:(?:jetzt|denn|auch|im\s+haus|zu\s*hause|hier|unten|oben)\s+)*(?:alles|alle\s+(?:lichter|lampen|geräte))\s+(?:(?:jetzt|wirklich|auch|im\s+haus|unten|oben)\s+)*aus\W*$", _I)
 _DANGER = {"smoke": "Rauchmelder schlägt an", "gas": "Gasmelder schlägt an", "carbon_monoxide": "CO-Melder schlägt an", "moisture": "Wasser gemeldet"}
 _OPEN = {"door", "window", "garage_door", "opening"}
 
@@ -74,7 +75,8 @@ def switched_on() -> str:
     return " ".join(parts) or "Das sehe ich leider nicht, bei mir sind weder Lichter noch ein Stromzähler eingerichtet."
 
 
-_KNOWN = re.compile(r"\bwelche\s+(?:geräte|module)\b.*\b(?:kennst|hast|siehst|steuerst|verbunden|eingerichtet)\b|\bwas\s+ist\s+(?:bei\s+dir\s+|hier\s+|alles\s+)*(?:eingerichtet|angeschlossen)\W*$", _I)
+_KNOWN = re.compile(r"\bwie\s+viele\s+geräte\b.*\b(?:verbunden|kennst|siehst|steuerst|eingerichtet)\b|\b(?:finde|zeig|such|nenn)\w*\s+(?:mir\s+)?(?:alle\s+)?(?:meine\s+|unsere\s+)?geräte\W*$|\bwelche\s+(?:geräte|module)\b.*\b(?:kennst|hast|siehst|steuerst|verbunden|eingerichtet)\b|\bwas\s+ist\s+(?:bei\s+dir\s+|hier\s+|alles\s+)*(?:eingerichtet|angeschlossen)\W*$", _I)
+_BATTERIES = re.compile(r"\b(?:welche|sind|gibt\s+es)\b.*\bbatterien?\b.*\b(?:leer|schwach|wechseln|tauschen|fast\s+leer)\b|\bbatterien?\b.*\b(?:gewechselt|getauscht)\s+werden\b", _I)
 _HEATING = re.compile(r"\bist\s+die\s+heizung\s+(?:noch\s+|gerade\s+)?(?:an|aus)\b", _I)
 
 
@@ -112,6 +114,27 @@ def rooms() -> str:
     return f"Für die Saugroboter kenne ich diese Räume. {'. '.join(parts)}." if parts else "Räume sind bei mir noch nicht eingerichtet." + (" Für den Saugroboter geht das im Admin unter Roboter." if known_ else "")
 
 
+def batteries() -> str:
+    from app.services import equipment
+    from app.services.homeassistant_service import HomeAssistantService
+    if equipment.home_assistant() == "weg":
+        return "Home Assistant antwortet gerade nicht, deshalb sehe ich das im Moment nicht."
+    low, seen = [], 0
+    for s in HomeAssistantService().get_states() or []:
+        a, state = s.get("attributes") or {}, str(s.get("state"))
+        if a.get("device_class") != "battery":
+            continue
+        if str(s.get("entity_id")).startswith("binary_sensor.") and state in ("on", "off"):
+            seen += 1
+            low += [(0.0, _name(s))] if state == "on" else []
+        elif re.fullmatch(r"\d+(?:\.\d+)?", state):
+            seen += 1
+            low += [(float(state), f"{_name(s)} ({round(float(state))} %)")] if float(state) <= 20 else []
+    if not seen:
+        return "Batteriestände meldet mir kein Gerät."
+    return f"Schwach sind: {', '.join(n for _, n in sorted(low)[:6])}{f' und {len(low) - 6} weitere' if len(low) > 6 else ''}." if low else "Von den Geräten, die ihren Stand melden, ist keine Batterie unter 20 Prozent."
+
+
 def heating(text: str) -> str:
     from app.services.homeassistant_service import HomeAssistantService
     rows = [s for s in HomeAssistantService().get_states() or [] if str(s.get("entity_id")).startswith("climate.") and s.get("state") not in ("unavailable", "unknown")]
@@ -128,11 +151,13 @@ def _handle(ctx: SkillContext):
             return known(), None
         if _ROOMS.search(text):
             return rooms(), None
+        if _BATTERIES.search(text):
+            return batteries(), None
         if _HEATING.search(text):
             return heating(text), None
         if _FINE.search(text):
             return fine(), None
-        if _ON.search(text):
+        if _ON.search(text) or _ALL_OFF.match(text):       # „Ja, alles ist dunkel“, sagte das Modell bei brennendem Licht
             return switched_on(), None
     except Exception:  # noqa: BLE001
         pass

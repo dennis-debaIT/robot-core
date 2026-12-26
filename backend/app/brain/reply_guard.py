@@ -291,7 +291,9 @@ _NO_DATA = re.compile(r"\b(?:das|dies|es|dazu|davon|darüber)\s+(?:weiß|kann)\s
                       r"|\bliegen\s+mir\s+(?:\w+\s+){0,4}(?:keine|nicht)\b|\bfehlen\s+mir\b.*\b(?:daten|informationen|angaben)\b|\b(?:ich\s+habe|habe\s+ich)\s+(?:\w+\s+){0,3}keine\s+(?:\w+\s+)?(?:daten|information(?:en)?|infos?|angaben)\b|\bich\s+weiß\s+(?:leider|gerade|momentan|es|das)\s+(?:\w+\s+){0,2}nicht\b", re.IGNORECASE)
 # Fragen nach dem eigenen Haus oder der Person kann das Internet nicht beantworten
 _PRIVATE = re.compile(r"\b(?:ich|mein\w*|mir|mich|wir|uns|unser\w*|du|dein\w*|dir|dich|hier|haus\w*|zuhause|geräusch\w*|geld|jemand|auto|\w*roboter|\w*sauger|licht\w*|tür\w*|küche|bad|flur|wäsche|maschine|post|paket\w*|"
-                      r"termin\w*|kalender|timer|wecker|liste|heute\s+abend\s+essen)\b", re.IGNORECASE)
+                      r"termin\w*|kalender|timer|wecker|liste|heute\s+abend\s+essen|hund|katzen?|kater|haustier\w*|kühlschrank|batterien?|\w*mäher|gemäht|mäht|garten|einfahrt|terrasse|hof|punkte|hausaufgaben|note|postbote|handwerker|nachbar\w*)\b"
+                      # „Welche Vase war das?“ meint das Gespräch, nicht das Internet
+                      r"|\b(?:war|ist|sind|waren)\s+(?:das|der|die|es)(?:\s+(?:denn|eigentlich|nochmal))?\W*$", re.IGNORECASE)
 _WISSEN = re.compile(r"^\W*(?:erika\W+)?(?:und\s+)?(?:wer|wann|wie|was|wo|welch\w*|gibt|ist|sind|hat|haben|läuft|warum)\b", re.IGNORECASE)
 
 

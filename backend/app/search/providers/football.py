@@ -282,12 +282,16 @@ class FootballProvider:
 
     # „Wie viele Einwohner hat Kiel?“ nannte den Tabellenplatz, „Ich habe im Lotto gewonnen“ die Tabelle der 2. Liga
     _CITY = re.compile(r"\b(?:\w*hauptstadt|stadt|mauer(?:fall)?|flughafen|museum|konzert\w*|restaurant\w*|einwohner\w*|bürgermeister\w*|bevölkerung|leute\s+(?:wohnen|leben)|bundesland|postleitzahl|vorwahl|sehenswürdigkeit\w*|altstadt|hafen|geschichte|liegt|gegründet|wie\s+groß\s+ist)\b", re.IGNORECASE)
+    # „Wie steht der DAX?“ und die Weltmeisterschaft brachten die Tabelle der 2. Bundesliga
+    _ELSEWHERE = re.compile(r"\b(?:dax|dow\s+jones|nasdaq|bitcoin\w*|ethereum|krypto\w*|aktien?\w*|börse\w*|goldpreis|euro-?kurs|dollar\w*|ölpreis\w*|wm|em|\w*weltmeister\w*|\w*europameister\w*|nationalmannschaft|nationalelf|olympia\w*|formel\s*(?:1|eins)|tennis|handball|oscar\w*|nobelpreis\w*|wahl\w*)\b", re.IGNORECASE)
     _OWN_LUCK = re.compile(r"\b(?:lotto\w*|lotterie|los|gewinnspiel|tombola|quiz|kartenspiel|schach|wette|geld|euro|schlüssel|handy|portemonnaie|geduld|lust|kilo)\b.*\b(?:gewonnen|verloren)\b"
                            r"|\b(?:gewonnen|verloren)\b.*\b(?:lotto\w*|lotterie|gewinnspiel|tombola)\b|^\W*(?:erika\W+)?(?:(?:ganz\s+|sehr\s+)?gut\W+|ja\W+|leider\W+)*(?:ich|wir|mein\w*)\b(?!.*\?).*\b(?:gewonnen|verloren)\b", re.IGNORECASE)
 
     def can_handle(self, query: str) -> bool:
-        if self._NOT_IN_DATA.search(query):
+        if self._NOT_IN_DATA.search(query) or self._ELSEWHERE.search(query):
             return False
+        if re.search(r"\bwie\s*viel\b.*\b(?:ich|wir)\b.*\b(?:gewonnen|verloren)\b", query, re.IGNORECASE):
+            return False                     # Lotto, Kilo, Geld
         if (self._CITY.search(query) or self._OWN_LUCK.search(query)) and not re.search(r"\b(?:tabelle|bundesliga|fu(?:ß|ss)ball|spieltag|verein|tore)\b", query, re.IGNORECASE):
             return False
         if re.search(r"\bmein\w*\s+(?:punkte\w*|platz|ergebnis)\b", query, re.IGNORECASE):

@@ -317,7 +317,7 @@ _WHAT = re.compile(rf"\bwas\s+(?:machen|mache|unternehmen|planen)\s+{_WE}\b"
                    rf"|\bwas\s+(?:haben|habe)\s+{_WE}\b.*\b(?:vor|geplant)\b|\bwas\s+(?:ist|steht|liegt)\b.*\b(?:geplant\b|an\W*$)"
                    rf"|\b(?:haben|habe)\s+{_WE}\b.*\b(?:vor|geplant|pläne)\b|\bwelche\s+pläne\b|\b(?:steht|liegt)\b.*\ban\W*$"
                    rf"|\bwas\s+(?:haben|habe)\s+{_WE}\b", _I)
-_ADVICE = re.compile(r"\b(?:könn\w*|soll\w*|würde\w*|essen|abendessen|mittagessen|kochen|schenk\w*|falls|wenn|mit\s+(?:dem|der|den)|gegen|idee\w*|falsch|gemacht)\b", _I)
+_ADVICE = re.compile(r"\b(?:könn\w*|soll\w*|würde\w*|essen|abendessen|mittagessen|kochen|schenk\w*|falls|wenn|mit\s+(?:dem|der|den)|gegen|idee\w*|falsch|gemacht|erzählt|gesagt|gefragt|bekommen|gekriegt|gekauft|vergessen)\b", _I)
 _BACK = re.compile(rf"\bwann\s+(?:sind|bin|kommen|komme|kehren|kehre|fahren|fahre|fliegen|fliege)\s+{_WE}\b.*"
                    r"\b(?:zurück|heim|zu\s*hause|nach\s*hause|daheim|wieder\s+da)\b"
                    rf"|\bwie\s+lange\s+(?:sind|bin|bleiben|bleibe)\s+{_WE}\b.*\b(?:weg|unterwegs|verreist|dort|da|fort|in\s+\w+)\b", _I)

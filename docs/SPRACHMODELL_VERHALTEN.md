@@ -83,6 +83,12 @@ Beide Modelle verlieren bei kurzen Folgesätzen den Bezug. Deshalb merkt sich Er
 | Gleiche Strecke: 2 Stunden (Gemma), 20 Minuten (Groq) | Entfernung aus Koordinaten, das Modell formuliert nur | `services/drive_time.py` |
 | Pläne, Termine, Familienbräuche | Pläne nur aus Kalender und Gemerktem; `_BODY` | `services/household_plans.py` |
 | **Ganzer Tag erfunden** („Zahnarzt um 9, Treffen um 14:30“), freie Tage und Laufzeiten ohne Nachsehen | Überblick immer aus Daten; Satz wird durch den echten Kalender ersetzt | Skill 024, `reply_guard.invented_*` |
+| **Unterstellung zugegeben** („Warum hast du die Heizung ausgestellt?“ → erfundener Grund; „Danke fürs Reservieren“ → „Gern geschehen“) | feste, ehrliche Antwort; „Du hast gesagt …“ wird im Verlauf gesucht | Skill 011 |
+| „Ist alles aus?“ → „Ja“, obwohl Licht brannte | Antwort aus dem Zustand der Geräte | Skill 158 |
+| Verbrauch des ganzen Hauses als Verbrauch eines Geräts | „einzeln gemessen wird er nicht“ | Skill 011 |
+| Früherer Bundeskanzler | Ämter werden immer nachgesehen, ohne Treffer kein Name | Skill 011, `search/service.py` |
+| Websuche zu Dingen aus dem eigenen Leben (Hund, Kühlschrank, Bruder, Puls) | keine Suche, ehrliches „weiß ich nicht“ | `_PRIVATE`, Skill 011 |
+| Restaurants, Börsenkurse, Schulferien | kein erfundener oder veralteter Wert, Hinweis auf die richtige Quelle | Skill 011 |
 | Zahlen in Ansagen | jede Zahl muss in den Angaben stehen | Ansagen-Prüfung |
 | „genau 50 Jahre her“ aus altem Webtext | Hinweis beim Suchergebnis | `search/service.py` |
 | **Spieltermin erfunden** („Bayern am 26.12. gegen Wolfsburg“) | Spielplan wird immer nachgesehen | `search/service.py`, `providers/football.py` |
@@ -246,3 +252,15 @@ Dafür bräuchte man:
 - **Datum:** Passen Wochentag und Datum nicht zusammen, wird das vor dem Aussprechen berichtigt (`reply_guard.right_dates`).
 - **Grenze:** Geprüft werden Uhrzeiten, Hauptwörter, Verabredungen und Daten. Andere falsche Deutungen echter Angaben bleiben möglich. Geschichten sind ausgenommen.
 - **Mitgeteilter Termin:** „Ich habe am Dienstag um 15 Uhr einen Termin beim Friseur“ → Erika bietet das Eintragen an und trägt erst nach „Ja“ ein.
+
+## 26.12.2026: 433 Probegespräche mit Fangfragen
+
+- **Anlass:** Beispielfragen aus Listen für andere Sprachassistenten, umgeschrieben auf Erika, dazu Unterstellungen, unmögliche Angaben und Fragen, die sie nicht wissen kann. Gespielt mit eigenem Modell und ohne Modell, Groq nur in Stichproben (Tageslimit).
+- **Neu:** Skill 011 beantwortet vor allen anderen, was sich berechnen oder ehrlich verneinen lässt. Er steht so weit vorn, weil „Stell die Heizung auf 22 Grad“ sonst als Ja zu einem offenen Lichtvorschlag galt.
+- **Falsche Einträge:** „25 Uhr“ wurde 1 Uhr, „31. Februar“ der 1. März. Beides wird jetzt abgelehnt.
+- **Kalender:** Uhrzeit, Ort und Person werden wirklich beantwortet, und einer falschen Annahme wird widersprochen.
+- **Fußball:** Börse, Lotto und Weltmeisterschaft liefern keine Bundesligatabelle mehr.
+- **Aufträge:** „Wenn ich nach Hause komme“ wird nicht mehr an den Akkustand des Autos gehängt.
+- **Ohne Modell:** Fragen an Erika selbst haben feste Antworten, Aufforderungen gelten nicht mehr als Neuigkeit.
+- **Standort:** „Wann war ich gestern zu Hause?“ wird aus dem Standortverlauf der fragenden Person gelesen, das Modell nannte jedes Mal andere Zeiten.
+- **Grenze:** Allgemeinwissen kann falsch bleiben, vor allem bei Fangfragen („dritte Frau von Napoleon“).

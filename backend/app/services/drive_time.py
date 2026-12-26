@@ -9,6 +9,7 @@ import re
 
 _PLACE = re.compile(r"\b(?i:nach|bis|in|bei)\s+(?!(?i:hause|urlaub|der|die|das|dem|den)\b)(?P<x>(?:(?:Bad|Sankt|St\.)\s+)?[A-ZÄÖÜ][\wäöüß-]{2,}(?:\s+(?:am|an\s+der)\s+[A-ZÄÖÜ]\w+)?)")
 MAX_KM = 500        # weiter weg liegen oft Meer oder Fähre dazwischen
+_FAR = {"münchen", "stuttgart", "augsburg", "nürnberg", "regensburg", "passau", "ulm", "konstanz", "karlsruhe", "saarbrücken", "freiburg", "kiel", "flensburg", "rostock"}  # quer durch Deutschland, ohne Wasser dazwischen
 
 
 def _air_km(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -45,7 +46,7 @@ def trip(message: str, home: str) -> tuple[str, int, int] | None:
     if not a or not b:
         return None
     air = _air_km(a[:2], b[:2])
-    if not 1 < air <= MAX_KM:
+    if not 1 < air <= (900 if m["x"].lower() in _FAR else MAX_KM):
         return None
     return (m["x"], *estimate(air))
 

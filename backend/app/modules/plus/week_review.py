@@ -14,7 +14,7 @@ _I = re.IGNORECASE
 KEY = "plus_week"
 BUDGET_S = 20
 WD = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
-_ASK = re.compile(r"\bwochen(?:rückblick|bericht|zusammenfassung|bilanz)\b|\bwie\s+(?:war|lief)\s+(?:(?:denn|so|eigentlich)\s+)*(?:die|unsere|diese|unsre|die\s+letzte|letzte)\s+woche\b(?!\s+(?:das|der|die|beim|mit))"
+_ASK = re.compile(r"\b(?:fass\w*|zusammenfass\w*)\b.*\b(?:die|diese|unsere|letzte)\s+woche\b|\bwochen(?:rückblick|bericht|zusammenfassung|bilanz)\b|\bwie\s+(?:war|lief)\s+(?:(?:denn|so|eigentlich)\s+)*(?:die|unsere|diese|unsre|die\s+letzte|letzte)\s+woche\b(?!\s+(?:das|der|die|beim|mit))"
                   r"|\bwas\s+war\s+(?:(?:denn|so|hier|bei\s+uns)\s+)*(?:diese|letzte)\s+woche\s+(?:(?:so|hier|bei\s+uns|im\s+haus|zu\s+hause)\s+)*los\b", _I)
 
 

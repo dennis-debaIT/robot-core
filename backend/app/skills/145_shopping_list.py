@@ -9,7 +9,7 @@ from app.skills.base import Skill, SkillContext
 
 _I = re.IGNORECASE
 _LIST = r"(?:einkaufsliste|einkaufszettel|liste|zettel)"
-_READ = re.compile(rf"\bwas\s+(?:steht|ist|haben\s+wir|hab\w*\s+ich|brauch\w*\s+(?:wir|ich))\b.*\b{_LIST}\b|\b(?:lies|lese|sag|zeig|nenn)\w*\b.*\b(?:einkaufsliste|einkaufszettel)\b"
+_READ = re.compile(rf"\bwas\s+fehlt\s+(?:(?:noch|alles|uns)\s+)*(?:auf|von)\s+(?:der|unserer|meiner)\s+{_LIST}\b|\bwas\s+(?:steht|ist|haben\s+wir|hab\w*\s+ich|brauch\w*\s+(?:wir|ich))\b.*\b{_LIST}\b|\b(?:lies|lese|sag|zeig|nenn)\w*\b.*\b(?:einkaufsliste|einkaufszettel)\b"
                    r"|\bwas\s+(?:muss|müssen|soll|sollen)\s+(?:ich|wir)\s+(?:noch\s+|alles\s+|heute\s+)*(?:ein)?kaufen\b"
                    rf"|\bist\s+(?:noch\s+)?(?:was|etwas)\s+auf\s+der\s+{_LIST}\b", _I)
 _REMOVE = re.compile(rf"\b(?:streich\w*|lösch\w*|entfern\w*|nimm|nehm\w*)\s+(?:(?:bitte|mal|doch|wieder)\s+)*(?P<x>.+?)\s+(?:wieder\s+)?(?:von|aus|vom)\s+(?:der\s+|dem\s+)?{_LIST}\b"
