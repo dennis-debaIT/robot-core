@@ -242,5 +242,7 @@ Dafür bräuchte man:
 - **Anlass:** „Gib mir das Morgenbriefing“ kannte kein fester Befehl. Das Modell erfand einen Zahnarzttermin und ein Treffen. Auf „Flur“ nach „Welches Licht meinst du?“ erfand es eine Laufzeit.
 - **Überblick:** Briefing, Tagesüberblick, „Was erwartet mich morgen?“ und Ähnliches kommen aus Wetter, Kalender, Erinnerungen und Müll, auch ohne Modell und ohne Plus. Ab 18 Uhr geht es um morgen.
 - **Sperre:** Termin, freier Tag, Zeitpunkt oder Laufzeit ohne Beleg in Prompt, Aussagen der Person oder Werkzeugdaten wird nicht gesagt. Erikas eigene frühere Sätze gelten nicht als Beleg. Statt des Satzes kommt der echte Kalender, der Rest der Antwort entfällt.
-- **Grenze:** Geprüft werden Uhrzeiten und Hauptwörter. Eine falsche Deutung echter Angaben („du triffst dich mit dem Hitquiz“) bleibt möglich. Geschichten sind ausgenommen.
+- **Tagesfragen:** „Kann ich morgen ausschlafen?“, „Mit wem treffe ich mich?“, „Habe ich am Montag Zeit?“ und „Wie war mein Tag gestern?“ beantwortet der Kalender. Beide Modelle hatten Radiosendungen zu Verabredungen gemacht oder den gestrigen Tag erfunden.
+- **Datum:** Passen Wochentag und Datum nicht zusammen, wird das vor dem Aussprechen berichtigt (`reply_guard.right_dates`).
+- **Grenze:** Geprüft werden Uhrzeiten, Hauptwörter, Verabredungen und Daten. Andere falsche Deutungen echter Angaben bleiben möglich. Geschichten sind ausgenommen.
 - **Mitgeteilter Termin:** „Ich habe am Dienstag um 15 Uhr einen Termin beim Friseur“ → Erika bietet das Eintragen an und trägt erst nach „Ja“ ein.

@@ -1903,6 +1903,9 @@ class RobotCore:
             if invented_appointment(reply, truth["known"]()) or invented_duration(reply, truth["known"]()) or any(invented_moment(x, truth["known"]()) for x in re.split(r"(?<=[.!?])\s+", reply)):
                 gate = Gate(claims=False, **truth)
                 reply = (gate.push(reply) + gate.finish()).strip() or reply
+        if llm_result.get("provider") != "core":
+            from app.brain.reply_guard import right_dates
+            reply = right_dates(reply, "\n".join(str(m.get("content")) for m in payload.get("messages") or [] if m.get("role") != "assistant"))
         if not llm_result.get("actions"):
             claim = self._unbacked_action_claim(reply)
             if claim:

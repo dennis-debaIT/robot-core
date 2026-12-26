@@ -8,7 +8,7 @@ Werkzeugaufruf doch noch, wird der Text freigegeben; sonst entscheidet der Aufru
 from __future__ import annotations
 
 import re
-from typing import Callable
+from typing import Any, Callable
 
 _OBJ = (
     ("einkaufsliste_hinzufuegen", r"einkaufsliste|einkaufszettel|\bliste\b"),
@@ -198,6 +198,8 @@ def invented_appointment(sentence: str, known: str) -> bool:
     """Behauptet der Satz einen Termin der Person, dessen Uhrzeit oder Inhalt in keinen Angaben steht?"""
     if sentence.rstrip().endswith("?"):
         return False
+    if _MEET.search(sentence) and _DAY.search(sentence):
+        return not _MEETING_KNOWN.search(known)
     looked = bool(_LOOKED_UP.search(known))
     if _FREE.search(sentence) and _DAY.search(sentence):
         return not looked
@@ -215,6 +217,46 @@ def invented_appointment(sentence: str, known: str) -> bool:
         return True
     words = re.findall(r"\b[A-ZÄÖÜ][\wäöüß-]{3,}", sentence.strip().partition(" ")[2])
     return any(w.casefold()[:5] not in low for w in words if not _PLAIN_NOUNS.match(w))
+
+
+# „Dienstag, 28. Dezember 2026“, obwohl der Dienstag der 29. ist (Groq, 26.12.2026)
+_WD = ("montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag")
+_MON = ("januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember")
+_DATED = re.compile(rf"\b(?P<w>{'|'.join(_WD)})(?P<mid>\s*,?\s+(?:(?:der|den|dem)\s+)?)(?P<d>\d{{1,2}})(?P<sep>\.\s*)(?P<m>{'|'.join(_MON)})(?P<y>\s+(?:19|20)\d\d)?\b", re.IGNORECASE)
+_NEAR = re.compile(rf"\b(?P<a>(?P<n>heute|morgen|übermorgen)\s+(?:ist\s+(?:ja\s+|doch\s+|schon\s+|erst\s+)?(?:ein\s+)?|am\s+|\())(?P<w>{'|'.join(_WD)})\b", re.IGNORECASE)
+
+
+def right_dates(text: str, known: str = "", today: Any = None) -> str:
+    """Wochentag und Datum müssen zusammenpassen. Hat die Person oder der Kalender den Wochentag genannt, gilt er, sonst das Datum."""
+    from datetime import date, timedelta
+    if not _DATED.search(text) and not _NEAR.search(text):
+        return text
+    if today is None:
+        from app.services.time_parse_de import now_local
+        today = now_local().date()
+
+    def dated(m: re.Match[str]) -> str:
+        want, month = _WD.index(m["w"].lower()), _MON.index(m["m"].lower()) + 1
+        try:
+            day = date(int(m["y"]), month, int(m["d"])) if m["y"] else min((date(today.year + k, month, int(m["d"])) for k in (-1, 0, 1)), key=lambda x: abs((x - today).days))
+        except ValueError:
+            return m[0]
+        if day.weekday() == want or not m["y"] and abs((day - today).days) > 60:
+            return m[0]
+        near = day + timedelta(days=(want - day.weekday() + 3) % 7 - 3)
+        if abs((day - today).days) <= 60 and m["w"].lower() in known.lower() and f"{day.day}. {m['m']}".lower() not in known.lower():
+            return f"{m['w']}{m['mid']}{near.day}{m['sep']}{_MON[near.month - 1].capitalize()}" + (f" {near.year}" if m["y"] else "")
+        return f"{_WD[day.weekday()].capitalize()}{m[0][len(m['w']):]}"
+
+    def close(m: re.Match[str]) -> str:
+        day = today + timedelta(days={"heute": 0, "morgen": 1, "übermorgen": 2}[m["n"].lower()])
+        return m["a"] + _WD[day.weekday()].capitalize()
+    return _NEAR.sub(close, _DATED.sub(dated, text))
+
+
+# „Morgen triffst du dich um 14 Uhr mit dem Hitquiz“: aus einer Radiosendung wurde eine Verabredung
+_MEET = re.compile(r"\b(?:triffst\s+du|du\s+triffst|trefft\s+ihr|ihr\s+trefft)\s+(?:dich|euch)\b", re.IGNORECASE)
+_MEETING_KNOWN = re.compile(r"treff|trifft|verabred|besuch|\bbei\b", re.IGNORECASE)
 
 
 # „Wann war das nochmal?“ — „Das war am Montag um 18:30 Uhr im Fitnessstudio“
@@ -311,6 +353,7 @@ class Gate:
             if self._full(sentence):
                 self.buffer = rest
                 continue
+            sentence = right_dates(sentence, self.known() if self.known else "")
             ready += sentence
             self.said = True
             self.length += len(sentence)
@@ -335,7 +378,7 @@ class Gate:
     def _unwanted(self, sentence: str) -> bool:
         if self.truth:
             return True
-        if self.known and (_SCHEDULE.search(sentence) or _FREE.search(sentence)) and invented_appointment(sentence, self.known()):
+        if self.known and (_SCHEDULE.search(sentence) or _FREE.search(sentence) or _MEET.search(sentence)) and invented_appointment(sentence, self.known()):
             self.truth = (self.calendar(sentence) if self.calendar else "") or NO_CALENDAR
             return True
         if self.known and _THAT_WAS.search(sentence) and invented_moment(sentence, self.known()):
@@ -373,7 +416,7 @@ class Gate:
         if self.enabled and (self.claims or self.web) and self.tool is None and (tool := self._suspect(rest)) is not None:
             self.tool, self.held = tool, rest
             return ""
-        return rest
+        return right_dates(rest, self.known() if self.known else "") if self.enabled else rest
 
     def honest_rest(self) -> str:
         """Der zurückgehaltene Text ohne die Sätze, die eine Aktion behaupten."""

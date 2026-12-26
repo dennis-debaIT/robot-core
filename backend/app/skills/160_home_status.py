@@ -32,8 +32,15 @@ _DATE = re.compile(r"\b(?:welche[sr]?\s+(?:datum|tag|wochentag)\s+(?:ist|haben\s
 _DATE_IN = re.compile(r"\b(?:welche[rs]?\s+(?:wochen)?(?:tag|datum)|was\s+für\s+ein\s+(?:wochen)?tag|der\s+wievielte)\s+(?:ist|haben\s+wir)\b.*\b(?P<d>in|vor)\s+(?P<n>\d{1,3}|\w+)\s+(?P<u>tag|woche|monat|jahr)\w*\W*$", re.I)
 
 
+_DATE_ON = re.compile(r"\b(?:welche[rs]?\s+datum|der\s+wievielte)\s+(?:ist|haben\s+wir)\s+(?:denn\s+)?(?:am\s+)?(?:nächste[nr]?\s+|kommende[nr]?\s+)?(?P<w>montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)\b", re.I)
+
+
 def date_in(text: str, today: Any) -> str | None:
     from datetime import timedelta
+    if on := _DATE_ON.search(text):              # „Welches Datum ist am Dienstag?“ nannte das heutige
+        w = [x.lower() for x in _WEEKDAYS].index(on["w"].lower())
+        day = today + timedelta(days=(w - today.weekday()) % 7 or 7)
+        return f"{_WEEKDAYS[w]} ist der {day.day}. {_MONTHS[day.month - 1]} {day.year}."
     m = _DATE_IN.search(text)
     n = (int(m["n"]) if m["n"].isdigit() else {**_NUM_WORDS, "einem": 1, "einer": 1}.get(m["n"].lower())) if m else None
     if not n or m["u"].lower() in ("monat", "jahr"):

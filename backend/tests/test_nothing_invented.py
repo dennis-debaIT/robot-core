@@ -74,7 +74,7 @@ def test_a_free_day_needs_a_look_into_the_calendar():
     assert invented_appointment("Morgen hast du um 9 Uhr einen Termin.", looked)
 
 
-@pytest.mark.parametrize("text", ["Bereite mich auf morgen vor", "Erzähl mir von meinem Tag morgen", "Was erwartet mich morgen?", "Ist morgen ein voller Tag?", "Muss ich morgen früh raus?"])
+@pytest.mark.parametrize("text", ["Bereite mich auf morgen vor", "Erzähl mir von meinem Tag morgen", "Was erwartet mich morgen?"])
 def test_questions_about_tomorrow_use_the_data(h, monkeypatch, text):
     from app.services import summary_service as S
     monkeypatch.setattr(S, "tomorrow_facts", lambda: ["Morgen steht an: um 14:00 Uhr Hitquiz."])
@@ -101,3 +101,61 @@ def test_a_told_appointment_is_offered_and_only_entered_after_yes(h, monkeypatch
     assert "eingetragen" in say(h, "Ja") and made == [("Friseur", 1, 15)]
     say(h, q), say(h, "Nein")
     assert "Kalender eintragen" not in (say(h, "Ich habe am Dienstag um 15 Uhr keinen Termin") or "") and len(made) == 1
+
+
+def test_weekday_and_date_have_to_match():
+    from datetime import date
+    from app.brain.reply_guard import right_dates
+    t = date(2026, 12, 26)
+    assert right_dates("Dienstag, 28. Dezember 2026 um 15 Uhr.", "Ich habe am Dienstag um 15 Uhr einen Termin", t) == "Dienstag, 29. Dezember 2026 um 15 Uhr."
+    assert right_dates("Das ist Dienstag, der 28. Dezember.", "am 28. Dezember, nicht dienstag", t) == "Das ist Montag, der 28. Dezember."
+    assert right_dates("Freitag, der 31. Dezember", "freitag", t) == "Freitag, der 1. Januar"
+    assert right_dates("Morgen ist ein Samstag, also ruh dich aus.", "", t) == "Morgen ist ein Sonntag, also ruh dich aus."
+    for ok in ("Das war Montag, der 3. Oktober 1994.", "Am Dienstag, 29. Dezember ist Training.", "Dienstag, 11. September, der Tag", "Heute ist Samstag."):
+        assert right_dates(ok, "", t) == ok
+
+
+def test_a_radio_show_is_no_date():
+    known = "Termine der nächsten 14 Tage: Morgen 14:00 Uhr Hitquiz"
+    assert invented_appointment("Morgen triffst du dich um 14 Uhr mit dem Hitquiz.", known)
+    assert not invented_appointment("Morgen triffst du dich um 14 Uhr mit Max.", known + "; 14:00 Treffen mit Max")
+
+
+@pytest.fixture()
+def cal(h, monkeypatch):
+    import importlib
+    from datetime import datetime, timedelta
+    C = importlib.import_module("app.skills.061_calendar_ask")
+    plan: dict[int, list[tuple[str, str]]] = {}
+
+    def fetch(first, last):
+        today = datetime.now().date()
+        return [{"day": first, "to": first, "time": t, "until": "", "end": None, "title": x, "where": ""} for t, x in plan.get((first - today).days, [])]
+    monkeypatch.setattr(C, "fetch", fetch)
+    monkeypatch.setattr(C, "_none_there", lambda: None)
+    h.plan, h.day = plan, C._DAYS[(datetime.now().date() + timedelta(days=3)).weekday()]
+    return h
+
+
+def test_calendar_questions_are_answered_from_the_calendar(cal):
+    cal.plan.update({1: [("14:00", "Hitquiz")], 3: [("07:30", "Zahnarzt"), ("18:00", "Essen mit Lena")]})
+    assert say(cal, "Kann ich morgen ausschlafen?") == "Von den Terminen her kannst du ausschlafen. Morgen steht als Erstes im Kalender: 14:00 Uhr Hitquiz."
+    assert say(cal, "Mit wem treffe ich mich morgen?") == "Morgen steht keine Verabredung im Kalender, nur: 14:00 Uhr Hitquiz."
+    assert say(cal, "Werde ich morgen viel Stress haben?") == "Morgen steht nur ein Eintrag im Kalender: 14:00 Uhr Hitquiz."
+    assert "Eher früh" in say(cal, f"Muss ich am {cal.day} früh raus?") and "Lena" in say(cal, f"Mit wem treffe ich mich am {cal.day}?")
+    assert "2 Einträge" in say(cal, f"Habe ich am {cal.day} Zeit?") and "07:30 Uhr Zahnarzt" in say(cal, f"Wie wird mein {cal.day}?")
+    assert "Zahnarzt" in say(cal, f"Gib mir das Briefing für {cal.day}") and say(cal, "Habe ich übermorgen frei?") == "Übermorgen steht nichts im Kalender."
+
+
+def test_date_of_a_weekday(h):
+    from datetime import datetime, timedelta
+    day = datetime.now() + timedelta(days=3)
+    name = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")[day.weekday()]
+    assert say(h, f"Welches Datum ist am {name}?").startswith(f"{name} ist der {day.day}. ")
+
+
+def test_yesterday_is_not_made_up(cal):
+    cal.plan[-1] = [("10:00", "Friseur")]
+    assert say(cal, "Wie war mein Tag gestern?").startswith("Gestern stand im Kalender: 10:00 Uhr Friseur. Wie der Tag")
+    cal.plan.clear()
+    assert say(cal, "Was haben wir gestern gemacht?").startswith("Gestern stand nichts im Kalender.")
