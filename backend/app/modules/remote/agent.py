@@ -47,6 +47,7 @@ TARGETS: dict[str, tuple[str, int, str]] = {
 
 _SECRET_FILE = Path("/data/remote_secret")
 PING_S = 30
+REPORT_CHECK_S, REPORT_REFRESH_S = 300, 6 * 3600     # Versionsmeldung bei ausgeschalteter Fernwartung
 UPDATE_EVERY = 10               # Update-Ergebnis nur bei jedem zehnten Ping nachsehen (alle 5 min)
 CHUNK = 64 * 1024
 _BACKOFF_MIN, _BACKOFF_MAX = 5.0, 300.0
@@ -201,6 +202,48 @@ def _hello() -> dict[str, Any]:
     }
 
 
+def _report_version(update: dict[str, str]) -> None:
+    """Version melden, wenn die Fernwartung aus ist: eine einzelne Anfrage ohne Tunnel, ohne Namen und ohne Kundendaten.
+    Updates und ihre Kontrolle hängen nicht an der Fernwartung."""
+    import http.client
+    from urllib.parse import urlparse
+    from app.services.license_service import LicenseService
+    where = urlparse(SERVER_URL)
+    conn = http.client.HTTPSConnection(where.hostname, where.port or 443, timeout=15, context=_ssl_context())
+    try:
+        conn.connect()
+        der = conn.sock.getpeercert(binary_form=True)
+        if not der or spki_pin(der) not in SERVER_PINS:
+            raise PinError("Schlüssel des Sync-Servers stimmt nicht, Version nicht gemeldet")
+        conn.request("POST", "/remote/report", json.dumps({
+            "device_id": LicenseService.device_id(), "secret": _secret(),
+            "version": (os.environ.get("GIT_HASH") or "dev")[:12], "update": update,
+        }), {"Content-Type": "application/json"})
+        status = conn.getresponse().status
+        if status != 200:
+            raise RuntimeError(f"Server antwortet mit {status}")
+    finally:
+        conn.close()
+
+
+_report: dict[str, Any] = {"told": None, "at": 0.0, "checked": 0.0}
+
+
+async def _report_if_due() -> None:
+    now = time.monotonic()
+    if _report["checked"] and now - _report["checked"] < REPORT_CHECK_S:
+        return
+    _report["checked"] = now
+    update = await asyncio.to_thread(_update)
+    if update == _report["told"] and now - _report["at"] < REPORT_REFRESH_S:
+        return
+    try:
+        await asyncio.to_thread(_report_version, update)
+        _report.update(told=update, at=now)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Versionsmeldung nicht möglich: %s", exc)
+
+
 def _audit(summary: str, level: str = "info", **details: Any) -> None:
     try:
         from app.audit.service import AuditService
@@ -336,6 +379,7 @@ async def remote_maintenance_loop() -> None:
     while True:
         if not _enabled():
             state.update(connected=False, last_error="")
+            await _report_if_due()
             await asyncio.sleep(30)
             continue
         started = time.time()

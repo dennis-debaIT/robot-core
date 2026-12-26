@@ -99,3 +99,46 @@ def test_pin_status_reports_remote_session(tmp_path, monkeypatch, temp_db):
     assert admin_pin.pin_status(_req("127.0.0.1", proof))["session"] is True
     st = admin_pin.pin_status(_req("127.0.0.1", None))
     assert st["session"] is False and st["remote"] is False
+
+
+def test_version_is_reported_without_remote_maintenance(monkeypatch):
+    import asyncio
+    sent, info = [], {"result": "aktuell"}
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(agent, "_report", {"told": None, "at": 0.0, "checked": 0.0})
+    monkeypatch.setattr(agent, "_update", lambda: dict(info))
+    monkeypatch.setattr(agent, "_report_version", sent.append)
+    monkeypatch.setattr(agent.time, "monotonic", lambda: clock.now)
+
+    def after(seconds):
+        clock.now += seconds
+        asyncio.run(agent._report_if_due())
+        return len(sent)
+    assert after(0) == 1 and after(30) == 1 and after(400) == 1         # nur bei Neuem
+    info["result"] = "fehler"
+    assert after(400) == 2 and sent[-1] == {"result": "fehler"}
+    assert after(6 * 3600) == 3                                         # und als Lebenszeichen
+
+
+def test_version_report_needs_the_right_server_and_carries_no_name(tmp_path, monkeypatch):
+    import http.client
+    import json
+    der, pin = _self_signed()
+    sent = []
+
+    class Conn:
+        def __init__(self, *_a, **_k):
+            self.sock = SimpleNamespace(getpeercert=lambda binary_form=False: der)
+
+        def connect(self): pass
+        def close(self): pass
+        def request(self, *a): sent.append(a)
+        def getresponse(self): return SimpleNamespace(status=200)
+    monkeypatch.setattr(http.client, "HTTPSConnection", Conn)
+    monkeypatch.setattr(agent, "_SECRET_FILE", tmp_path / "remote_secret")
+    with pytest.raises(agent.PinError):
+        agent._report_version({})
+    assert not sent                                                     # Geheimnis geht nie an einen fremden Server
+    monkeypatch.setattr(agent, "SERVER_PINS", (pin,))
+    agent._report_version({"result": "aktuell"})
+    assert set(json.loads(sent[0][2])) == {"device_id", "secret", "version", "update"}

@@ -9997,7 +9997,7 @@
       catch (e) { const el = document.getElementById('remote-status'); if (el) el.textContent = 'Status nicht abrufbar.'; }
     }
     async function setRemoteMaintenance(on) {
-      if (!on && !confirm('Fernwartung ausschalten? Der Support kann dann nicht mehr aus der Ferne helfen.')) {
+      if (!on && !confirm('Fernwartung ausschalten? Der Support kann dann nicht mehr aus der Ferne helfen. Updates kommen weiterhin, dafür meldet Erika nur noch ihre Geräte-Kennung, die Version und das Update-Ergebnis.')) {
         document.getElementById('remote-enabled').checked = true;
         return;
       }
