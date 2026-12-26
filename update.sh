@@ -20,7 +20,17 @@ if ! mkdir "$LOCKFILE" 2>/dev/null; then
     echo "[update] Bereits aktiv, ueberspringe: $(date)" >> "$LOG"
     exit 0
 fi
-trap "rmdir '$LOCKFILE' 2>/dev/null || true" EXIT
+# Ausgang jedes Laufs für das Support-Portal merken (Meldung: modules/remote/agent.py). Wer
+# unterwegs aussteigt, ohne einen Grund zu setzen, zählt als unerwartet abgebrochen.
+RESULT=fehler
+REASON="Unerwartet abgebrochen"
+_finish() {
+    rmdir "$LOCKFILE" 2>/dev/null || true
+    git -c safe.directory=. config erika.lastresult "$RESULT" 2>/dev/null || true
+    git -c safe.directory=. config erika.lastreason "$REASON" 2>/dev/null || true
+    git -c safe.directory=. config erika.lastat "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 2>/dev/null || true
+}
+trap _finish EXIT
 
 # Alle Ausgaben direkt in den Log leiten — verhindert Doppelzeilen wenn
 # der Cron-Aufruf (>> update.log 2>&1) stdout zusätzlich umleitet.
@@ -45,6 +55,7 @@ else
     echo "[update] SSH nicht verfügbar, versuche HTTPS..."
     if ! GIT_TERMINAL_PROMPT=0 timeout 60 git -c safe.directory=. -c credential.helper= \
         fetch https://github.com/dennis-debaIT/robot-core.git "+$CHANNEL:refs/remotes/origin/$CHANNEL" 2>&1; then
+        REASON="Download nicht möglich"
         echo "[update] FEHLER: git fetch (HTTPS) fehlgeschlagen oder Timeout nach 60s — Update abgebrochen: $(date)"
         exit 1
     fi
@@ -60,6 +71,7 @@ if [ -n "$(git -c safe.directory=. status --porcelain 2>/dev/null)" ]; then
     if git -c safe.directory=. stash push -u -m "$_stash_msg" 2>&1; then
         echo "[update] WARNUNG: Änderungen gesichert als Stash '$_stash_msg' — mit 'git stash list' / 'git stash show -p' abrufbar, bevor sie verloren gehen."
     else
+        REASON="Eigene Änderungen auf dem Gerät ließen sich nicht sichern"
         echo "[update] FEHLER: Stash fehlgeschlagen — Update abgebrochen, um die uncommitted Änderungen nicht zu gefährden: $(date)"
         exit 1
     fi
@@ -80,6 +92,7 @@ if [ "$NEW" != "$PREV" ] && [ "$CHANNEL" = "stabil" ] && git -c safe.directory=.
 elif [ "$NEW" != "$PREV" ] && [ "$NEW" = "$_bad" ] && [ "${_bad_n:-0}" -ge 2 ]; then
     echo "[update] ${NEW:0:7} ist hier schon ${_bad_n}-mal gescheitert — übersprungen, bis es eine neuere Fassung gibt"
     TARGET=$PREV
+    SKIPPED=1
 fi
 
 _healthy() { curl -skf -o /dev/null --max-time 5 https://localhost:8000/status 2>/dev/null; }
@@ -110,6 +123,8 @@ PY
 fi
 
 _go_back() {            # $1 = Grund
+    RESULT=zurueckgenommen
+    REASON=$1
     echo "[update] FEHLER: $1 — zurück auf ${PREV:0:7}: $(date)"
     docker logs --tail 60 robot-core 2>&1 | grep -v -i -E 'token|passwor|secret|api_key|bearer' > "$INSTALL_DIR/update-fehler.log" || true
     git -c safe.directory=. reset --hard "$PREV" 2>&1 || true
@@ -202,11 +217,13 @@ echo "[update] Build startet (GIT_HASH=$GIT_HASH, EDITION=$EDITION)..."
 # GitHub hat kein IPv6), brach vorher das GANZE Update samt robot-core ab.
 if ! timeout 1800 docker compose build robot-core 2>&1 | tail -4; then
     [ "$TARGET" != "$PREV" ] && _go_back "Bauen fehlgeschlagen oder Timeout nach 1800s" build
+    REASON="Bauen fehlgeschlagen oder Timeout nach 1800s"
     echo "[update] FEHLER: docker build (robot-core) fehlgeschlagen — Update abgebrochen: $(date)"
     exit 1
 fi
 if ! timeout 300 docker compose up -d robot-core 2>&1 | tail -4; then
     [ "$_can_go_back" = "1" ] && _go_back "Neue Fassung startet nicht" container
+    REASON="Erika startet nicht"
     echo "[update] FEHLER: docker up (robot-core) fehlgeschlagen — Update abgebrochen: $(date)"
     exit 1
 fi
@@ -275,9 +292,14 @@ for _i in $(seq 1 60); do
     sleep 1
 done
 if [ "$_health_ok" = "1" ]; then
+    RESULT=aktuell
+    REASON=""
+    if [ "${SKIPPED:-0}" = "1" ]; then RESULT=uebersprungen; REASON="Neue Fassung ist hier schon ${_bad_n}-mal gescheitert"
+    elif [ "$TARGET" != "$PREV" ]; then RESULT=aktualisiert; fi
     echo "[update] Container erreichbar: $(date)"
     echo "[update] Abgeschlossen: $(date)"
 else
+    REASON="Erika antwortet nach dem Update nicht"
     echo "[update] WARNUNG: Container nach 60s immer noch nicht erreichbar — moeglicher Startfehler, bitte Logs prüfen: $(date)"
 fi
 

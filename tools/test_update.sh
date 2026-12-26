@@ -45,19 +45,19 @@ code() { git -C /root/robot-core rev-parse HEAD; }
 laeuft() { sed 's/^img-//' $Z/laeuft; }
 merk() { git -C /root/robot-core config --get "erika.$1"; }
 
-echo "1. Kunde ohne Eintrag bekommt nur Freigegebenes"; neu; B1=$(stand B); lauf; pruefe "bleibt auf A" "$(laeuft)" "$A"; frei "$B1"; lauf; pruefe "nach Freigabe auf B" "$(laeuft)" "$B1"; pruefe "Code auf B" "$(code)" "$B1"; pruefe "Ende gut" "$RC" 0
+echo "1. Kunde ohne Eintrag bekommt nur Freigegebenes"; neu; B1=$(stand B); lauf; pruefe "bleibt auf A" "$(laeuft)" "$A"; pruefe "meldet aktuell" "$(merk lastresult)" aktuell; frei "$B1"; lauf; pruefe "nach Freigabe auf B" "$(laeuft)" "$B1"; pruefe "Code auf B" "$(code)" "$B1"; pruefe "Ende gut" "$RC" 0; pruefe "meldet aktualisiert" "$(merk lastresult)" aktualisiert; pruefe "mit Zeitpunkt" "$(merk lastat | grep -c -E '^20.*Z$')" 1
 echo "2. Vorab-Kanal bekommt jeden Stand"; neu main; B1=$(stand B); lauf; pruefe "auf B" "$(laeuft)" "$B1"
 echo "3. Gerät ist weiter als die Freigabe"; neu; B1=$(stand B); git -C /root/robot-core fetch -q origin; git -C /root/robot-core reset -q --hard origin/main; echo "img-$B1" > $Z/laeuft; lauf; pruefe "kein Rückschritt" "$(laeuft)" "$B1"
-echo "4. Bauen schlägt fehl"; neu main; B1=$(stand B BAUFEHLER); lauf; pruefe "A läuft weiter" "$(laeuft)" "$A"; pruefe "Code zurück auf A" "$(code)" "$A"; pruefe "Fehler gemeldet" "$RC" 1; pruefe "gemerkt" "$(merk badcommit)" "$B1"
+echo "4. Bauen schlägt fehl"; neu main; B1=$(stand B BAUFEHLER); lauf; pruefe "A läuft weiter" "$(laeuft)" "$A"; pruefe "Code zurück auf A" "$(code)" "$A"; pruefe "Fehler gemeldet" "$RC" 1; pruefe "gemerkt" "$(merk badcommit)" "$B1"; pruefe "meldet zurückgenommen" "$(merk lastresult)" zurueckgenommen; pruefe "mit Grund" "$(merk lastreason | grep -c Bauen)" 1
 for f in STUMM STIRBT STARTFEHLER; do
     echo "5. Neue Fassung: $f"; neu main; B1=$(stand B $f); lauf; pruefe "A läuft wieder" "$(laeuft)" "$A"; pruefe "Code zurück auf A" "$(code)" "$A"; pruefe "gemerkt" "$(merk badcommit)" "$B1"
     lauf; pruefe "zweiter Versuch gezählt" "$(merk badcount)" 2; pruefe "wieder A" "$(laeuft)" "$A"
-    lauf; pruefe "dritter Versuch übersprungen" "$(grep -c 'schon 2-mal gescheitert' /root/robot-core/update.log)" 1; pruefe "Lauf ist in Ordnung" "$RC" 0
-    C1=$(stand C); lauf; pruefe "neuer Stand wird genommen" "$(laeuft)" "$C1"; pruefe "Merker gelöscht" "$(merk badcommit)" ""
+    lauf; pruefe "dritter Versuch übersprungen" "$(grep -c 'schon 2-mal gescheitert' /root/robot-core/update.log)" 1; pruefe "Lauf ist in Ordnung" "$RC" 0; pruefe "meldet übersprungen" "$(merk lastresult)" uebersprungen
+    C1=$(stand C); lauf; pruefe "neuer Stand wird genommen" "$(laeuft)" "$C1"; pruefe "Merker gelöscht" "$(merk badcommit)" ""; pruefe "Grund gelöscht" "$(merk lastresult)$(merk lastreason)" aktualisiert
 done
 echo "6. Strom weg nach dem Laden des Codes"; neu main; B1=$(stand B STUMM); git -C /root/robot-core fetch -q origin; git -C /root/robot-core reset -q --hard origin/main; lauf; pruefe "geht auf das zurück, was lief" "$(laeuft)" "$A"; pruefe "Code auf A" "$(code)" "$A"
-echo "7. Freigabe-Zweig nicht erreichbar"; neu; git -C /fern.git branch -q -D stabil; lauf; pruefe "nichts geändert" "$(laeuft)" "$A"; pruefe "Fehler gemeldet" "$RC" 1
+echo "7. Freigabe-Zweig nicht erreichbar"; neu; git -C /fern.git branch -q -D stabil; lauf; pruefe "nichts geändert" "$(laeuft)" "$A"; pruefe "Fehler gemeldet" "$RC" 1; pruefe "mit Grund" "$(merk lastresult): $(merk lastreason)" "fehler: Download nicht möglich"
 echo "8. Eigene Änderung auf dem Gerät"; neu main; B1=$(stand B); echo x >> /root/robot-core/docker-compose.yml; lauf; pruefe "auf B" "$(laeuft)" "$B1"; pruefe "Änderung aufgehoben" "$(git -C /root/robot-core stash list | wc -l)" 1
-echo "9. Nichts Neues"; neu; lauf; pruefe "A" "$(laeuft)" "$A"; pruefe "keine Sicherung im Stash" "$(git -C /root/robot-core stash list | wc -l)" 0; pruefe "Ende gut" "$RC" 0
+echo "9. Nichts Neues"; neu; lauf; pruefe "A" "$(laeuft)" "$A"; pruefe "keine Sicherung im Stash" "$(git -C /root/robot-core stash list | wc -l)" 0; pruefe "Ende gut" "$RC" 0; pruefe "meldet aktuell" "$(merk lastresult)" aktuell
 echo "10. Alte Sperre"; neu main; B1=$(stand B); mkdir /tmp/robot-core-update.lock; lauf; pruefe "junge Sperre hält" "$(laeuft)" "$A"; touch -d '4 hours ago' /tmp/robot-core-update.lock; lauf; pruefe "alte Sperre nicht" "$(laeuft)" "$B1"
 echo; echo "bestanden $OK, falsch $BAD"; [ $BAD = 0 ]

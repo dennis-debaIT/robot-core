@@ -47,6 +47,7 @@ TARGETS: dict[str, tuple[str, int, str]] = {
 
 _SECRET_FILE = Path("/data/remote_secret")
 PING_S = 30
+UPDATE_EVERY = 10               # Update-Ergebnis nur bei jedem zehnten Ping nachsehen (alle 5 min)
 CHUNK = 64 * 1024
 _BACKOFF_MIN, _BACKOFF_MAX = 5.0, 300.0
 
@@ -160,6 +161,18 @@ def _license() -> dict[str, Any]:
         return {}
 
 
+def _update() -> dict[str, str]:
+    """Version, Kanal und Ausgang des letzten Update-Laufs (schreibt update.sh in die Git-Konfiguration)."""
+    try:
+        from app.api.routers import system
+        rows = system._git("config", "--get-regexp", r"^erika\.last").splitlines()
+        last = {key: value for key, _, value in (r.partition(" ") for r in rows)}
+        return {"version": system._current_version(), "channel": system._channel(), "result": last.get("erika.lastresult", ""),
+                "reason": last.get("erika.lastreason", ""), "at": last.get("erika.lastat", "")}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def _hello() -> dict[str, Any]:
     from app.services.license_service import LicenseService
     name, edition = "Erika", "community"
@@ -184,6 +197,7 @@ def _hello() -> dict[str, Any]:
         "targets": list(TARGETS),
         "llm_use": _llm_use(),
         "license": _license(),
+        "update": _update(),
     }
 
 
@@ -275,10 +289,11 @@ async def _session() -> None:
         state.update(connected=True, since=time.time(), last_error="")
         streams: set[asyncio.Task] = set()
 
-        told, told_license = hello.get("llm_use"), hello.get("license")
+        told, told_license, told_update = hello.get("llm_use"), hello.get("license"), hello.get("update")
 
         async def pinger() -> None:
-            nonlocal told, told_license
+            nonlocal told, told_license, told_update
+            count = 0
             while True:
                 await asyncio.sleep(PING_S)
                 if not _enabled():
@@ -291,6 +306,10 @@ async def _session() -> None:
                 if (lic := await asyncio.to_thread(_license)) != told_license:
                     told_license = lic    # eingetragen, verlängert, entfernt oder abgelaufen
                     await ws.send(json.dumps({"type": "license", "license": lic}))
+                count += 1
+                if count % UPDATE_EVERY == 0 and (upd := await asyncio.to_thread(_update)) != told_update:
+                    told_update = upd     # nächtlicher Lauf fertig, auch ohne Neustart
+                    await ws.send(json.dumps({"type": "update", "update": upd}))
 
         ping_task = asyncio.create_task(pinger())
         try:

@@ -68,3 +68,26 @@ def test_rollback_is_shown_until_a_newer_version_runs(repo, monkeypatch):
     assert "hat nicht geklappt" in str(row) and "warn" in str(row)
     monkeypatch.setenv("GIT_HASH", repo["B"])                            # läuft inzwischen doch
     assert repo["S"].get_update_status()["rolled_back"] is None
+
+
+def test_portal_hears_how_the_last_update_ended(repo, monkeypatch):
+    from app.modules.remote import agent
+    monkeypatch.setenv("GIT_HASH", repo["B"])
+    fresh = agent._update()                                              # update.sh lief noch nie in der neuen Fassung
+    assert fresh["version"].endswith(".2") and fresh["channel"] == "stabil" and fresh["result"] == fresh["at"] == ""
+    for key, value in (("lastresult", "zurueckgenommen"), ("lastreason", "Neue Fassung antwortet nach 3 Minuten nicht"), ("lastat", "2026-12-27T03:05:00Z")):
+        repo["config"](f"erika.{key}", value)
+    told = agent._hello()["update"]
+    assert told["result"] == "zurueckgenommen" and told["reason"].endswith("3 Minuten nicht") and told["at"].startswith("2026-12-27")
+    repo["config"]("erika.lastreason", "")
+    assert agent._update()["reason"] == ""
+
+
+def test_device_without_git_still_connects(monkeypatch, temp_db):
+    from app.api.routers import system
+    from app.modules.remote import agent
+
+    def broken(*_a, **_k):
+        raise FileNotFoundError("git")
+    monkeypatch.setattr(system, "_current_version", broken)
+    assert agent._hello()["update"] == {}
