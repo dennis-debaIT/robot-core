@@ -22,7 +22,7 @@ _HOME = re.compile(r"\b(?:sind|stehen|steht|ist)\b.*\b(?:station|basis|zu\s*haus
 _CARE = re.compile(r"\b(?:gewartet|wartung\w*|verschleiß\w*|filter|bürste\w*|austauschen|ausgetauscht|wechseln|gewechselt|sauber\s*gemacht)\b", _I)
 
 
-_MOWER = re.compile(r"\bmäh\w*|\brasen\w*", _I)
+_MOWER = re.compile(r"\b(?:ge)?mäh\w*|\brasen\w*", _I)
 _WHY = re.compile(r"\b(?:warum|wieso|weshalb)\b.*\bnicht\b|\b(?:problem|störung|fehler|defekt|kaputt)\b.*\?\s*$|\bwas\s+(?:ist|hat)\b.*\b(?:los|mäher|mähroboter|rasenmäher)\W*$", _I)
 # Danach darf kein Roboter durchfahren, er verteilt es im ganzen Haus
 _ACCIDENT = re.compile(r"\b(?:hund|hündin|katze|kater|kätzchen|welpe|kleine[nr]?|baby|kind)\b.*\b(?:hingemacht|reingemacht|gekackt|gepinkelt|gepullert|gekotzt|erbrochen|übergeben|gepieselt)\b|\b(?:hund|katze|kater|welpe)\b\s+hat\s+(?:(?:schon\s+)?wieder\s+)?(?:in|auf|unter|neben|vor)\s+(?:den|die|das|der|dem)?\s*\w+\s+gemacht\b", _I)

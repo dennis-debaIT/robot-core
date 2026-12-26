@@ -113,7 +113,10 @@ def test_room_and_floor(house):
 
 def test_light_question_per_floor(house):
     assert house.say("Ist oben noch Licht an?") == "Oben ist noch an: Bad, Lina."
-    assert not house.lights
+    for text in ("Welche Lichter sind oben an?", "Wo ist oben noch Licht an?", "Was brennt oben noch an Licht?", "Sind oben noch Lichter an?"):
+        said = house.say(text)
+        assert not house.lights, (text, said)
+    assert house.say("Welche Lichter sind oben an?") == "Oben ist noch an: Bad, Lina."
 
 
 # ── Saugroboter ──────────────────────────────────────────────────────────────
@@ -201,6 +204,7 @@ def test_faults_of_today(house):
         svc._store_error_entry(DOWN, "sensor.willi_error", code, (now - timedelta(minutes=minutes)).isoformat(), "ha_sensor")
     said = house.say("Hatte Willi heute Störungen?")
     assert "Staubbeutel voll" in said and "Waschbrett" not in said and "Im Moment meldet er nichts mehr" in said
+    assert "Staubbeutel voll" in house.say("Hatte Willi diese Woche Fehler?")
     assert house.say("Hatte Max heute Störungen?") == "Max hat heute keine Störung gemeldet."
     assert "gemeldet: Staubbeutel voll" in house.say("Ist bei Willi der Staubbeutel voll?")
 

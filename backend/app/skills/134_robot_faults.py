@@ -49,6 +49,7 @@ def _handle(ctx: SkillContext):
         for f in rows:
             counts[f["text"]] = counts.get(f["text"], 0) + f["count"]
         said = [f"{t} ({hist._times(n)})" if n > 1 else f"{t} {hist._when(next(f['at'] for f in rows if f['text'] == t).astimezone(local_tz()), now)}" for t, n in counts.items()]
+        said = [s.replace(f" {word} um ", " um ") for s in said]
         over = " Im Moment meldet er nichts mehr." if word == "heute" and not robot_status.cause(svc, r) else ""
         out.append(f"{r['name']} hat {word} gemeldet: {', '.join(said)}.{over}")
     if quiet:

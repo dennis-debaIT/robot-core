@@ -4873,6 +4873,10 @@ class RobotCore:
 
     def _try_light_command(self, captured: str, person_name: str | None = None) -> str | None:
         """Führt Lichtbefehl via HA aus und gibt Bestätigungstext zurück oder None."""
+        if re.search(r"^\W*(?:(?:erika|und|sag\s+mal)\W+)*(?:welche[srnm]?|was|wo|wie\s*viele?|wieviele?|wer|wann|warum|wieso|weshalb)\b", captured, re.IGNORECASE):
+            from app.modules.floors import service as F
+            if F.pick(captured) is not None:      # „Welche Lichter sind unten an?“ schaltete sie ein
+                return self._light_state(captured) if re.search(r"\b(?:an|aus|brenn\w*|leuchte\w*)\b", captured, re.IGNORECASE) else None
         if self._LIGHT_STATE_ASK.search(captured) and re.search(r"\b(?:licht\w*|lampe\w*)\b", captured, re.IGNORECASE):
             return self._light_state(captured)
         if re.search(r"\balle\s+(?:aus|an|ein)\s+(?:dem|der|den|die|das|einem?r?|unserem)\b|\b(?:wir|sie|ihr)\s+(?:gehen|fahren|sind|kommen|geht|seid)\b.*\balle\s+(?:aus|an)\b", captured, re.IGNORECASE) \

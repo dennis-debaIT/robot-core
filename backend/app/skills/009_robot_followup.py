@@ -28,7 +28,8 @@ _HIM = re.compile(r"\bihn\b", _I)
 _AND = re.compile(r"^\W*(?:und|was\s+ist\s+mit)\s+(?:(?:der|den|dem|bei)\s+)?(?P<n>[\wäöüß -]{3,30}?)\W*$", _I)
 _NAMED = re.compile(r"\b(?:status|zustand|fehler|problem|störung|kaputt|defekt)\b|\bwas\s+(?:ist|war)\s+(?:denn\s+)?(?:los\s+)?mit\b|\bwas\s+(?:macht|hat|fehlt)\s+(?!man\b|ich\b|du\b)"
                     r"|\bwie\s+geht(?:'s|\s+es)\b|\bwo\s+(?:ist|steckt)\b", _I)
-_NOT_NAMED = re.compile(r"\b(?:wenn|sobald|falls|erinner\w*|bescheid|gestern|letzte\w*|gegen|wie\s+oft|wann)\b", _I)
+_NOT_NAMED = re.compile(r"\b(?:wenn|sobald|falls|erinner\w*|bescheid|gestern|letzte\w*|gegen|wie\s+oft|wann"
+                        r"|hatten?|gab|vorgestern|woche|monat|heute\s+(?:\w+\s+)?(?:fehler|problem|störung))\b", _I)   # Rückblick: 134_robot_faults
 
 
 def _robots() -> tuple:
