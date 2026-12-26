@@ -473,6 +473,7 @@ def spoken_today(data: dict[str, Any], cfg: dict[str, Any], now: datetime) -> st
     except Exception:  # noqa: BLE001 — dann nur der Ausblick
         done = None
     num = lambda x: _de(x, 0 if x >= 10 else 1)  # noqa: E731
+    left, done = round(left, 1), None if done is None else round(float(done), 1)        # sonst ergeben 0,3 und 1,9 gesprochen 2,3
     if left < 0.15:
         return f"Heute kommt kaum noch etwas dazu.{f' Bisher waren es {num(done)} Kilowattstunden.' if done is not None else ''}{_tomorrow(data, None)}"
     if done is None:
