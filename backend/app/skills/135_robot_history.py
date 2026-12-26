@@ -70,12 +70,22 @@ def _times(n: int) -> str:
     return "einmal" if n == 1 else "zweimal" if n == 2 else "dreimal" if n == 3 else f"{n}-mal"
 
 
+def _the(room: str) -> str:
+    from app.integrations.robot_core import _room_accusative
+    return _room_accusative(room)
+
+
+def _cap(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
 def _verb(run: dict[str, Any]) -> str:
     return "gesaugt und gewischt" if run["wet"] and run["dry"] else "gewischt" if run["wet"] else "gesaugt"
 
 
 def _usual(core: Any, text: str, robots: list, conf: dict[str, Any]) -> str | None:
     """„Wie lange braucht er für die Küche?“ — aus gleichen Reinigungen."""
+    from app.modules.robots import history as H
     from app.modules.robots.eta import EtaService
     from app.services import robot_speech
     out = []
@@ -90,7 +100,11 @@ def _usual(core: Any, text: str, robots: list, conf: dict[str, Any]) -> str | No
                 else ["sweeping"] if dry else [str(vc.get("default_mode") or "")])
         key = next((k for k in want if k in modes), None) or next(iter(modes), "")
         res = EtaService().preview(r["entity_id"], [x["id"] for x in hits], modes.get(key, key), 1)
-        rooms = _join([str(x["name"]) for x in hits])
+        rooms = _join([_the(str(x["name"])) for x in hits])
+        if seen := H.usual(H.load(r, days=90), [str(x["name"]) for x in hits], dry, wet)[:3]:
+            out.append(f"{r['name']} braucht für {rooms} " + (f"etwa {_duration(seen[0][1])}, bei „{seen[0][0]}“." if len(seen) == 1 else
+                       "meistens etwa " + "; ".join(f"{_duration(m)} bei „{name}“" for name, m, _ in seen) + "."))
+            continue
         what = {"sweeping": "nur gesaugt", "mopping": "nur gewischt", "sweeping_and_mopping": "gesaugt und gewischt",
                 "mopping_after_sweeping": "erst gesaugt, dann gewischt"}.get(key, "")
         if res.get("available"):
@@ -140,6 +154,10 @@ def _handle(ctx: SkillContext):
     # Ohne Roboter in der Frage nur, wenn es um einen seiner Räume geht und niemand als Putzender genannt ist
     if not about and not (kind == "longest" or passive and asked):
         return None, None
+    if named and len(named) < len(robots) and not asked:
+        other = {str(x["name"]) for r in robots for x in (conf.get(r["entity_id"]) or {}).get("rooms") or [] if x.get("name")}
+        if miss := [n for n in other if ctx.core._room_in_text(n, text.lower())]:
+            return f"{_cap(_the(miss[0]))} macht {named[0]['name']} nicht.", None
     if kind == "last" and not asked or not runs:
         return None, None                         # „Wann zuletzt gefahren?“ beantwortet robot_facts aus dem Gerät
     wet = bool(re.search(r"\bgewischt\b", text, _I))
@@ -150,12 +168,12 @@ def _handle(ctx: SkillContext):
         asked = [n for n in asked if not any(n != o and n.lower() in o.lower() for o in asked)]
         runs = [x for x in runs if set(asked) & set(x["rooms"])]
     what = "gewischt" if wet else "gesaugt" if re.search(r"\bgesaugt\b", text, _I) else "geputzt"
-    where = f" {_join(asked)}" if asked else ""
+    where = f" {_join([_the(n) for n in asked])}" if asked else ""
     if kind == "last" and not period:
         out = []
         for room in asked:
             hit = H.last_by_room(runs).get(room)
-            out.append(f"{room} hat {hit['robot']} zuletzt {_when(hit['start'], now)} {_verb(hit)}." if hit
+            out.append(f"{_cap(_the(room))} hat {hit['robot']} zuletzt {_when(hit['start'], now)} {_verb(hit)}." if hit
                        else f"{room} wurde, seit ich mitschreibe, von keinem Roboter {what}.")
         return " ".join(out), None
     if kind == "longest":
@@ -193,7 +211,7 @@ def _handle(ctx: SkillContext):
         line = f"{n} hat {word} {_times(len(own))}{where} {what}"
         if whole:
             line += f", zusammen {_duration(minutes)}" if len(own) > 1 else f", {_duration(minutes)} lang"
-            line += f" und {area} m²" if area and all(x["area"] for x in own) else ""
+            line += f", {area} m²" if area and all(x["area"] for x in own) else ""
         if kind in ("did", "last") and not asked:
             count: dict[str, int] = {}
             for x in own:

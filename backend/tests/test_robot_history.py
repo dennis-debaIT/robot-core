@@ -29,7 +29,7 @@ def ask(temp_db, monkeypatch):
     monkeypatch.setattr(equipment, "config", lambda: CFG)
     monkeypatch.setattr(equipment, "robots", lambda cfg, domain="vacuum": [R1] if domain == "vacuum" else [])
     monkeypatch.setattr(history, "catch_up", lambda eid: 0)
-    monkeypatch.setattr(E, "_room_names", lambda eid: {"Raum 1": "Küche", "Raum 2": "Flur", "Raum 3": "Bad"})
+    E.remember_rooms("vacuum.a", {1: "Küche", 2: "Flur", 3: "Badezimmer"})      # in Erika heißt Raum 3 „Bad“
     monkeypatch.setattr(premium, "has", lambda f: True)
     noon = datetime.now(local_tz()).replace(hour=12, minute=0, second=0, microsecond=0)
     base = noon - timedelta(days=1)
@@ -54,9 +54,9 @@ def test_transit_and_aborted_runs_do_not_count_as_cleaned():
 
 
 def test_last_time_per_room_and_mode(ask):
-    assert "Küche hat Max zuletzt gestern um 14:00 Uhr gesaugt." == ask("Wann wurde die Küche zuletzt gesaugt?")
+    assert "Die Küche hat Max zuletzt gestern um 14:00 Uhr gesaugt." == ask("Wann wurde die Küche zuletzt gesaugt?")
     assert "gestern um 12:00 Uhr gesaugt und gewischt" in ask("Wann hat Max zuletzt die Küche gewischt?")
-    assert "Bad hat Max zuletzt" in ask("Wann wurde das Bad zuletzt gewischt?")       # „Raum 3“ heißt heute Bad
+    assert "Das Bad hat Max zuletzt" in ask("Wann wurde das Bad zuletzt gewischt?")       # „Raum 3“ heißt heute Bad
     assert "von keinem Roboter" in ask("Wann wurde der Flur zuletzt gewischt?")
 
 
@@ -95,8 +95,18 @@ def test_usual_duration_uses_the_learned_estimate(ask, monkeypatch):
     monkeypatch.setattr(E.EtaService, "preview", lambda self, eid, seg, mode, cycles: {"available": seg == [1], "remaining_min": 25})
     cfg = CFG["robots"]["vacuum_configs"]["vacuum.a"]
     monkeypatch.setitem(cfg, "modes", [{"key": "sweeping"}, {"key": "sweeping_and_mopping"}])
-    assert ask("Wie lange braucht Max für die Küche?") == "Max braucht für Küche etwa 25 Minuten, nur gesaugt."
-    assert "noch keine Erfahrungswerte" in ask("Wie lange braucht Max für das Bad?")
+    assert ask("Wie lange braucht Max für die Küche?") == "Max braucht für die Küche meistens etwa 30 Minuten bei „saugen und wischen“; 15 Minuten bei „saugen“."
+    assert ask("Wie lange dauert das Bad normalerweise?") == "Max braucht für das Bad etwa 20 Minuten, bei „wischen“."
+    assert "noch keine Erfahrungswerte" in ask("Wie lange braucht Max für den Flur?")
+
+
+def test_renamed_rooms_keep_their_history(temp_db):
+    base = datetime.now().astimezone() - timedelta(days=1)
+    E.remember_rooms("vacuum.a", {4: "Büro"})
+    E.store_runs("vacuum.a", [_run(base, 20, {"Büro": 900.0, "Raum 4": 60.0}, ["Büro"])])
+    E.remember_rooms("vacuum.a", {4: "Arbeitszimmer"})
+    run = E.load_runs("vacuum.a")[0]
+    assert run["planned"] == ["Arbeitszimmer"] and run["rooms"] == {"Arbeitszimmer": 960.0}
 
 
 def test_room_sizes_are_derived_from_combined_runs():

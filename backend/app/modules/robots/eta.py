@@ -814,15 +814,57 @@ def store_runs(entity_id: str, jobs: list[dict[str, Any]]) -> int:
     return added
 
 
+ROOMS_KEY = "robot_rooms:"
+
+
+def segments_of(attrs: dict[str, Any]) -> dict[int, str]:
+    """Raumnummer → Name, wie der Roboter ihn meldet."""
+    names: dict[int, str] = {}
+    rooms = attrs.get("rooms")
+    if isinstance(rooms, dict):
+        for items in rooms.values():
+            for item in items or []:
+                if isinstance(item, dict) and "id" in item:
+                    names[int(item["id"])] = str(item.get("name") or "")
+    return names
+
+
+def remember_rooms(entity_id: str, segments: dict[int, str]) -> None:
+    """Namen je Raumnummer merken, auch frühere: Nach dem Umbenennen zählen alte Fahrten weiter mit."""
+    if not segments:
+        return
+    from app.database.db import read_state, write_state
+    with _conn() as conn:
+        known = read_state(conn, ROOMS_KEY + entity_id, {}) or {}
+        new = {"now": {str(k): v for k, v in segments.items() if v},
+               "was": {**(known.get("was") or {}), **{v: str(k) for k, v in segments.items() if v}}}
+        if new != known:
+            write_state(conn, ROOMS_KEY + entity_id, new)
+
+
+def room_ids(entity_id: str) -> dict[str, str]:
+    """Heutiger Name des Roboters → Raumnummer."""
+    from app.database.db import read_state
+    with _conn() as conn:
+        return {v: k for k, v in ((read_state(conn, ROOMS_KEY + entity_id, {}) or {}).get("now") or {}).items()}
+
+
 def _room_names(entity_id: str) -> dict[str, str]:
-    """„Raum 5“ → „Flur“: So hießen die Räume, bevor sie in der App benannt wurden."""
-    try:
-        from app.services.integration_config_service import IntegrationConfigService
-        robots = (IntegrationConfigService().get_config() or {}).get("robots") or {}
-        rooms = ((robots.get("vacuum_configs") or {}).get(entity_id) or {}).get("rooms") or []
-        return {f"Raum {x['id']}": str(x["name"]) for x in rooms if x.get("id") is not None and x.get("name")}
-    except Exception:  # noqa: BLE001 — dann bleiben die gespeicherten Namen
-        return {}
+    """Früherer Name → heutiger, auch „Raum 5“ → „Flur“ aus der Zeit vor dem Benennen."""
+    from app.database.db import read_state
+    with _conn() as conn:
+        known = read_state(conn, ROOMS_KEY + entity_id, {}) or {}
+    now = known.get("now") or {}
+    old = {**{f"Raum {k}": k for k in now}, **(known.get("was") or {})}
+    return {name: now[k] for name, k in old.items() if k in now and name not in now.values()}
+
+
+def _renamed(rooms: dict[str, float], names: dict[str, str]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for room, secs in rooms.items():
+        room = names.get(room, room)
+        out[room] = out.get(room, 0) + secs
+    return out
 
 
 def load_runs(entity_id: str, days: int = RUN_LOG_DAYS) -> list[dict[str, Any]]:
@@ -848,7 +890,7 @@ def load_runs(entity_id: str, days: int = RUN_LOG_DAYS) -> list[dict[str, Any]]:
                     "detail": detail, "pause_s": (detail or {}).get("pause_s") or 0,
                     "mode": r["mode"] or "", "cycles": r["cycles"], "suction": r["suction"],
                     "planned": [names.get(x, x) for x in json.loads(r["planned"] or "[]")],
-                    "rooms": {names.get(k, k): v for k, v in json.loads(r["rooms"] or "{}").items()},
+                    "rooms": _renamed(json.loads(r["rooms"] or "{}"), names),
                     "source": r["source"], "phases": r["phases"], "last_phase_s": r["last_phase_s"]})
     return out
 
@@ -928,6 +970,10 @@ class EtaService:
             return None
         now = now or datetime.now(timezone.utc)
         store_runs(entity_id, self.finished_jobs(entity_id, slug, now - timedelta(days=LEARN_DAYS), now))
+        try:
+            remember_rooms(entity_id, segments_of((self.ha.get_state(entity_id) or {}).get("attributes") or {}))
+        except Exception:  # noqa: BLE001 — dann gelten die zuletzt gemerkten Namen
+            pass
         # Aus dem ganzen Protokoll lernen (reicht weiter zurück als HA)
         profile = learn_profile(load_runs(entity_id))
         profile["learned_at"] = now.isoformat()
@@ -962,13 +1008,7 @@ class EtaService:
         if attrs is None:
             attrs = ((self.ha.get_state(entity_id) or {}).get("attributes") or {})
         active = segments
-        names: dict[int, str] = {}
-        rooms = attrs.get("rooms")
-        if isinstance(rooms, dict):
-            for items in rooms.values():
-                for item in items or []:
-                    if isinstance(item, dict) and "id" in item:
-                        names[int(item["id"])] = str(item.get("name") or "")
+        names = segments_of(attrs)
         out = []
         for seg in active:
             try:

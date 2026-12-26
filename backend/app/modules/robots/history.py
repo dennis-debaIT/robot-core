@@ -22,9 +22,21 @@ def rooms_done(run: dict[str, Any]) -> list[str]:
     return [r for r, secs in seen.items() if secs >= MIN_UNPLANNED_S]
 
 
+def _own_names(entity_id: str) -> dict[str, str]:
+    """Name beim Roboter → Name in Erika, über die Raumnummer („Hauswirtschaftsraum“ → „HWR“)."""
+    from app.services import equipment
+    from .eta import room_ids
+    rooms = (((equipment.config().get("robots") or {}).get("vacuum_configs") or {}).get(entity_id) or {}).get("rooms") or []
+    mine = {str(x.get("id")): str(x["name"]) for x in rooms if x.get("name")}
+    return {name: mine[k] for name, k in room_ids(entity_id).items() if k in mine}
+
+
 def load(robot: dict[str, Any], days: int = 365) -> list[dict[str, Any]]:
-    """Alle echten Reinigungen, älteste zuerst."""
-    from .eta import load_runs
+    """Alle echten Reinigungen, älteste zuerst, mit den Raumnamen aus Erika."""
+    from . import pace
+    from .eta import EtaService, load_runs
+    own = _own_names(robot["entity_id"])
+    areas = ((EtaService().profile(robot["entity_id"]) or {}).get("pace") or {}).get("areas") or {}
     out = []
     for run in load_runs(robot["entity_id"], days=days):
         minutes = ((run["end"] - run["start"]).total_seconds() - float(run.get("pause_s") or 0)) / 60
@@ -32,9 +44,14 @@ def load(robot: dict[str, Any], days: int = 365) -> list[dict[str, Any]]:
         if minutes < MIN_RUN_MIN or not rooms:
             continue
         mode = run.get("mode") or ""
+        detail = run.get("detail") or {}
+        passes = run.get("cycles")
+        if not passes and detail.get("area") and not detail.get("custom"):
+            passes = pace.cycles_from_area(detail["area"], pace.plan_area(areas, rooms))
         out.append({"robot": str(robot.get("name") or robot["entity_id"]), "start": run["start"], "end": run["end"],
-                    "minutes": minutes, "rooms": rooms, "wet": "mop" in mode, "dry": mode != "mopping",
-                    "area": (run.get("detail") or {}).get("area")})
+                    "minutes": minutes, "rooms": [own.get(x, x) for x in rooms], "mode": mode, "passes": passes, "deep": detail.get("route") == "deep",
+                    "wet": "mop" in mode, "dry": mode != "mopping",
+                    "area": detail.get("area")})
     return out
 
 
@@ -50,6 +67,24 @@ def last_by_room(runs: list[dict[str, Any]], wet: bool = False) -> dict[str, dic
         for room in run["rooms"]:
             out[room] = run
     return out
+
+
+MODES = {"sweeping": "saugen", "mopping": "wischen", "sweeping_and_mopping": "saugen und wischen",
+         "mopping_after_sweeping": "erst saugen, dann wischen", "sweeping_then_mopping": "erst saugen, dann wischen"}
+
+
+def usual(runs: list[dict[str, Any]], rooms: list[str], dry: bool = False, wet: bool = False) -> list[tuple[str, float, int]]:
+    """(Art, übliche Minuten, Anzahl) je Reinigungsart für genau diese Räume, häufigste zuerst."""
+    from statistics import median
+    groups: dict[str, list[float]] = {}
+    for run in runs:
+        if set(run["rooms"]) != set(rooms) or run["mode"] not in MODES or (wet and not run["wet"]) or (dry and not wet and run["wet"]):
+            continue
+        name = MODES[run["mode"]]
+        if (run.get("passes") or 1) > 1:
+            name = f"{'zweimal' if run['passes'] == 2 else 'dreimal'} {name}"
+        groups.setdefault(name + (" mit gründlichem Wischen" if run.get("deep") and run["wet"] else ""), []).append(run["minutes"])
+    return sorted(((k, median(v), len(v)) for k, v in groups.items()), key=lambda x: -x[2])
 
 
 def catch_up(entity_id: str) -> int:
