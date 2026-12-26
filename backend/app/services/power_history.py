@@ -89,6 +89,24 @@ def counter_today(ha: Any, entity: str, now: datetime | None = None) -> float | 
     return round(sum(s for s in steps if s <= MAX_KWH_STEP), 2)
 
 
+def hourly_growth(rows: list[dict[str, Any]], ha: Any, entity: str) -> dict[datetime, float]:
+    """{Stunde (UTC): kWh} aus der Summenstatistik eines Zählers."""
+    out: dict[datetime, float] = {}
+    if not rows:
+        return out
+    factor = _to_kwh(((ha.get_state(entity) or {}).get("attributes") or {}).get("unit_of_measurement"))
+    last: tuple[datetime, float] | None = None
+    for r in rows:
+        when, total = at(r.get("start")), num(r.get("sum"))
+        if when is None or total is None:
+            continue
+        when = when.astimezone(timezone.utc)
+        if last and when - last[0] == timedelta(hours=1) and 0 <= (step := (total - last[1]) * factor) <= MAX_KWH_STEP:
+            out[when] = step
+        last = (when, total)
+    return out
+
+
 async def counter_days(ha: Any, entity: str, start: datetime, end: datetime) -> dict[str, float]:
     """{Tag: kWh} aus der Langzeitstatistik, der heutige Tag aus dem Verlauf."""
     out: dict[str, float] = {}

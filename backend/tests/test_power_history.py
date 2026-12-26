@@ -116,6 +116,22 @@ def test_autarkie_only_from_common_days(monkeypatch):
     assert autarkie["autarkie_pct"] == 10.0 and savings["savings_eur"] == 0.56 and since == "2026-12-16"
 
 
+def test_hours_from_the_counter_when_the_power_sensor_has_none(monkeypatch):
+    from app.modules.plus import forecast, power_check
+    from app.search.providers import homeassistant
+    now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    start = now - timedelta(days=12)
+    rows = lambda per: [{"start": (start + timedelta(hours=h)).isoformat(), "sum": 100 + h * per} for h in range(12 * 24)]  # noqa: E731
+    cfg = {"pv": {"sensors": {"grid": "sensor.netz"}}, "energy": {"sensors": [{"role": "grid", "entity_id": "sensor.netz", "import_counter": "sensor.z", "export_counter": "sensor.e"}]}}
+    monkeypatch.setattr(homeassistant, "HomeAssistantProvider", lambda: HA(stats={"sensor.z": rows(0.4), "sensor.e": rows(0.1)}, states={"sensor.z": (1, "kWh"), "sensor.e": (1, "kWh"), "sensor.netz": (-300, "Wh")}))
+    hist = forecast.history(cfg)
+    assert len(hist["grid"]) == 12 * 24 - 1 and all(abs(v + 0.3) < 1e-6 for v in hist["grid"].values())
+    base = power_check.baseload(power_check.house_hours(cfg, UTC), 28)
+    assert base["watt"] == 300
+    gap = [{"start": (start + timedelta(hours=h)).isoformat(), "sum": s} for h, s in ((0, 1), (1, 2), (5, 9), (6, 9.5))]
+    assert list(ph.hourly_growth(gap, HA(states={"x": (1, "kWh")}), "x").values()) == [1.0, 0.5]
+
+
 def test_dark_days_without_a_report_count_as_zero(monkeypatch):
     async def pv(*a):
         return {"2026-11-01": 2.0}

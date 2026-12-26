@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 from statistics import median
 from typing import Any
 
-from app.services import premium
+from app.services import power_history, premium
 from app.services.period import DAYS
 
 _I = re.IGNORECASE
@@ -107,6 +107,10 @@ def history(cfg: dict[str, Any]) -> dict[str, dict[datetime, float]]:
         try:
             wanted = [e for e in ids.values() if e]
             box["rows"] = asyncio.run(ha.get_pv_statistics(wanted, now - timedelta(days=LEARN_DAYS + 1), now, "hour", ["mean"]))
+            counters = [c for c in (power_history.counter(cfg), power_history.counter(cfg, export=True)) if c]
+            if counters and sum(isinstance(r.get("mean"), (int, float)) for r in (box["rows"] or {}).get(ids["grid"]) or []) < 48:
+                # Vorlagen-Sensoren führen oft keine Stundenmittel, der Zählerstand schon
+                box["sums"] = asyncio.run(ha.get_pv_statistics(counters, now - timedelta(days=LEARN_DAYS + 1), now, "hour", ["sum"]))
         except Exception as exc:  # noqa: BLE001
             box["error"] = exc
     t = threading.Thread(target=run, daemon=True)
@@ -121,6 +125,10 @@ def history(cfg: dict[str, Any]) -> dict[str, dict[datetime, float]]:
             at, mean = _stamp(r.get("start")), r.get("mean")
             if at and isinstance(mean, (int, float)):
                 out[name][at] = float(mean) * factor
+    for export, sign in ((False, -1.0), (True, 1.0)):
+        entity = power_history.counter(cfg, export)
+        for at, kwh in power_history.hourly_growth((box.get("sums") or {}).get(entity) or [], ha, entity).items():
+            out["grid"][at] = out["grid"].get(at, 0.0) + sign * kwh          # kWh in einer Stunde = mittlere kW
     if out["pv"]:
         _hist.update(at=time.monotonic(), key=key, data=out)
     return out
