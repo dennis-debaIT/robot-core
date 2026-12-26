@@ -37,11 +37,14 @@ _TOO = re.compile(r"^\W*(?:(?:das|es|oh|ist|nein|puh|jetzt|mir)\W+)*(?:zu|viel\s
 def _back(ctx: SkillContext, text: str) -> str | None:
     """„und nun bitte wieder auf die Einstellung wie es vorher war“"""
     from app.services import light_memory
-    if not light_memory.wants_back(text):
+    asks = light_memory.asks_before(text)
+    if not asks and not light_memory.wants_back(text):
         return None
     about = re.search(r"\blicht\w*|\blampe\w*|\bhelligkeit\b", text, _I) or re.match(r"(?:Licht(?:er)? |Alle Lichter )", import_module("app.skills.004_never_mind").last_reply(ctx.person_name).strip())
     if not about:
         return None
+    if asks:
+        return light_memory.describe(text) or "Wie das Licht vorher war, weiß ich leider nicht mehr. Ich merke mir das nur für zwei Stunden."
     return light_memory.restore(text) or "Wie das Licht vorher war, weiß ich leider nicht mehr. Sag mir einfach, wie hell es sein soll."
 
 

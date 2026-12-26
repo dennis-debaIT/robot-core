@@ -19,6 +19,17 @@ _BACK = re.compile(r"\bwie\s+(?:es\s+|das\s+|sie\s+)?(?:vorher|davor|zuvor|vorhi
 _ELSE = re.compile(r"\b(?:timer|wecker|liste|termin\w*|erinner\w*|radio|musik|sender|heizung|temperatur|auto|roboter|charakter|stimme|laut\w*|leise\w*|wetter|preis\w*|spiel\w*|display|fahr\w*|schick\w*|warum|wieso|was|wer|wann|nicht)\b|\?\s*$", _I)
 
 
+# „Auf welcher Stufe war es vorher?“: Erika hatte den Wert gemerkt und sagte trotzdem, sie wisse ihn nicht
+_ASK = re.compile(r"\b(?:welche[rsnm]?\s+(?:stufe|helligkeit|einstellung|prozent\w*|wert|farbe|stand)|wie\s*(?:hell|dunkel|stark|viele?\s+prozent)|wie\s+(?:war|stand|waren)|(?:war|waren|brannte\w*)\b.*\b(?:an|aus))\b", _I)
+_BEFORE = re.compile(r"\b(?:war|waren|stand|standen|brannte\w*|eingestellt)\b.*\b(?:vorher|davor|zuvor|vorhin|eben)\b|\b(?:vorher|davor|zuvor|vorhin|eben)\b.*\b(?:war|waren|stand|standen|eingestellt)\b", _I)
+_ELSE_ASK = re.compile(r"\b(?:timer|wecker|radio|musik|sender|heizung|temperatur|auto|akku|roboter|stimme|laut\w*|leise\w*|wetter|preis\w*|warum|wieso|wer|wann)\b", _I)
+
+
+def asks_before(text: str) -> bool:
+    t = " ".join((text or "").split())
+    return 0 < len(t.split()) <= 12 and bool(_ASK.search(t) and _BEFORE.search(t)) and not _ELSE_ASK.search(t)
+
+
 def wants_back(text: str) -> bool:
     t = " ".join((text or "").split())
     return 0 < len(t.split()) <= 14 and bool(_BACK.search(t)) and not _ELSE.search(t)
@@ -66,6 +77,34 @@ def _said(rows: list[dict[str, Any]]) -> str:
         on, pct = next(iter(levels))
         parts.append(f"{name} {'wie vorher' if len(levels) > 1 else 'aus' if not on else f'auf {pct}%' if pct else 'an'}")
     return f"Licht {parts[0]}." if len(parts) == 1 else "Lichter wieder wie vorher: " + ", ".join(parts) + "."
+
+
+def describe(text: str = "", ha: Any = None) -> str | None:
+    """„Das Licht Flur war vorher auf 40%.“ None: nichts gemerkt."""
+    with _lock:
+        rows = list(_last["lights"]) if time.time() - _last["at"] < KEEP_S else []
+    if not rows:
+        return None
+    if re.search(r"\b(?:im|in\s+der|in)\s+[\wäöüß]{3,}", text, _I):
+        if ha is None:
+            from app.search.providers.homeassistant import HomeAssistantProvider
+            ha = HomeAssistantProvider()
+        if named := {n["name"].strip() for n in ha._find_lights(text.lower(), ha.get_lights())}:
+            rows = [r for r in rows if r["name"] in named]
+            if not rows:
+                return "In dem Raum habe ich zuletzt nichts geschaltet, deshalb weiß ich nicht, wie es vorher war."
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        groups.setdefault(r["name"], []).append(r)
+    parts = []
+    for name, group in groups.items():
+        on = [r for r in group if r["on"]]
+        pct = sorted({r["data"]["brightness_pct"] for r in on if r["data"].get("brightness_pct")})
+        level = "aus" if not on else "an" if not pct else f"auf {pct[0]}%" if pct[-1] - pct[0] <= 2 else f"zwischen {pct[0]}% und {pct[-1]}%"
+        some = f", {len(on)} von {len(group)} Lampen an" if on and len(on) < len(group) else ""
+        parts.append((name, level + some))
+    said = f"Das Licht {parts[0][0]} war vorher {parts[0][1]}" if len(parts) == 1 else "Vorher war es so: " + "; ".join(f"{n} {v}" for n, v in parts[:6])
+    return said + ". Sag „wieder wie vorher“, dann stelle ich es zurück."
 
 
 def restore(text: str = "", ha: Any = None) -> str | None:

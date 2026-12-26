@@ -14,7 +14,7 @@ TYPES = ("weather", "calendar", "reminders", "waste", "vehicles")
 KEY = "plus_moderation"
 
 _ASK = re.compile(r"\b(?:morgen(?:sendung|show|moderation|magazin)|radio\s+erika|erika-?radio)\b|\bmoderier\w*\b|\b(?:mach|starte?|bring|gib|leg)\w*\b.*\b(?:deine?|unsere?)\s+(?:sendung|show|moderation)\b", _I)
-_NOT = re.compile(r"\b(?:wann|nicht|kein\w*|hör\w*|stopp\w*|wer|welche\w*)\b", _I)
+_NOT = re.compile(r"\b(?:wann|nicht|kein\w*|hör\s+auf|aufhören|stopp\w*|wer|welche\w*)\b", _I)
 
 
 def wanted(text: str) -> bool:
@@ -27,9 +27,21 @@ def enabled() -> bool:
     return premium.has("moderation") and bool((equipment.config().get("plus") or {}).get("moderation", True))
 
 
+# Der Charakter gehört schon in den ersten Satz, auch ohne Sprachmodell ({n} = „ Alex“ oder leer)
+_HELLO = {
+    "herzlich": ("{part}{n}, wie schön, dass du da bist! Hier kommt dein Tag.", "{part}{n}! Mach es dir gemütlich, ich erzähle dir deinen Tag."),
+    "trocken": ("{part}{n}. Hier ist Erika. Die Einschaltquote liegt bei einer Person.", "{part}{n}. Es folgt dein Tag, ganz ohne Trommelwirbel."),
+    "frech": ("{part}{n}! Bitte hinsetzen und nicht dazwischenreden, hier ist Erika.", "Na{n}, auch schon da? Dann hör gut zu, ich sag es nur einmal.", "{part}{n}! Hier ist deine Lieblingsmoderatorin, viel Auswahl hast du ja nicht."),
+    "norddeutsch": ("Moin{n}! Hier schnackt Erika, denn man to.", "Moin{n}. Setz dich hin, ich vertell dir büschen was."),
+}
+
+
 def _hello(name: str, hour: int) -> str:
     part = "Guten Morgen" if hour < 11 else "Guten Tag" if hour < 18 else "Guten Abend"
     from app.brain.no_llm import pick
+    from . import character
+    if own := _HELLO.get(character.current()):
+        return pick(f"plus:hallo:{character.current()}", [h.format(part=part, n=f" {name}" if name else "") for h in own])
     return pick("plus:hallo", [f"{part}{f' {name}' if name else ''}, hier ist Erika mit deinem Tag!", f"{part}{f' {name}' if name else ''} und willkommen zur kleinsten Sendung der Welt, live aus eurem Haus!",
                           f"{part}{f' {name}' if name else ''}! Einmal kurz zuhören, dann weißt du Bescheid.",
                                f"{part}{f' {name}' if name else ''}! Hier kommt das Wichtigste, frisch auf den Tisch."])
@@ -75,12 +87,14 @@ _MINE = re.compile(r"\b(?:ich\s+habe|habe\s+ich)\b[^.!?]*\btermin|\bmein\w*\s+(?
 def _spoken(name: str, now: Any, facts: list[str], hello: str) -> str | None:
     from app.services import narration
     from .character import prompt_line
-    system = ("Du bist Erika und moderierst morgens für eine Person zu Hause, wie im Radio: lebendig, warm und mit einem kleinen Augenzwinkern. Du sprichst Deutsch und per Du. "
-              "Termine, Auto und Erinnerungen gehören der Person, sprich sie darauf mit „du“ an. Verwende ausschließlich die Angaben. Erfinde nichts dazu, keine Musik, keine Gäste, keine Staumeldung, keine Termine. " + prompt_line())
+    own = prompt_line()                                       # „lebendig, warm“ übertönte den gewählten Charakter
+    manner = "Dein Charakter bestimmt den Ton jedes Satzes" if own else "lebendig, warm und mit einem kleinen Augenzwinkern"
+    system = (f"Du bist Erika und moderierst morgens für eine Person zu Hause, wie im Radio: {manner}. Du sprichst Deutsch und per Du. "
+              "Termine, Auto und Erinnerungen gehören der Person, sprich sie darauf mit „du“ an. Verwende ausschließlich die Angaben. Erfinde nichts dazu, keine Musik, keine Gäste, keine Staumeldung, keine Termine. " + own)
     prompt = (f"Moderation für {name or 'die Familie'}. Tageszeit: {'Morgen' if now.hour < 11 else 'Tag' if now.hour < 18 else 'Abend'}.\nAngaben:\n" + "\n".join(f"- {f}" for f in facts)
-              + f"\nDie Begrüßung ist schon gesprochen: „{hello}“ Mach direkt danach weiter, ohne noch einmal zu grüßen oder dich vorzustellen. Schreib vier bis sechs kurze Sätze zum Vorlesen, möglichst Hauptsätze, ohne „wobei“ und „während“: alle Angaben mit Uhrzeiten und Zahlen genau wie angegeben, dazwischen eine kleine lustige Bemerkung, am Ende ein guter Wunsch. Fließtext ohne Überschrift, Liste, Emojis oder Regieanweisung.")
+              + f"\nDie Begrüßung ist schon gesprochen: „{hello}“ Mach direkt danach weiter, ohne noch einmal zu grüßen oder dich vorzustellen. Schreib vier bis sechs kurze Sätze zum Vorlesen, möglichst Hauptsätze, ohne „wobei“ und „während“: alle Angaben mit Uhrzeiten und Zahlen genau wie angegeben, dazwischen {'ein bis zwei Bemerkungen in deinem Charakter' if own else 'eine kleine lustige Bemerkung'}, am Ende ein guter Wunsch. Fließtext ohne Überschrift, Liste, Emojis oder Regieanweisung.")
     text = narration.generate(system, prompt, avoid=narration.recent(KEY, limit=2), max_tokens=330, timeout_seconds=20, temperature=0.75, with_time=False,
-                              angle=random.choice(("schwungvoll", "gemütlich, wie am Frühstückstisch", "mit einem überraschenden Einstieg", "verschmitzt")))
+                              angle="genau in deinem Charakter" if own else random.choice(("schwungvoll", "gemütlich, wie am Frühstückstisch", "mit einem überraschenden Einstieg", "verschmitzt")))
     text = (text or "").replace(hello, "").strip()           # manche Modelle grüßen trotzdem noch einmal
     if len(text) < 60 or re.search(r"[*#\[\]]|\((?:Musik|Jingle)", text) or _MINE.search(text):
         return None

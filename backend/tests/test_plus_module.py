@@ -194,6 +194,19 @@ def test_moderation_without_model(temp_db, monkeypatch):
     assert "nichts Besonderes" in moderation.build(None, [])
 
 
+def test_moderation_sounds_like_the_chosen_character(temp_db, monkeypatch):
+    from app.services import narration
+    seen = {}
+    monkeypatch.setattr(narration, "generate", lambda system, prompt, **k: seen.update(system=system, prompt=prompt, **k))
+    monkeypatch.setattr(character, "current", lambda: "norddeutsch")
+    assert moderation.build("Alex", FACTS).startswith("Moin Alex")          # auch ohne Sprachmodell
+    assert "DEIN CHARAKTER" in seen["system"] and "lebendig, warm" not in seen["system"] and "Charakter" in seen["angle"]
+    assert moderation.build(None, []).startswith("Moin")
+    monkeypatch.setattr(character, "current", lambda: "normal")
+    moderation.build("Alex", FACTS)
+    assert "lebendig, warm" in seen["system"] and "CHARAKTER" not in seen["system"]
+
+
 def test_moderation_replaces_briefing_only_if_wanted(temp_db, monkeypatch):
     from app.services import equipment
     monkeypatch.setattr(equipment, "config", lambda: {"plus": {"moderation": False}})
@@ -202,7 +215,7 @@ def test_moderation_replaces_briefing_only_if_wanted(temp_db, monkeypatch):
     assert moderation.enabled()
 
 
-@pytest.mark.parametrize("text,yes", [("Mach deine Morgensendung", True), ("Moderier mir den Tag", True), ("Mach eine Morgenshow", True), ("Wann kommt die Morgenshow im Radio?", False), ("Guten Morgen", False)])
+@pytest.mark.parametrize("text,yes", [("Mach deine Morgensendung", True), ("Moderier mir den Tag", True), ("Mach eine Morgenshow", True), ("Ich möchte die Morgensendung hören", True), ("Kann ich deine Morgensendung hören?", True), ("Hör auf mit der Morgensendung", False), ("Wann kommt die Morgenshow im Radio?", False), ("Guten Morgen", False)])
 def test_moderation_words(text, yes):
     assert moderation.wanted(text) is yes
 

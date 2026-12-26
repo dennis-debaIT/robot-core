@@ -1884,6 +1884,11 @@ button.integration-tile:hover { border-color: var(--accent); background: var(--a
 .section-tab:hover { color: var(--ink); }
 .section-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
 @media (max-width: 780px) {
+  /* sonst macht die längste Tableiste die ganze Seite breiter als das Handy, und rechts fehlt der Text */
+  .admin-content { width: 100%; box-sizing: border-box; }
+  .panel-stack { grid-template-columns: minmax(0, 1fr); }
+  .col-heads { display: none !important; }              /* die Zeilen brechen um, Spaltenköpfe passen dann nicht mehr */
+  .layout-slot-row { flex-wrap: wrap; }
   .section-tabs { flex-wrap: nowrap; overflow-x: auto; margin-bottom: 12px; }
   .section-tab { white-space: nowrap; padding: 8px 12px; font-size: 13px; }
 }

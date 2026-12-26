@@ -386,6 +386,10 @@ def _last_done_reply(svc, text: str) -> str | None:
     task = match_task(text, svc.list_tasks())
     if not task:
         return None
+    # „Wann wurde das Zimmer gesaugt?“ ist nicht „Zimmer aufräumen“
+    verb = re.search(r"\b(?:ge|staub)(?P<v>saugt|wischt)\b|\bgestaubsaugt\b", text, re.IGNORECASE)
+    if verb and re.search(r"\b[a-zäöüß]{3,}(?:en|ern|eln)\b", task["name"]) and not re.search(r"saug|wisch|putz|reinig|boden", task["name"], re.IGNORECASE):
+        return None
     from app.database.db import get_connection
     from app.services.situation_service import now_local
     with get_connection() as conn:

@@ -229,3 +229,9 @@ Dafür bräuchte man:
 - **Jetzt:** `services/lookup_open.py` macht aus der Frage eine Suche mit Jahreszahl. „Er hatte aber noch auf“, „das stimmt nicht“ und „Suche im Internet danach“ beziehen sich auf die Frage davor. Ist kein Thema bekannt, fragt Erika, wonach sie suchen soll.
 - **Letzter Tag:** Code liest ihn aus dem Treffer und rechnet „heute“, „morgen“ oder „schon vorbei“ aus. Angaben zu anderen Jahren gelten nicht; ohne sicheren Treffer sagt Erika das.
 - **Geprüft:** eigenes Modell und Groq je 5 von 5. Ohne Sprachmodell gibt es weiterhin keine Websuche.
+
+## 26.12.2026: Morgensendung im gewählten Charakter
+
+- **Anlass:** Die Sendung klang bei jedem Charakter fast gleich. Der Prompt verlangte „lebendig, warm“ und dazu eine zufällige Stimmung, beides übertönte den Charakter.
+- **Jetzt:** Ist ein Charakter gewählt, bestimmt er den Ton allein. Die Begrüßung gibt es je Charakter fest, also auch ohne Sprachmodell.
+- **Auf Zuruf:** „Ich möchte die Morgensendung hören“ wurde wegen „hör“ als Abbruch verstanden; nur noch „hör auf“ bricht ab.

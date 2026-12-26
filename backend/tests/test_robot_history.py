@@ -71,7 +71,7 @@ def test_periods(ask):
 def test_longest_not_cleaned(ask):
     said = ask("Welcher Raum wurde am längsten nicht geputzt?")
     assert ".." not in said
-    assert said.startswith("Am längsten nicht geputzt wurde Bad") and "Für Flur habe ich gar keinen Eintrag" in said
+    assert said.startswith("Am längsten nicht geputzt wurde das Bad") and "Für Flur habe ich gar keinen Eintrag" in said
 
 
 def test_free_tier_gets_today_and_last_but_no_review(ask, monkeypatch):

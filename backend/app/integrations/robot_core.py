@@ -42,6 +42,19 @@ _ROOM_DIE = ("küche", "kueche", "diele", "garage", "kammer", "toilette", "trepp
              "stube", "werkstatt", "halle", "ecke", "waschküche")
 
 
+def _of_person(name: str) -> str | None:
+    """Raum „Lina“ gehört Lina: „Linas Zimmer“. Sonst hieß es „Lina hat Max zuletzt gesaugt“. None: kein Name aus dem Haushalt."""
+    try:
+        from app.database.db import get_connection
+        with get_connection() as conn:
+            known = {str(r["name"]).strip().lower() for r in conn.execute("SELECT name FROM persons").fetchall()}
+    except Exception:  # noqa: BLE001 — ohne Personen bleibt der Raumname
+        return None
+    if name.lower() not in known:
+        return None
+    return f"das Zimmer von {name}" if name.lower().endswith(("s", "x", "z", "ß")) else f"{name}s Zimmer"
+
+
 def _room_accusative(name: str) -> str:
     """„Flur“ → „den Flur“, „Küche“ → „die Küche“, „Wohnzimmer“ → „das Wohnzimmer“.
     Mehrwortnamen („Linas Zimmer“) und Unbekanntes bleiben wie sie sind."""
@@ -52,7 +65,7 @@ def _room_accusative(name: str) -> str:
     for art, ends in (("das", _ROOM_DAS), ("die", _ROOM_DIE), ("den", _ROOM_DEN)):
         if low.endswith(ends):
             return f"{art} {n}"
-    return n
+    return _of_person(n) or n
 
 
 def _robot_start_failure_speech(name: str, kind: str) -> str:

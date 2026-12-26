@@ -192,7 +192,7 @@ def test_hallways_are_kept_apart(house, monkeypatch):
     assert "Den Flur unten hat Willi zuletzt heute" in house.say("Wann wurde der Flur zuletzt gesaugt?")
     said = house.say("Wann wurde der Flur oben zuletzt gesaugt?")
     assert "Max zuletzt vorgestern" in said and "Willi" not in said
-    assert house.say("Welcher Raum wurde am längsten nicht gesaugt?").startswith("Am längsten nicht gesaugt wurde Flur oben")
+    assert house.say("Welcher Raum wurde am längsten nicht gesaugt?").startswith("Am längsten nicht gesaugt wurde der Flur oben")
 
 
 def test_yes_or_no(house, monkeypatch):
@@ -203,6 +203,55 @@ def test_yes_or_no(house, monkeypatch):
     left = house.say("Welche Räume wurden heute nicht geputzt?")
     assert "Bad" in left and "Lina" in left and "Küche" not in left
     assert not house.jobs
+
+
+def test_room_of_a_child(house, monkeypatch):
+    from app.database.db import get_connection
+    from app.modules.robots import eta as E
+    from app.brain.tools import local_tz
+    with get_connection() as conn:
+        for n in ("Lina", "Jonas"):
+            conn.execute("INSERT INTO persons (name, created_at, updated_at) VALUES (?, '2026-01-01', '2026-01-01')", (n,))
+        conn.commit()
+    _runs(house, monkeypatch)
+    start = datetime.now(local_tz()).replace(hour=9, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    E.store_runs(UP, [{"start": start, "end": start + timedelta(minutes=20), "running": False, "kind": "room", "mode": "sweeping", "cycles": 1, "rooms": {"Lina": 900.0},
+                       "planned": ["Lina"], "detail": {"area": 5.0, "complete": True}}])
+    want = "Linas Zimmer hat Max zuletzt gestern um 09:00 Uhr gesaugt."
+    for text in ("wann hat Max das letzte Mal bei Lina gesaugt", "wann wurde das Zimmer von Lina das letzte mal gesaugt", "wann wurde das Zimmer von Nina das letzte mal gesaugt",
+                 "Wann wurde Linas Zimmer zuletzt gesaugt?", "Wann wurde bei Lena zuletzt gesaugt?"):
+        assert house.say(text) == want, text
+    assert "Einen Raum „Berta“ kenne ich" in house.say("Wann wurde das Zimmer von Berta zuletzt gesaugt?")
+    assert house.say("Wer putzt bei Lina?") == "Für Linas Zimmer ist Max zuständig."
+    assert not house.jobs
+
+
+def test_cleaning_is_not_tidying_up(temp_db):
+    from importlib import import_module
+    chores = import_module("app.skills.155_chores")
+    from types import SimpleNamespace
+    svc = SimpleNamespace(list_tasks=lambda: [{"id": 1, "name": "Zimmer aufräumen (15min)"}], tasks_with_due=lambda: [])
+    assert chores._last_done_reply(svc, "Wann wurde das Zimmer gesaugt?") is None
+    assert "Zimmer aufräumen" in chores._last_done_reply(svc, "Wann wurde das Zimmer aufgeräumt?")
+
+
+def test_level_before_the_last_change(house, monkeypatch):
+    from app.search.providers.homeassistant import HomeAssistantProvider as P
+    from app.services import light_memory
+    from importlib import import_module
+    monkeypatch.setattr(light_memory, "_last", {"at": 0.0, "lights": []})
+    said = {"text": ""}
+    monkeypatch.setattr(import_module("app.skills.004_never_mind"), "last_reply", lambda *a, **k: said["text"])
+    for s in house.states:
+        if s["entity_id"] in ("light.flur", "light.f1"):
+            s["attributes"]["brightness"] = 102
+    said["text"] = house.say("schalte das Licht im Flur bitte auf 1%")
+    house.lights.clear()
+    for text in ("auf welcher Stufe war es vorher", "Wie hell war es vorher?", "Wie hell war das Licht im Flur vorher?", "Auf wie viel Prozent war das vorher eingestellt?"):
+        assert house.say(text).startswith("Das Licht Flur war vorher auf 40%."), text
+    assert not house.lights
+    house.say("wieder wie vorher")
+    assert ("light.f1", "turn_on") in house.lights
 
 
 def test_battery_of_the_robot(house):

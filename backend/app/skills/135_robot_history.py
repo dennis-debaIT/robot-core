@@ -79,8 +79,18 @@ def _the(room: str) -> str:
     return _room_accusative(base) + room[len(base):] if base and room.startswith(base) else _room_accusative(room)
 
 
+def _known_person(name: str) -> bool:
+    from app.integrations.robot_core import _of_person
+    return bool(_of_person(name))
+
+
 def _cap(text: str) -> str:
     return text[:1].upper() + text[1:]
+
+
+def _nominative(room: str) -> str:
+    said = _the(room)
+    return f"der {said[4:]}" if said.startswith("den ") else said
 
 
 def _verb(run: dict[str, Any]) -> str:
@@ -117,6 +127,23 @@ def _usual(core: Any, text: str, robots: list, conf: dict[str, Any]) -> str | No
         else:
             out.append(f"Für {rooms} habe ich bei {r['name']} noch keine Erfahrungswerte.")
     return " ".join(out) or None
+
+
+# „Zimmer von Lena“, „bei Lena“, „Lenas Zimmer“
+_WHOSE = (re.compile(r"\b(?:(?:zimmer|raum)\s+(?:von|der|des)|bei)\s+(?:der\s+|dem\s+)?([a-zäöüß]{3,})", _I), re.compile(r"\b([a-zäöüß]{3,}?)s?\s+(?:zimmer|raum)\b", _I))
+
+
+def _misheard(text: str, names: set[str]) -> tuple[str | None, str]:
+    """„Zimmer von Nina“ statt „Mina“: Die Spracherkennung trifft Namen oft knapp daneben. (Raum, gesagtes Wort)"""
+    from difflib import SequenceMatcher
+    m = _WHOSE[0].search(text) or _WHOSE[1].search(text)
+    said = m[1] if m else ""
+    if not said or said.lower() in ("das", "die", "der", "dem", "den", "welche", "welches", "jedes", "alle", "ein", "mein", "unser", "dieses", "uns", "mir"):
+        return None, ""
+    rated = sorted(((SequenceMatcher(None, said.lower(), n.lower()).ratio(), n) for n in names if " " not in n and abs(len(n) - len(said)) <= 1), reverse=True)
+    if rated and rated[0][0] >= 0.75 and (len(rated) == 1 or rated[1][0] < rated[0][0]):
+        return rated[0][1], said
+    return None, said
 
 
 def _handle(ctx: SkillContext):
@@ -164,6 +191,12 @@ def _handle(ctx: SkillContext):
     names = {n for n in names if not any(o != n and F.strip(o) == n for o in names)}      # „Flur“, wenn es „Flur oben“ gibt
     plain = F.strip(text).lower() if floors is not None else text.lower()
     asked = sorted(n for n in names if ctx.core._room_in_text(F.strip(n) or n, plain))
+    if not asked and kind in ("last", "yesno", "often") and (passive or about):
+        near, said = _misheard(text, names)
+        if near:
+            asked = [near]
+        elif said and re.search(r"\b(?:gesaugt|gewischt)\b", text, _I) and known and not _known_person(said):
+            return f"Einen Raum „{said}“ kenne ich bei den Saugrobotern nicht. Es gibt: {', '.join(sorted(known))}.", None
     # Ohne Roboter in der Frage nur, wenn es um einen seiner Räume geht und niemand als Putzender genannt ist
     all_rooms = kind == "did" and passive and re.search(r"\b(?:räume|zimmer)\b", text, _I)
     if not about and not (kind == "longest" or passive and asked or all_rooms):
@@ -214,8 +247,8 @@ def _handle(ctx: SkillContext):
         if not rows:
             return None, None
         never = sorted(n for n in known if n not in last)
-        first = f"Am längsten nicht {what} wurde {rows[0][0]}, zuletzt {_when(rows[0][1]['start'], now, clock=False)}."
-        more = f" Danach kommt {rows[1][0]}, zuletzt {_when(rows[1][1]['start'], now, clock=False)}." if len(rows) > 1 else ""
+        first = f"Am längsten nicht {what} wurde {_nominative(rows[0][0])}, zuletzt {_when(rows[0][1]['start'], now, clock=False)}."
+        more = f" Danach kommt {_nominative(rows[1][0])}, zuletzt {_when(rows[1][1]['start'], now, clock=False)}." if len(rows) > 1 else ""
         return (first + more).replace("..", ".") + (f" Für {_join(never)} habe ich gar keinen Eintrag." if never else ""), None
     if period is None:
         if kind != "often":
