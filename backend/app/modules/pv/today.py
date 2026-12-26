@@ -122,12 +122,35 @@ def _counter_delta(ha: Any, entity_id: str, start: datetime, end: datetime, now:
 
 def _daily_max(ha: Any, entity_id: str, start: datetime, end: datetime, now: datetime,
                current: float | None) -> float | None:
-    """Tageszähler, der um Mitternacht zurückspringt: Höchststand des Tages."""
-    if end >= now and start <= now:
-        return current
-    rows = ha.get_history(entity_id, start, end, chunk_hours=24) or []
+    """Tageszähler: was seit Mitternacht dazukam.
+
+    Viele springen erst zurück, wenn der Wechselrichter morgens aufwacht. Um 0 Uhr steht dort noch der Wert von gestern; der Höchststand
+    des Tages war dann der falsche Tag (8,0 statt 1,6 kWh, 26.12.2026)."""
+    today = end >= now >= start
+    rows = ha.get_history(entity_id, start, min(end, now), chunk_hours=24) or []
     nums = [v for v in (_f(r.get("state")) for r in rows) if v is not None]
-    return round(max(nums), 2) if nums else None
+    if today and current is not None:
+        nums.append(current)
+    if not nums:
+        return None
+    if len(nums) == 1:
+        # nur ein Wert: ohne Verlauf ist es der laufende Stand, sonst hat sich an dem Tag nichts bewegt
+        return round(nums[0], 2) if not rows else 0.0
+    runs: list[list[float]] = [[nums[0]]]
+    for v in nums[1:]:
+        if v < runs[-1][-1]:
+            runs.append([v])                    # zurückgesprungen
+        else:
+            runs[-1].append(v)
+    # Beginnt die Aufzeichnung erst im Lauf des Tages, zählt ihr erster Stand mit; um Mitternacht ist es der Rest von gestern
+    began = power_at(rows[0]) if rows else None
+    leftover = 0.0 if began and (began - start).total_seconds() > 300 else runs[0][0]
+    return round(max([runs[0][-1] - leftover, *(r[-1] for r in runs[1:])]), 2)
+
+
+def power_at(row: dict[str, Any]) -> datetime | None:
+    from app.services import power_history
+    return power_history.at(row.get("last_changed") or row.get("last_updated"))
 
 
 def _integrate_signed(ha: Any, entity_id: str, start: datetime, end: datetime) -> tuple[float, float]:

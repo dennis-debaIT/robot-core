@@ -127,6 +127,28 @@ def test_only_plus(house, free_tier):
         assert "Erika Plus" in said and not view and not any(c.isdigit() for c in said)
 
 
+def _sun(silent_from=None, first=date(2026, 5, 20)):
+    return {d.isoformat(): 0.0 if silent_from and d >= silent_from else round(1.5 * P.SUN[d.month - 1] * (0.4 if d.day % 3 else 1.3), 2) for d in P._span(first, TODAY)}
+
+
+def test_silent_solar_plant():
+    assert P.solar_fault(_sun(), TODAY) is None
+    hit = P.solar_fault(_sun(date(2026, 10, 4)), TODAY)
+    assert hit["since"] in ("2026-10-03", "2026-10-01") and "Wechselrichter" in hit["text"] and "Oktober" in hit["text"]
+    assert P.solar_fault(_sun(date(2026, 12, 20)), TODAY) is None and P.solar_fault({"2026-12-01": 1.0}, TODAY) is None
+
+
+def test_solar_warning_comes_once(house, monkeypatch):
+    from app.services import equipment
+    from app.services.notification_service import NotificationService as N
+    sent = []
+    monkeypatch.setattr(N, "create_manual_notification", lambda self, text, **k: sent.append(k["title"]))
+    monkeypatch.setattr(equipment, "solar", lambda cfg: True)
+    house["data"]["pv"] = _sun(date(2026, 10, 4))
+    assert P.watch_solar({}, NOW) and not P.watch_solar({}, NOW) and not P.watch_solar({}, NOW + timedelta(days=1)) and P.watch_solar({}, NOW + timedelta(days=31))
+    assert sent == ["☀️ Solaranlage prüfen"] * 2 and not P.watch_solar({}, NOW.replace(hour=3))
+
+
 def test_settings_are_checked():
     from app.modules.energy import normalize_config
     t = normalize_config({"tariffs": {"advance_eur_month": "120", "billing_start": "1.3."}})["tariffs"]

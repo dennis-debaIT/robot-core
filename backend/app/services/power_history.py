@@ -64,10 +64,68 @@ def plausible(watt: float) -> bool:
     return abs(watt) <= MAX_W
 
 
+AUTO_KEY = "energy_auto_counters"
+
+
 def counter(config: dict[str, Any], export: bool = False) -> str:
-    """Eingestellter Zählerstand (kWh) für Netzbezug oder Einspeisung."""
+    """Zählerstand (kWh) für Netzbezug oder Einspeisung: der eingestellte, sonst der selbst gefundene (``find_auto``)."""
     key = "export_counter" if export else "import_counter"
-    return next((str(s.get(key) or "").strip() for s in (config.get("energy") or {}).get("sensors") or [] if isinstance(s, dict) and s.get("role") == "grid"), "")
+    grid = next((s for s in (config.get("energy") or {}).get("sensors") or [] if isinstance(s, dict) and s.get("role") == "grid"), None)
+    if grid is None:
+        return ""
+    if chosen := str(grid.get(key) or "").strip():
+        return chosen
+    if grid.get("import_counter") or grid.get("export_counter"):
+        return ""                               # von Hand eingestellt, dann ist auch das leere Feld gewollt
+    try:
+        from app.database.db import get_connection, read_state
+        with get_connection() as conn:
+            auto = read_state(conn, AUTO_KEY, {}) or {}
+    except Exception:  # noqa: BLE001
+        return ""
+    return str(auto.get("export" if export else "import") or "") if auto.get("grid") == grid.get("entity_id") else ""
+
+
+async def find_auto(config: dict[str, Any], ha: Any) -> dict[str, str] | None:
+    """Sucht zum Leistungssensor den Zählerstand vom selben Gerät und prüft ihn: Er gilt nur, wenn er an normalen Tagen dasselbe sagt.
+
+    Fällt die Anbindung eines Wechselrichters stundenweise aus, fehlt in der Leistung der Verbrauch, im Zähler nicht (im Dezember
+    2026 waren es 724 statt 894 kWh)."""
+    from statistics import median
+    from app.modules.energy.router import _integrate_power_daily
+    from app.modules.pv.today import find_counters
+    grid = next((str(s.get("entity_id") or "") for s in (config.get("energy") or {}).get("sensors") or [] if isinstance(s, dict) and s.get("role") == "grid"), "")
+    if not grid:
+        return None
+    hit = find_counters(ha._get("/states") or [], {"grid": grid})
+    out = {"grid": grid, "import": "", "export": ""}
+    now = datetime.now(timezone.utc)
+    start = datetime.combine((now - timedelta(days=21)).astimezone(TZ).date(), datetime.min.time(), tzinfo=TZ).astimezone(timezone.utc)
+    if hit.get("import"):
+        power = await _integrate_power_daily(grid, start, now, ha, True)
+        count = await counter_days(ha, hit["import"], start, now)
+        ratio = [count[d] / v["netzbezug"] for d, v in power.items() if d in count and v["netzbezug"] >= 1.0]
+        if len(ratio) >= 5 and 0.93 <= median(ratio) <= 1.10:
+            out["import"] = hit["import"]
+            if hit.get("export"):
+                sold, fed = await counter_days(ha, hit["export"], start, now), sum(v["einspeisung"] for v in power.values())
+                if fed < 3 or 0.8 <= sum(sold.values()) / fed <= 1.6:
+                    out["export"] = hit["export"]
+    return out
+
+
+def refresh_auto(config: dict[str, Any], ha: Any = None) -> dict[str, str] | None:
+    """Einmal am Tag aus der Hintergrundschleife."""
+    import asyncio
+    from app.database.db import get_connection, write_state
+    if ha is None:
+        from app.search.providers.homeassistant import HomeAssistantProvider
+        ha = HomeAssistantProvider()
+    found = asyncio.run(find_auto(config, ha))
+    if found:
+        with get_connection() as conn:
+            write_state(conn, AUTO_KEY, found)
+    return found
 
 
 def _to_kwh(unit: Any) -> float:
@@ -115,15 +173,21 @@ async def counter_days(ha: Any, entity: str, start: datetime, end: datetime) -> 
     # eine Stunde früher anfangen, damit auch der erste Tag einen Anfangsstand hat
     rows = (await ha.get_pv_statistics([entity], start - timedelta(hours=1), end, "hour", ["sum", "state"])).get(entity) or []
     factor = _to_kwh(((ha.get_state(entity) or {}).get("attributes") or {}).get("unit_of_measurement"))
-    before: float | None = None
+    last: tuple[datetime, float] | None = None
     for r in rows:
         when, total = at(r.get("start")), num(r.get("sum"))
         if when is None or total is None:
             continue
-        if before is not None and when >= start and (total - before) * factor <= MAX_KWH_STEP:
-            day = when.astimezone(TZ).strftime("%Y-%m-%d")
-            out[day] = out.get(day, 0.0) + max(0.0, total - before) * factor
-        before = total
+        if last:
+            step, gap = (total - last[1]) * factor, max(1, round((when - last[0]).total_seconds() / 3600))
+            if 0 < step <= max(MAX_KWH_STEP, 25.0 * gap):
+                # Nach einem Ausfall steht der ganze Zuwachs in einer Stunde: gleichmäßig auf die fehlenden Stunden verteilen
+                for h in range(gap):
+                    hour = when - timedelta(hours=h)
+                    if hour >= start:
+                        day = hour.astimezone(TZ).strftime("%Y-%m-%d")
+                        out[day] = out.get(day, 0.0) + step / gap
+        last = (when, total)
     if end.astimezone(TZ).strftime("%Y-%m-%d") >= today and (live := counter_today(ha, entity, now)) is not None:
         out[today] = live
     return {d: round(v, 2) for d, v in out.items()}

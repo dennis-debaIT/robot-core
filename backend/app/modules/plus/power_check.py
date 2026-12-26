@@ -236,6 +236,52 @@ def money(cfg: dict[str, Any], data: dict[str, dict[str, float]], today: date) -
     return out
 
 
+SILENT_DAYS = 14
+
+
+def solar_fault(pv: dict[str, float], today: date) -> dict[str, Any] | None:
+    """Liefert die Anlage zwei Wochen lang fast nichts, obwohl sie es für die Jahreszeit müsste? Einzelne trübe Tage zählen nicht."""
+    known = {date.fromisoformat(d): v for d, v in pv.items() if d < today.isoformat()}
+    recent = [known.get(today - timedelta(days=i), 0.0) for i in range(1, SILENT_DAYS + 1)]
+    earlier = {d: v for d, v in known.items() if d < today - timedelta(days=SILENT_DAYS)}
+    good = sorted((v / SUN[d.month - 1] for d, v in earlier.items() if v > 0), reverse=True)
+    if len(good) < 40:
+        return None
+    # üblicher Tag aus der besseren Hälfte: Ein Ausfall, der schon länger läuft, soll das Maß nicht verderben
+    usual = median(good[:max(20, len(earlier) // 2)]) * SUN[today.month - 1] * 0.8
+    mean = sum(recent) / len(recent)
+    if usual < 0.1 or mean >= usual * 0.1:
+        return None
+    last = max((d for d, v in known.items() if v >= usual * 0.5), default=None)
+    since = f"seit dem {last.day}. {_month(last)}" if last else "seit Wochen"
+    return {"since": last.isoformat() if last else None, "usual": round(usual, 1), "text": f"Die Solaranlage liefert {since} fast nichts, üblich wären um diese Zeit etwa {_n(usual, 1)} kWh am Tag. Bitte prüfen: Wechselrichter, Stecker und Sicherung. Schnee auf den Modulen kann auch der Grund sein."}
+
+
+def watch_solar(cfg: dict[str, Any], now: datetime) -> bool:
+    """Aus der Hintergrundschleife: höchstens eine Meldung im Monat, solange die Störung besteht."""
+    from app.database.db import get_connection, read_state, write_state
+    from app.modules.pv import past
+    from app.services import equipment
+    if not premium.has("pv_stats") or not equipment.solar(cfg) or not 9 <= now.hour < 19:
+        return False
+    with get_connection() as conn:
+        state = read_state(conn, "plus_solar_watch", {}) or {}
+    if state.get("checked") == now.date().isoformat():
+        return False
+    data = past.load(cfg, now.date() - timedelta(days=365), now.date())
+    if not data or not data.get("pv"):
+        return False                            # Home Assistant weg: später noch einmal
+    fault = solar_fault(data["pv"], now.date())
+    told = state.get("told") if fault else None
+    send = bool(fault) and (not told or (now.date() - date.fromisoformat(told)).days >= 30)
+    if send:
+        from app.services.notification_service import NotificationService
+        NotificationService().create_manual_notification(fault["text"], entity_id="solar_fault", title="☀️ Solaranlage prüfen")
+    with get_connection() as conn:
+        write_state(conn, "plus_solar_watch", {"checked": now.date().isoformat(), "told": now.date().isoformat() if send else told})
+    return send
+
+
 def tips(cfg: dict[str, Any], data: dict[str, dict[str, float]], cash: dict[str, Any], base: dict[str, Any] | None, today: date) -> list[str]:
     from app.modules.energy.router import _energy_tariffs
     feed_ct, price_ct, *_ = _energy_tariffs(cfg)
@@ -278,7 +324,7 @@ def report(cfg: dict[str, Any] | None = None, now: datetime | None = None) -> di
     cash = money(cfg, data, today)
     base = baseload(hours, cash["price_ct"])
     out = {"licensed": True, "empty": False, "solar": equipment.solar(cfg), "days": cash["days"], "has_price": bool(cash["price_ct"]), "month": cash["month"], "year": cash["year"], "base": base, "profile": profile(hours),
-           "unusual": outliers(hours, cash["price_ct"], _car_days(cfg, today - timedelta(days=40))), "tips": tips(cfg, data, cash, base, today),
+           "fault": solar_fault(data.get("pv") or {}, today) if equipment.solar(cfg) and premium.has("pv_stats") else None, "unusual": outliers(hours, cash["price_ct"], _car_days(cfg, today - timedelta(days=40))), "tips": tips(cfg, data, cash, base, today),
            "learning": None if cash["days"] >= MIN_DAYS else f"Für die Jahresrechnung brauche ich etwa {MIN_DAYS} Tage Aufzeichnung, bisher sind es {cash['days']}."}
     with _lock:
         _cache.update(at=time.monotonic(), key=key, data=out)
@@ -320,7 +366,7 @@ def handle(text: str) -> tuple[str, bool] | None:
     say = lambda s: s.replace(" €", " Euro").replace(" kWh", " Kilowattstunden")  # noqa: E731
     month, year, base = r["month"], r["year"], r["base"]
     if what == "check":
-        parts = [year and year["text"], base and f"Dauernd laufen etwa {base['watt']} Watt."]
+        parts = [r["fault"] and r["fault"]["text"], year and year["text"], base and f"Dauernd laufen etwa {base['watt']} Watt."]
         return say(" ".join(p for p in parts if p) or r["learning"] or "Dafür fehlen mir noch Daten."), True
     if what == "ahead" and re.search(r"\bmonat\w*\b", text, _I) and month:
         if not r["has_price"]:

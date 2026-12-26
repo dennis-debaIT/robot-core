@@ -191,6 +191,8 @@
     if (m) tiles.push(eur ? tile(`${m.name} am Monatsende`, `${num(m.cost)} €`, `bisher ${num(m.cost_so_far)} €${m.before ? ` · ${m.before_name} ${num(m.before)} €` : ''}`) : tile(`${m.name} am Monatsende`, `${num(m.kwh)} kWh`, `bisher ${num(m.so_far)} kWh aus dem Netz`));
     if (b) tiles.push(tile('Läuft dauernd', `${num(b.watt)} W`, eur ? `${d.solar ? 'bis zu' : 'rund'} ${num(b.cost_year)} € im Jahr` : `${num(b.kwh_year)} kWh im Jahr`, b.level === 'high' ? 'var(--warning)' : 'var(--text)'));
     let html = tiles.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;">${tiles.join('')}</div>` : '';
+    if (d.fault) html += `<div style="background:var(--surface);border:2px solid var(--danger);border-radius:14px;padding:16px 18px;margin-top:14px;">
+      <div style="font-size:0.95rem;font-weight:800;color:var(--danger);margin-bottom:6px;">☀️ Solaranlage prüfen</div>${para(d.fault.text)}</div>`;
     if (d.learning) html += card('Noch am Lernen', para(d.learning));
     if (y) {
       const range = eur ? para(`Wahrscheinlich zwischen ${num(y.low)} und ${num(y.high)} €. Gemessen sind ${y.measured} % des Jahres, der Rest ist aus eurem Verlauf und der Jahreszeit geschätzt.`, 'var(--muted)') : '';

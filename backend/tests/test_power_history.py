@@ -132,6 +132,49 @@ def test_hours_from_the_counter_when_the_power_sensor_has_none(monkeypatch):
     assert list(ph.hourly_growth(gap, HA(states={"x": (1, "kWh")}), "x").values()) == [1.0, 0.5]
 
 
+def test_outage_is_spread_over_the_missing_days():
+    t0 = datetime(2026, 11, 30, 23, tzinfo=UTC)          # 0 Uhr am 1.12.
+    rows = [{"start": (t0 + timedelta(hours=h)).isoformat(), "sum": s} for h, s in ((-1, 100.0), (0, 101.0), (47, 195.0), (48, 196.0))]
+    got = asyncio.run(ph.counter_days(HA(stats={"sensor.z": rows}, states={"sensor.z": (1, "kWh")}), "sensor.z", t0, t0 + timedelta(days=3)))
+    assert got["2026-12-01"] == pytest.approx(1 + 23 * 2) and got["2026-12-02"] == pytest.approx(48) and got["2026-12-03"] == 1.0
+
+
+@pytest.mark.parametrize("rows,current,want", [
+    ([(8.02, 0), (0, 8), (0.9, 12), (1.59, 16)], None, 1.59),        # Rest von gestern, Rücksprung am Morgen
+    ([(0, 0), (3.1, 12)], None, 3.1), ([(8.02, 0)], None, 0.0), ([(1.0, 9), (0, 10), (1.5, 11)], None, 1.5), ([(2.0, 9), (3.0, 12)], None, 3.0), ([], None, None)])
+def test_daily_counter_of_a_past_day(rows, current, want):
+    from app.modules.pv import today as T
+    start = datetime(2026, 12, 24, 23, tzinfo=UTC)
+    ha = HA({"sensor.tag": [_row(v, (start + timedelta(hours=h)).isoformat()) for v, h in rows]})
+    assert T._daily_max(ha, "sensor.tag", start, start + timedelta(days=1), datetime(2026, 12, 26, 12, tzinfo=UTC), current) == want
+
+
+def test_before_sunrise_yesterday_is_not_today():
+    from app.modules.pv import today as T
+    start = datetime(2026, 12, 25, 23, tzinfo=UTC)
+    ha = HA({"sensor.tag": [_row(8.02, start.isoformat())]})
+    assert T._daily_max(ha, "sensor.tag", start, start + timedelta(days=1), start + timedelta(hours=4), 8.02) == 0.0
+
+
+@pytest.mark.parametrize("per_day,found", [(12.0, "sensor.zaehler_verbrauch"), (30.0, "")])
+def test_counter_is_found_and_checked(temp_db, monkeypatch, per_day, found):
+    """Nur ein Zähler, der dasselbe sagt wie die Leistung, wird übernommen (30 statt 12 kWh wäre ein anderer)."""
+    async def power(*a):
+        return {f"2026-12-{d:02d}": {"netzbezug": 12.0, "einspeisung": 0.0} for d in range(6, 26)}
+
+    async def days(ha, entity, *a):
+        return {f"2026-12-{d:02d}": per_day for d in range(6, 26)}
+    monkeypatch.setattr(er, "_integrate_power_daily", power)
+    monkeypatch.setattr(ph, "counter_days", days)
+    ha = HA()
+    ha._get = lambda path: [{"entity_id": "sensor.zaehler_verbrauch", "state": "5", "attributes": {"device_class": "energy", "unit_of_measurement": "kWh", "state_class": "total_increasing"}}]
+    cfg = {"energy": {"sensors": [{"role": "grid", "entity_id": "sensor.zaehler_leistung"}]}}
+    ph.refresh_auto(cfg, ha)
+    assert ph.counter(cfg) == found and ph.counter(cfg, export=True) == ""
+    assert ph.counter({"energy": {"sensors": [{"role": "grid", "entity_id": "sensor.anderer"}]}}) == ""
+    assert ph.counter({"energy": {"sensors": [{"role": "grid", "entity_id": "sensor.zaehler_leistung", "import_counter": "sensor.selbst"}]}}) == "sensor.selbst"
+
+
 def test_dark_days_without_a_report_count_as_zero(monkeypatch):
     async def pv(*a):
         return {"2026-11-01": 2.0}
