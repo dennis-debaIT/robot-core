@@ -427,7 +427,7 @@ def test_b14_error_history_bootstrap_runs_in_thread_and_logbook_filtered(temp_db
 
 def test_b15_auto_update_loop_survives_early_exception(monkeypatch):
     import app.main as main
-    import app.database.db as db
+    from app.api.routers import system
 
     class Stop(Exception):
         pass
@@ -443,10 +443,34 @@ def test_b15_auto_update_loop_survives_early_exception(monkeypatch):
         raise RuntimeError("DB weg")
 
     monkeypatch.setattr(main.asyncio, "sleep", fake_sleep)
-    monkeypatch.setattr(db, "get_connection", broken_conn)
+    monkeypatch.setattr(system, "get_connection", broken_conn)
     with pytest.raises(Stop):
         asyncio.run(main._auto_update_loop())
-    assert sleeps == [60, 3600]
+    assert sleeps == [60, 900]
+
+
+def test_update_loop_only_looks_and_never_installs(monkeypatch):
+    import app.main as main
+    from app.api.routers import system
+
+    class Stop(Exception):
+        pass
+
+    sleeps, seen = [], []
+
+    async def fake_sleep(sec):
+        sleeps.append(sec)
+        if len(sleeps) >= 4:
+            raise Stop()
+
+    monkeypatch.setattr(main.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(system, "publish_auto_install", lambda: None)
+    monkeypatch.setattr(system, "update_settings", lambda: {"interval": "daily", "auto_install": True})
+    monkeypatch.setattr(system, "check_for_update", lambda: seen.append("sucht") or {"update_available": True})
+    monkeypatch.setattr(system, "trigger_install", lambda: seen.append("installiert"))
+    with pytest.raises(Stop):
+        asyncio.run(main._auto_update_loop())
+    assert seen == ["sucht"]                 # einmal am Tag, nicht bei jedem Durchgang
 
 
 # ── B16: Login-Sperrzeit ─────────────────────────────────────────────────────

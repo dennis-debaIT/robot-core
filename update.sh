@@ -12,6 +12,13 @@ INSTALL_DIR="$HOME/robot-core"
 LOG="$INSTALL_DIR/update.log"
 cd "$INSTALL_DIR"
 
+# Der nächtliche Lauf (cron, 3 Uhr) lässt Geräte in Ruhe, bei denen „Automatisch installieren“ aus ist. Erika
+# schreibt das nach update.flag; auf Knopfdruck steht dort „{}“. Im Zweifel wird installiert. Von Hand gestartet auch.
+if [ ! -t 0 ] && [ "$(date +%H)" = "03" ] && grep -q '"auto": *false' update.flag 2>/dev/null; then
+    echo "[update] Automatisch installieren ist ausgeschaltet, nächtlicher Lauf übersprungen: $(date)" >> "$LOG"
+    exit 0
+fi
+
 # Lock-Datei: verhindert parallele Runs (z.B. durch Cron + manuellem Aufruf)
 LOCKFILE="/tmp/robot-core-update.lock"
 # Nach Stromausfall mitten im Update bliebe die Sperre bis zum Neustart liegen; älter als 3 Stunden zählt sie nicht mehr.
@@ -119,7 +126,7 @@ if [ "$SOURCE" = "github" ]; then
 # Timeout beim GitHub-Zugriff) — ohne das konnte ein einzelner haengender Lauf die
 # Admin-Oberflaeche weit ueber ihr 5-Minuten-Warten hinaus blockieren, ohne jede
 # Fehlermeldung im Log.
-if timeout 60 git -c safe.directory=. fetch git@github.com:tobias-debaIT/robot-core.git "+$CHANNEL:refs/remotes/origin/$CHANNEL" 2>&1; then
+if timeout 60 git -c safe.directory=. fetch git@github.com:dennis-debaIT/robot-core.git "+$CHANNEL:refs/remotes/origin/$CHANNEL" 2>&1; then
     echo "[update] Fetch via SSH"
 else
     echo "[update] SSH nicht verfügbar, versuche HTTPS..."

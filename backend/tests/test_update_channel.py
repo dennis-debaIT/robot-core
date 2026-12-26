@@ -114,3 +114,41 @@ def test_update_service_offers_through_its_own_way(repo, monkeypatch):
     monkeypatch.setattr(agent, "offered_update", down)
     gone = _on(repo, monkeypatch, "A")
     assert not gone["update_available"] and "nicht erreichbar" in gone["error"]
+
+
+# ── Haken „Automatisch installieren“ ─────────────────────────────────────────
+
+def test_auto_install_is_told_to_the_nightly_run(temp_db, tmp_path, monkeypatch):
+    from app.api.routers import system as S
+    from app.database.db import get_connection, write_state
+    flag = tmp_path / "update.flag"
+    flag.write_text("")
+    monkeypatch.setattr(S, "_UPDATE_FLAG", str(flag))
+    assert S.get_update_settings() == {"interval": "daily", "auto_install": True}        # nie eingestellt
+    with get_connection() as conn:
+        write_state(conn, "update_settings", {"interval": "6h", "auto_install": False})   # alter Wert, wirkte nie
+    assert S.get_update_settings() == {"interval": "6h", "auto_install": True}
+    S.publish_auto_install()
+    assert flag.read_text() == ""
+    S.save_update_settings({"interval": "daily", "auto_install": False})
+    assert S.get_update_settings()["auto_install"] is False and '"auto": false' in flag.read_text()
+    flag.write_text("{}\n")                      # so hinterlässt es der Knopf „Update installieren“
+    S.publish_auto_install()
+    assert '"auto": false' in flag.read_text()
+    flag.write_text('{"requested_at": "x"}')
+    S.publish_auto_install()
+    assert "requested_at" in flag.read_text()    # ein angefordertes Update bleibt stehen
+    flag.write_text('{"auto": false}')
+    S.save_update_settings({"interval": "daily", "auto_install": True})
+    assert flag.read_text().strip() == "{}"
+
+
+def test_updates_come_only_from_our_repository():
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    if not (root / "update.sh").exists():
+        return
+    for name in ("update.sh", "install.sh", "install-complete.sh"):
+        owners = set(re.findall(r"github(?:usercontent)?\.com[:/]([\w-]+)/robot-core", (root / name).read_text(encoding="utf-8")))
+        assert owners == {"dennis-debaIT"}, (name, owners)

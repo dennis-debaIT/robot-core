@@ -2774,14 +2774,14 @@
           <section class="module-card">
             <div class="section-copy">
               <div class="section-title">Updates</div>
-              <p>Updates kommen nachts von selbst. Hier kannst du manuell prüfen und Updates installieren.</p>
+              <p>Mit Haken installiert Erika neue Versionen nachts um 3 Uhr und startet dabei kurz neu. Ohne Haken musst du sie hier selbst installieren.</p>
             </div>
             <div class="field-grid" style="margin-bottom:12px;">
               <label class="field-block">
-                <span class="field-label">Automatisch prüfen</span>
+                <span class="field-label">Nach Updates suchen</span>
                 <select id="update-interval" class="field-select">
                   <option value="never">Nie</option>
-                  <option value="daily" selected>Täglich (03:00 Uhr)</option>
+                  <option value="daily" selected>Täglich</option>
                   <option value="6h">Alle 6 Stunden</option>
                   <option value="hourly">Stündlich</option>
                 </select>
@@ -2789,8 +2789,8 @@
               <label class="field-block checkbox-block">
                 <span class="field-label">Automatisch installieren</span>
                 <label class="mini-check">
-                  <input type="checkbox" id="update-auto-install">
-                  <span>Automatisch installieren wenn verfügbar</span>
+                  <input type="checkbox" id="update-auto-install" checked>
+                  <span>Nachts um 3 Uhr installieren</span>
                 </label>
               </label>
             </div>
@@ -4966,7 +4966,7 @@
         const intervalEl = document.getElementById('update-interval');
         const autoInstallEl = document.getElementById('update-auto-install');
         if (intervalEl) intervalEl.value = s.interval || 'daily';
-        if (autoInstallEl) autoInstallEl.checked = !!s.auto_install;
+        if (autoInstallEl) autoInstallEl.checked = s.auto_install !== false;
       } catch {}
     }
 
@@ -4978,7 +4978,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           interval: intervalEl?.value || 'daily',
-          auto_install: autoInstallEl?.checked || false,
+          auto_install: autoInstallEl ? autoInstallEl.checked : true,
         }),
       });
     }

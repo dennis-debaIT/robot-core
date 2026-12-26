@@ -84,4 +84,12 @@ echo "15. Kaputte Fassung vom Update-Dienst"; server; B1=$(stand B STUMM); paket
 C1=$(stand C); paket; lauf; pruefe "nächstes Paket klappt" "$(laeuft)" "$C1"
 echo "16. Update-Dienst nicht erreichbar"; server; B1=$(stand B); frei "$B1"; mkdir -p $Z/dienst; touch $Z/dienst/aus; lauf; pruefe "bleibt auf A" "$(laeuft)" "$A"; pruefe "mit Grund" "$(grund)" "Update-Dienst nicht erreichbar"; lauf; pruefe "auch beim zweiten Mal" "$(laeuft)" "$A"
 git -C /root/robot-core config erika.serverat $(( $(date +%s) - 15*24*3600 )); lauf; pruefe "nach 14 Tagen von GitHub" "$(laeuft)" "$B1"
+echo "17. Haken „Automatisch installieren“"
+nachts() { printf '#!/bin/bash\n[ "$1" = +%%H ] && { echo %s; exit; }\nexec /bin/date "$@"\n' "$1" > $B/date; chmod +x $B/date; }
+F=/root/robot-core/update.flag
+neu main; B1=$(stand B); nachts 03; echo '{"auto": false}' > $F; lauf < /dev/null; pruefe "aus: nachts nicht" "$(laeuft)" "$A"; pruefe "ohne Fehlermeldung" "$RC$(merk lastresult)" 0
+echo '{}' > $F; lauf < /dev/null; pruefe "aus, aber Knopf gedrückt" "$(laeuft)" "$B1"
+neu main; B1=$(stand B); nachts 14; echo '{"auto": false}' > $F; lauf < /dev/null; pruefe "aus: tagsüber von außen gestartet" "$(laeuft)" "$B1"
+neu main; B1=$(stand B); nachts 03; : > $F; lauf < /dev/null; pruefe "leere Datei: wird installiert" "$(laeuft)" "$B1"; rm -f $B/date
+echo "18. Nur unser Repository"; pruefe "keine fremde Adresse" "$(grep -o 'github.com[:/][A-Za-z0-9_-]*/' /quelle/update.sh | sort -u | tr '\n' ' ')" "github.com/dennis-debaIT/ github.com:dennis-debaIT/ "
 echo; echo "bestanden $OK, falsch $BAD"; [ $BAD = 0 ]

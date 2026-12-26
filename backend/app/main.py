@@ -97,26 +97,22 @@ async def _timer_watcher_loop() -> None:
 
 
 async def _auto_update_loop() -> None:
-    from app.database.db import get_connection, read_state
-    from app.api.routers.system import check_for_update, trigger_install
+    """Sucht nach Updates. Installiert wird nachts um 3 Uhr vom Gerät (cron, update.sh) oder auf Knopfdruck,
+    nicht von hier: Sonst startete Erika mitten am Tag neu, je nachdem, wann sie zuletzt gestartet ist."""
+    import time
+    from app.api.routers.system import check_for_update, publish_auto_install, update_settings
     await asyncio.sleep(60)  # Startup-Verzögerung
+    checked = None
     while True:
-        sleep_seconds = 3600  # Default, falls unten vorher eine Ausnahme fliegt
         try:
-            with get_connection() as conn:
-                settings = read_state(conn, "update_settings", {}) or {}
-            interval = settings.get("interval", "daily")
-            auto_install = bool(settings.get("auto_install", False))
-            sleep_seconds = {"hourly": 3600, "6h": 21600, "daily": 86400}.get(interval, 0)
-            if sleep_seconds == 0:
-                await asyncio.sleep(3600)
-                continue
-            result = await asyncio.to_thread(check_for_update)
-            if auto_install and result.get("update_available"):
-                await asyncio.to_thread(trigger_install)
+            await asyncio.to_thread(publish_auto_install)      # nach einem Update auf Knopfdruck steht dort „{}“
+            every = {"hourly": 3600, "6h": 21600, "daily": 86400}.get((await asyncio.to_thread(update_settings))["interval"], 0)
+            if every and (checked is None or time.monotonic() - checked >= every):
+                checked = time.monotonic()
+                await asyncio.to_thread(check_for_update)
         except Exception:
             pass
-        await asyncio.sleep(sleep_seconds if sleep_seconds > 0 else 3600)
+        await asyncio.sleep(900)
 
 
 async def _reminder_watcher_loop() -> None:

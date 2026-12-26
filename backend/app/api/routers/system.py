@@ -252,14 +252,33 @@ def trigger_install() -> dict[str, Any]:
 
 # ── AUTO-UPDATE SETTINGS ──────────────────────────────────────
 
-@router.get("/system/update/settings")
-def get_update_settings() -> dict[str, Any]:
+def update_settings() -> dict[str, Any]:
+    """Der Haken wirkte früher nicht: Nachts wurde immer installiert. Ein alter Wert (ohne ``v``) sagt deshalb nichts
+    aus und gilt als „an“, sonst bliebe ein Gerät unbemerkt ohne Updates."""
     with get_connection() as conn:
         settings = read_state(conn, "update_settings", {}) or {}
     return {
         "interval": settings.get("interval", "daily"),
-        "auto_install": bool(settings.get("auto_install", False)),
+        "auto_install": bool(settings.get("auto_install", True)) if settings.get("v") == 2 else True,
     }
+
+
+def publish_auto_install() -> None:
+    """Teilt dem nächtlichen Lauf auf dem Gerät mit, ob er installieren darf (``update.sh`` liest die Datei)."""
+    want = "{}" if update_settings()["auto_install"] else json.dumps({"auto": False})
+    try:
+        have = Path(_UPDATE_FLAG).read_text(encoding="utf-8").strip()
+        if "requested_at" in have or have == want or (not have and want == "{}"):
+            return                                    # ein angefordertes Update nicht wegwischen
+        with open(_UPDATE_FLAG, "w", encoding="utf-8") as f:
+            f.write(want + "\n")
+    except OSError:
+        pass                                          # dann wird installiert
+
+
+@router.get("/system/update/settings")
+def get_update_settings() -> dict[str, Any]:
+    return update_settings()
 
 
 @router.post("/system/update/settings", dependencies=[Depends(require_admin)])
@@ -269,10 +288,12 @@ def save_update_settings(payload: dict[str, Any]) -> dict[str, Any]:
         interval = "daily"
     settings = {
         "interval": interval,
-        "auto_install": bool(payload.get("auto_install", False)),
+        "auto_install": bool(payload.get("auto_install", True)),
+        "v": 2,
     }
     with get_connection() as conn:
         write_state(conn, "update_settings", settings)
+    publish_auto_install()
     return settings
 
 
