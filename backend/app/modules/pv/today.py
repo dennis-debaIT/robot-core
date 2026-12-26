@@ -137,6 +137,8 @@ def _integrate_signed(ha: Any, entity_id: str, start: datetime, end: datetime) -
     scale = power_history.scale(unit)
     neg = pos = 0.0
     for _day, seconds, w in power_history.segments(ha.get_history(entity_id, start, end, chunk_hours=24), end):
+        if not power_history.plausible(w * scale):
+            continue
         kwh = abs(w) * scale * seconds / 3_600_000
         if w < 0:
             neg += kwh

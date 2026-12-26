@@ -66,6 +66,7 @@ def _calc_savings(
 ) -> dict:
     feed_in_ct = _safe_float(tariffs.get("feed_in_ct")) or 0.0
     grid_price_ct = _safe_float(tariffs.get("grid_price_ct")) or 0.0
+    battery_charge_kwh = min(battery_charge_kwh, max(0.0, pv_kwh - feed_in_kwh))      # mehr Sonnenstrom kann nicht in den Akku gehen
     # Eigenverbrauch = nur Haus (ohne Batterie-Ladung und Netz-Einspeisung)
     self_consumption_kwh = max(0.0, pv_kwh - feed_in_kwh - battery_charge_kwh)
     # Ersparnis: Haus + Batterie ersparen Netzkauf, Einspeisung bringt Vergütung
@@ -194,7 +195,8 @@ def _integrate_power_to_daily_kwh_from_history(
 
     result: dict[str, float] = {}
     for day, seconds, value in power_history.segments(states, end_utc):
-        result[day] = result.get(day, 0.0) + max(0.0, value) * scale * seconds / 3_600_000
+        watt = max(0.0, value) * scale
+        result[day] = result.get(day, 0.0) + (watt * seconds / 3_600_000 if power_history.plausible(watt) else 0.0)
     return {d: round(v, 2) for d, v in result.items()}
 
 
@@ -222,6 +224,8 @@ async def _integrate_power_to_daily_kwh_from_stats(
         if mean_w is None or mean_w < 0:
             continue
         mean_w *= scale
+        if not power_history.plausible(mean_w):
+            continue
         dt_loc = _stat_to_local(r.get("start"))
         if not dt_loc:
             continue
@@ -278,7 +282,7 @@ def _integrate_signed_power_to_daily_kwh_from_history(
     import_daily: dict[str, float] = {}
     export_daily: dict[str, float] = {}
     for day, seconds, value in power_history.segments(states, end_utc):
-        kwh = value * scale * seconds / 3_600_000
+        kwh = value * scale * seconds / 3_600_000 if power_history.plausible(value * scale) else 0.0
         import_daily[day] = import_daily.get(day, 0.0) + max(0.0, -kwh)
         export_daily[day] = export_daily.get(day, 0.0) + max(0.0, kwh)
     return {d: round(v, 2) for d, v in import_daily.items()}, {d: round(v, 2) for d, v in export_daily.items()}
@@ -311,6 +315,8 @@ async def _integrate_signed_power_to_daily_kwh_from_stats(
         if not dt_loc:
             continue
         date_key = dt_loc.strftime("%Y-%m-%d")
+        if not power_history.plausible(mean_w * scale):
+            continue
         kwh = abs(mean_w) * scale / 1000.0  # mean W über 1h → kWh
         if mean_w >= 0:
             export_daily[date_key] = round(export_daily.get(date_key, 0.0) + kwh, 2)

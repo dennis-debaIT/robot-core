@@ -113,6 +113,8 @@ def _integrate_power_daily_from_history(
     result: dict[str, dict[str, float]] = {}
     for day, seconds, value in power_history.segments(states, end_utc):
         bucket = result.setdefault(day, {"einspeisung": 0.0, "netzbezug": 0.0})
+        if not power_history.plausible(value * scale):
+            continue
         kwh = value * scale * seconds / 3_600_000
         if signed:
             bucket["einspeisung" if kwh > 0 else "netzbezug"] += abs(kwh)      # positiv = Einspeisung, negativ = Bezug
@@ -147,6 +149,8 @@ async def _integrate_power_daily_from_stats(
         if mean_w is None:
             continue
         mean_w *= scale
+        if not power_history.plausible(mean_w):
+            continue
         if not signed and mean_w < 0:
             continue
         if not signed and min_power_w > 0 and mean_w < min_power_w:
@@ -395,8 +399,9 @@ async def get_energy_history(view: str = Query("today")) -> dict[str, Any]:
                 if costs_enabled:
                     # Grundpreis nur für Tage, für die es auch einen Verbrauch gibt
                     first = datetime.fromisoformat(min(daily)) if daily else period_start_loc
-                    fixed = _fixed_costs(max(period_start_loc.replace(tzinfo=None), first), now_loc, annual_fixed_eur)
-                    if daily and first.date() > period_start_loc.date():
+                    late = (first.date() - period_start_loc.date()).days > 2          # ein einzelner Ausfalltag kürzt nichts
+                    fixed = _fixed_costs(first if late else period_start_loc, now_loc, annual_fixed_eur)
+                    if late:
                         entry["since"] = min(daily)
                     entry["costs"] = _energy_costs(ein_total, bez_total, feed_in_ct, grid_price_ct, fixed)
             else:

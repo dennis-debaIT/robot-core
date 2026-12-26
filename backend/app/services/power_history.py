@@ -15,6 +15,8 @@ try:
 except ZoneInfoNotFoundError:
     TZ = ZoneInfo("UTC")
 
+MAX_W = 100_000.0       # mehr kann kein Hausanschluss; ein Wechselrichter meldete einmal 720.897.000 W, daraus wurden 2.770 Euro Ersparnis
+MAX_KWH_STEP = 100.0    # größter glaubhafter Sprung eines Zählers zwischen zwei Werten (Aussetzer auf 0 und zurück)
 HOLD_S = 2 * 3600       # so lange gilt ein Wert ohne neue Meldung weiter; danach ist er unbekannt
 
 
@@ -58,6 +60,10 @@ def scale(unit: Any) -> float:
     return {"kw": 1000.0, "kwh": 1000.0, "mw": 1_000_000.0}.get(str(unit or "").strip().lower(), 1.0)
 
 
+def plausible(watt: float) -> bool:
+    return abs(watt) <= MAX_W
+
+
 def counter(config: dict[str, Any], export: bool = False) -> str:
     """Eingestellter Zählerstand (kWh) für Netzbezug oder Einspeisung."""
     key = "export_counter" if export else "import_counter"
@@ -78,8 +84,9 @@ def counter_today(ha: Any, entity: str, now: datetime | None = None) -> float | 
         values.append(live)
     if len(values) < 1:
         return None
-    grown = sum(b - a if b >= a else b for a, b in zip(values, values[1:]))
-    return round(grown * _to_kwh((state.get("attributes") or {}).get("unit_of_measurement")), 2)
+    factor = _to_kwh((state.get("attributes") or {}).get("unit_of_measurement"))
+    steps = [(b - a if b >= a else b) * factor for a, b in zip(values, values[1:])]
+    return round(sum(s for s in steps if s <= MAX_KWH_STEP), 2)
 
 
 async def counter_days(ha: Any, entity: str, start: datetime, end: datetime) -> dict[str, float]:
@@ -95,7 +102,7 @@ async def counter_days(ha: Any, entity: str, start: datetime, end: datetime) -> 
         when, total = at(r.get("start")), num(r.get("sum"))
         if when is None or total is None:
             continue
-        if before is not None and when >= start:
+        if before is not None and when >= start and (total - before) * factor <= MAX_KWH_STEP:
             day = when.astimezone(TZ).strftime("%Y-%m-%d")
             out[day] = out.get(day, 0.0) + max(0.0, total - before) * factor
         before = total

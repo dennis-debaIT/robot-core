@@ -67,6 +67,19 @@ def test_counter_reset_and_live_value():
     assert ph.counter_today(ha, "sensor.z", now) == 5.0
 
 
+def test_impossible_values_do_not_count():
+    ha = HA({"sensor.akku": [_row(500, "2026-06-14T10:00:00+00:00"), _row(720897000, "2026-06-14T11:00:00+00:00"), _row(500, "2026-06-14T11:05:00+00:00"), _row(0, "2026-06-14T12:05:00+00:00")]})
+    end = datetime(2026, 6, 14, 13, tzinfo=UTC)
+    assert ps._integrate_power_to_daily_kwh_from_history("sensor.akku", None, end, ha) == {"2026-06-14": 1.0}
+    assert er._integrate_power_daily_from_history("sensor.akku", None, end, ha, signed=False)["2026-06-14"]["netzbezug"] == 1.0
+    ha.s["sensor.akku"] = [{"start": "2026-06-14T10:00:00+00:00", "mean": 7299353.0}, {"start": "2026-06-14T11:00:00+00:00", "mean": 500.0}]
+    assert asyncio.run(ps._integrate_power_to_daily_kwh_from_stats("sensor.akku", None, end, ha)) == {"2026-06-14": 0.5}
+    # Zähler fällt kurz auf 0 und kommt zurück
+    ha.h["sensor.z"] = [_row(1930, "2026-06-14T08:00:00+00:00"), _row(0, "2026-06-14T09:00:00+00:00"), _row(1931, "2026-06-14T09:05:00+00:00"), _row(1933, "2026-06-14T10:00:00+00:00")]
+    assert ph.counter_today(ha, "sensor.z", end) == 2.0
+    assert ps._calc_savings(100, 5, {"grid_price_ct": 40, "feed_in_ct": 8}, 7000)["savings_eur"] == 38.4
+
+
 def test_counter_days_from_statistics():
     t0 = datetime(2026, 6, 10, 22, tzinfo=UTC)          # 0 Uhr am 11. deutscher Zeit
     rows = [{"start": int((t0 + timedelta(hours=h)).timestamp() * 1000), "sum": 10 + h * 0.5} for h in range(-1, 48)]
