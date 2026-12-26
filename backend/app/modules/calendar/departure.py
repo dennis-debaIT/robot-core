@@ -115,7 +115,7 @@ def plan(location: str) -> dict[str, Any] | None:
 
 
 def short_place(location: str) -> str:
-    """„Praxis Dr. Müller, Hauptstraße 3, 25813 Husum, Deutschland“ → „Praxis Dr. Müller“."""
+    """„Praxis Dr. Müller, Hauptstraße 3, 12345 Neustadt, Deutschland“ → „Praxis Dr. Müller“."""
     first = str(location or "").split(",")[0].strip()
     return first[:60]
 

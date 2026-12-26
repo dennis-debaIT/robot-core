@@ -93,9 +93,9 @@ def test_personal_push_goes_only_to_owner_phones(temp_db, monkeypatch):
     monkeypatch.setattr(sync_service, "get_credentials", lambda: ("https://sync", "tok"))
     monkeypatch.setattr(sync_service, "_sync_request", lambda m, p: {
         "tokens": ["d", "m", "lan"],
-        "devices": [{"token": "d", "name": "Dennis Baum"}, {"token": "m", "name": "Marie"},
+        "devices": [{"token": "d", "name": "Tobias Baum"}, {"token": "m", "name": "Marie"},
                     {"token": "lan", "name": None}]})
-    assert push_service.tokens_for("Dennis") == ["d"]
+    assert push_service.tokens_for("Tobias") == ["d"]
     assert push_service.tokens_for("marie") == ["m"]
     assert push_service.tokens_for(None) == ["d", "m", "lan"]
     assert push_service.tokens_for("Oma") == ["d", "m", "lan"]   # kein Handy zugeordnet → alle

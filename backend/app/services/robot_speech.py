@@ -100,7 +100,7 @@ def intent(text: str, room_words: list[str] = (), persons: list[str] = (), robot
     if not robot_named:
         if _SELF_NOW.search(q):
             return None
-        for name in persons:                      # „Niklas soll die Küche saugen“ gilt Niklas
+        for name in persons:                      # „Jonas soll die Küche saugen“ gilt Jonas
             if re.match(r"^\W*(?:erika\W+)?" + re.escape(name) + r"\s+(?:muss|soll\w*|kann|könnte|will|möchte|hat|geht|darf)\b", q, _I) \
                     and not (done and _PASSIVE_END.search(q)):
                 return None

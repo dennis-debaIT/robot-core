@@ -18,12 +18,12 @@ def test_travel_detect():
 
 def test_travel_remember(temp_db, monkeypatch):
     from app.modules.threads import service as ts
-    note = travel.remember("Dennis", "ich fahre vom 22.12 - 24.12 nach Oslo", TODAY)
+    note = travel.remember("Tobias", "ich fahre vom 22.12 - 24.12 nach Oslo", TODAY)
     assert note == "Ich hab mir deine Reise nach Oslo vom 22.12. bis 24.12. gemerkt."
-    t = ts.open_for("Dennis")[0]
+    t = ts.open_for("Tobias")[0]
     assert t["kind"] == "termin" and t["question"] == "Wie war es in Oslo?"
     assert t["next_ask_at"] >= "2026-12-25"     # nach der Rückkehr, nie davor
-    assert travel.remember("Dennis", "ich fahre vom 22.12 - 24.12 nach Oslo", TODAY) is None   # schon bekannt
+    assert travel.remember("Tobias", "ich fahre vom 22.12 - 24.12 nach Oslo", TODAY) is None   # schon bekannt
 
 
 def test_weather_requested_days():

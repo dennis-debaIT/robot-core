@@ -6,16 +6,16 @@ def test_propose_deduplicates_pending_and_approved(temp_db):
     service = MemoryService()
 
     first = service.propose(
-        content="Der Nutzer heißt Dennis.",
+        content="Der Nutzer heißt Tobias.",
         category="person_profile",
-        subject="Dennis",
+        subject="Tobias",
         source="chat_auto",
         dedupe_statuses=("pending", "approved"),
     )
     second = service.propose(
-        content="Der Nutzer heißt Dennis.",
+        content="Der Nutzer heißt Tobias.",
         category="person_profile",
-        subject="Dennis",
+        subject="Tobias",
         source="chat_auto",
         dedupe_statuses=("pending", "approved"),
     )
@@ -25,9 +25,9 @@ def test_propose_deduplicates_pending_and_approved(temp_db):
 
     approved = service.approve(first["id"])
     third = service.propose(
-        content="Der Nutzer heißt Dennis.",
+        content="Der Nutzer heißt Tobias.",
         category="person_profile",
-        subject="Dennis",
+        subject="Tobias",
         source="chat_auto",
         dedupe_statuses=("pending", "approved"),
     )

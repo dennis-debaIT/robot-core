@@ -128,7 +128,7 @@ def test_chat_runs_through_core(relay, monkeypatch):
 
     class FakeCore:
         def stream_chat(self, message, person_name=None):
-            assert message == "Wie spät ist es?" and person_name == "Dennis"
+            assert message == "Wie spät ist es?" and person_name == "Tobias"
             yield 'event: meta\ndata: {"llm_provider": "groq"}\n\n'
             yield 'event: delta\ndata: {"text": "Es ist "}\n\n'
             yield 'event: delta\ndata: {"text": "9 Uhr."}\n\n'
@@ -136,7 +136,7 @@ def test_chat_runs_through_core(relay, monkeypatch):
 
     from app.api import deps
     monkeypatch.setattr(deps, "get_core", lambda: FakeCore())
-    erika_relay.run_chat({"id": "x1", "message": "Wie spät ist es?", "person_name": "Dennis"})
+    erika_relay.run_chat({"id": "x1", "message": "Wie spät ist es?", "person_name": "Tobias"})
     events = [e for m, p, b in calls if p == "/erika/chat/x1/events" for e in b["events"]]
     assert [e["type"] for e in events] == ["delta", "delta", "done"]
     assert "".join(e.get("text", "") for e in events) == "Es ist 9 Uhr."
@@ -309,13 +309,13 @@ def test_weather_pushed_with_notifications_at_most_every_15_min(relay, monkeypat
     n = {"c": 0}
     def fake_weather():
         n["c"] += 1
-        return {"location": "Husum", "current": {"temperature": n["c"]}}
+        return {"location": "Neustadt", "current": {"temperature": n["c"]}}
     monkeypatch.setattr(erika_relay, "weather_snapshot", fake_weather)
     monkeypatch.setattr(erika_relay, "_weather_at", 0.0)
     erika_relay.push_snapshots()
     erika_relay.push_snapshots()
     weather = [c for c in calls if c[1] == "/erika/snapshot/weather"]
-    assert len(weather) == 1 and n["c"] == 1 and weather[0][2]["data"]["location"] == "Husum"
+    assert len(weather) == 1 and n["c"] == 1 and weather[0][2]["data"]["location"] == "Neustadt"
 
 
 

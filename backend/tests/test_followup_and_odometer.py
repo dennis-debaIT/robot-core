@@ -34,7 +34,7 @@ def test_range_and_battery_stay(core):
     assert "kenne ich gerade nicht" in core._try_vehicle_query("Kilometerstand Dacia")
 
 
-def _asked(person="Dennis", minutes_ago=1):
+def _asked(person="Tobias", minutes_ago=1):
     from app.database.db import get_connection
     from app.modules.threads import service as ts
     ts.create(person, "NJOY - Mashup", kind="termin", days=0)
@@ -50,14 +50,14 @@ def test_answer_to_followup_is_no_football_search(core, monkeypatch):
     from app.search.providers.football import FootballProvider
     monkeypatch.setattr(FootballProvider, "search", lambda self, q: {"snippet": "Tabelle der 2. Bundesliga"})
     text = "unentschieden ausgegangen, leider"
-    assert core._try_template_search(text, "Dennis")[0] == "Tabelle der 2. Bundesliga"   # ohne Nachfrage wie bisher
+    assert core._try_template_search(text, "Tobias")[0] == "Tabelle der 2. Bundesliga"   # ohne Nachfrage wie bisher
     _asked()
-    assert core._try_template_search(text, "Dennis") == (None, None)
-    assert core._try_template_search(text, "Christin")[0]                    # andere Person
-    assert not core._answers_followup("Wer hat gestern gewonnen?", "Dennis")  # eigene Frage
+    assert core._try_template_search(text, "Tobias") == (None, None)
+    assert core._try_template_search(text, "Martina")[0]                    # andere Person
+    assert not core._answers_followup("Wer hat gestern gewonnen?", "Tobias")  # eigene Frage
     assert not core._answers_followup(text, None)
 
 
 def test_followup_expires(core):
     _asked(minutes_ago=45)
-    assert not core._answers_followup("ganz gut, wir haben gewonnen!", "Dennis")
+    assert not core._answers_followup("ganz gut, wir haben gewonnen!", "Tobias")

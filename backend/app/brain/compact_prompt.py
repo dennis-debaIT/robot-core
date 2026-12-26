@@ -267,7 +267,7 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
         from app.search.providers.weather import _get_device_location
         from app.services import drive_time
         home = _get_device_location()
-        parts.append(drive_time.line(message, home) or f"ZUHAUSE: Ihr wohnt in {home}. Schätze Strecke und Fahrzeit mit dem Auto von dort selbst und sag, dass es geschätzt ist.")
+        parts.append(drive_time.line(message, home) or home and f"ZUHAUSE: Ihr wohnt in {home}. Schätze Strecke und Fahrzeit mit dem Auto von dort selbst und sag, dass es geschätzt ist." or "ZUHAUSE: Der Wohnort ist nicht eingetragen. Nenne keine Strecke, sondern sag, dass er im Admin unter Standort fehlt.")
     if re.search(r"\bwas\s+(?:war|ist)\s+(?:heute|gestern)\s+(?:\w+\s+)?(?:los|passiert)\b|\bwas\s+hast\s+du\s+(?:heute|gestern)\b.*\b(?:gemacht|erlebt)\b", low):
         parts.append("Erzähle nur, was unter 'LAGE' oder im Gespräch steht. Steht dort nichts dazu, sag, dass du vom Tag nichts Besonderes mitbekommen hast, und frag, wie er war.")
     if _IDEAS.search(low):

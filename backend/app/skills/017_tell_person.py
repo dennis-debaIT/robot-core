@@ -1,4 +1,4 @@
-"""„Sag Christin, dass das Essen fertig ist“ / „Schick Nela eine Nachricht: Komm bitte runter“.
+"""„Sag Martina, dass das Essen fertig ist“ / „Schick Lina eine Nachricht: Komm bitte runter“.
 
 Die Nachricht erscheint auf dem Display und als Mitteilung auf dem Handy der Person."""
 from __future__ import annotations

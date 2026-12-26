@@ -8,7 +8,7 @@ CALS = [
     {"name": "Abfallkalender", "entity_id": "calendar.abfallkalender"},
     {"name": "Familie", "entity_id": "calendar.familie"},
     {"name": "Waste Collection Schedule Müllkalender", "entity_id": "calendar.waste_collection_schedule_mullkalender"},
-    {"name": "Dennis", "entity_id": "calendar.dennis"},
+    {"name": "Tobias", "entity_id": "calendar.tobias"},
 ]
 
 
@@ -27,10 +27,10 @@ def test_waste_calendars_are_skipped_unless_selected(temp_db, monkeypatch):
     asked: list[str] = []
     p = _provider(monkeypatch, asked)
     p.get_events_upcoming(days=7)
-    assert asked == ["calendar.familie", "calendar.dennis"]
+    assert asked == ["calendar.familie", "calendar.tobias"]
     asked.clear()
     p.get_month_events(2026, 12)
-    assert asked == ["calendar.familie", "calendar.dennis"]
+    assert asked == ["calendar.familie", "calendar.tobias"]
     asked.clear()
     p.get_events_upcoming(days=42, selected_calendars=["calendar.abfallkalender"])   # Abfall-Bereich
     assert asked == ["calendar.abfallkalender"]
@@ -38,7 +38,7 @@ def test_waste_calendars_are_skipped_unless_selected(temp_db, monkeypatch):
 
 def test_config_waste_entity_is_skipped_by_entity(temp_db, monkeypatch):
     from app.services.integration_config_service import IntegrationConfigService
-    IntegrationConfigService().update_config({"waste": {"calendar_entity": "calendar.dennis"}})
+    IntegrationConfigService().update_config({"waste": {"calendar_entity": "calendar.tobias"}})
     asked: list[str] = []
     p = _provider(monkeypatch, asked)
     p.get_events_upcoming(days=7)

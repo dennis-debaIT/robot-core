@@ -14,9 +14,9 @@ def test_profile_preferences_endpoint_updates_person_specific_response_settings(
         proposed = client.post(
             "/memory/propose",
             json={
-                "content": "Der Nutzer heißt Dennis.",
+                "content": "Der Nutzer heißt Tobias.",
                 "category": "person_profile",
-                "subject": "Dennis",
+                "subject": "Tobias",
                 "source": "test",
             },
         )
@@ -27,7 +27,7 @@ def test_profile_preferences_endpoint_updates_person_specific_response_settings(
 
         profiles = client.get("/profiles")
         assert profiles.status_code == 200
-        person = next(item for item in profiles.json()["items"] if item["name"] == "Dennis")
+        person = next(item for item in profiles.json()["items"] if item["name"] == "Tobias")
 
         patched = client.patch(
             f"/profiles/{person['id']}/preferences",
@@ -55,9 +55,9 @@ def test_chat_preview_personalizes_prompt_for_specific_person_preferences(temp_d
         proposed = client.post(
             "/memory/propose",
             json={
-                "content": "Der Nutzer heißt Dennis.",
+                "content": "Der Nutzer heißt Tobias.",
                 "category": "person_profile",
-                "subject": "Dennis",
+                "subject": "Tobias",
                 "source": "test",
             },
         )
@@ -66,7 +66,7 @@ def test_chat_preview_personalizes_prompt_for_specific_person_preferences(temp_d
         assert approved.status_code == 200
 
         profiles = client.get("/profiles")
-        person = next(item for item in profiles.json()["items"] if item["name"] == "Dennis")
+        person = next(item for item in profiles.json()["items"] if item["name"] == "Tobias")
         patched = client.patch(
             f"/profiles/{person['id']}/preferences",
             json={
@@ -78,7 +78,7 @@ def test_chat_preview_personalizes_prompt_for_specific_person_preferences(temp_d
 
         preview = client.post(
             "/chat/preview",
-            json={"message": "Hallo", "person_name": "Dennis"},
+            json={"message": "Hallo", "person_name": "Tobias"},
         )
         assert preview.status_code == 200
         data = preview.json()

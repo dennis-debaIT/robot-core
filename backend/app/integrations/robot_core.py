@@ -44,7 +44,7 @@ _ROOM_DIE = ("küche", "kueche", "diele", "garage", "kammer", "toilette", "trepp
 
 def _room_accusative(name: str) -> str:
     """„Flur“ → „den Flur“, „Küche“ → „die Küche“, „Wohnzimmer“ → „das Wohnzimmer“.
-    Mehrwortnamen („Nelas Zimmer“) und Unbekanntes bleiben wie sie sind."""
+    Mehrwortnamen („Linas Zimmer“) und Unbekanntes bleiben wie sie sind."""
     n = " ".join(name.split())
     low = n.lower()
     if not n or " " in n or low.startswith(("den ", "die ", "das ")):
@@ -368,7 +368,7 @@ class RobotCore:
     def _to_second_person(content: str, person_name: str) -> str:
         """
         Wandelt Dritte-Person-Aussagen über person_name in direkte Du-Ansprache um.
-        Beispiel: "Dennis mag Kaffee." → "Du magst Kaffee."
+        Beispiel: "Tobias mag Kaffee." → "Du magst Kaffee."
         """
         name = re.escape(person_name)
 
@@ -398,7 +398,7 @@ class RobotCore:
 
         result = content
         for verb3, verb2 in VERB_PAIRS:
-            # "Dennis mag" → "Du magst"
+            # "Tobias mag" → "Du magst"
             result = re.sub(
                 rf"\b{name}\s+{re.escape(verb3)}\b",
                 f"Du {verb2}",
@@ -406,7 +406,7 @@ class RobotCore:
                 flags=re.IGNORECASE,
             )
 
-        # Possessivform: "Dennis'" oder "Dennis's" → "Dein"
+        # Possessivform: "Tobias'" oder "Tobias's" → "Dein"
         result = re.sub(rf"\b{name}(?:'s?|s')\s+", "Dein ", result, flags=re.IGNORECASE)
 
         # Reiner Name am Satzanfang (nach vorherigen Ersetzungen noch übrig)
@@ -1757,7 +1757,7 @@ class RobotCore:
 
     def chat(self, message: str, person_name: str | None = None, client_id: str | None = None) -> dict[str, Any]:
         from app.services.person_resolve import resolve_person_name
-        person_name = resolve_person_name(person_name)   # App-Konto „Dennis Baum“ → Person „Dennis“
+        person_name = resolve_person_name(person_name)   # App-Konto „Tobias Baum“ → Person „Tobias“
         captured = self.microphone.capture_text(message)
         self._save_evening_recap_response(captured, person_name)
         full = self._complete_followup(captured, person_name)      # „und gestern?“ → ganze Frage
@@ -1901,7 +1901,7 @@ class RobotCore:
 
     def stream_chat(self, message: str, person_name: str | None = None, client_id: str | None = None) -> Any:
         from app.services.person_resolve import resolve_person_name
-        person_name = resolve_person_name(person_name)   # App-Konto „Dennis Baum“ → Person „Dennis“
+        person_name = resolve_person_name(person_name)   # App-Konto „Tobias Baum“ → Person „Tobias“
         settings = self.settings.get_effective()
         captured = self.microphone.capture_text(message)
         self._save_evening_recap_response(captured, person_name)

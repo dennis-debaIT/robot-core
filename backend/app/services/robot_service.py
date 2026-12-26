@@ -410,7 +410,9 @@ class RobotService:
     _WATER_OPTIONS = [None, "slightly_dry", "moist", "wet"]
 
     def clean_segments(self, body: dict[str, Any]) -> dict[str, Any]:
-        entity_id = body.get("entity_id", "vacuum.krumel_knecht")
+        entity_id = str(body.get("entity_id") or "")
+        if not entity_id:
+            raise ValueError("Kein Saugroboter ausgewählt")
         segments = body.get("segments", [])
         mode_option    = body.get("cleaning_mode_option", "")
         suction_level  = body.get("suction_level")

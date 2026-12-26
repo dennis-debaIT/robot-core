@@ -125,7 +125,7 @@ def test_short_remove_after_the_list(temp_db, monkeypatch):
     monkeypatch.setattr(sync_service, "delete_item", lambda i: items.pop(next(n for n, x in enumerate(items) if x["id"] == i)))
     never = import_module("app.skills.004_never_mind")
     core = SimpleNamespace(_set_shopping_display_intent=lambda: None)
-    say = lambda t: shopping._handle(SimpleNamespace(message=t, person_name="Dennis", core=core))[0]
+    say = lambda t: shopping._handle(SimpleNamespace(message=t, person_name="Tobias", core=core))[0]
     monkeypatch.setattr(never, "last_reply", lambda p: "Alles klar.")
     assert say("streich die Milch") is None and len(items) == 2
     monkeypatch.setattr(never, "last_reply", lambda p: "Auf der Einkaufsliste stehen: Milch und Brot.")
@@ -158,7 +158,7 @@ def test_what_is_on_it(temp_db, monkeypatch):
     from app.services import sync_service
     monkeypatch.setattr(sync_service, "list_items", lambda: [{"id": 1, "text": "Mehl"}])
     never = import_module("app.skills.004_never_mind")
-    ctx = SimpleNamespace(message="was steht alles drauf?", person_name="Dennis", core=SimpleNamespace(_set_shopping_display_intent=lambda: None))
+    ctx = SimpleNamespace(message="was steht alles drauf?", person_name="Tobias", core=SimpleNamespace(_set_shopping_display_intent=lambda: None))
     monkeypatch.setattr(never, "last_reply", lambda p: "Auf die Einkaufsliste gesetzt: Mehl.")
     assert shopping._handle(ctx)[0] == "Auf der Einkaufsliste steht: Mehl."
     monkeypatch.setattr(never, "last_reply", lambda p: "Gern geschehen.")

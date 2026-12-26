@@ -34,7 +34,7 @@ def test_mock_tts_synthesize_returns_wav(temp_db, monkeypatch):
         assert status.json()["provider"] == "mock"
         assert status.json()["ready"] is True
 
-        response = client.post("/tts/synthesize", json={"text": "Hallo Dennis"})
+        response = client.post("/tts/synthesize", json={"text": "Hallo Tobias"})
         assert response.status_code == 200
         assert response.headers["content-type"] == "audio/wav"
         assert response.content[:4] == b"RIFF"

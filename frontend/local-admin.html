@@ -1123,7 +1123,7 @@
             <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
               <label class="field-block" style="flex:1;min-width:180px;">
                 <span class="field-label">Name</span>
-                <input id="new-person-name" class="field-input" type="text" placeholder="z.B. Dennis">
+                <input id="new-person-name" class="field-input" type="text" placeholder="z.B. Tobias">
               </label>
               <button type="button" onclick="createPerson()" class="secondary">
                 Anlegen
@@ -2908,7 +2908,7 @@
             <div class="field-grid">
               <label class="field-block">
                 <span class="field-label">Name</span>
-                <input id="device-name" class="field-input" type="text" placeholder="z. B. Erika unten, Niklas, Wohnzimmer">
+                <input id="device-name" class="field-input" type="text" placeholder="z. B. Erika unten, Wohnzimmer">
               </label>
             </div>
             <div class="stack-actions" style="margin-top:6px;">
@@ -2925,15 +2925,15 @@
             <div class="field-grid">
               <label class="field-block">
                 <span class="field-label">Ortsname</span>
-                <input id="site-location" class="field-input" type="text" placeholder="z. B. Ostenfeld">
+                <input id="site-location" class="field-input" type="text" placeholder="z. B. Musterdorf">
               </label>
               <label class="field-block">
                 <span class="field-label">Breitengrad (lat)</span>
-                <input id="site-latitude" class="field-input" type="number" step="0.0001" placeholder="z. B. 54.4748">
+                <input id="site-latitude" class="field-input" type="number" step="0.0001" placeholder="z. B. 50.1234">
               </label>
               <label class="field-block">
                 <span class="field-label">Längengrad (lon)</span>
-                <input id="site-longitude" class="field-input" type="number" step="0.0001" placeholder="z. B. 9.0858">
+                <input id="site-longitude" class="field-input" type="number" step="0.0001" placeholder="z. B. 9.1234">
               </label>
             </div>
             <div class="stack-actions" style="margin-top:6px;">
@@ -4636,7 +4636,7 @@
       updateHaLinkDisplay();
       haUsernameEl.value = haConfig.username || '';
       haPasswordEl.value = haConfig.password || '';
-      siteLocationEl.value = siteConfig.location || data?.catalog?.entities?.system?.site?.default_location || 'Ostenfeld';
+      siteLocationEl.value = siteConfig.location || data?.catalog?.entities?.system?.site?.default_location || '';
       const deviceConfig = data?.config?.system?.device || {};
       const deviceNameEl = document.getElementById('device-name');
       if (deviceNameEl) deviceNameEl.value = deviceConfig.name || 'Erika';

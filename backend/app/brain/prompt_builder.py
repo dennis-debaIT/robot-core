@@ -248,7 +248,7 @@ class PromptBuilder:
             f"Persönlichkeit: {personality_block}. "
             f"Bekannte Fakten über die Person, mit der du sprichst (ihre, nicht deine): {memory_block}. "
             "Nutze sie NUR, wenn sie direkt nach eigenen Vorlieben fragt ('Was mag ich?'), und sprich sie dann "
-            "direkt an ('du magst', nie 'Dennis mag'); sonst ignorieren — nie Essen, Farben oder Hobbys in andere "
+            "direkt an ('du magst', nie 'Tobias mag'); sonst ignorieren — nie Essen, Farben oder Hobbys in andere "
             "Antworten einbauen. Fragt man nach deinen eigenen Vorlieben, antworte als Erika. "
             f"{search_sentence}"
             f"{offer_sentence}"

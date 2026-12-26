@@ -14,26 +14,26 @@ tell = import_module("app.skills.017_tell_person")
 power = import_module("app.skills.063_power_advice")
 sensors = import_module("app.skills.162_house_sensors")
 status = import_module("app.skills.160_home_status")
-NAMES = ["Christin", "Dennis", "Nela", "Niklas"]
+NAMES = ["Martina", "Tobias", "Lina", "Jonas"]
 
 
 # ------------------------------------------------------------- Nachricht an jemanden
 
 @pytest.mark.parametrize("text,out", [
-    ("schick Christin eine Nachricht, dass ich später komme", ("Christin", "Ich komme später.")),
-    ("sag Christin, dass das Essen fertig ist", ("Christin", "Das Essen ist fertig.")),
-    ("sag Nela bitte Bescheid, dass wir gleich losfahren", ("Nela", "Wir fahren gleich los.")),
-    ("Erika, kannst du Niklas sagen: komm bitte runter?", None),
-    ("schreib Nela: komm bitte runter", ("Nela", "Komm bitte runter.")),
-    ("richte Christin aus, dass ich um acht ankomme", ("Christin", "Ich komme um acht an.")),
-    ("sag Dennis, dass er kommen soll", None),                       # spricht gerade selbst
-    ("sag Nela, dass Niklas gleich kommt", ("Nela", "Niklas kommt gleich.")),
-    ("sag mal, was macht Christin?", None),
-    ("sag Christin gute Nacht", None),
+    ("schick Martina eine Nachricht, dass ich später komme", ("Martina", "Ich komme später.")),
+    ("sag Martina, dass das Essen fertig ist", ("Martina", "Das Essen ist fertig.")),
+    ("sag Lina bitte Bescheid, dass wir gleich losfahren", ("Lina", "Wir fahren gleich los.")),
+    ("Erika, kannst du Jonas sagen: komm bitte runter?", None),
+    ("schreib Lina: komm bitte runter", ("Lina", "Komm bitte runter.")),
+    ("richte Martina aus, dass ich um acht ankomme", ("Martina", "Ich komme um acht an.")),
+    ("sag Tobias, dass er kommen soll", None),                       # spricht gerade selbst
+    ("sag Lina, dass Jonas gleich kommt", ("Lina", "Jonas kommt gleich.")),
+    ("sag mal, was macht Martina?", None),
+    ("sag Martina gute Nacht", None),
     ("sag mir, dass alles gut wird", None),
 ])
 def test_tell_person(text, out):
-    assert tell.parse(text, NAMES, "Dennis") == out
+    assert tell.parse(text, NAMES, "Tobias") == out
 
 
 def test_tell_person_is_stored_for_her(temp_db, monkeypatch):
@@ -41,31 +41,31 @@ def test_tell_person_is_stored_for_her(temp_db, monkeypatch):
     from app.services.notification_service import NotificationService
     pushes = []
     monkeypatch.setattr(NotificationService, "_send_push", lambda self, title, msg, channel="", person=None: pushes.append((title, msg, person)))
-    tell.deliver("Christin", "Dennis", "Ich komme später.")
+    tell.deliver("Martina", "Tobias", "Ich komme später.")
     with get_connection() as conn:
         row = conn.execute("SELECT text, person_name, notified FROM reminders").fetchone()
-    assert tuple(row) == ("Nachricht von Dennis: Ich komme später.", "Christin", 1)
-    assert pushes == [("💬 Dennis an Christin", "Ich komme später.", "Christin")]
+    assert tuple(row) == ("Nachricht von Tobias: Ich komme später.", "Martina", 1)
+    assert pushes == [("💬 Tobias an Martina", "Ich komme später.", "Martina")]
 
 
 # ------------------------------------------------------------- Leute aus dem Haus
 
 @pytest.mark.parametrize("text,out", [
-    ("wer ist Christin?", ["Christin"]), ("was mag Nela gern?", ["Nela"]), ("wann hat Nelas Kurs Pause", ["Nela"]),
-    ("wer ist Christin Stark?", []), ("wer ist Angela Merkel?", []),
+    ("wer ist Martina?", ["Martina"]), ("was mag Lina gern?", ["Lina"]), ("wann hat Linas Kurs Pause", ["Lina"]),
+    ("wer ist Martina Stark?", []), ("wer ist Angela Merkel?", []),
 ])
 def test_named_people(text, out):
     assert household_people.named(text, NAMES) == out
 
 
 @pytest.mark.parametrize("text,start", [
-    ("wer ist Christin?", "Christin"), ("was mag Christin?", "Christin mag Tee und Lesen."), ("was hat Christin gern?", "Christin mag"),
-    ("was mag Nela?", "Was Nela mag, weiß ich noch nicht"), ("wer ist Dennis?", "Na, das bist doch du"),
-    ("wer ist Christin Stark?", None), ("was hat Christin morgen vor?", None), ("was hat Christin?", None), ("wer ist Papst?", None),
+    ("wer ist Martina?", "Martina"), ("was mag Martina?", "Martina mag Tee und Lesen."), ("was hat Martina gern?", "Martina mag"),
+    ("was mag Lina?", "Was Lina mag, weiß ich noch nicht"), ("wer ist Tobias?", "Na, das bist doch du"),
+    ("wer ist Martina Stark?", None), ("was hat Martina morgen vor?", None), ("was hat Martina?", None), ("wer ist Papst?", None),
 ])
 def test_family_answers(text, start):
     person = import_module("app.skills.019_household_person")
-    got = person.answer(text, NAMES, "Dennis", lambda n: ["Tee", "Lesen"] if n == "Christin" else [])
+    got = person.answer(text, NAMES, "Tobias", lambda n: ["Tee", "Lesen"] if n == "Martina" else [])
     assert got is None if start is None else got.startswith(start)
 
 
@@ -403,7 +403,7 @@ def test_dimming_step(temp_db, monkeypatch, state, text, reply, calls):
 
 @pytest.mark.parametrize("text,yes", [
     ("was gibt es Neues in der Welt?", True), ("was sind die Nachrichten von heute?", True), ("lies mir die Schlagzeilen vor", True),
-    ("was gibt es Neues bei Christin?", False), ("schick Nela eine Nachricht", False), ("habe ich neue Nachrichten?", False),
+    ("was gibt es Neues bei Martina?", False), ("schick Lina eine Nachricht", False), ("habe ich neue Nachrichten?", False),
 ])
 def test_news_question(text, yes):
     news = import_module("app.skills.164_news")
@@ -422,11 +422,11 @@ def test_reminders_of_others_stay_out_of_my_summary(temp_db):
     from app.services.summary_service import _module_reminders
     now = datetime.now(timezone.utc)
     with get_connection() as conn:
-        for text, who in (("Nachricht von Dennis: Hallo.", "Christin"), ("Müll raus", None), ("Zahnarzt", "Dennis")):
+        for text, who in (("Nachricht von Tobias: Hallo.", "Martina"), ("Müll raus", None), ("Zahnarzt", "Tobias")):
             conn.execute("INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at) VALUES (?,?,?,1,0,?)",
                          (text, now.isoformat(), who, now.isoformat()))
-    assert _module_reminders(now, timezone.utc, "Dennis") == "Du hast 2 Erinnerungen: Müll raus, Zahnarzt."
-    assert "Hallo" in _module_reminders(now, timezone.utc, "Christin")
+    assert _module_reminders(now, timezone.utc, "Tobias") == "Du hast 2 Erinnerungen: Müll raus, Zahnarzt."
+    assert "Hallo" in _module_reminders(now, timezone.utc, "Martina")
 
 
 def test_search_asks_for_the_office_holder(temp_db):

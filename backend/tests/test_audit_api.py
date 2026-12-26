@@ -55,7 +55,7 @@ def test_audit_log_tracks_person_delete(temp_db):
     with TestClient(main_module.app) as client:
         chat = client.post(
             "/chat",
-            json={"message": "Ich heiße Dennis. Ich mag Kaffee.", "person_name": "Dennis"},
+            json={"message": "Ich heiße Tobias. Ich mag Kaffee.", "person_name": "Tobias"},
         )
         assert chat.status_code == 200
 
@@ -73,4 +73,4 @@ def test_audit_log_tracks_person_delete(temp_db):
         items = audit.json()["items"]
         person_delete = next(item for item in items if item["action"] == "person.deleted")
         assert person_delete["target_type"] == "person"
-        assert person_delete["details"]["person_name"] == "Dennis"
+        assert person_delete["details"]["person_name"] == "Tobias"

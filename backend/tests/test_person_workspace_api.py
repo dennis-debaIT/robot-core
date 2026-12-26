@@ -14,23 +14,23 @@ def test_profile_workspace_returns_person_state_memories_and_conversation(temp_d
         proposed = client.post(
             "/memory/propose",
             json={
-                "content": "Der Nutzer heißt Dennis.",
+                "content": "Der Nutzer heißt Tobias.",
                 "category": "person_profile",
-                "subject": "Dennis",
+                "subject": "Tobias",
                 "source": "test",
             },
         )
         memory_id = proposed.json()["memory"]["id"]
         client.post(f"/memory/approve/{memory_id}")
-        client.post("/chat", json={"message": "Du nervst heute echt.", "person_name": "Dennis"})
+        client.post("/chat", json={"message": "Du nervst heute echt.", "person_name": "Tobias"})
 
         profiles = client.get("/profiles")
-        person = next(item for item in profiles.json()["items"] if item["name"] == "Dennis")
+        person = next(item for item in profiles.json()["items"] if item["name"] == "Tobias")
 
         workspace = client.get(f"/profiles/{person['id']}/workspace")
         assert workspace.status_code == 200
         data = workspace.json()
-        assert data["person"]["name"] == "Dennis"
+        assert data["person"]["name"] == "Tobias"
         assert "relationship_state" in data
         assert "memories" in data
         assert "conversation" in data
@@ -47,15 +47,15 @@ def test_memory_endpoint_can_filter_by_subject(temp_db):
     with TestClient(main_module.app) as client:
         client.post(
             "/memory/propose",
-            json={"content": "Der Nutzer heißt Dennis.", "category": "person_profile", "subject": "Dennis", "source": "test"},
+            json={"content": "Der Nutzer heißt Tobias.", "category": "person_profile", "subject": "Tobias", "source": "test"},
         )
         client.post(
             "/memory/propose",
-            json={"content": "Christin mag Kaffee.", "category": "general", "subject": "Christin", "source": "test"},
+            json={"content": "Martina mag Kaffee.", "category": "general", "subject": "Martina", "source": "test"},
         )
 
-        dennis = client.get("/memory?subject=Dennis")
-        assert dennis.status_code == 200
-        items = dennis.json()["items"]
+        tobias = client.get("/memory?subject=Tobias")
+        assert tobias.status_code == 200
+        items = tobias.json()["items"]
         assert items
-        assert all(item["subject"] == "Dennis" for item in items)
+        assert all(item["subject"] == "Tobias" for item in items)

@@ -436,7 +436,7 @@ _TTS_MODELS: dict[str, dict[str, Any]] = {
     # OpenVoiceOS-Stimmen (sherpa-onnx tts-models), 22 kHz, auf erika ~0,03 s für einen kurzen Satz
     "dii-high": {"label": "Dii", "gender": "weiblich", "quality": "hoch", "size_mb": 64},
     "miro-high": {"label": "Miro", "gender": "männlich", "quality": "hoch", "size_mb": 64},
-    # Supertonic 3, Sprecher 1 — von Dennis am 16.12.2026 als Erikas Stimme ausgesucht
+    # Supertonic 3, Sprecher 1 — von Tobias am 16.12.2026 als Erikas Stimme ausgesucht
     "erika": {"label": "Erika", "gender": "weiblich", "quality": "sehr hoch", "size_mb": 123},
 }
 

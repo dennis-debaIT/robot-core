@@ -17,7 +17,7 @@ class _Profile:
         self.cleared.append((person, trait))
 
     def get_person(self, name):
-        if name.lower() not in ("dennis", "nela"):
+        if name.lower() not in ("tobias", "lina"):
             return None
         n = name.capitalize()
         return {"name": n, "facts": [{"trait_type": t, "value": v} for (p, t), v in self.facts.items() if p == n]}
@@ -28,7 +28,7 @@ class _Core:
         self.profile = _Profile()
 
 
-def _ctx(text, core, person="Dennis"):
+def _ctx(text, core, person="Tobias"):
     from app.skills.base import SkillContext
     return SkillContext(message=text, captured=text.lower(), person_name=person, core=core)
 
@@ -41,8 +41,8 @@ def test_store_and_ask(monkeypatch):
                  "ich bin am 16.6.1989 geboren"):
         reply, _ = bd._handle(_ctx(text, core))
         assert reply.startswith("Gemerkt.") and "du bist 37" in reply, (text, reply)
-        assert core.profile.facts[("Dennis", "birthday")] == "16.06.1989"
-    assert ("Dennis", "age") in core.profile.cleared
+        assert core.profile.facts[("Tobias", "birthday")] == "16.06.1989"
+    assert ("Tobias", "age") in core.profile.cleared
     reply, _ = bd._handle(_ctx("wie alt bin ich?", core))
     assert "16. Juni" in reply and "37" in reply and "177 Tage" in reply
     reply, _ = bd._handle(_ctx("wann habe ich Geburtstag", core))
@@ -52,10 +52,10 @@ def test_store_and_ask(monkeypatch):
 def test_other_person_and_unknown(monkeypatch):
     monkeypatch.setattr(bd, "_today", lambda: date(2026, 12, 21))
     core = _Core()
-    reply, _ = bd._handle(_ctx("Nela hat am 3. April 2015 Geburtstag", core))
-    assert "Nela hat am 3. April" in reply and "ist 11" in reply
+    reply, _ = bd._handle(_ctx("Lina hat am 3. April 2015 Geburtstag", core))
+    assert "Lina hat am 3. April" in reply and "ist 11" in reply
     assert bd._handle(_ctx("Gustav hat am 3. April Geburtstag", core))[0] is None
-    assert bd._handle(_ctx("wann hat Nela Geburtstag", core))[0].startswith("Nela hat")
+    assert bd._handle(_ctx("wann hat Lina Geburtstag", core))[0].startswith("Lina hat")
     assert bd._handle(_ctx("wann hat Gustav Geburtstag", core))[0] is None
     assert bd._handle(_ctx("wie alt bin ich", _Core()))[0].startswith("Deinen Geburtstag kenne ich noch nicht")
     assert bd._handle(_ctx("welche Termine habe ich morgen", core))[0] is None
@@ -76,4 +76,4 @@ def test_weather_location_not_from_verbs():
     assert w._extract_location("wie wird das Wetter morgen?") is None
     assert w._extract_location("Brauche ich morgen eine Jacke?") is None
     assert w._extract_location("wie wird das wetter morgen in hamburg") == "Hamburg"
-    assert w._extract_location("Wetter Husum") == "Husum"
+    assert w._extract_location("Wetter Neustadt") == "Neustadt"

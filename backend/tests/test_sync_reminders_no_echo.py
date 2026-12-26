@@ -14,7 +14,7 @@ def test_pulled_reminder_is_not_pushed_again(temp_db, monkeypatch):
 
     server: dict[str, dict[str, Any]] = {
         "6ea87474-app": {"id": "6ea87474-app", "text": "Kontingent prüfen", "fire_at": "2026-12-16T11:20:00Z",
-                         "person_name": "Dennis", "created_at": "2026-12-16T09:40:25+00:00"},
+                         "person_name": "Tobias", "created_at": "2026-12-16T09:40:25+00:00"},
     }
     posts: list[dict] = []
 
@@ -55,7 +55,7 @@ def test_local_reminder_is_still_pushed(temp_db, monkeypatch):
     with get_connection() as conn:
         conn.execute(
             "INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at) "
-            "VALUES ('Müll raus', '2026-12-17T06:00:00Z', 'Dennis', 0, 0, '2026-12-16T10:00:00+00:00')"
+            "VALUES ('Müll raus', '2026-12-17T06:00:00Z', 'Tobias', 0, 0, '2026-12-16T10:00:00+00:00')"
         )
     assert sync_service.push_reminders() == 1
     assert posts[0]["text"] == "Müll raus"

@@ -7,7 +7,7 @@ from app.modules.watches import tools as wt
 
 
 def _ctx():
-    return ToolContext(core=None, person_name="Dennis")
+    return ToolContext(core=None, person_name="Tobias")
 
 
 def _run(**args):
@@ -99,7 +99,7 @@ def test_fired_task_goes_to_chat_feed_and_display_reminder_without_double_push(m
     assert _run(text="tanken", bedingung="spritpreis_unter", sorte="Diesel", preis=1.6).startswith("OK")
     prices[0]["price"] = 1.59
     assert ws.check_all({}) == 1
-    assert _feed() == [("📌 Auftrag für Dennis", "tanken — Diesel kostet jetzt 1,59 Euro")]
+    assert _feed() == [("📌 Auftrag für Tobias", "tanken — Diesel kostet jetzt 1,59 Euro")]
     with get_connection() as conn:
         assert conn.execute("SELECT notified FROM reminders").fetchone()[0] == 1   # Push kam schon über die Meldung
 

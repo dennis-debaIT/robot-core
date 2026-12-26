@@ -88,7 +88,7 @@ def test_power_sum_counts_days_once(monkeypatch):
         "Letzte Woche habt ihr 92,3 Kilowattstunden verbraucht, davon 91 aus dem Netz. Die Solaranlage hat 1,1 Kilowattstunden geliefert.")
 
 
-def _say(role, text, minutes_ago=1, person="Dennis"):
+def _say(role, text, minutes_ago=1, person="Tobias"):
     from app.database.db import get_connection
     with get_connection() as conn:
         conn.execute("INSERT INTO conversation_messages(role, person_name, message, created_at) VALUES (?,?,?,?)",
@@ -100,7 +100,7 @@ def test_erikas_own_question_stays_in_history(temp_db):
     _say("user", "wie hat Darmstadt gespielt, gewonnen?", 600)
     _say("assistant", "Darmstadt hat gewonnen.", 599)
     _say("assistant", "Wie ist es gelaufen: NJOY - Mashup?", 2)
-    msgs, _ = ConversationService().select_prompt_messages(person_name="Dennis", limit=8,
+    msgs, _ = ConversationService().select_prompt_messages(person_name="Tobias", limit=8,
                                                            current_message="ganz gut, wir haben gewonnen!")
     text = " ".join(m["content"] for m in msgs)
     assert "Wie ist es gelaufen" in text and "Darmstadt" not in text
@@ -111,14 +111,14 @@ def test_question_right_after_answer_is_kept(temp_db):
     _say("user", "Licht an", 5)
     _say("assistant", "Licht an.", 4)
     _say("assistant", "Wie ist es gelaufen: Zahnarzt?", 3)
-    msgs, _ = ConversationService().select_prompt_messages(person_name="Dennis", limit=8, current_message="halb so schlimm")
+    msgs, _ = ConversationService().select_prompt_messages(person_name="Tobias", limit=8, current_message="halb so schlimm")
     assert msgs[-1]["role"] == "assistant" and msgs[-1]["content"].endswith("Zahnarzt?")
 
 
 def test_compact_payload(temp_db, monkeypatch):
     monkeypatch.setattr(compact_prompt, "house_data", lambda *a: [])
     tools = [{"type": "function", "function": {"name": n}} for n in ("nachschlagen", "timer_setzen", "licht_schalten")]
-    ctx = {"known_person": "Dennis", "situation": "Jetzt: Dienstag.\nWetter: 4 Grad.", "approved_memories": ["Dennis mag Kaffee"]}
+    ctx = {"known_person": "Tobias", "situation": "Jetzt: Dienstag.\nWetter: 4 Grad.", "approved_memories": ["Tobias mag Kaffee"]}
     base = {"context": ctx, "tools": tools, "message": "x", "llm_max_tokens": 320}
     out = compact_prompt.adapt({**base, "messages": [{"role": "system", "content": "lang" * 2000}, {"role": "user", "content": "mir ist langweilig"}]})
     system = out["messages"][0]["content"]
@@ -143,11 +143,11 @@ def test_followups_without_model(temp_db):
     from app.integrations.robot_core import RobotCore
     core = RobotCore()
     _say("user", "steht am Wochenende irgendwas an?", 2)
-    assert core._expand_followup("und nächste Woche?", "Dennis") == "steht nächste Woche irgendwas an?"
+    assert core._expand_followup("und nächste Woche?", "Tobias") == "steht nächste Woche irgendwas an?"
     _say("user", "brauche ich morgen einen Regenschirm?", 1)
-    assert core._expand_followup("und in Hamburg?", "Dennis") == "Wie wird das Wetter morgen in Hamburg?"
-    assert core._expand_followup("und danach waren wir essen", "Dennis") == "und danach waren wir essen"
-    assert core._try_template_search("kannst du mich morgen früh an die Koffer erinnern?", "Dennis") == (None, None)
+    assert core._expand_followup("und in Hamburg?", "Tobias") == "Wie wird das Wetter morgen in Hamburg?"
+    assert core._expand_followup("und danach waren wir essen", "Tobias") == "und danach waren wir essen"
+    assert core._try_template_search("kannst du mich morgen früh an die Koffer erinnern?", "Tobias") == (None, None)
 
 
 def test_calendar_periods():
@@ -165,13 +165,13 @@ def test_calendar_periods():
 
 def test_jokes_do_not_repeat(temp_db):
     joke._told.clear()
-    ctx = SimpleNamespace(message="Erzähl mir einen Witz", person_name="Dennis")
+    ctx = SimpleNamespace(message="Erzähl mir einen Witz", person_name="Tobias")
     told = [joke._handle(ctx)[0] for _ in range(20)]
     assert len(set(told)) == 20
     _say("assistant", told[-1])
-    assert joke._handle(SimpleNamespace(message="den kenne ich schon", person_name="Dennis"))[0] not in told
-    assert joke._handle(SimpleNamespace(message="erzähl mir einen Witz über Lehrer", person_name="Dennis"))[0] is None
-    assert joke._handle(SimpleNamespace(message="noch einen Timer", person_name="Dennis"))[0] is None
+    assert joke._handle(SimpleNamespace(message="den kenne ich schon", person_name="Tobias"))[0] not in told
+    assert joke._handle(SimpleNamespace(message="erzähl mir einen Witz über Lehrer", person_name="Tobias"))[0] is None
+    assert joke._handle(SimpleNamespace(message="noch einen Timer", person_name="Tobias"))[0] is None
 
 
 def test_narration_rejects_wrong_daytime_and_date():

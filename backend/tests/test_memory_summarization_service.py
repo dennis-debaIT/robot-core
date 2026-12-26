@@ -7,14 +7,14 @@ def test_ensure_todays_daily_summary_merges_singular_and_plural_topics(temp_db):
     """Regression: 'Katze'/'Katzen' erschienen bisher als zwei getrennte
     Einträge im Tagesrückblick statt einem gemeinsamen."""
     conversation = ConversationService()
-    conversation.record_user_topics("Nela", "Ich habe eine Katze.")
-    conversation.record_user_topics("Nela", "Meine Katzen sind süß.")
+    conversation.record_user_topics("Lina", "Ich habe eine Katze.")
+    conversation.record_user_topics("Lina", "Meine Katzen sind süß.")
 
-    MemoryService().ensure_todays_daily_summary("Nela")
+    MemoryService().ensure_todays_daily_summary("Lina")
 
     with get_connection() as conn:
         row = conn.execute(
-            "SELECT topics FROM daily_summaries WHERE person_name='Nela' "
+            "SELECT topics FROM daily_summaries WHERE person_name='Lina' "
             "ORDER BY date DESC LIMIT 1"
         ).fetchone()
 
@@ -26,15 +26,15 @@ def test_ensure_todays_daily_summary_merges_singular_and_plural_topics(temp_db):
 
 def test_refresh_active_topics_merges_singular_and_plural_topics(temp_db):
     conversation = ConversationService()
-    conversation.record_user_topics("Nela", "Ich habe eine Katze.")
-    conversation.record_user_topics("Nela", "Meine Katzen sind süß.")
-    conversation.record_user_topics("Nela", "Katzen schlafen viel.")
+    conversation.record_user_topics("Lina", "Ich habe eine Katze.")
+    conversation.record_user_topics("Lina", "Meine Katzen sind süß.")
+    conversation.record_user_topics("Lina", "Katzen schlafen viel.")
 
-    MemoryService().refresh_active_topics("Nela")
+    MemoryService().refresh_active_topics("Lina")
 
     with get_connection() as conn:
         rows = conn.execute(
-            "SELECT title, mentions FROM active_topics WHERE person_name='Nela'"
+            "SELECT title, mentions FROM active_topics WHERE person_name='Lina'"
         ).fetchall()
 
     katzen_rows = [dict(r) for r in rows if r["title"].lower() in {"katze", "katzen"}]

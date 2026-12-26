@@ -5,6 +5,11 @@ from pathlib import Path
 
 import pytest
 
+try:
+    import numpy  # noqa: F401 — vorab: Lädt es ein Hintergrundfaden gerade halb, bricht pytest.approx ab
+except ImportError:
+    pass
+
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:

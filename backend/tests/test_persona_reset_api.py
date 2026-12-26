@@ -34,18 +34,18 @@ def test_person_persona_reset_clears_preferences_and_relationship_state(temp_db)
         proposed = client.post(
             "/memory/propose",
             json={
-                "content": "Der Nutzer heißt Dennis.",
+                "content": "Der Nutzer heißt Tobias.",
                 "category": "person_profile",
-                "subject": "Dennis",
+                "subject": "Tobias",
                 "source": "test",
             },
         )
         memory_id = proposed.json()["memory"]["id"]
         client.post(f"/memory/approve/{memory_id}")
-        client.post("/chat", json={"message": "Du nervst heute echt.", "person_name": "Dennis"})
+        client.post("/chat", json={"message": "Du nervst heute echt.", "person_name": "Tobias"})
 
         profiles = client.get("/profiles")
-        person = next(item for item in profiles.json()["items"] if item["name"] == "Dennis")
+        person = next(item for item in profiles.json()["items"] if item["name"] == "Tobias")
         client.patch(
             f"/profiles/{person['id']}/preferences",
             json={"response_style_preference": "sachlich"},

@@ -31,8 +31,8 @@ def test_evening_review_parts(monkeypatch):
     monkeypatch.setattr(ss, "_evening_weather", lambda *a: "Wetter morgen: Regen, 3 bis 6 Grad.")
     from app.audit.service import AuditService
     AuditService().log_info(source="appliances", message="Waschmaschine fertig (Laufzeit 1 Std. 20 Min.): x")
-    text = ss.build_evening_review("Dennis", now)
-    assert text.startswith("Guten Abend Dennis.")
+    text = ss.build_evening_review("Tobias", now)
+    assert text.startswith("Guten Abend Tobias.")
     assert "12,3 kWh" in text and "Waschmaschine" in text
     assert "Morgen steht an: um 09:00 Uhr Zahnarzt." in text and "Heute" not in text.split("Morgen")[1]
     assert "Regen" in text
@@ -48,5 +48,5 @@ def test_evening_review_once_per_day(monkeypatch):
         def now(cls, tz=None):
             return datetime(2026, 12, 18, 19, 0, tzinfo=tz)
     monkeypatch.setattr(ss, "datetime", FakeDT)
-    assert ss.maybe_evening_review(1, "Dennis") == "Guten Abend"
-    assert ss.maybe_evening_review(1, "Dennis") is None
+    assert ss.maybe_evening_review(1, "Tobias") == "Guten Abend"
+    assert ss.maybe_evening_review(1, "Tobias") is None

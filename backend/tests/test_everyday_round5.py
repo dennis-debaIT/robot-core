@@ -97,7 +97,7 @@ def test_command_then_talk(temp_db, monkeypatch):
             return plain(message, person, client)
         return iter([core._sse_event("meta", {}), core._sse_event("delta", {"text": message}), core._sse_event("done", {"reply": message})])
     monkeypatch.setattr(core, "stream_chat", fake)
-    events = list(core.stream_chat("Mach das Licht aus und erzähl mir was über Sterne", "Dennis"))
+    events = list(core.stream_chat("Mach das Licht aus und erzähl mir was über Sterne", "Tobias"))
     done = [e for e in events if e.startswith("event: done")]
     spoken = "".join(json.loads(e.split("data: ", 1)[1])["text"] for e in events if e.startswith("event: delta"))
     assert len(done) == 1 and spoken == "Mach das Licht aus erzähl mir was über Sterne" == json.loads(done[0].split("data: ", 1)[1])["reply"]
@@ -105,12 +105,12 @@ def test_command_then_talk(temp_db, monkeypatch):
 
 def test_note_without_filler(temp_db):
     from app.integrations.robot_core import RobotCore
-    assert RobotCore()._try_note_command("Notier mal die Handwerker kommen am Montag", "Dennis") == "Notiert: die Handwerker kommen am Montag"
+    assert RobotCore()._try_note_command("Notier mal die Handwerker kommen am Montag", "Tobias") == "Notiert: die Handwerker kommen am Montag"
 
 
 def test_tv_is_not_the_calendar(temp_db):
     from app.integrations.robot_core import RobotCore
-    assert RobotCore()._try_template_search("was gibt es heute im Fernsehen?", "Dennis") == (None, None)
+    assert RobotCore()._try_template_search("was gibt es heute im Fernsehen?", "Tobias") == (None, None)
 
 
 conv = import_module("app.skills.057_convert")
@@ -150,8 +150,8 @@ def test_who_did_it_last(temp_db):
     assert "noch niemand" in chores._last_done_reply(ChoreService(), "wer hat die Treppe zuletzt gesaugt?")
     with get_connection() as conn:
         conn.execute("INSERT INTO chore_completions(task_id,person_id,completed_at) VALUES(901,901,?)", ((now - timedelta(days=3)).isoformat(),))
-    assert "Mia erledigt, vor 3 Tagen" in chores.handle_text("wer hat eigentlich die Treppe zuletzt gesaugt?", "Dennis")
-    assert chores.handle_text("wer hat gewonnen?", "Dennis") is None
+    assert "Mia erledigt, vor 3 Tagen" in chores.handle_text("wer hat eigentlich die Treppe zuletzt gesaugt?", "Tobias")
+    assert chores.handle_text("wer hat gewonnen?", "Tobias") is None
 
 
 def test_song_is_not_radio():
@@ -186,7 +186,7 @@ def test_light_without_room(temp_db, monkeypatch):
         {"entity_id": "light.p", "name": "Printer Light", "state": "on", "is_group": False, "members": []}])
     monkeypatch.setattr(H, "call_service", lambda self, d, s, data: done.append((s, data["entity_id"])) or True)
     core = RobotCore()
-    say = lambda t: which._handle(SkillContext(message=t, captured=t, person_name="Dennis", core=core))[0]
+    say = lambda t: which._handle(SkillContext(message=t, captured=t, person_name="Tobias", core=core))[0]
     assert say("Mach bitte das Licht aus") == "Licht Flur aus." and done == [("turn_off", "light.flur")]
     done.clear(); on.update(names)
     assert "Flur, Bad, Esszimmer" in say("Licht aus") and not done

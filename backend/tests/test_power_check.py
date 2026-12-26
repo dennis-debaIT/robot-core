@@ -131,6 +131,11 @@ def _sun(silent_from=None, first=date(2026, 5, 20)):
     return {d.isoformat(): 0.0 if silent_from and d >= silent_from else round(1.5 * P.SUN[d.month - 1] * (0.4 if d.day % 3 else 1.3), 2) for d in P._span(first, TODAY)}
 
 
+def test_app_view_only_plus(house, free_tier):
+    from app.services import app_info
+    assert set(app_info.view("power_check", "Alex", {}, cloud=True)) == {"licensed", "message"}
+
+
 def test_silent_solar_plant():
     assert P.solar_fault(_sun(), TODAY) is None
     big = {d: v * 10 for d, v in _sun(date(2026, 10, 4)).items()}

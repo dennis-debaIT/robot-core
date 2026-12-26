@@ -132,11 +132,11 @@ class _HA:
 
 def test_stop_at_percentage_becomes_task_not_immediate(core):
     from app.modules.watches import service as ws
-    reply = core._try_vehicle_command("beende das Laden vom Dacia wenn der Akkustand 60% ist", "Dennis")
+    reply = core._try_vehicle_command("beende das Laden vom Dacia wenn der Akkustand 60% ist", "Tobias")
     assert core._vc_state["pressed"] == []                       # NICHT sofort gestoppt
     assert reply.startswith("Okay, beim Dacia beende ich das Laden, sobald der Akku 60 Prozent erreicht hat")
     [w] = _watches()
-    assert w["kind"] == "entity" and w["person_name"] == "Dennis"
+    assert w["kind"] == "entity" and w["person_name"] == "Tobias"
     assert w["params"]["op"] == "ge" and w["params"]["value"] == 60
     assert w["params"]["action"]["entity_id"] == "button.ladevorgang_stoppen"
     assert ws.check_all(core._vc_state["cfg"], ha=_HA(59)) == 0 and core._vc_state["pressed"] == []

@@ -97,7 +97,7 @@ def test_time_becomes_task_and_runs_later(core):
     from datetime import datetime, timedelta, timezone
     from app.database.db import get_connection
     from app.modules.watches import service as ws
-    reply = core._try_robot_command("sauge das Wohnzimmer um 14 Uhr", "Dennis")
+    reply = core._try_robot_command("sauge das Wohnzimmer um 14 Uhr", "Tobias")
     assert core._calls == [] and "um 14:00 Uhr fährt Krümel Knecht los" in reply
     [w] = ws.active()
     assert w["kind"] == "time" and w["params"]["action"]["type"] == "robot_clean"
@@ -114,7 +114,7 @@ def test_unreachable_robot_is_not_sent(core, monkeypatch):
     from datetime import datetime, timedelta, timezone
     from app.database.db import get_connection
     from app.modules.watches import service as ws
-    reply = core._try_robot_command("sauge das Wohnzimmer", "Dennis")
+    reply = core._try_robot_command("sauge das Wohnzimmer", "Tobias")
     assert core._calls == [] and "nicht erreichbar" in reply and "sobald er wieder da ist" in reply
     [w] = ws.active()
     assert w["kind"] == "device_online" and "Krümel Knecht wieder erreichbar ist" in ws.describe(w["kind"], w["params"])
@@ -174,12 +174,12 @@ def test_chat_reaches_robot_skill(core, monkeypatch, text, entity):
 
 def test_room_accusative():
     from app.integrations.robot_core import _room_accusative as acc
-    assert [acc(x) for x in ("Flur", "Küche", "Wohnzimmer", "Bad", "Hauswirtschaftsraum", "Nelas Zimmer", "Lilo")] == \
-        ["den Flur", "die Küche", "das Wohnzimmer", "das Bad", "den Hauswirtschaftsraum", "Nelas Zimmer", "Lilo"]
+    assert [acc(x) for x in ("Flur", "Küche", "Wohnzimmer", "Bad", "Hauswirtschaftsraum", "Linas Zimmer", "Lilo")] == \
+        ["den Flur", "die Küche", "das Wohnzimmer", "das Bad", "den Hauswirtschaftsraum", "Linas Zimmer", "Lilo"]
 
 
 def test_karsten_spelling_and_several_rooms(core):
-    reply = core._try_robot_command("sage Karsten dass er den Flur das Schlafzimmer und das Badezimmer reinigen soll", "Dennis")
+    reply = core._try_robot_command("sage Karsten dass er den Flur das Schlafzimmer und das Badezimmer reinigen soll", "Tobias")
     entity, segments, *_ = _one(core)
     assert entity == "vacuum.carsten_carsten" and sorted(segments) == [1, 2, 5]
     assert reply.startswith("Carsten")
@@ -190,18 +190,18 @@ def test_karsten_spelling_and_several_rooms(core):
 def test_answer_to_robot_question_starts_it(core, monkeypatch, answer, entity):
     monkeypatch.setattr(core, "get_status", lambda: {})
     monkeypatch.setattr(core, "preview_chat_prompt", lambda *a, **k: "")
-    assert "welcher soll fahren" in core.chat("kannst du den Flur bitte doppelt reinigen", "Dennis")["reply"]
+    assert "welcher soll fahren" in core.chat("kannst du den Flur bitte doppelt reinigen", "Tobias")["reply"]
     assert core._calls == []
-    core.chat(answer, "Dennis")
+    core.chat(answer, "Tobias")
     got, segments, _mode, times = _one(core)
     assert got == entity and segments in ([4], [5]) and times == 2
 
 
 def test_robot_question_expires_and_is_per_person(core):
-    core._try_robot_command("sauge den Flur", "Dennis")
-    assert core._try_robot_command("Carsten", "Nela") is None and core._calls == []
-    core._robot_choice["dennis"]["at"] -= 600
-    assert core._try_robot_command("Carsten", "Dennis") is None and core._calls == []
+    core._try_robot_command("sauge den Flur", "Tobias")
+    assert core._try_robot_command("Carsten", "Lina") is None and core._calls == []
+    core._robot_choice["tobias"]["at"] -= 600
+    assert core._try_robot_command("Carsten", "Tobias") is None and core._calls == []
 
 
 def _light_fakes(monkeypatch):
@@ -215,7 +215,7 @@ def _light_fakes(monkeypatch):
 def test_light_waits_for_robot_and_fires_later(core, monkeypatch):
     from app.modules.watches import service as ws
     switched = _light_fakes(monkeypatch)
-    reply = core._try_light_command("schalte bitte das Licht im Arbeitszimmer aus wenn Carsten fertig ist mit seiner Reinigung", "Dennis")
+    reply = core._try_light_command("schalte bitte das Licht im Arbeitszimmer aus wenn Carsten fertig ist mit seiner Reinigung", "Tobias")
     assert switched == []
     assert reply == "Okay, sobald Carsten fertig ist, schalte ich das Licht im Arbeitszimmer aus. Du findest das unter Aufträge."
     [w] = ws.active()
@@ -241,17 +241,17 @@ def test_light_waits_for_robot_and_fires_later(core, monkeypatch):
 def test_light_condition_never_switches_now(core, monkeypatch):
     import sys
     switched = _light_fakes(monkeypatch)
-    assert "nichts geändert" in core._try_light_command("mach das Licht im Flur aus wenn ich ins Bett gehe", "Dennis")
+    assert "nichts geändert" in core._try_light_command("mach das Licht im Flur aus wenn ich ins Bett gehe", "Tobias")
     monkeypatch.setattr(sys.modules[__name__], "ROBOTS", [{**ROBOTS[0]}, {**ROBOTS[1], "state": "docked"}])
     assert "nächste Reinigung beendet hat, schalte ich Licht im Flur aus" in core._try_light_command(
-        "Licht im Flur aus sobald Carsten fertig ist", "Dennis")
+        "Licht im Flur aus sobald Carsten fertig ist", "Tobias")
     assert switched == []
 
 
 def test_light_watch_waits_until_robot_worked(core, monkeypatch):
     from app.modules.watches import service as ws
     switched = _light_fakes(monkeypatch)
-    core._try_light_command("Licht im Flur aus sobald Carsten fertig ist", "Dennis")
+    core._try_light_command("Licht im Flur aus sobald Carsten fertig ist", "Tobias")
 
     class _HA:
         state = "docked"
@@ -269,7 +269,7 @@ def test_light_watch_waits_until_robot_worked(core, monkeypatch):
 
 
 def test_doppelten_reinigung_means_two_cycles(core):
-    core._try_robot_command("schicke Carsten bitte ins Bad zur doppelten Reinigung", "Dennis")
+    core._try_robot_command("schicke Carsten bitte ins Bad zur doppelten Reinigung", "Tobias")
     assert _one(core)[3] == 2
 
 
@@ -283,7 +283,7 @@ def test_own_battery_is_not_the_car(core):
 @pytest.fixture
 def people(core, monkeypatch):
     core._robot_choice.clear()
-    monkeypatch.setattr(type(core), "_person_names", staticmethod(lambda: ["Dennis", "Christin", "Nela", "Niklas"]))
+    monkeypatch.setattr(type(core), "_person_names", staticmethod(lambda: ["Tobias", "Martina", "Lina", "Jonas"]))
     return core
 
 
@@ -304,21 +304,21 @@ def people(core, monkeypatch):
     ("saug bitte unter dem Tisch im Esszimmer", ("vacuum.krumel_knecht", [5], "sweeping", 1)),
 ])
 def test_wish_without_robot_name_starts(people, text, expect):
-    assert "fährt jetzt los" in (people._try_robot_command(text, "Dennis") or "")
+    assert "fährt jetzt los" in (people._try_robot_command(text, "Tobias") or "")
     assert _one(people) == expect
 
 
 @pytest.mark.parametrize("text", [
     "die Küche muss nicht gesaugt werden", "bitte die Küche nicht saugen", "ich putze gerade die Küche",
     "wir saugen gleich das Wohnzimmer", "Carsten hat das Bad gesaugt", "ich habe die Küche gesaugt",
-    "die Fenster in der Küche müssen geputzt werden", "putz mal die Dusche im Bad", "Niklas soll die Küche saugen",
+    "die Fenster in der Küche müssen geputzt werden", "putz mal die Dusche im Bad", "Jonas soll die Küche saugen",
     "die Küche wurde heute schon gewischt", "in der Küche ist es schön", "was soll ich in der Küche kochen",
     "Krümel ist in der Küche", "die Küche ist sauber", "lass uns in der Küche essen", "wir machen Pause in der Küche",
-    "die Treppe muss gesaugt werden", "ich soll nach Hause kommen", "mir fallen die Haare aus", "schick Christin eine Nachricht",
+    "die Treppe muss gesaugt werden", "ich soll nach Hause kommen", "mir fallen die Haare aus", "schick Martina eine Nachricht",
 ])
 def test_nothing_drives_and_nothing_is_offered(people, text):
-    assert people._try_robot_command(text, "Dennis") is None
-    assert people._calls == [] and people._robot_choice.get("dennis") is None
+    assert people._try_robot_command(text, "Tobias") is None
+    assert people._calls == [] and people._robot_choice.get("tobias") is None
 
 
 @pytest.mark.parametrize("text,question,expect", [
@@ -330,35 +330,35 @@ def test_nothing_drives_and_nothing_is_offered(people, text):
     ("muss die Küche mal wieder gesaugt werden?", "Soll Krümel Knecht die Küche saugen?", ("vacuum.krumel_knecht", [7], "sweeping", 1)),
 ])
 def test_unclear_wish_is_offered_and_yes_starts(people, text, question, expect):
-    assert people._try_robot_command(text, "Dennis") == question
+    assert people._try_robot_command(text, "Tobias") == question
     assert people._calls == []
-    assert "fährt jetzt los" in people._try_robot_command("ja bitte", "Dennis")
+    assert "fährt jetzt los" in people._try_robot_command("ja bitte", "Tobias")
     assert _one(people) == expect
 
 
 def test_offer_is_dropped_by_any_other_answer(people):
-    people._try_robot_command("die Küche ist dreckig", "Dennis")
-    assert people._try_robot_command("nein danke", "Dennis") is None
-    assert people._try_robot_command("ja", "Dennis") is None and people._calls == []
+    people._try_robot_command("die Küche ist dreckig", "Tobias")
+    assert people._try_robot_command("nein danke", "Tobias") is None
+    assert people._try_robot_command("ja", "Tobias") is None and people._calls == []
 
 
 def test_robot_without_room_asks_and_continues(people):
-    assert people._try_robot_command("schicke Karsten", "Dennis") == "Welche Räume soll Carsten reinigen?"
-    assert "Carsten fährt jetzt los" in people._try_robot_command("ins Schlafzimmer", "Dennis")
+    assert people._try_robot_command("schicke Karsten", "Tobias") == "Welche Räume soll Carsten reinigen?"
+    assert "Carsten fährt jetzt los" in people._try_robot_command("ins Schlafzimmer", "Tobias")
     assert _one(people)[:2] == ("vacuum.carsten_carsten", [2])
 
 
 def test_wrong_robot_for_room_offers_the_right_one(people):
-    assert people._try_robot_command("schicke Karsten in die Küche zum Saugen", "Dennis") == \
+    assert people._try_robot_command("schicke Karsten in die Küche zum Saugen", "Tobias") == \
         "Carsten kann die Küche nicht reinigen. Soll Krümel Knecht das übernehmen?"
-    people._try_robot_command("ja", "Dennis")
+    people._try_robot_command("ja", "Tobias")
     assert _one(people) == ("vacuum.krumel_knecht", [7], "sweeping", 1)
 
 
 def test_open_chore_is_not_booked_as_done():
     from app.brain.tool_select import wanted
     assert "hausaufgabe_erledigt" not in wanted("die Treppe müsste mal gesaugt werden")
-    assert "hausaufgabe_erledigt" in wanted("Niklas hat die Treppe gesaugt")
+    assert "hausaufgabe_erledigt" in wanted("Jonas hat die Treppe gesaugt")
 
 
 @pytest.mark.parametrize("text,cmd", [("schick Carsten nach Hause", "return_to_base"), ("Krümelknecht stopp", "stop"),
@@ -367,7 +367,7 @@ def test_steering_named_robot(people, monkeypatch, text, cmd):
     from app.services.robot_service import RobotService
     sent = []
     monkeypatch.setattr(RobotService, "command", lambda self, e, c: sent.append(c) or {"ok": True})
-    assert people._try_robot_command(text, "Dennis")
+    assert people._try_robot_command(text, "Tobias")
     assert sent == [cmd] and people._calls == []
 
 

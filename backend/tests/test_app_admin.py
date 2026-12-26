@@ -51,7 +51,7 @@ def test_everything_closed_for_others(home):
 
 def test_lan_needs_the_key_for_every_admin_way():
     """Jede Verwaltungs-Ansicht muss in VERIFIED stehen, sonst öffnet im Heimnetz ein mitgeschickter Name."""
-    free = {"today", "timers", "fuel", "fuel_history", "calendars", "cameras", "vehicle_details", "report", "forecast", "timer_set", "timer_cancel", "calendar_create"}
+    free = {"today", "timers", "fuel", "fuel_history", "calendars", "cameras", "vehicle_details", "report", "forecast", "power_check", "timer_set", "timer_cancel", "calendar_create"}
     assert {*ai.VIEWS, *ai.ACTIONS} - free == set(ai.VERIFIED)
 
 

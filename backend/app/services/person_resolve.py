@@ -1,7 +1,7 @@
 """App-Namen der Erika-Person zuordnen.
 
-Die App meldet den Namen des angemeldeten Kontos („Dennis Baum“), Erika kennt
-die Person als „Dennis“. Ohne Zuordnung landen Gespräche, Profilwissen,
+Die App meldet den Namen des angemeldeten Kontos („Tobias Baum“), Erika kennt
+die Person als „Tobias“. Ohne Zuordnung landen Gespräche, Profilwissen,
 Hausaufgaben und Nachfragen unter einem Namen, den Erika nicht kennt.
 """
 from __future__ import annotations

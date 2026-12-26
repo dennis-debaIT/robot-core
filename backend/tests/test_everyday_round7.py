@@ -28,7 +28,7 @@ def core(temp_db, monkeypatch):
 
 
 def _ctx(core, text):
-    return SimpleNamespace(message=text, captured=text, person_name="Dennis", core=core, client_id=None)
+    return SimpleNamespace(message=text, captured=text, person_name="Tobias", core=core, client_id=None)
 
 
 @pytest.mark.parametrize("said,text,service,entity", [
@@ -62,13 +62,13 @@ def _remember(text, at):
     from app.database.db import get_connection
     with get_connection() as conn:
         conn.execute("INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at) VALUES (?,?,?,0,0,?)",
-                     (text, at.isoformat(), "Dennis", datetime.now(timezone.utc).isoformat()))
+                     (text, at.isoformat(), "Tobias", datetime.now(timezone.utc).isoformat()))
 
 
 def test_reminder_is_moved_not_doubled(core):
     from app.database.db import get_connection
     _remember("die Wäsche", datetime.now(timezone.utc) + timedelta(hours=1))
-    assert "die Wäsche" in never.change_time("nein, in zwei Stunden", "Ich erinnere dich in 1 Stunde an: die Wäsche.", "Dennis", core)
+    assert "die Wäsche" in never.change_time("nein, in zwei Stunden", "Ich erinnere dich in 1 Stunde an: die Wäsche.", "Tobias", core)
     with get_connection() as conn:
         rows = conn.execute("SELECT fire_at FROM reminders").fetchall()
     left = datetime.fromisoformat(rows[0]["fire_at"]) - datetime.now(timezone.utc)
@@ -80,7 +80,7 @@ def test_reminder_keeps_its_day(core):
     from app.services.time_parse_de import now_local
     day = now_local() + timedelta(days=3)
     _remember("Oma", day.replace(hour=9, minute=0))
-    assert never.change_time("doch lieber um 11 Uhr", "Erinnerung „Oma“ für Dennis angelegt.", "Dennis", core)
+    assert never.change_time("doch lieber um 11 Uhr", "Erinnerung „Oma“ für Tobias angelegt.", "Tobias", core)
     with get_connection() as conn:
         at = datetime.fromisoformat(conn.execute("SELECT fire_at FROM reminders").fetchone()["fire_at"]).astimezone(day.tzinfo)
     assert (at.date(), at.hour) == (day.date(), 11)
@@ -89,7 +89,7 @@ def test_reminder_keeps_its_day(core):
 def test_alarm_is_moved(core, monkeypatch):
     seen = []
     monkeypatch.setattr(core, "_move_timer", lambda t: seen.append(t) or "Wecker morgen um 08:00 Uhr gestellt.")
-    assert never.change_time("doch lieber um 8", "Wecker morgen um 07:00 Uhr gestellt.", "Dennis", core) and seen == ["verschieb den Wecker um 8"]
+    assert never.change_time("doch lieber um 8", "Wecker morgen um 07:00 Uhr gestellt.", "Tobias", core) and seen == ["verschieb den Wecker um 8"]
 
 
 def test_reminder_without_time_asks():
@@ -118,21 +118,21 @@ def robots(core, monkeypatch):
 
 
 def test_bare_stop_never_hits_the_parked_mower(robots):
-    assert robots.core._try_robot_command("stopp", "Dennis") is None and not robots.sent
+    assert robots.core._try_robot_command("stopp", "Tobias") is None and not robots.sent
     robots.fleet[1]["state"] = "cleaning"
-    assert robots.core._try_robot_command("stopp", "Dennis") and [e for e, _ in robots.sent] == ["vacuum.k"]
+    assert robots.core._try_robot_command("stopp", "Tobias") and [e for e, _ in robots.sent] == ["vacuum.k"]
     robots.sent.clear()
     robots.fleet[0]["state"] = "cleaning"
-    assert "Carsten oder Krümel" in robots.core._try_robot_command("stopp", "Dennis") and not robots.sent
+    assert "Carsten oder Krümel" in robots.core._try_robot_command("stopp", "Tobias") and not robots.sent
 
 
 def test_stop_after_another_sentence(robots, monkeypatch):
     import time
-    robots.core._just_started["dennis"] = [(time.monotonic(), "Krümel")]
+    robots.core._just_started["tobias"] = [(time.monotonic(), "Krümel")]
     monkeypatch.setattr(robots.core, "_try_robot_command", lambda t, p=None: robots.sent.append(t))
-    assert robots.core.undo_robot_start("und danach die Küche", "Dennis") is None
-    assert "Krümel" in robots.core.undo_robot_start("stopp", "Dennis") and robots.sent == ["Krümel nach Hause"]
-    assert robots.core.undo_robot_start("stopp", "Dennis") is None
+    assert robots.core.undo_robot_start("und danach die Küche", "Tobias") is None
+    assert "Krümel" in robots.core.undo_robot_start("stopp", "Tobias") and robots.sent == ["Krümel nach Hause"]
+    assert robots.core.undo_robot_start("stopp", "Tobias") is None
 
 
 def test_who_cleans(robots):
@@ -142,10 +142,10 @@ def test_who_cleans(robots):
 
 
 def test_presence(monkeypatch):
-    core = SimpleNamespace(_person_names=lambda: ["Dennis", "Mia", "Lena"])
+    core = SimpleNamespace(_person_names=lambda: ["Tobias", "Mia", "Lena"])
     say = lambda t: presence._handle(SimpleNamespace(message=t, core=core))[0]
-    monkeypatch.setattr(presence, "people", lambda: {"dennis": True, "mia": False})
-    assert say("Wer ist zu Hause?") == "Zu Hause ist Dennis. Unterwegs ist Mia. Von Lena weiß ich es nicht."
+    monkeypatch.setattr(presence, "people", lambda: {"tobias": True, "mia": False})
+    assert say("Wer ist zu Hause?") == "Zu Hause ist Tobias. Unterwegs ist Mia. Von Lena weiß ich es nicht."
     assert say("Ist Mia schon da?") == "Nein, Mia ist gerade unterwegs." and "keinen Standort" in say("ist Lena zu Hause")
     assert say("Ist die Pizza da?") is None and say("wer ist da dran") is None
     monkeypatch.setattr(presence, "people", lambda: {})
@@ -168,7 +168,7 @@ def test_range_and_fuel():
 
 
 def test_note_reads_well(core):
-    assert core._try_note_command("Merk dir, dass ich keine Oliven mag", "Dennis") == "Notiert: Ich mag keine Oliven."
+    assert core._try_note_command("Merk dir, dass ich keine Oliven mag", "Tobias") == "Notiert: Ich mag keine Oliven."
 
 
 def test_past_periods_are_not_today(core):
@@ -180,9 +180,9 @@ def test_past_periods_are_not_today(core):
 def test_new_start_after_an_old_one(robots, monkeypatch):
     import time
     now = time.monotonic()
-    robots.core._just_started["dennis"] = [(now, "Krümel", True), (now, "Carsten")]
+    robots.core._just_started["tobias"] = [(now, "Krümel", True), (now, "Carsten")]
     monkeypatch.setattr(robots.core, "_try_robot_command", lambda t, p=None: robots.sent.append(t))
-    assert robots.core.undo_robot_start("nein, doch nicht", "Dennis") and robots.sent == ["Carsten nach Hause"]
+    assert robots.core.undo_robot_start("nein, doch nicht", "Tobias") and robots.sent == ["Carsten nach Hause"]
 
 
 def test_power_periods(monkeypatch):

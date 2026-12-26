@@ -1,4 +1,4 @@
-"""„Wer ist zu Hause?“, „Ist Nela schon da?“ — aus den Personen in Home Assistant.
+"""„Wer ist zu Hause?“, „Ist Lina schon da?“ — aus den Personen in Home Assistant.
 
 Die Websuche lieferte auf „Wer ist zu Hause?“ ein Lied von Adel Tawil."""
 from __future__ import annotations

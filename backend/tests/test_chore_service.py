@@ -45,18 +45,18 @@ def test_create_list_soft_delete(temp_db):
 def test_log_completion_and_task_stats_week(temp_db):
     svc = ChoreService()
     task = svc.create_task("Geschirr einräumen")
-    dennis = _insert_person("Dennis")
+    tobias = _insert_person("Tobias")
     anna = _insert_person("Anna")
 
-    svc.log_completion(task["id"], dennis)
-    svc.log_completion(task["id"], dennis)
+    svc.log_completion(task["id"], tobias)
+    svc.log_completion(task["id"], tobias)
     svc.log_completion(task["id"], anna)
 
     stats = svc.task_stats(task["id"], "week")
     assert stats["task_name"] == "Geschirr einräumen"
     by_person = {p["person_id"]: p["count"] for p in stats["persons"]}
-    assert by_person == {dennis: 2, anna: 1}
-    assert stats["leader"]["person_id"] == dennis
+    assert by_person == {tobias: 2, anna: 1}
+    assert stats["leader"]["person_id"] == tobias
     assert stats["leader"]["count"] == 2
 
 
@@ -64,7 +64,7 @@ def test_task_stats_week_boundary(temp_db):
     svc = ChoreService()
     tz = svc._local_tz()
     now_local = datetime.now(tz)
-    person_id = _insert_person("Dennis")
+    person_id = _insert_person("Tobias")
     task = svc.create_task("Aufgabe Woche")
 
     start = svc._period_start_utc("week", now_local)
@@ -81,7 +81,7 @@ def test_task_stats_month_boundary(temp_db):
     svc = ChoreService()
     tz = svc._local_tz()
     now_local = datetime.now(tz)
-    person_id = _insert_person("Dennis")
+    person_id = _insert_person("Tobias")
     task = svc.create_task("Aufgabe Monat")
 
     start = svc._period_start_utc("month", now_local)
@@ -98,7 +98,7 @@ def test_task_stats_year_boundary(temp_db):
     svc = ChoreService()
     tz = svc._local_tz()
     now_local = datetime.now(tz)
-    person_id = _insert_person("Dennis")
+    person_id = _insert_person("Tobias")
     task = svc.create_task("Aufgabe Jahr")
 
     start = svc._period_start_utc("year", now_local)
@@ -123,28 +123,28 @@ def test_overall_weekly_stats_combines_active_tasks(temp_db):
     inactive_task = svc.create_task("Alte Aufgabe")
     svc.delete_task(inactive_task["id"])
 
-    dennis = _insert_person("Dennis")
+    tobias = _insert_person("Tobias")
     anna = _insert_person("Anna")
 
-    svc.log_completion(task1["id"], dennis)
-    svc.log_completion(task1["id"], dennis)
-    svc.log_completion(task2["id"], dennis)
+    svc.log_completion(task1["id"], tobias)
+    svc.log_completion(task1["id"], tobias)
+    svc.log_completion(task2["id"], tobias)
     svc.log_completion(task1["id"], anna)
     svc.log_completion(inactive_task["id"], anna)
 
     stats = svc.overall_weekly_stats()
     by_person = {p["person_id"]: p["total_completions"] for p in stats["persons"]}
-    assert by_person == {dennis: 3, anna: 1}
-    assert stats["leader"]["person_id"] == dennis
+    assert by_person == {tobias: 3, anna: 1}
+    assert stats["leader"]["person_id"] == tobias
     assert stats["leader"]["total_completions"] == 3
 
 
 def test_delete_completion(temp_db):
     svc = ChoreService()
     task = svc.create_task("Treppe saugen")
-    dennis = _insert_person("Dennis")
+    tobias = _insert_person("Tobias")
 
-    entry = svc.log_completion(task["id"], dennis)
+    entry = svc.log_completion(task["id"], tobias)
     assert svc.task_stats(task["id"], "week")["persons"][0]["count"] == 1
 
     ok, _sync_id = svc.delete_completion(entry["id"])
@@ -160,19 +160,19 @@ def test_delete_completion(temp_db):
 def test_list_completions_filters_and_delete(temp_db):
     svc = ChoreService()
     task = svc.create_task("Treppe saugen")
-    dennis = _insert_person("Dennis")
+    tobias = _insert_person("Tobias")
     anna = _insert_person("Anna")
 
-    first = svc.log_completion(task["id"], dennis)
+    first = svc.log_completion(task["id"], tobias)
     second = svc.log_completion(task["id"], anna)
 
     recent = svc.list_completions(task["id"], "week")
     assert [r["id"] for r in recent] == [second["id"], first["id"]]
     assert recent[0]["name"] == "Anna"
-    assert recent[1]["name"] == "Dennis"
+    assert recent[1]["name"] == "Tobias"
 
-    dennis_only = svc.list_completions(task["id"], "week", person_id=dennis)
-    assert [r["id"] for r in dennis_only] == [first["id"]]
+    tobias_only = svc.list_completions(task["id"], "week", person_id=tobias)
+    assert [r["id"] for r in tobias_only] == [first["id"]]
 
     svc.delete_completion(second["id"])
     recent = svc.list_completions(task["id"], "week")

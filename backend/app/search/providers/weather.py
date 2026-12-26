@@ -4,7 +4,7 @@ Open-Meteo Provider — aktuelles Wetter ohne API-Key.
 Nutzt Open-Meteo (https://open-meteo.com) für Wetterdaten und die
 Open-Meteo Geocoding API für Ortsauflösung.
 
-Fallback-Ort: ROBOT_WEATHER_LOCATION Env-Variable (Standard: Darmstadt).
+Ohne eingetragenen Ort gilt die Env-Variable ROBOT_WEATHER_LOCATION, sonst gibt es kein Wetter statt das eines fremden Ortes.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from typing import Any
 
 
 def _get_device_location() -> str:
-    """Liest den Wohnort aus der Konfiguration. Fallback: Env-Var oder 'Darmstadt'."""
+    """Liest den Wohnort aus der Konfiguration. Leer, wenn keiner eingetragen ist."""
     try:
         from app.services.integration_config_service import IntegrationConfigService
         location = IntegrationConfigService().get_site_location()
@@ -37,11 +37,11 @@ def _get_device_location() -> str:
             ).fetchone()
             if row and row["value"]:
                 value = _json.loads(row["value"])
-                if value and str(value).strip():
+                if value and str(value).strip() not in ("", "Mein Haushalt"):       # Vorgabe der Einrichtung, kein Ort
                     return str(value).strip()
     except Exception:
         pass
-    return os.environ.get("ROBOT_WEATHER_LOCATION", "Darmstadt")
+    return os.environ.get("ROBOT_WEATHER_LOCATION", "").strip()
 
 
 def _get_device_coords() -> tuple[float, float, str] | None:
@@ -108,7 +108,7 @@ def _weather_card(data: dict[str, Any], location: str, focus_iso: str | None = N
         return None
 
 
-_FALLBACK_LOCATION = os.environ.get("ROBOT_WEATHER_LOCATION", "Darmstadt")
+NO_PLACE = "Ich weiß noch nicht, wo ihr wohnt. Trag den Ort im Admin unter System, Standort ein, oder nenn mir einen Ort dazu."
 
 
 _geo_cache: dict[str, tuple[float, float, str]] = {}
@@ -349,9 +349,11 @@ class WeatherProvider:
 
     def search(self, query: str) -> dict[str, Any] | None:
         settings = _get_weather_settings()
-        location = self._extract_location(query) or _get_device_location() or _FALLBACK_LOCATION
+        location = self._extract_location(query) or _get_device_location()
         if not settings.get("enabled", True):
             return None
+        if not location and not _get_device_coords():
+            return {"snippet": NO_PLACE, "title": "Wetter", "url": "", "is_stable": False}
         data, down = get_weather_fast(settings, location)
         if not data or not data.get("current"):
             return {"snippet": "Der Wetterdienst antwortet gerade nicht. Frag mich gern in ein paar Minuten noch einmal.",
@@ -565,7 +567,7 @@ class WeatherProvider:
     def _geocode(self, location: str) -> tuple[float, float, str] | None:
         if hit := _geo_cache.get(location.lower()):
             return hit                    # Orte ziehen nicht um
-        # Klammerzusätze entfernen ("Ostenfeld (Husum)" → "Ostenfeld"), dann Varianten versuchen
+        # Klammerzusätze entfernen ("Musterdorf (Neustadt)" → "Musterdorf"), dann Varianten versuchen
         cleaned = re.sub(r"\s*\(.*?\)", "", location).strip()
         # Fallback-Orte: Hauptname, dann letztes Wort (z.B. Bezirksstadt), dann Original
         candidates = [cleaned]

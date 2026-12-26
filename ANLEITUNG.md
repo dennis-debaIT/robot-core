@@ -402,7 +402,7 @@ Erika lernt beim Gespräch Fakten über dich kennen und merkt sie sich.
 
 | Befehl | Funktion |
 |---|---|
-| `Was weißt du über Dennis?` | Gespeichertes Wissen abfragen |
+| `Was weißt du über Tobias?` | Gespeichertes Wissen abfragen |
 
 Alle gespeicherten Informationen können im Admin-Panel unter **Personen** eingesehen und bearbeitet werden.
 

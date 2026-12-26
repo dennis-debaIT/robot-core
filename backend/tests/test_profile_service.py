@@ -5,14 +5,14 @@ def test_single_value_traits_replace_previous_value(temp_db):
     service = PersonProfileService()
 
     service.upsert_fact(
-        person_name="Dennis",
+        person_name="Tobias",
         trait_type="person_profile",
-        value="Dennis",
+        value="Tobias",
         source_memory_id=1,
         confidence=0.98,
     )
     updated = service.upsert_fact(
-        person_name="Dennis",
+        person_name="Tobias",
         trait_type="person_profile",
         value="Denny",
         source_memory_id=2,
@@ -28,14 +28,14 @@ def test_multi_value_traits_keep_distinct_entries(temp_db):
     service = PersonProfileService()
 
     service.upsert_fact(
-        person_name="Dennis",
+        person_name="Tobias",
         trait_type="preference",
         value="Kaffee",
         source_memory_id=1,
         confidence=0.93,
     )
     updated = service.upsert_fact(
-        person_name="Dennis",
+        person_name="Tobias",
         trait_type="preference",
         value="Jazz",
         source_memory_id=2,
@@ -50,28 +50,28 @@ def test_response_preferences_are_single_value_and_readable(temp_db):
     service = PersonProfileService()
 
     service.upsert_fact(
-        person_name="Dennis",
+        person_name="Tobias",
         trait_type="response_style_preference",
         value="locker",
         source_memory_id=None,
         confidence=1.0,
     )
     service.upsert_fact(
-        person_name="Dennis",
+        person_name="Tobias",
         trait_type="response_humor_preference",
         value="higher",
         source_memory_id=None,
         confidence=1.0,
     )
     service.upsert_fact(
-        person_name="Dennis",
+        person_name="Tobias",
         trait_type="response_style_preference",
         value="sachlich",
         source_memory_id=None,
         confidence=1.0,
     )
 
-    preferences = service.get_response_preferences("Dennis")
+    preferences = service.get_response_preferences("Tobias")
 
     assert preferences == {
         "response_humor_preference": "higher",
@@ -83,7 +83,7 @@ def test_single_value_conflict_is_reported_and_preference_dislike_conflict_is_re
     service = PersonProfileService()
 
     first = service.upsert_fact_resolved(
-        person_name="Dennis",
+        person_name="Tobias",
         trait_type="residence",
         value="Kiel",
         source_memory_id=1,
@@ -92,7 +92,7 @@ def test_single_value_conflict_is_reported_and_preference_dislike_conflict_is_re
     assert first["conflict"] is None
 
     second = service.upsert_fact_resolved(
-        person_name="Dennis",
+        person_name="Tobias",
         trait_type="residence",
         value="Hamburg",
         source_memory_id=2,
@@ -102,14 +102,14 @@ def test_single_value_conflict_is_reported_and_preference_dislike_conflict_is_re
     assert second["conflict"]["old_values"][0]["value"] == "Kiel"
 
     service.upsert_fact(
-        person_name="Dennis",
+        person_name="Tobias",
         trait_type="dislike",
         value="Kaffee",
         source_memory_id=3,
         confidence=0.9,
     )
     resolved = service.upsert_fact_resolved(
-        person_name="Dennis",
+        person_name="Tobias",
         trait_type="preference",
         value="Kaffee",
         source_memory_id=4,

@@ -56,7 +56,7 @@ def ha(temp_db, monkeypatch):
 
 
 def _say(text):
-    return skill._handle(SimpleNamespace(message=text, captured=text.lower(), person_name="Dennis", core=None, client_id="dtest"))[0]
+    return skill._handle(SimpleNamespace(message=text, captured=text.lower(), person_name="Tobias", core=None, client_id="dtest"))[0]
 
 
 def test_play_favorite_in_room_and_now_playing(ha):

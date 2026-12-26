@@ -8,7 +8,7 @@ def test_initiative_allows_known_person_after_quiet_period():
     last_conversation = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
 
     result = engine.evaluate(
-        person_name="Dennis",
+        person_name="Tobias",
         known_person=True,
         battery_level=80,
         last_conversation_at=last_conversation,
@@ -19,7 +19,7 @@ def test_initiative_allows_known_person_after_quiet_period():
     )
 
     assert result["allowed"] is True
-    assert result["suggestion"] == "Begrüßung für Dennis"
+    assert result["suggestion"] == "Begrüßung für Tobias"
 
 
 def test_initiative_blocks_recent_conversation():
@@ -27,7 +27,7 @@ def test_initiative_blocks_recent_conversation():
     last_conversation = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
 
     result = engine.evaluate(
-        person_name="Dennis",
+        person_name="Tobias",
         known_person=True,
         battery_level=80,
         last_conversation_at=last_conversation,

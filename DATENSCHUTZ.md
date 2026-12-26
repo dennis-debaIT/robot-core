@@ -109,8 +109,8 @@ Alle Verarbeitung findet lokal im Container statt. Es werden keine Daten übertr
 ### Wetter — Open-Meteo
 
 **Was wird gesendet:**
-- Geocoding-Anfrage: konfigurierter Ortsname (z.B. "Ostenfeld")  
-  → `https://geocoding-api.open-meteo.com/v1/search?name=Ostenfeld`
+- Geocoding-Anfrage: konfigurierter Ortsname (z.B. "Musterdorf")  
+  → `https://geocoding-api.open-meteo.com/v1/search?name=Musterdorf`
 - Wetteranfrage: GPS-Koordinaten (aus dem Geocoding-Ergebnis), Zeitzone, gewünschte Felder  
   → `https://api.open-meteo.com/v1/forecast?latitude=…&longitude=…`
 

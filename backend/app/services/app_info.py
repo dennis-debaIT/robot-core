@@ -14,9 +14,9 @@ import re
 from datetime import datetime
 from typing import Any
 
-VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "cameras", "vehicle_details", "settings", "report", "forecast",
+VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "cameras", "vehicle_details", "settings", "report", "forecast", "power_check",
          "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search")
-CLOUD_VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "vehicle_details", "settings", "report", "forecast",
+CLOUD_VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "vehicle_details", "settings", "report", "forecast", "power_check",
                "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search")
 ACTIONS = ("timer_set", "timer_cancel", "calendar_create", "setting_set",
            "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do")
@@ -230,6 +230,9 @@ def view(name: str, person: str | None = None, args: dict[str, Any] | None = Non
     if name == "forecast":
         from app.modules.plus import forecast
         return forecast.report()
+    if name == "power_check":
+        from app.modules.plus import power_check
+        return power_check.report()
     if name == "report":
         from app.modules.plus import month_report
         return month_report.report(args.get("month"))

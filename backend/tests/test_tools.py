@@ -21,13 +21,13 @@ def T(temp_db):
 
 def test_reminder_tool_stores_utc_and_rejects_past(T):
     from app.database.db import get_connection
-    ctx = T.ToolContext(person_name="Dennis")
+    ctx = T.ToolContext(person_name="Tobias")
     at = (datetime.now(T.local_tz()) + timedelta(hours=2)).replace(second=0, microsecond=0)
     res = T.execute(_call("erinnerung_setzen", text="Kuchen aus dem Ofen", zeitpunkt=at.strftime("%Y-%m-%dT%H:%M")), ctx)
-    assert res.startswith("OK: Erinnerung „Kuchen aus dem Ofen“ für Dennis")
+    assert res.startswith("OK: Erinnerung „Kuchen aus dem Ofen“ für Tobias")
     with get_connection() as conn:
         row = conn.execute("SELECT text, fire_at, person_name FROM reminders").fetchone()
-    assert row["person_name"] == "Dennis"
+    assert row["person_name"] == "Tobias"
     assert datetime.fromisoformat(row["fire_at"]) == at.astimezone(timezone.utc)
 
     past = (datetime.now(T.local_tz()) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M")
@@ -313,17 +313,17 @@ def test_lookup_tool_and_brief_prompt(temp_db, monkeypatch):
 def test_chat_answers_from_lookup(temp_db, monkeypatch):
     from app.services import situation_service
     monkeypatch.setattr(situation_service, "lookup",
-                        lambda areas=None, budget_s=8: ["Fahrzeuge – Dacia: ist unterwegs, Standort: Markt 1, Husum."])
+                        lambda areas=None, budget_s=8: ["Fahrzeuge – Dacia: ist unterwegs, Standort: Markt 1, Neustadt."])
     from app.integrations.robot_core import RobotCore
     core = RobotCore()
     gen, seen = _fake_generate([
         {"reply": "", "provider": "external", "used_fallback": False,
          "tool_calls": [_call("nachschlagen", bereiche=["vehicles"])]},
-        {"reply": "Der Dacia steht gerade am Markt 1 in Husum.", "provider": "external", "used_fallback": False},
+        {"reply": "Der Dacia steht gerade am Markt 1 in Neustadt.", "provider": "external", "used_fallback": False},
     ])
     monkeypatch.setattr(core.llm, "generate", gen)
     reply = core.chat("Wo ist der Dacia gerade?", person_name=None)["reply"]
-    assert reply == "Der Dacia steht gerade am Markt 1 in Husum."
+    assert reply == "Der Dacia steht gerade am Markt 1 in Neustadt."
     assert len(seen) == 2 and seen[1]["messages"][-1]["content"].startswith("DATEN:")
     assert "tools" not in seen[1]                          # nur nachgeschlagen → ohne Werkzeuge antworten
 
@@ -339,11 +339,11 @@ def test_obvious_question_gets_details_without_extra_request(temp_db, monkeypatc
 
     asked = []
     monkeypatch.setattr(sit, "lookup", lambda areas=None, budget_s=8: asked.append(areas) or
-                        ["Fahrzeuge – Dacia: ist unterwegs, Standort: Markt 1, Husum."])
+                        ["Fahrzeuge – Dacia: ist unterwegs, Standort: Markt 1, Neustadt."])
     from app.integrations.robot_core import RobotCore
     prompt = RobotCore().preview_chat_prompt("Wo ist der Dacia gerade?", person_name=None)["system_prompt"]
     assert asked == [["vehicles"]]
-    assert "Nachgeschlagen zu dieser Frage:\nFahrzeuge – Dacia: ist unterwegs, Standort: Markt 1, Husum." in prompt
+    assert "Nachgeschlagen zu dieser Frage:\nFahrzeuge – Dacia: ist unterwegs, Standort: Markt 1, Neustadt." in prompt
     assert "veraltet" in prompt
 
 

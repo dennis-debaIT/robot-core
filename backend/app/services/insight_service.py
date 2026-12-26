@@ -371,7 +371,7 @@ class InsightService:
 
     @staticmethod
     def _fuel_station_name(entry: dict[str, Any], label: str) -> str:
-        """'bft-willer Winnerter Str.  2 Diesel' → 'bft-willer'."""
+        """'bft-willer Muster Str.  2 Diesel' → 'bft-willer'."""
         name = " ".join(str(entry.get("name") or "").split())
         if not name:
             return ""

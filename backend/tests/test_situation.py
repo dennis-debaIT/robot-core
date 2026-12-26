@@ -89,16 +89,16 @@ def test_core_lines_timer_and_reminders(sit):
         for text, at in (("Mama anrufen", soon), ("Zu weit weg", far)):
             conn.execute(
                 "INSERT INTO reminders (text, fire_at, person_name, notified, dismissed, created_at) "
-                "VALUES (?, ?, 'Dennis', 0, 0, ?)", (text, at, soon))
+                "VALUES (?, ?, 'Tobias', 0, 0, ?)", (text, at, soon))
     assert sit._timer_line() in ("Timer: Nudeln noch 9 Min 00 s.", "Timer: Nudeln noch 8 Min 59 s.", "Timer: Nudeln noch 8 Min 58 s.")
     rem = sit._reminder_line()
-    assert "Mama anrufen (für Dennis)" in rem and "Zu weit weg" not in rem
+    assert "Mama anrufen (für Tobias)" in rem and "Zu weit weg" not in rem
 
 
 def test_prompt_contains_situation(temp_db, monkeypatch):
     from app.brain.prompt_builder import PromptBuilder
     base = dict(
-        message="Wie wird das Wetter morgen?", person_name="Dennis",
+        message="Wie wird das Wetter morgen?", person_name="Tobias",
         personality={k: 0.5 for k in ("friendliness", "humor", "curiosity", "talkativeness",
                                       "caution", "directness", "sarcasm", "patience")},
         approved_memories=[], recent_messages=[],
@@ -131,14 +131,14 @@ def test_weather_line(monkeypatch):
     ctx = importlib.import_module("app.modules.weather.context")
     router = importlib.import_module("app.modules.weather.router")
     monkeypatch.setattr(router, "get_weather_display", lambda: {
-        "location": "Ostenfeld",
+        "location": "Musterdorf",
         "current": {"temperature": 9, "feels_like": 6, "description": "leichter Regen", "windspeed": 19},
         "today": {"temp_min": 7, "temp_max": 9, "description": "leichte Schauer", "precipitation": 2.3, "windspeed_max": 28},
         "tomorrow": {"temp_min": 7, "temp_max": 8, "description": "leichte Schauer", "precipitation": 0.0},
         "forecast_days": [{"label": "Donnerstag", "temp_min": 4, "temp_max": 7, "description": "Sturm", "windspeed_max": 70}],
     })
     line = ctx.situation_line({"weather": {"enabled": True}})
-    assert line.startswith("Wetter in Ostenfeld: jetzt 9 °C (gefühlt 6), leichter Regen, Wind 19 km/h")
+    assert line.startswith("Wetter in Musterdorf: jetzt 9 °C (gefühlt 6), leichter Regen, Wind 19 km/h")
     assert "heute 7 bis 9 °C, leichte Schauer, 2,3 mm Niederschlag" in line
     assert "morgen 7 bis 8 °C, leichte Schauer;" in line
     assert "Donnerstag 4 bis 7 °C, Sturm, Wind bis 70 km/h" in line
@@ -288,14 +288,14 @@ def test_vehicle_highlight_and_address_on_lookup(sit, monkeypatch):
     }]})
     geo = []
     monkeypatch.setattr(vservice.VehicleService, "_reverse_geocode",
-                        staticmethod(lambda lat, lon: geo.append((lat, lon)) or "Hauptstraße 5, Husum"))
+                        staticmethod(lambda lat, lon: geo.append((lat, lon)) or "Hauptstraße 5, Neustadt"))
     cfg = {"vehicles": {"enabled": True}}
     assert vctx.highlight(cfg) == "Fahrzeuge – Dacia: Akku nur noch 18 %."
     assert vctx.situation_line(cfg) == "Fahrzeuge – Dacia: Akku 18 %, ist unterwegs."   # ohne Adresse
     assert geo == []
     _with_modules(monkeypatch, sit, [ModuleSpec(id="vehicles", name="Fahrzeuge", context=vctx.situation_line)])
     line = sit.lookup(["vehicles"])[0]
-    assert "ist unterwegs, Standort: Hauptstraße 5, Husum (geortet 07:30 Uhr)" in line
+    assert "ist unterwegs, Standort: Hauptstraße 5, Neustadt (geortet 07:30 Uhr)" in line
     assert geo == [(54.47, 9.24)]
 
 

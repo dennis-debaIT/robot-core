@@ -10,7 +10,7 @@ Gespeichert wird als normale Notiz für den ganzen Haushalt (Titel
 „Ablageort: Reisepass“), also im selben Notiz-Bereich wie alles andere und
 für alle Personen auffindbar. Merkt man sich denselben Gegenstand neu, wird
 der alte Ort ersetzt. Weiß Erika nichts dazu, antwortet der Skill nicht
-(„Wo ist der Dacia?“, „Wo ist Nela?“ laufen weiter wie bisher).
+(„Wo ist der Dacia?“, „Wo ist Lina?“ laufen weiter wie bisher).
 
 Steht vor ``020_…``, damit „merk dir …“ nicht als normale Notiz landet.
 """

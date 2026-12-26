@@ -90,7 +90,7 @@ def test_chat_reactive_search_grounds_final_answer(temp_db, monkeypatch):
     monkeypatch.setattr("app.integrations.robot_core.SearchService", FakeSearchService)
 
     with TestClient(main_module.app) as client:
-        response = client.post("/chat", json={"message": _OPEN_QUESTION, "person_name": "Dennis"})
+        response = client.post("/chat", json={"message": _OPEN_QUESTION, "person_name": "Tobias"})
         assert response.status_code == 200
         data = response.json()
         assert data["reply"] == "Die Hauptstadt von Kasachstan ist Astana."
@@ -110,7 +110,7 @@ def test_chat_reactive_search_falls_back_when_no_result(temp_db, monkeypatch):
     monkeypatch.setattr("app.integrations.robot_core.SearchService", FakeSearchServiceNoResult)
 
     with TestClient(main_module.app) as client:
-        response = client.post("/chat", json={"message": _OPEN_QUESTION, "person_name": "Dennis"})
+        response = client.post("/chat", json={"message": _OPEN_QUESTION, "person_name": "Tobias"})
         assert response.status_code == 200
         data = response.json()
         assert data["reply"]  # nie leer
@@ -130,7 +130,7 @@ def test_chat_normal_reply_uses_single_llm_call(temp_db, monkeypatch):
     monkeypatch.setattr("app.integrations.robot_core.LLMRouter", lambda: fake_router)
 
     with TestClient(main_module.app) as client:
-        response = client.post("/chat", json={"message": _OPEN_QUESTION, "person_name": "Dennis"})
+        response = client.post("/chat", json={"message": _OPEN_QUESTION, "person_name": "Tobias"})
         assert response.status_code == 200
         data = response.json()
         assert data["reply"] == "Kasachstans Hauptstadt ist Astana."
@@ -152,7 +152,7 @@ def test_chat_stream_reactive_search_emits_searching_and_filler(temp_db, monkeyp
     monkeypatch.setattr("app.integrations.robot_core.SearchService", FakeSearchService)
 
     with TestClient(main_module.app) as client:
-        response = client.post("/chat/stream", json={"message": _OPEN_QUESTION, "person_name": "Dennis"})
+        response = client.post("/chat/stream", json={"message": _OPEN_QUESTION, "person_name": "Tobias"})
         assert response.status_code == 200
         assert "event: searching" in response.text
         assert "Astana" in response.text
@@ -170,7 +170,7 @@ def test_chat_stream_normal_reply_has_no_searching_event(temp_db, monkeypatch):
     monkeypatch.setattr("app.integrations.robot_core.LLMRouter", lambda: fake_router)
 
     with TestClient(main_module.app) as client:
-        response = client.post("/chat/stream", json={"message": _OPEN_QUESTION, "person_name": "Dennis"})
+        response = client.post("/chat/stream", json={"message": _OPEN_QUESTION, "person_name": "Tobias"})
         assert response.status_code == 200
         assert "event: searching" not in response.text
         assert "Astana" in response.text
@@ -186,13 +186,13 @@ def test_chat_preview_returns_system_prompt_and_messages(temp_db):
     with TestClient(main_module.app) as client:
         response = client.post(
             "/chat/preview",
-            json={"message": "Hallo", "person_name": "Dennis"},
+            json={"message": "Hallo", "person_name": "Tobias"},
         )
         assert response.status_code == 200
         data = response.json()
         assert data["messages"][0]["role"] == "system"
         assert data["messages"][1] == {"role": "user", "content": "Hallo"}
-        assert data["context"]["known_person"] == "Dennis"
+        assert data["context"]["known_person"] == "Tobias"
 
 
 def test_chat_response_includes_llm_context(temp_db):
@@ -205,13 +205,13 @@ def test_chat_response_includes_llm_context(temp_db):
     with TestClient(main_module.app) as client:
         response = client.post(
             "/chat",
-            json={"message": "Hallo, ich heiße Dennis", "person_name": "Dennis"},
+            json={"message": "Hallo, ich heiße Tobias", "person_name": "Tobias"},
         )
         assert response.status_code == 200
         data = response.json()
         assert "llm_context" in data
         assert data["llm_context"]["messages"][0]["role"] == "system"
-        assert data["llm_context"]["messages"][1]["content"] == "Hallo, ich heiße Dennis"
+        assert data["llm_context"]["messages"][1]["content"] == "Hallo, ich heiße Tobias"
 
 
 def test_chat_stream_returns_sse_events(temp_db):
@@ -224,7 +224,7 @@ def test_chat_stream_returns_sse_events(temp_db):
     with TestClient(main_module.app) as client:
         response = client.post(
             "/chat/stream",
-            json={"message": "Hallo, ich heiße Dennis", "person_name": "Dennis"},
+            json={"message": "Hallo, ich heiße Tobias", "person_name": "Tobias"},
         )
         assert response.status_code == 200
         assert "event: delta" in response.text
@@ -244,7 +244,7 @@ def test_chat_answers_battery_question_from_core(temp_db):
 
         response = client.post(
             "/chat",
-            json={"message": "Wie viel Prozent hat dein Akku?", "person_name": "Dennis"},
+            json={"message": "Wie viel Prozent hat dein Akku?", "person_name": "Tobias"},
         )
         assert response.status_code == 200
         data = response.json()
@@ -275,7 +275,7 @@ def test_chat_answers_update_question_from_core(temp_db):
 
         response = client.post(
             "/chat",
-            json={"message": "Hast du ein Update ausstehend?", "person_name": "Dennis"},
+            json={"message": "Hast du ein Update ausstehend?", "person_name": "Tobias"},
         )
         assert response.status_code == 200
         data = response.json()
@@ -294,9 +294,9 @@ def test_status_marks_active_known_person_for_chat_context(temp_db):
         propose = client.post(
             "/memory/propose",
             json={
-                "content": "Der Nutzer heißt Dennis.",
+                "content": "Der Nutzer heißt Tobias.",
                 "category": "person_profile",
-                "subject": "Dennis",
+                "subject": "Tobias",
                 "source": "test",
             },
         )
@@ -307,11 +307,11 @@ def test_status_marks_active_known_person_for_chat_context(temp_db):
 
         response = client.post(
             "/chat",
-            json={"message": "Hallo", "person_name": "Dennis"},
+            json={"message": "Hallo", "person_name": "Tobias"},
         )
         assert response.status_code == 200
         status = response.json()["status"]
-        assert status["active_person_name"] == "Dennis"
+        assert status["active_person_name"] == "Tobias"
         assert status["known_person_detected"] is True
 
 
@@ -325,13 +325,13 @@ def test_chat_preview_includes_recent_conversation_history(temp_db):
     with TestClient(main_module.app) as client:
         first = client.post(
             "/chat",
-            json={"message": "Nenne mir vier Zahlen.", "person_name": "Dennis"},
+            json={"message": "Nenne mir vier Zahlen.", "person_name": "Tobias"},
         )
         assert first.status_code == 200
 
         preview = client.post(
             "/chat/preview",
-            json={"message": "nun 2 mehr", "person_name": "Dennis"},
+            json={"message": "nun 2 mehr", "person_name": "Tobias"},
         )
         assert preview.status_code == 200
         data = preview.json()
@@ -350,12 +350,12 @@ def test_chat_preview_omits_irrelevant_memories_without_query_overlap(temp_db):
 
     with TestClient(main_module.app) as client:
         for content in [
-            "Dennis mag die Farbe blau.",
-            "Dennis ist 34 Jahre alt.",
+            "Tobias mag die Farbe blau.",
+            "Tobias ist 34 Jahre alt.",
         ]:
             proposed = client.post(
                 "/memory/propose",
-                json={"content": content, "category": "recherche", "subject": "Dennis", "source": "test"},
+                json={"content": content, "category": "recherche", "subject": "Tobias", "source": "test"},
             )
             assert proposed.status_code == 200
             memory_id = proposed.json()["memory"]["id"]
@@ -364,7 +364,7 @@ def test_chat_preview_omits_irrelevant_memories_without_query_overlap(temp_db):
 
         preview = client.post(
             "/chat/preview",
-            json={"message": "Was soll ich heute Abend machen?", "person_name": "Dennis"},
+            json={"message": "Was soll ich heute Abend machen?", "person_name": "Tobias"},
         )
         assert preview.status_code == 200
         assert preview.json()["approved_memories"] == []
@@ -378,11 +378,11 @@ def test_chat_preview_sanitizes_recent_messages_for_prompt(temp_db):
     importlib.reload(main_module)
 
     with TestClient(main_module.app) as client:
-        client.post("/chat", json={"message": "Hallo", "person_name": "Dennis"})
-        client.post("/chat", json={"message": "Noch einmal hallo", "person_name": "Dennis"})
+        client.post("/chat", json={"message": "Hallo", "person_name": "Tobias"})
+        client.post("/chat", json={"message": "Noch einmal hallo", "person_name": "Tobias"})
         preview = client.post(
             "/chat/preview",
-            json={"message": "Was nun?", "person_name": "Dennis"},
+            json={"message": "Was nun?", "person_name": "Tobias"},
         )
         assert preview.status_code == 200
         roles = [item["role"] for item in preview.json()["context"]["recent_messages"]]
@@ -402,15 +402,15 @@ def test_memory_propose_reclassifies_third_person_statement(temp_db):
         response = client.post(
             "/memory/propose",
             json={
-                "content": "Christin mag Brot mit Quark und Gurke.",
+                "content": "Martina mag Brot mit Quark und Gurke.",
                 "category": "general",
-                "subject": "Dennis",
+                "subject": "Tobias",
                 "source": "web_ui",
             },
         )
         assert response.status_code == 200
         memory = response.json()["memory"]
-        assert memory["subject"] == "Christin"
+        assert memory["subject"] == "Martina"
         assert memory["category"] == "preference"
         assert memory["candidate_kind"] == "memory"
 
@@ -428,13 +428,13 @@ def test_repeated_topic_creates_interest_signal_memory(temp_db):
             "Kannst du mir bei Anycubic helfen?",
             "Noch eine Frage zu Anycubic.",
         ]:
-            response = client.post("/chat", json={"message": message, "person_name": "Dennis"})
+            response = client.post("/chat", json={"message": message, "person_name": "Tobias"})
             assert response.status_code == 200
 
         pending = client.get("/memory?status=pending")
         assert pending.status_code == 200
         items = pending.json()["items"]
-        assert any(item["category"] == "interest_signal" and item["subject"] == "Dennis" for item in items)
+        assert any(item["category"] == "interest_signal" and item["subject"] == "Tobias" for item in items)
 
 
 def test_conversation_endpoint_returns_recent_messages(temp_db):
@@ -445,12 +445,12 @@ def test_conversation_endpoint_returns_recent_messages(temp_db):
     importlib.reload(main_module)
 
     with TestClient(main_module.app) as client:
-        first = client.post("/chat", json={"message": "Hallo Erika", "person_name": "Dennis"})
+        first = client.post("/chat", json={"message": "Hallo Erika", "person_name": "Tobias"})
         assert first.status_code == 200
-        second = client.post("/chat", json={"message": "Wie geht es dir?", "person_name": "Dennis"})
+        second = client.post("/chat", json={"message": "Wie geht es dir?", "person_name": "Tobias"})
         assert second.status_code == 200
 
-        conversation = client.get("/conversation?person_name=Dennis&limit=10")
+        conversation = client.get("/conversation?person_name=Tobias&limit=10")
         assert conversation.status_code == 200
         items = conversation.json()["items"]
         assert len(items) >= 4
@@ -469,9 +469,9 @@ def test_chat_answers_person_knowledge_from_core(temp_db):
         proposed = client.post(
             "/memory/propose",
             json={
-                "content": "Christin mag Brot mit Quark und Gurke.",
+                "content": "Martina mag Brot mit Quark und Gurke.",
                 "category": "general",
-                "subject": "Dennis",
+                "subject": "Tobias",
                 "source": "web_ui",
             },
         )
@@ -482,10 +482,10 @@ def test_chat_answers_person_knowledge_from_core(temp_db):
 
         response = client.post(
             "/chat",
-            json={"message": "Was weißt du über Christin?", "person_name": "Dennis"},
+            json={"message": "Was weißt du über Martina?", "person_name": "Tobias"},
         )
         assert response.status_code == 200
         data = response.json()
         assert data["llm_provider"] == "core"
         assert "noch kein bestätigtes Profilwissen" in data["reply"]
-        assert "Christin mag Brot mit Quark und Gurke." in data["reply"]
+        assert "Martina mag Brot mit Quark und Gurke." in data["reply"]

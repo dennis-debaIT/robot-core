@@ -119,7 +119,7 @@ if [ "$SOURCE" = "github" ]; then
 # Timeout beim GitHub-Zugriff) — ohne das konnte ein einzelner haengender Lauf die
 # Admin-Oberflaeche weit ueber ihr 5-Minuten-Warten hinaus blockieren, ohne jede
 # Fehlermeldung im Log.
-if timeout 60 git -c safe.directory=. fetch git@github.com:dennis-debaIT/robot-core.git "+$CHANNEL:refs/remotes/origin/$CHANNEL" 2>&1; then
+if timeout 60 git -c safe.directory=. fetch git@github.com:tobias-debaIT/robot-core.git "+$CHANNEL:refs/remotes/origin/$CHANNEL" 2>&1; then
     echo "[update] Fetch via SSH"
 else
     echo "[update] SSH nicht verfügbar, versuche HTTPS..."

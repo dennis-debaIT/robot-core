@@ -110,7 +110,7 @@ def _chat_payload():
                {"role": "user", "content": "Ich reise am Freitag dorthin."},
                {"role": "assistant", "content": "Wie schön, dann pack warme Sachen ein!"}]
     return PromptBuilder().build_chat_payload(
-        message="Was kann ich dort machen?", person_name="Dennis", personality=pers, approved_memories=[],
+        message="Was kann ich dort machen?", person_name="Tobias", personality=pers, approved_memories=[],
         recent_messages=history, runtime_facts={"battery_level": 90, "display_status": "on", "device_state": "ok"},
         response_style="kurz", explain_only_on_request=True, has_tools=True, has_lookup=True,
         session_memory="Offene Fäden:\n#3 Reise nach Oslo am Freitag\n#4 Zahnarzt nächste Woche",
@@ -123,7 +123,7 @@ def test_compact_prompt_keeps_followups():
     system = msgs[0]["content"]
     assert len(system) < 1200 < len(payload["messages"][0]["content"])
     assert "SUCHE" not in system and "Werkzeug" not in system and "Zahnarzt" not in system
-    assert "Jetzt: Montag" in system and "Dennis" in system
+    assert "Jetzt: Montag" in system and "Tobias" in system
     assert any("Oslo" in m["content"] for m in msgs[1:-1])     # Verlauf für „dort“
     assert msgs[-1]["content"] == "Was kann ich dort machen?"
     assert "tools" not in local_llm.without_tools(payload)
@@ -171,7 +171,7 @@ def test_situation_only_when_it_fits():
 
 def test_memories_only_when_asked_about_me():
     payload = _chat_payload()
-    payload["context"]["approved_memories"] = ["Dennis mag Pizza", "Dennis mag Katzen"]
+    payload["context"]["approved_memories"] = ["Tobias mag Pizza", "Tobias mag Katzen"]
     payload["messages"][-1]["content"] = "Weißt du was ich mag?"
     system = local_llm.without_tools(payload)["messages"][0]["content"]
     assert "Pizza" in system and "schalt" not in system.lower()
@@ -189,12 +189,12 @@ def test_unknown_robot_error_code_is_readable(temp_db):
 
 def test_local_output_has_no_emoji(calls, monkeypatch):
     def emoji_stream(self, payload, timeout_seconds=15):
-        yield "Klar, Dennis! 😄🔍 "
+        yield "Klar, Tobias! 😄🔍 "
         yield "Gern. 🧥☔"
     monkeypatch.setattr(ExternalLLMClient, "stream_generate", emoji_stream)
     local_llm.save("first", "Qwen3.5-2B-Q4_K_M")
     _, frags, _ = LLMRouter().stream_generate(PAYLOAD)
-    assert "".join(frags) == "Klar, Dennis!  Gern. "
+    assert "".join(frags) == "Klar, Tobias!  Gern. "
     assert local_llm.without_tools(_chat_payload())["temperature"] == local_llm.CHAT_TEMPERATURE
 
 

@@ -17,7 +17,7 @@ def _weather_data():
         return {"label": label, "iso_date": iso(n), "date": "x", "temp_min": lo, "temp_max": hi,
                 "weathercode": code, "description": f"code {code}", "precipitation": rain}
     return {
-        "location": "Husum",
+        "location": "Neustadt",
         "current": {"temperature": 4.4, "feels_like": 1, "humidity": 88, "windspeed": 23,
                     "precipitation": 0, "weathercode": 61, "description": "leichter Regen"},
         "today": day(0, "Heute", 61, 2, 6, 3.24),
@@ -29,8 +29,8 @@ def _weather_data():
 # ── Wetter ──────────────────────────────────────────────────────────────────
 
 def test_weather_card_has_current_and_days():
-    card = cards.weather_card(_weather_data(), "Husum")
-    assert card["type"] == "weather" and card["title"] == "Wetter Husum"
+    card = cards.weather_card(_weather_data(), "Neustadt")
+    assert card["type"] == "weather" and card["title"] == "Wetter Neustadt"
     assert card["current"] == {"temp": 4, "feels_like": 1, "code": 61, "text": "leichter Regen",
                                "wind": 23, "humidity": 88}
     assert [d["label"] for d in card["days"]][:2] == ["Heute", "Morgen"]
@@ -41,20 +41,20 @@ def test_weather_card_has_current_and_days():
 
 
 def test_weather_card_marks_asked_day():
-    card = cards.weather_card(_weather_data(), "Husum", (date.today() + timedelta(days=1)).isoformat())
+    card = cards.weather_card(_weather_data(), "Neustadt", (date.today() + timedelta(days=1)).isoformat())
     assert card["focus"] == 1
 
 
 def test_weather_provider_attaches_card_and_keeps_text(monkeypatch):
     import app.search.providers.weather as w
     monkeypatch.setattr(w, "get_weather_display_data", lambda settings, location: _weather_data())
-    monkeypatch.setattr(w, "_get_device_location", lambda: "Husum")
+    monkeypatch.setattr(w, "_get_device_location", lambda: "Neustadt")
     raw = w.WeatherProvider().search("Wie ist das Wetter?")
-    assert raw["snippet"].startswith("Aktuelles Wetter in Husum: leichter Regen.")
+    assert raw["snippet"].startswith("Aktuelles Wetter in Neustadt: leichter Regen.")
     assert raw["card"]["type"] == "weather" and raw["card"]["current"]["temp"] == 4
 
     raw = w.WeatherProvider().search("Wie wird das Wetter morgen?")
-    assert raw["snippet"].startswith("Wetter morgen in Husum")
+    assert raw["snippet"].startswith("Wetter morgen in Neustadt")
     assert raw["card"]["focus"] == 1
 
 
@@ -63,7 +63,7 @@ def test_weather_provider_attaches_card_and_keeps_text(monkeypatch):
 DAYS = [
     {"label": "Heute", "date": "19. Dez", "events": [
         {"time": "Ganztags", "title": "Urlaub", "is_allday": True},
-        {"time": "09:00", "end_time": "10:00", "title": "Zahnarzt", "location": "Husum"},
+        {"time": "09:00", "end_time": "10:00", "title": "Zahnarzt", "location": "Neustadt"},
         {"time": "09:00", "end_time": "10:00", "title": "Zahnarzt"},          # doppelt (zwei Kalender)
     ]},
     {"label": "Morgen", "date": "20. Dez", "events": [{"time": "18:00", "title": "Kino"}]},
@@ -76,7 +76,7 @@ def test_calendar_card_today_includes_tomorrow():
     assert card["type"] == "list" and card["title"] == "Termine heute"
     assert card["items"] == [
         {"group": "Heute", "when": "ganztägig", "title": "Urlaub", "icon": "event"},
-        {"group": "Heute", "when": "09:00–10:00", "title": "Zahnarzt", "detail": "Husum", "icon": "event"},
+        {"group": "Heute", "when": "09:00–10:00", "title": "Zahnarzt", "detail": "Neustadt", "icon": "event"},
         {"group": "Morgen", "when": "18:00", "title": "Kino", "icon": "event"},
     ]
 
@@ -153,10 +153,10 @@ def test_vehicle_entry_ev_charging_at_home():
 
 def test_vehicle_entry_plugged_not_charging_and_combustion():
     ev = {**DACIA, "charging": {"state": "not_charging"}, "plug": {"state": "plugged"},
-          "location": {"latitude": 1.0, "longitude": 2.0, "state": "not_home", "address": "Markt 1, Husum"}}
+          "location": {"latitude": 1.0, "longitude": 2.0, "state": "not_home", "address": "Markt 1, Neustadt"}}
     e = cards.vehicle_entry(ev)
     assert e["charging"] is False and e["plugged"] is True and "remaining_min" not in e
-    assert e["location"] == "Markt 1, Husum"
+    assert e["location"] == "Markt 1, Neustadt"
     golf = cards.vehicle_entry({"id": "golf", "label": "Golf", "fuel_level": {"state": "40"}, "range": {"state": "380"}})
     assert golf == {"name": "Golf", "fuel": 40, "range_km": 380}
 

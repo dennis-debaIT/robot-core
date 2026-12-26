@@ -1,6 +1,6 @@
 """Wer im Haus wohnt, ist kein Thema fürs Internet.
 
-„Wer ist Christin?“ suchte Erika im Netz und nannte eine Schlagersängerin. Namen aus dem Haushalt
+„Wer ist Martina?“ suchte Erika im Netz und nannte eine Schlagersängerin. Namen aus dem Haushalt
 beantwortet sie aus dem, was sie selbst weiß, und schickt sie an keine Suchmaschine.
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ _LIKES = ("preference", "favorite_food", "favorite_drink", "favorite_color", "in
 
 
 def named(text: str, names: list[str] | None = None) -> list[str]:
-    """Personen aus dem Haushalt, die im Satz vorkommen. „Christin Stark“ ist jemand anderes."""
+    """Personen aus dem Haushalt, die im Satz vorkommen. „Martina Stark“ ist jemand anderes."""
     if names is None:
         from app.integrations.robot_core import RobotCore
         names = RobotCore._person_names()

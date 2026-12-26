@@ -123,7 +123,7 @@ Offen:
 - Plus-Funktionen, die heute nur das Display versteckt (Ladeverlauf, Liga Plus, ggf. Abfall,
   Stromkosten), serverseitig absichern.
 
-## 6. Preismodell (Muster, Zahlen legt Dennis fest)
+## 6. Preismodell (Muster, Zahlen legt Tobias fest)
 
 - **Gerät** knapp über Einkauf, inklusive einer Stunde Einrichtung (per Fernhilfe) und 12 Monaten Plus.
 - **Plus danach als Jahresabo.** Ohne Verlängerung bleibt die kostenlose Version voll nutzbar.

@@ -20,13 +20,13 @@ def test_calendar_skill_forwards_captured_and_person_name():
     ctx = SkillContext(
         message="trage einen Termin Zahnarzt für Montag ein",
         captured="trage einen termin zahnarzt für montag ein",
-        person_name="Dennis",
+        person_name="Tobias",
         core=core,
     )
     reply, extra = mod.SKILL.handle(ctx)
     assert reply == "Termin 'Zahnarzt' wurde für Montag eingetragen."
     assert extra is None
-    assert core.seen_args == ("trage einen termin zahnarzt für montag ein", "Dennis")
+    assert core.seen_args == ("trage einen termin zahnarzt für montag ein", "Tobias")
 
 
 def test_calendar_skill_no_match_returns_none():

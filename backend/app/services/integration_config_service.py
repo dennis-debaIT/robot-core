@@ -42,7 +42,7 @@ class IntegrationConfigService:
             "system": {
                 "home_assistant": HomeAssistantRuntimeConfigService.default_config(),
                 "site": {
-                    "location": "Ostenfeld",
+                    "location": "",
                 },
                 "device": {
                     "name": "Erika",
@@ -276,7 +276,7 @@ class IntegrationConfigService:
     def get_site_location(self) -> str:
         config = self.get_config()
         location = ((config.get("system") or {}).get("site") or {}).get("location")
-        return str(location or "Ostenfeld").strip() or "Ostenfeld"
+        return str(location or "").strip()             # leer: noch nicht eingetragen, dann rät niemand einen Ort
 
     def get_site_coords(self) -> tuple[float, float, str] | None:
         """Gibt (lat, lon, name) zurück wenn Koordinaten gespeichert sind, sonst None."""
@@ -403,7 +403,7 @@ class IntegrationConfigService:
                         "token_required": True,
                     },
                     "site": {
-                        "default_location": "Ostenfeld",
+                        "default_location": "",
                     },
                 },
             },
@@ -563,10 +563,10 @@ class IntegrationConfigService:
     @staticmethod
     def _sanitize_site_config(value: Any) -> dict[str, Any]:
         data = value if isinstance(value, dict) else {}
-        location = str(data.get("location") or "Ostenfeld").strip()
+        location = str(data.get("location") or "").strip()
         lat = IntegrationConfigService._sanitize_float_or_none(data.get("latitude"))
         lon = IntegrationConfigService._sanitize_float_or_none(data.get("longitude"))
-        result: dict[str, Any] = {"location": location or "Ostenfeld"}
+        result: dict[str, Any] = {"location": location}
         if lat is not None and lon is not None:
             result["latitude"] = lat
             result["longitude"] = lon

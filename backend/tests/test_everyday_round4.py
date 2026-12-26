@@ -29,17 +29,17 @@ def core(temp_db, monkeypatch):
     ("brennt im Bad noch Licht", "Bad ist an."), ("ist das Licht im Keller an?", None),
 ])
 def test_question_never_switches(core, text, reply):
-    assert core._try_light_command(text, "Dennis") == reply and core.done == []
+    assert core._try_light_command(text, "Tobias") == reply and core.done == []
 
 
 @pytest.mark.parametrize("text", ["mach überall das Licht aus außer im Flur", "alle Lichter aus bis auf den Flur", "Licht aus außer im Flur"])
 def test_except_keeps_the_room(core, text):
-    reply = core._try_light_command(text, "Dennis")
+    reply = core._try_light_command(text, "Tobias")
     assert "außer Flur" in reply and ("turn_off", "light.bad") in core.done and all(e != "light.flur" for _, e in core.done)
 
 
 def test_plain_commands_still_work(core):
-    assert core._try_light_command("mach das Licht im Flur an", "Dennis") == "Licht Flur an."
+    assert core._try_light_command("mach das Licht im Flur an", "Tobias") == "Licht Flur an."
     assert core.done == [("turn_on", "light.flur")]
 
 
@@ -65,19 +65,19 @@ def robots(temp_db, monkeypatch):
 
 
 def test_all_vacuums_home_not_the_mower(robots):
-    reply = robots._try_robot_command("schick alle Saugroboter nach Hause", "Dennis")
+    reply = robots._try_robot_command("schick alle Saugroboter nach Hause", "Tobias")
     assert reply == "Carsten und Krümel Knecht fahren zurück zur Station."
     assert robots.sent == [("vacuum.c", "return_to_base"), ("vacuum.k", "return_to_base")]
 
 
 def test_mower_still_goes_home(robots):
-    assert "Robert" in robots._try_robot_command("schick den Mähroboter nach Hause", "Dennis")
+    assert "Robert" in robots._try_robot_command("schick den Mähroboter nach Hause", "Tobias")
     assert robots.sent == [("lawn_mower.r", "dock")]
 
 
 def test_whole_house_with_both(robots):
-    assert robots._try_robot_command("saug das ganze Haus", "Dennis").endswith("oder beide?") and robots.sent == []
-    robots._try_robot_command("beide", "Dennis")
+    assert robots._try_robot_command("saug das ganze Haus", "Tobias").endswith("oder beide?") and robots.sent == []
+    robots._try_robot_command("beide", "Tobias")
     assert robots.sent == [("vacuum.c", (1,)), ("vacuum.k", (7,))]
 
 
@@ -131,10 +131,10 @@ D = date(2026, 12, 23)
     ("Silvester", "Bis Silvester sind es noch 8 Tage."), ("zum 5. März", "Bis zum 5. März sind es noch 72 Tage, also gut 10 Wochen."),
     ("Weihnachten", "Das ist schon morgen."), ("Ostern", "Bis Ostern sind es noch 95 Tage, also gut 13 Wochen."),
     ("zu meinem Geburtstag", "Bis zu deinem Geburtstag sind es noch 175 Tage, also gut 25 Wochen."),
-    ("zu Nelas Geburtstag", "Das ist heute!"), ("Montag", None), ("die Pizza fertig ist", None),
+    ("zu Linas Geburtstag", "Das ist heute!"), ("Montag", None), ("die Pizza fertig ist", None),
 ])
 def test_countdown(text, out):
-    hit = count.find_day(text, D, {"Dennis": (16, 6), "Nela": (23, 12)}, "Dennis")
+    hit = count.find_day(text, D, {"Tobias": (16, 6), "Lina": (23, 12)}, "Tobias")
     assert (count.answer(*hit, D) if hit else None) == out
 
 
@@ -165,7 +165,7 @@ def test_sun(hour, text, out):
 
 # ------------------------------------------------------------- Zurücknehmen
 
-def _say(core, role, text, person="Dennis"):
+def _say(core, role, text, person="Tobias"):
     from app.database.db import get_connection
     with get_connection() as conn:
         conn.execute("INSERT INTO conversation_messages(role, person_name, message, created_at) VALUES (?,?,?,?)",
@@ -173,7 +173,7 @@ def _say(core, role, text, person="Dennis"):
 
 
 def _run(skill, core, text):
-    return skill._handle(SimpleNamespace(message=text, captured=text, person_name="Dennis", core=core, client_id=None))[0]
+    return skill._handle(SimpleNamespace(message=text, captured=text, person_name="Tobias", core=core, client_id=None))[0]
 
 
 def test_never_mind_takes_it_off_the_list(core, monkeypatch):
@@ -219,7 +219,7 @@ def house(core, monkeypatch):
     ("stell einen Timer auf 5 Minuten und mach das Licht aus", ("stell einen Timer auf 5 Minuten", "mach das Licht aus")),
     ("mach das Licht im Flur und im Bad aus", None), ("saug und wisch die Küche", None), ("wir brauchen Milch und Eier", None),
     ("mach um 22 Uhr das Licht aus und das Radio an", None), ("erinnere mich an Licht aus und Radio aus", None),
-    ("ist das Licht aus und das Radio an?", None), ("Nela und Niklas spielen", None),
+    ("ist das Licht aus und das Radio an?", None), ("Lina und Jonas spielen", None),
 ])
 def test_split(house, text, out):
     assert two.split(text, house) == out
@@ -251,7 +251,7 @@ def test_story_about_the_car_is_no_question(core, text):
 
 @pytest.mark.parametrize("text", ["mir ist kalt", "ist mir warm!", "was denkst du über Fußball?", "und über Fußball?", "wie findest du mein neues T-Shirt?"])
 def test_feelings_and_opinions_get_no_table(core, text):
-    assert core._try_template_search(text, "Dennis") == (None, None)
+    assert core._try_template_search(text, "Tobias") == (None, None)
 
 
 def test_common_knowledge_is_not_searched(core):
@@ -272,7 +272,7 @@ def test_removal_claim():
 
 @pytest.mark.parametrize("text,out", [
     ("Sag mal Donaudampfschifffahrtsgesellschaft", "Donaudampfschifffahrtsgesellschaft!"), ("sag bitte hallo", "Hallo!"),
-    ("sag mal ehrlich", None), ("sag mal, was machst du", None), ("sag Hallo zu Nela", None),
+    ("sag mal ehrlich", None), ("sag mal, was machst du", None), ("sag Hallo zu Lina", None),
 ])
 def test_say_it(core, text, out):
     assert _run(import_module("app.skills.175_say_it"), core, text) == out
@@ -293,7 +293,7 @@ def test_repeating_reminder_is_honest(core):
     from app.brain import tools as T
     at = (datetime.now() + timedelta(days=3)).strftime("%Y-%m-%dT08:00")
     for text, once in (("Erinnere mich jeden Montag an den Müll", True), ("Erinnere mich Montag an den Müll", False)):
-        r = T._reminder({"text": "Müll", "zeitpunkt": at}, T.ToolContext(person_name="Dennis", core=core, user_message=text))
+        r = T._reminder({"text": "Müll", "zeitpunkt": at}, T.ToolContext(person_name="Tobias", core=core, user_message=text))
         assert ("jeden Montag" in r) is once
 
 
@@ -317,7 +317,7 @@ def test_hollow_ending_is_dropped():
         g = Gate()
         return (g.push(t) + g.finish()).strip()
     assert through("Eins, zwei, drei. Soll ich noch etwas für dich tun?") == "Eins, zwei, drei."
-    assert through("Hallo Niklas. Was hast du heute vor?") == "Hallo Niklas. Was hast du heute vor?"
+    assert through("Hallo Jonas. Was hast du heute vor?") == "Hallo Jonas. Was hast du heute vor?"
     assert through("Kann ich dir helfen?") == "Kann ich dir helfen?"
 
 

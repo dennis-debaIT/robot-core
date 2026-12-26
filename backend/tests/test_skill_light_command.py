@@ -61,7 +61,7 @@ def test_light_tool_refuses_when_user_negated(monkeypatch):
     from app.modules.lights import tools as lt
     msgs = [{"role": "system", "content": "x"},
             {"role": "user", "content": "[Recherche: nicht relevant]\n\nMeine Frage: Schalte auf keinen Fall das Küchenlicht aus"}]
-    ctx = ToolContext(person_name="Dennis", core=None, user_message=last_user_text(msgs))
+    ctx = ToolContext(person_name="Tobias", core=None, user_message=last_user_text(msgs))
     out = lt._switch({"aktion": "aus", "lichter": ["Küche"]}, ctx)
     assert out.startswith("FEHLER: Die Person hat das Schalten verneint")
     assert last_user_text([{"role": "user", "content": "[nicht] Meine Frage: Licht Küche aus"}]) == "Licht Küche aus"
@@ -104,8 +104,8 @@ def test_all_lights_off_except(monkeypatch):
 def test_person_knowledge_only_for_people(temp_db):
     from app.integrations.robot_core import RobotCore
     core = RobotCore()
-    assert core._try_answer_person_knowledge_question("Was weißt du über Trade Republic?", "Dennis") is None
-    assert core._try_answer_person_knowledge_question("Was weißt du über meinen Verein?", "Dennis") is None
+    assert core._try_answer_person_knowledge_question("Was weißt du über Trade Republic?", "Tobias") is None
+    assert core._try_answer_person_knowledge_question("Was weißt du über meinen Verein?", "Tobias") is None
 
 
 @pytest.mark.parametrize("text,expected", [("Wohnzimmer ausschalten", "Licht Wohnzimmer ausschalten"),

@@ -28,10 +28,10 @@ class Prov:
 def _persons():
     now = NOW.isoformat()
     with get_connection() as conn:
-        for name in ("Dennis", "Nela", "Christin"):
+        for name in ("Tobias", "Lina", "Martina"):
             conn.execute("INSERT INTO persons(name, created_at, updated_at) VALUES (?,?,?)", (name, now, now))
         ids = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM persons")}
-        for name, cal in (("Dennis", "calendar.dennis"), ("Christin", "calendar.familie"), ("Nela", "calendar.familie")):
+        for name, cal in (("Tobias", "calendar.tobias"), ("Martina", "calendar.familie"), ("Lina", "calendar.familie")):
             conn.execute("INSERT INTO person_profile_facts(person_id, trait_type, value, created_at, updated_at)"
                          " VALUES (?,?,?,?,?)", (ids[name], "write_calendar_entity", cal, now, now))
 
@@ -45,20 +45,20 @@ def test_due_events_skip_routine_allday_long_and_future():
 
 def test_tick_creates_once_for_owner_or_named_person(temp_db):
     _persons()
-    prov = Prov({"calendar.dennis": [ev("Zahnarzt", 2, 1)],
-                 "calendar.familie": [ev("Nela Handballspiel", 3, 1), ev("Elternabend", 3, 2)]})
+    prov = Prov({"calendar.tobias": [ev("Zahnarzt", 2, 1)],
+                 "calendar.familie": [ev("Lina Handballspiel", 3, 1), ev("Elternabend", 3, 2)]})
     assert CF.tick(NOW, prov, force=True) == 2
-    assert [t["question"] for t in ts.open_for("Dennis")] == ["Wie war es beim Zahnarzt?"]
-    assert [t["text"] for t in ts.open_for("Nela")] == ["Nela Handballspiel"]
-    assert ts.open_for("Christin") == []          # gemeinsamer Kalender ohne Namen → niemand
+    assert [t["question"] for t in ts.open_for("Tobias")] == ["Wie war es beim Zahnarzt?"]
+    assert [t["text"] for t in ts.open_for("Lina")] == ["Lina Handballspiel"]
+    assert ts.open_for("Martina") == []          # gemeinsamer Kalender ohne Namen → niemand
     assert CF.tick(NOW + timedelta(minutes=40), prov) == 0   # schon gesehen
     assert CF.tick(NOW + timedelta(minutes=5), prov) == 0    # zu früh, nicht einmal abgefragt
 
 
 def test_tick_respects_optout(temp_db):
     _persons()
-    ts.set_person_enabled("Dennis", False)
-    assert CF.tick(NOW, Prov({"calendar.dennis": [ev("Zahnarzt", 2, 1)]}), force=True) == 0
+    ts.set_person_enabled("Tobias", False)
+    assert CF.tick(NOW, Prov({"calendar.tobias": [ev("Zahnarzt", 2, 1)]}), force=True) == 0
 
 
 def test_only_appointments_worth_asking(temp_db):

@@ -241,7 +241,7 @@ sudo systemctl daemon-reload
 sudo systemctl disable lightdm gdm3 nodm 2>/dev/null || true
 ```
 
-Ersetze `DEIN_USER` durch deinen Benutzernamen (z.B. `dennis`).
+Ersetze `DEIN_USER` durch deinen Benutzernamen (z.B. `tobias`).
 
 ### startx beim Login automatisch starten
 

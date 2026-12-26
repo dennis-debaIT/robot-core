@@ -84,6 +84,7 @@ class HomeAssistantProvider:
         if not isinstance(states, list):
             return []
         lights = []
+        robots = tuple(f"{s['entity_id'].split('.', 1)[1].split('_')[0]}_" for s in states if str(s.get("entity_id") or "").startswith(("vacuum.", "lawn_mower.")))
         for s in states:
             eid = s.get("entity_id", "")
             is_light  = eid.startswith("light.")
@@ -98,12 +99,10 @@ class HomeAssistantProvider:
                 # ring-mqtt Switches
                 "ding_sound", "motion_sound", "motion_warning",
                 "event_stream", "live_stream", "snooze",
-                "garten", "haustur", "terrasse",  # Ring-Kamera-Namen
-                # Roboter (Landroid + Saugroboter)
-                "robert", "carsten", "kruemel", "krumel", "krümel", "knecht",
+                # Roboter: allgemeine Wörter, die Namen im Haus kommen aus ihren Entitäten
                 "landroid", "worx", "mower", "vacuum", "robot",
             )
-            if is_switch and any(kw in eid.lower() for kw in _SWITCH_EXCLUDE):
+            if is_switch and (any(kw in eid.lower() for kw in _SWITCH_EXCLUDE) or f"{eid.split('.', 1)[-1]}_".startswith(robots)):
                 continue
             attrs = s.get("attributes", {})
             members = attrs.get("entity_id")  # Nur bei Gruppen vorhanden

@@ -12,11 +12,11 @@ pytestmark = pytest.mark.usefixtures("temp_db")
 def test_fuel_line(monkeypatch):
     svc = importlib.import_module("app.modules.fuel.service")
     monkeypatch.setattr(svc.FuelService, "get_display_data", lambda self, cfg: {
-        "station_name": "bft-willer Winnerter Str.  2",
+        "station_name": "bft-willer Muster Str.  2",
         "cards": [{"label": "Diesel", "primary": {"price": 2.119}, "alternatives": []}]})
     import app.modules.fuel.context as fc
     monkeypatch.setattr(fc, "_week_note", lambda primary: "")
-    assert fc.situation_line({}) == "Spritpreise bei bft-willer Winnerter Str. 2: Diesel 2,119 Euro pro Liter."
+    assert fc.situation_line({}) == "Spritpreise bei bft-willer Muster Str. 2: Diesel 2,119 Euro pro Liter."
 
 
 def test_fuel_week_verdict(monkeypatch):

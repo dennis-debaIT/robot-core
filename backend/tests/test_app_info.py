@@ -33,14 +33,14 @@ def test_calendars_filter_and_create_only_allowed(temp_db, monkeypatch):
     monkeypatch.setattr(cs.CalendarWriteService, "resolve_entity", lambda self, p: "calendar.familie")
     created = []
     monkeypatch.setattr(cr, "create_calendar_event", lambda payload: created.append(payload) or {"ok": True})
-    cals = ai.view("calendars", "Dennis")
+    cals = ai.view("calendars", "Tobias")
     assert [c["entity_id"] for c in cals["calendars"]] == ["calendar.familie"] and cals["default"] == "calendar.familie"
-    assert ai.action("calendar_create", "Dennis", {"summary": " Zahnarzt ", "start": "2026-12-22T10:00"})["ok"]
+    assert ai.action("calendar_create", "Tobias", {"summary": " Zahnarzt ", "start": "2026-12-22T10:00"})["ok"]
     assert created[0]["entity_id"] == "calendar.familie" and created[0]["summary"] == "Zahnarzt"
     for bad in ({"summary": "x", "start": "morgen"}, {"summary": "", "start": "2026-12-22T10:00"},
                 {"summary": "x", "start": "2026-12-22T10:00", "entity_id": "calendar.abfallkalender"}):
         with pytest.raises(ai.AppInfoError):
-            ai.action("calendar_create", "Dennis", bad)
+            ai.action("calendar_create", "Tobias", bad)
 
 
 def test_cameras_strip_tokens(monkeypatch):

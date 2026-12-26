@@ -1,4 +1,4 @@
-"""„Wer ist Christin?“, „Was mag Nela?“ — Leute aus dem Haus, ohne Internet und ohne Sprachmodell."""
+"""„Wer ist Martina?“, „Was mag Lina?“ — Leute aus dem Haus, ohne Internet und ohne Sprachmodell."""
 from __future__ import annotations
 
 import random
@@ -24,7 +24,7 @@ def answer(text: str, names: list[str], speaker: str | None, likes) -> str | Non
             return f"Na, das bist doch du, {name}."
         return random.choice((f"{name} gehört zu eurer Familie und wohnt hier mit im Haus.{rest}", f"{name} wohnt hier bei euch.{rest}"))
     if re.search(r"\bhat\b", text, re.I) and not re.search(r"\bgerne?\b|liebsten", text, re.I):
-        return None                                     # „Was hat Christin heute vor?“ fragt nach etwas anderem
+        return None                                     # „Was hat Martina heute vor?“ fragt nach etwas anderem
     found = likes(name)
     if found:
         return f"{name} mag {', '.join(found[:-1]) + ' und ' + found[-1] if len(found) > 1 else found[0]}."

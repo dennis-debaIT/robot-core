@@ -6,7 +6,7 @@ Fäden-Wege (Begrüßung am Display, abends App) mit deren Grenzen.
 
 Wessen Termin? Der eigene Kalender einer Person (Profil „Schreibkalender“,
 nur wenn ihn sonst niemand nutzt) oder der Vorname im Titel bei
-gemeinsamen Kalendern („Nela Zahnarzt“). Sonst niemand — lieber nicht
+gemeinsamen Kalendern („Lina Zahnarzt“). Sonst niemand — lieber nicht
 fragen als die falsche Person.
 
 Gefragt wird nur nach Terminen, die ``worth.event_question`` kennt (Arzt,

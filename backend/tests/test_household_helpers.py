@@ -120,8 +120,8 @@ def test_places_unknown_falls_through(temp_db):
 # ── Abfahrt ───────────────────────────────────────────────────────────
 
 def test_departure_travel_and_lead():
-    husum, ostenfeld = (54.4858, 9.0524), (54.4692, 9.2350)
-    km = D.distance_km(husum, ostenfeld)
+    neustadt, musterdorf = (54.4858, 9.0524), (54.4692, 9.2350)
+    km = D.distance_km(neustadt, musterdorf)
     assert 11 < km < 13
     travel = D.travel_minutes(km)                 # ~15,6 km Straße mit 50 km/h
     assert 17 <= travel <= 20
@@ -132,7 +132,7 @@ def test_departure_travel_and_lead():
 
 def test_departure_message():
     start = datetime(2026, 12, 17, 14, 30)
-    text = D.message("Zahnarzt", start, "Praxis Dr. Müller, Hauptstraße 3, 25813 Husum",
+    text = D.message("Zahnarzt", start, "Praxis Dr. Müller, Hauptstraße 3, 12345 Neustadt",
                      {"travel_min": 25, "frost": True})
     assert text == ("Zahnarzt um 14:30 Uhr (Praxis Dr. Müller): ca. 25 Min Fahrt, also spätestens um 13:50 Uhr los. "
                     "Draußen friert es, plant ein paar Minuten zum Scheibenkratzen ein.")

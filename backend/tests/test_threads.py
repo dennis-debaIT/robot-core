@@ -36,40 +36,40 @@ def _conv(person):
 
 
 def test_remember_dedupe_and_context():
-    ctx = ToolContext(person_name="Dennis")
+    ctx = ToolContext(person_name="Tobias")
     out = _tool("faden_merken").run({"text": "Reifen wechseln", "frage": "Hast du die Reifen gewechselt?",
                                      "art": "vorhaben", "in_tagen": 7}, ctx)
     assert out.startswith("OK")
     again = _tool("faden_merken").run({"text": "die Reifen wechseln", "frage": "x"}, ctx)
     assert again.startswith("HINWEIS")
-    assert len(ts.open_for("Dennis")) == 1
-    assert "Reifen wechseln" in ts.context_for("Dennis")
+    assert len(ts.open_for("Tobias")) == 1
+    assert "Reifen wechseln" in ts.context_for("Tobias")
     assert ts.context_for("Marie") is None
     assert _tool("faden_merken").run({"text": "x", "frage": "y"}, ToolContext(person_name=None)).startswith("FEHLER")
 
 
 def test_impulse_display_caps_and_sensitive_kinds():
-    a = ts.create("Dennis", "Vorstellungsgespräch", "Wie lief das Vorstellungsgespräch?", "termin", 1)
-    b = ts.create("Dennis", "Kopfschmerzen", "Geht es dir besser?", "befinden", 1)
-    assert ts.take_impulse("Dennis") is None          # noch nicht fällig
+    a = ts.create("Tobias", "Vorstellungsgespräch", "Wie lief das Vorstellungsgespräch?", "termin", 1)
+    b = ts.create("Tobias", "Kopfschmerzen", "Geht es dir besser?", "befinden", 1)
+    assert ts.take_impulse("Tobias") is None          # noch nicht fällig
     _due(a["id"]); _due(b["id"])
-    imp = ts.take_impulse("Dennis", channel="display")
+    imp = ts.take_impulse("Tobias", channel="display")
     assert imp["question"] == "Wie lief das Vorstellungsgespräch?"
-    assert _conv("Dennis") == ["Wie lief das Vorstellungsgespräch?"]
-    assert ts.take_impulse("Dennis", channel="app") is None    # Mindestabstand (GAP_HOURS)
+    assert _conv("Tobias") == ["Wie lief das Vorstellungsgespräch?"]
+    assert ts.take_impulse("Tobias", channel="app") is None    # Mindestabstand (GAP_HOURS)
     with get_connection() as conn:
         conn.execute("UPDATE threads SET last_asked_at=? WHERE last_asked_at IS NOT NULL",
                      ((datetime.now(timezone.utc) - timedelta(hours=4)).isoformat(),))
-    assert ts.take_impulse("Dennis", channel="display") is None   # Befinden nie am Display
-    assert ts.take_impulse("Dennis", channel="app")["question"] == "Geht es dir besser?"
+    assert ts.take_impulse("Tobias", channel="display") is None   # Befinden nie am Display
+    assert ts.take_impulse("Tobias", channel="app")["question"] == "Geht es dir besser?"
 
 
 def test_daily_cap_window_and_optout(monkeypatch):
     for i, text in enumerate(("Mama anrufen", "Papa anrufen", "Rasen mähen", "Keller aufräumen", "Fahrrad reparieren")):
-        _due(ts.create("Dennis", text, f"Frage {i}?", "vorhaben")["id"])
+        _due(ts.create("Tobias", text, f"Frage {i}?", "vorhaben")["id"])
     monkeypatch.setattr(ts, "GAP_HOURS", 0)
-    assert all(ts.take_impulse("Dennis") for _ in range(ts.DAILY_CAP))
-    assert ts.take_impulse("Dennis") is None                # höchstens DAILY_CAP (4) pro Tag
+    assert all(ts.take_impulse("Tobias") for _ in range(ts.DAILY_CAP))
+    assert ts.take_impulse("Tobias") is None                # höchstens DAILY_CAP (4) pro Tag
     monkeypatch.setattr(ts, "_in_window", lambda: False)
     _due(ts.create("Marie", "Kuchen backen", "Hast du gebacken?")["id"])
     assert ts.take_impulse("Marie") is None                 # außerhalb des Zeitfensters
@@ -81,30 +81,30 @@ def test_daily_cap_window_and_optout(monkeypatch):
 
 
 def test_change_done_postpone_drop_and_evening_review(monkeypatch):
-    ctx = ToolContext(person_name="Dennis")
-    ts.create("Dennis", "Reifen wechseln", "Reifen?")
-    ts.create("Dennis", "Steuererklärung abgeben", "Steuer?")
-    ts.create("Dennis", "Keller aufräumen", "Keller?")
+    ctx = ToolContext(person_name="Tobias")
+    ts.create("Tobias", "Reifen wechseln", "Reifen?")
+    ts.create("Tobias", "Steuererklärung abgeben", "Steuer?")
+    ts.create("Tobias", "Keller aufräumen", "Keller?")
     assert _tool("faden_aendern").run({"was": "Reifen", "aktion": "erledigt"}, ctx).startswith("OK")
     assert _tool("faden_aendern").run({"was": "Steuer", "aktion": "verschieben", "tage": 14}, ctx).startswith("OK")
     assert _tool("faden_aendern").run({"was": "Keller", "aktion": "nicht_mehr_fragen"}, ctx).startswith("OK")
-    assert [t["text"] for t in ts.open_for("Dennis")] == ["Steuererklärung abgeben"]
-    assert ts.done_today("Dennis") == ["Reifen wechseln"]
+    assert [t["text"] for t in ts.open_for("Tobias")] == ["Steuererklärung abgeben"]
+    assert ts.done_today("Tobias") == ["Reifen wechseln"]
     from app.services import summary_service as ss
     monkeypatch.setattr(ss, "_evening_pv", lambda *a: None)
     for fn in ("_evening_appliances", "_evening_fuel", "_evening_waste", "_evening_calendar",
                "_evening_reminders", "_evening_weather"):
         monkeypatch.setattr(ss, fn, lambda *a: None)
     monkeypatch.setattr("app.search.providers.homeassistant.HomeAssistantProvider", lambda: None)
-    assert ss.build_evening_review("Dennis") == "Guten Abend Dennis. Heute erledigt: Reifen wechseln."
+    assert ss.build_evening_review("Tobias") == "Guten Abend Tobias. Heute erledigt: Reifen wechseln."
 
 
 def test_unanswered_thread_expires():
-    t = ts.create("Dennis", "Fahrrad reparieren", "Fahrrad?")
+    t = ts.create("Tobias", "Fahrrad reparieren", "Fahrrad?")
     with get_connection() as conn:
         conn.execute("UPDATE threads SET asked_count=2, last_asked_at=? WHERE id=?",
                      ((datetime.now(timezone.utc) - timedelta(days=3)).isoformat(), t["id"]))
-    assert ts.expire_stale() == 1 and ts.open_for("Dennis") == []
+    assert ts.expire_stale() == 1 and ts.open_for("Tobias") == []
 
 
 def test_app_fallback_in_evening_pushes_to_person(_db):
@@ -134,62 +134,62 @@ def _say(person, text, minutes_ago=5):
 
 
 def test_extraction_creates_and_closes(monkeypatch):
-    old = ts.create("Dennis", "Reifen wechseln", "Reifen?")
-    _say("Dennis", "Die Reifen sind gewechselt. Morgen habe ich übrigens das Vorstellungsgespräch.")
+    old = ts.create("Tobias", "Reifen wechseln", "Reifen?")
+    _say("Tobias", "Die Reifen sind gewechselt. Morgen habe ich übrigens das Vorstellungsgespräch.")
     fake = _FakeLLM('Hier: {"neu": [{"text": "Vorstellungsgespräch", "art": "termin", "in_tagen": 1, '
                     '"frage": "Wie lief das Vorstellungsgespräch?"}, {"text": "Reifen wechseln"}], '
                     f'"erledigt": [{old["id"]}, 999]}}')
     monkeypatch.setattr("app.brain.llm_client.LLMRouter", lambda: fake)
-    assert tx.extract_for("Dennis") == {"neu": 1, "erledigt": 1}
-    assert [t["text"] for t in ts.open_for("Dennis")] == ["Vorstellungsgespräch"]
+    assert tx.extract_for("Tobias") == {"neu": 1, "erledigt": 1}
+    assert [t["text"] for t in ts.open_for("Tobias")] == ["Vorstellungsgespräch"]
     assert "Reifen wechseln" in fake.calls[0]["messages"][1]["content"]
-    assert tx.extract_for("Dennis") is None            # höchstens alle 6 Stunden
-    assert tx.extract_for("Dennis", force=True) is None   # keine neuen Nachrichten
+    assert tx.extract_for("Tobias") is None            # höchstens alle 6 Stunden
+    assert tx.extract_for("Tobias", force=True) is None   # keine neuen Nachrichten
 
 
 def test_extraction_failure_keeps_position(monkeypatch):
-    _say("Dennis", "Ich muss noch den Keller aufräumen.")
+    _say("Tobias", "Ich muss noch den Keller aufräumen.")
     monkeypatch.setattr("app.brain.llm_client.LLMRouter", lambda: _FakeLLM("kaputt"))
-    assert tx.extract_for("Dennis") is None
+    assert tx.extract_for("Tobias") is None
     with get_connection() as conn:
         rows = conn.execute("SELECT summary FROM audit_log WHERE level='warning'").fetchall()
     assert any("nicht lesbar" in r["summary"] for r in rows)
     monkeypatch.setattr("app.brain.llm_client.LLMRouter",
                         lambda: _FakeLLM('{"neu": [{"text": "Keller aufräumen", "frage": "Keller?"}]}'))
-    assert tx.extract_for("Dennis", force=True) == {"neu": 1, "erledigt": 0}
+    assert tx.extract_for("Tobias", force=True) == {"neu": 1, "erledigt": 0}
 
 
 def test_greeting_appends_due_question(monkeypatch):
     from app.api.routers import people
     with get_connection() as conn:
-        pid = conn.execute("INSERT INTO persons(name, created_at, updated_at) VALUES ('Dennis','x','x')").lastrowid
+        pid = conn.execute("INSERT INTO persons(name, created_at, updated_at) VALUES ('Tobias','x','x')").lastrowid
 
     class Core:
         class profile:
             @staticmethod
             def get_person_by_id(i):
-                return {"id": i, "name": "Dennis"}
+                return {"id": i, "name": "Tobias"}
 
         @staticmethod
         def generate_greeting(i):
-            return {"text": "Hallo Dennis!", "skip": False}
+            return {"text": "Hallo Tobias!", "skip": False}
 
     monkeypatch.setattr(people, "get_core", lambda: Core)
     monkeypatch.setattr("app.services.summary_service.maybe_morning_briefing", lambda *a: None)
     monkeypatch.setattr("app.services.summary_service.maybe_evening_review", lambda *a: None)
-    assert people.get_greeting(pid)["text"] == "Hallo Dennis!"
-    _due(ts.create("Dennis", "Reifen wechseln", "Hast du die Reifen gewechselt?")["id"])
+    assert people.get_greeting(pid)["text"] == "Hallo Tobias!"
+    _due(ts.create("Tobias", "Reifen wechseln", "Hast du die Reifen gewechselt?")["id"])
     g = people.get_greeting(pid)
-    assert g["text"] == "Hallo Dennis! Hast du die Reifen gewechselt?" and g["thread_id"]
+    assert g["text"] == "Hallo Tobias! Hast du die Reifen gewechselt?" and g["thread_id"]
 
 
 def test_appointment_asked_from_18_on_given_day():
     tz = ts._tz()
     day = (datetime.now(tz) + timedelta(days=1)).date()
     out = _tool("faden_merken").run({"text": "Zahnarzt", "frage": "Wie war der Zahnarzt?", "art": "termin",
-                                     "nachfragen_am": day.isoformat()}, ToolContext(person_name="Dennis"))
+                                     "nachfragen_am": day.isoformat()}, ToolContext(person_name="Tobias"))
     assert out.startswith("OK")
-    at = datetime.fromisoformat(ts.open_for("Dennis")[0]["next_ask_at"]).astimezone(tz)
+    at = datetime.fromisoformat(ts.open_for("Tobias")[0]["next_ask_at"]).astimezone(tz)
     assert (at.date(), at.hour) == (day, 18)
     assert ts.parse_ask_on("1999-01-01") is None and ts.parse_ask_on("quatsch") is None
 
