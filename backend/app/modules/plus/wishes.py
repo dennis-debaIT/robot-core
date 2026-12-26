@@ -321,6 +321,9 @@ def undo(everything: bool = False) -> str | None:
     covers = (last.get("covers") or []) if everything else []
     if not last.get("lights") and not covers or time.time() - float(last.get("at") or 0) > UNDO_S:
         return None
+    from app.services import light_memory
+    if light_memory.changed_at() > float(last.get("at") or 0) and not covers:
+        return None                             # seitdem wurde einzeln geschaltet, dann zählt das (034_light_followup)
     from app.services.homeassistant_service import HomeAssistantService
     ha = HomeAssistantService()
     ok = [ha.call_service("light", "turn_on" if x["on"] else "turn_off", {"entity_id": x["entity"], **(x["data"] if x["on"] else {})}) for x in last["lights"]]

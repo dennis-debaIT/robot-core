@@ -34,8 +34,21 @@ def _color(where: str, color: str) -> str | None:
 _TOO = re.compile(r"^\W*(?:(?:das|es|oh|ist|nein|puh|jetzt|mir)\W+)*(?:zu|viel\s+zu|etwas\s+zu)\s+(?P<x>hell|grell|dunkel)(?:\s+(?:jetzt|so))*\W*$", _I)
 
 
+def _back(ctx: SkillContext, text: str) -> str | None:
+    """„und nun bitte wieder auf die Einstellung wie es vorher war“"""
+    from app.services import light_memory
+    if not light_memory.wants_back(text):
+        return None
+    about = re.search(r"\blicht\w*|\blampe\w*|\bhelligkeit\b", text, _I) or re.match(r"(?:Licht(?:er)? |Alle Lichter )", import_module("app.skills.004_never_mind").last_reply(ctx.person_name).strip())
+    if not about:
+        return None
+    return light_memory.restore(text) or "Wie das Licht vorher war, weiß ich leider nicht mehr. Sag mir einfach, wie hell es sein soll."
+
+
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
+    if said := _back(ctx, text):
+        return said, None
     if m := _TOO.match(text):
         text = "heller" if m["x"].lower() == "dunkel" else "dunkler"
     if len(text.split()) > 9 or text.endswith("?"):

@@ -296,6 +296,8 @@ class HomeAssistantProvider:
             targets = [t for t in targets if t not in keep
                        and not any(self._word_hits_name(n, t["name"]) for n in keep_names)]
             service, data, label = self._build_svc_data(s, targets[0] if targets else {})
+            from app.services import light_memory
+            light_memory.remember(targets, lights)
             for t in targets:
                 domain = t["entity_id"].split(".")[0]
                 sd = {"entity_id": t["entity_id"]}
@@ -314,6 +316,8 @@ class HomeAssistantProvider:
         global_is_on  = global_settings["is_on"] or (not global_is_off)
 
         results: list[str] = []
+        changed: list[dict] = []
+        calls: list[tuple[str, str, dict]] = []
         for seg in raw_segments:
             s = self._extract_light_settings(seg)
             # Aktion aus globalem Kontext erben wenn Segment selbst keine hat
@@ -331,9 +335,15 @@ class HomeAssistantProvider:
                 service, data, label = self._build_svc_data(s, target)
                 sd = {"entity_id": target["entity_id"]}
                 sd.update(data)
-                self.call_service(target["entity_id"].split(".")[0], service, sd)
+                calls.append((target["entity_id"].split(".")[0], service, sd))
+                changed.append(target)
                 results.append(f"{target['name']} {label}")
 
+        if calls:
+            from app.services import light_memory
+            light_memory.remember(changed, lights, step=bool(global_settings.get("step")))      # für „wieder wie vorher“
+            for call in calls:
+                self.call_service(*call)
         if not results:
             return None
         if len(results) == 1:

@@ -54,6 +54,9 @@ def undo(said: str, person: str | None) -> str | None:
                 delete_item(hits[-1]["id"])
                 gone.append(name.strip())
         return f"Okay, {' und '.join(gone)} {'steht' if len(gone) == 1 else 'stehen'} nicht mehr auf der Liste." if gone else None
+    if re.match(r"(?:Licht(?:er gesetzt:)? .+|Alle Lichter .+)\.$", said.strip()):
+        from app.services import light_memory
+        return light_memory.restore()           # „Licht Flur auf 100%.“ — „doch nicht“
     if re.match(r"(?:Timer|Wecker)\b.*\b(?:gestellt|läuft)\b", said):
         from app.api.routers.timer import cancel_timer_by_id
         if not (t := _newest_timer()):

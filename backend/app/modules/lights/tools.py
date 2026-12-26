@@ -71,6 +71,8 @@ def _switch(args: dict[str, Any], ctx: ToolContext) -> str:
         except Exception:  # noqa: BLE001
             return False
 
+    from app.services import light_memory
+    light_memory.remember(targets, lights)          # für „wieder wie vorher“
     # Früher nur die ersten zwölf: bei „alle Lichter aus“ blieb der Rest an, ohne dass Erika es sagte
     with ThreadPoolExecutor(max_workers=6) as pool:
         for light, ok in zip(targets, pool.map(switch, targets)):

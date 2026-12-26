@@ -8,6 +8,7 @@ import re
 import threading
 import time
 
+from app.services import light_memory
 from app.skills.base import Skill, SkillContext
 
 _I = re.IGNORECASE
@@ -71,6 +72,7 @@ def _handle(ctx: SkillContext):
         if re.match(r"Eingeschaltet\b", import_module("app.skills.004_never_mind").last_reply(ctx.person_name)):
             ha = HomeAssistantProvider()
             lit = _lit(ha.get_lights())[0]
+            light_memory.remember(lit, lit)
             for x in lit:
                 ha.call_service(x["entity_id"].split(".")[0], "turn_off", {"entity_id": x["entity_id"]})
             return (f"Licht {' und '.join(str(x['name']).strip() for x in lit)} aus." if lit else "Es brennt gerade nirgends Licht."), None
@@ -103,6 +105,7 @@ def _handle(ctx: SkillContext):
             left = ", ".join(str(x["name"]).strip() for x in single[:3])
             return f"In den Räumen ist alles aus. An ist nur noch: {left}." if left else "Es brennt gerade nirgends Licht.", None
         if len(lit) <= 2:
+            light_memory.remember(lit, lit)
             for x in lit:
                 ha.call_service(x["entity_id"].split(".")[0], "turn_off", {"entity_id": x["entity_id"]})
             return f"Licht {' und '.join(str(x['name']).strip() for x in lit)} aus.", None
