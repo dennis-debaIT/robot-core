@@ -82,6 +82,8 @@ THINGS: tuple[Thing, ...] = (
           ("eine Frage zu vergangenen Solartagen beantwortet", "{n} Fragen zu vergangenen Solartagen beantwortet"), _solar),
     Thing("energy_costs", "energy_costs", "Stromkosten", "Was der Strom wirklich kostet, nicht nur Kilowattstunden.", "Was hat uns der Strom gestern gekostet?",
           ("eine Frage zu den Stromkosten beantwortet", "{n} Fragen zu den Stromkosten beantwortet"), _meter),
+    Thing("power_check", "energy_costs", "Stromcheck", "Reicht der Abschlag, was läuft nachts dauernd, was kostet der Monat am Ende.", "Mach einen Stromcheck",
+          ("einen Stromcheck gemacht", "{n} Stromchecks gemacht"), _meter),
     Thing("forecast", "forecast", "Sonnenprognose", "Wann die Sonne für Auto, Waschmaschine und Trockner reicht.", "Wann soll ich die Waschmaschine anmachen?",
           ("eine Sonnenprognose gegeben", "{n} Sonnenprognosen gegeben"), _solar),
     Thing("fuel_forecast", "forecast", "Tipp zum Tanken", "Zu welcher Uhrzeit eure Tankstelle meist günstig ist.", "Wann soll ich tanken?",

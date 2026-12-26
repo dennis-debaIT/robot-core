@@ -34,6 +34,12 @@ def plus_forecast() -> dict[str, Any]:
     return report()
 
 
+@router.get("/plus/power", dependencies=[Depends(premium.require("energy_costs"))])
+def plus_power() -> dict[str, Any]:
+    from .power_check import report
+    return report()
+
+
 @router.get("/plus/report", dependencies=[Depends(premium.require("month_report"))])
 def plus_report(month: str | None = None) -> dict[str, Any]:
     from .month_report import report

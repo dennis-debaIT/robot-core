@@ -1531,6 +1531,14 @@
                 <span class="field-label">Weitere feste Geb&uuml;hren (€/Jahr, brutto)</span>
                 <input id="energy-tariff-extra-fees" class="field-input" type="number" min="0" max="10000" step="0.01" placeholder="z. B. 0.00">
               </label>
+              <label class="field-block">
+                <span class="field-label">Dein Abschlag (€ im Monat)</span>
+                <input id="energy-advance" class="field-input" type="number" min="0" max="5000" step="1" placeholder="z. B. 120">
+              </label>
+              <label class="field-block">
+                <span class="field-label">Abrechnungsjahr beginnt am</span>
+                <input id="energy-billing-start" class="field-input" type="text" maxlength="6" placeholder="z. B. 01.03. (leer = 1. Januar)">
+              </label>
             </div>
           </section>
           <div class="stack-actions" style="margin-top:4px;align-items:center;padding:0 18px 18px;">
@@ -5887,6 +5895,8 @@
         if (energyTariffGridPriceEl) energyTariffGridPriceEl.value = tariffs.grid_price_ct ?? '';
         if (energyTariffBasePriceEl) energyTariffBasePriceEl.value = tariffs.base_price_eur_year ?? '';
         if (energyTariffExtraFeesEl) energyTariffExtraFeesEl.value = tariffs.extra_fees_eur_year ?? '';
+        document.getElementById('energy-advance').value = tariffs.advance_eur_month || '';
+        document.getElementById('energy-billing-start').value = tariffs.billing_start || '';
         _energySensors = Array.isArray(energy.sensors) ? energy.sensors.map(s => ({ ...s })) : [];
         const vehicles = (cfg.config || cfg).vehicles || {};
         _energyVehicles = Array.isArray(vehicles.items) ? vehicles.items.filter(v => v && v.id) : [];
@@ -5943,6 +5953,8 @@
                 grid_price_ct: Number(energyTariffGridPriceEl.value) || 0,
                 base_price_eur_year: Number(energyTariffBasePriceEl.value) || 0,
                 extra_fees_eur_year: Number(energyTariffExtraFeesEl.value) || 0,
+                advance_eur_month: Number(document.getElementById('energy-advance').value) || 0,
+                billing_start: document.getElementById('energy-billing-start').value.trim(),
               },
               sensors,
             },

@@ -16,6 +16,7 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Freie Gespräche | mit eigenem Schlüssel | dazu das Premium-Sprachmodell |
 | Gutenachtgeschichte | kurz (mit Sprachmodell) | lang, mit Namen und Roboter aus dem Haus, mit Fortsetzung |
 | Freie Wünsche, Morgensendung, Charakter, Rückblick auf Tag und Woche | nein | ja |
+| Stromcheck: Abschlag, Monatsende, Dauerverbrauch, Tagesverlauf, auffällige Tage | nein | ja |
 | Monatsbericht in Euro (Display, Admin, App, Sprache) | nein | ja |
 | Prognose: Sonne für Auto und Geräte, günstige Zeiten zum Tanken | nein | ja |
 
@@ -76,3 +77,10 @@ Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladev
 - **Ehrlichkeit:** Erika merkt sich abends die Prognose für morgen und zeigt nach fünf Tagen, wie weit sie im Schnitt danebenlag.
 - **Tanken:** Home Assistant behält Preisänderungen nur etwa zehn Tage. Erika sammelt sie selbst (`fuel_price_history`, 180 Tage, in jedem Haushalt). Der Tipp daraus ist Plus: ab 5 Tagen „vorläufig“, ab 21 ohne Zusatz. Vorhergesagt wird nur der Verlauf im Tag.
 
+## Stromcheck (`app/modules/plus/power_check.py`)
+
+- **Wege:** Display → Strom → „Stromcheck“, Kachel `plus_power`, Sprache („Reicht mein Abschlag?“, „Wie hoch ist unsere Grundlast?“, „Was wird der Strom diesen Monat kosten?“, „Mach einen Stromcheck“ öffnet auch die Ansicht). `/plus/power` und `report()` geben ohne Lizenz keine Zahl heraus.
+- **Hochrechnung:** Gemessene Tage zählen echt. Der Rest folgt dem Jahresverlauf: Ein Haus mit großer Solaranlage kauft fast nur im Winter, eins ohne das ganze Jahr. Gemischt wird nach dem Anteil, den die Anlage deckt. Ein voll gemessener gleicher Monat aus dem Vorjahr geht vor. Rücktest an einem Haus mit großer Anlage: 1 Monat voraus 2 %, zwei Monate 11 %, vier Monate 23 % daneben. Danach richtet sich die gezeigte Spanne. Liegt der Unterschied zum Abschlag darin, heißt es „ungefähr“.
+- **Dauerverbrauch:** Mittelwert der ruhigsten Stunde (0 bis 5 Uhr) der letzten 14 Nächte. Mit Solaranlage sind die Kosten eine Obergrenze.
+- **Auffällige Tage:** ab dem 1,4-fachen des Üblichen und mindestens 5 kWh mehr. Hat das Auto geladen, steht es dabei. Kein Push, nur in der Ansicht und auf Nachfrage.
+- **Einstellungen:** Admin → Energie: Abschlag und Beginn des Abrechnungsjahrs. Für echte Werte dort auch den Zählerstand (kWh) eintragen, siehe `services/power_history.py`.

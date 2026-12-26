@@ -137,6 +137,12 @@ _NIGHT_NOT = re.compile(r"\b(?:reicht|speicher|akku|waschmaschine|laden|günstig
 
 def unknown(text: str) -> str | None:
     if _NIGHT_USE.search(text) and not _NIGHT_NOT.search(text):          # das Modell nannte den Tageswert als Nachtverbrauch
+        try:
+            from app.modules.plus import power_check
+            if said := power_check.handle("Wie hoch ist die Grundlast nachts?"):
+                return said[0]
+        except Exception:  # noqa: BLE001
+            pass
         return "Nach Tageszeit kann ich den Verbrauch nicht aufteilen, ich zähle nur ganze Tage. Frag mich zum Beispiel, wie viel Strom ihr gestern verbraucht habt."
     if _LOCKED.search(text):
         return "Ob das Auto abgeschlossen ist, wird mir nicht gemeldet. Das zeigt dir die App des Herstellers."

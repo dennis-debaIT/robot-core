@@ -53,7 +53,7 @@ MODULE = ModuleSpec(
     routers=(router,),
     loops=(week_review_loop,),
     display_enabled=lambda cfg: _licensed(),
-    widgets=(("plus_month", "Monatsbericht"), ("plus_forecast", "Prognose")),
+    widgets=(("plus_month", "Monatsbericht"), ("plus_forecast", "Prognose"), ("plus_power", "Stromcheck")),
     config_defaults={"character": "normal", "moderation": True, "week_review": True, "week_review_time": "18:30", "month_report": True, "month_report_time": "10:00", "forecast_morning": True},
     normalize_config=normalize_config,
 )

@@ -106,6 +106,9 @@ def normalize_config(energy: dict[str, Any]) -> dict[str, Any]:
     tariffs["grid_price_ct"] = sanitize_tariff_ct(tariffs.get("grid_price_ct"))
     tariffs["base_price_eur_year"] = sanitize_tariff_eur_year(tariffs.get("base_price_eur_year"))
     tariffs["extra_fees_eur_year"] = sanitize_tariff_eur_year(tariffs.get("extra_fees_eur_year"))
+    tariffs["advance_eur_month"] = sanitize_tariff_eur_year(tariffs.get("advance_eur_month"))      # Abschlag, für den Stromcheck
+    start = re.match(r"\s*(\d{1,2})\.\s*(\d{1,2})\.?", str(tariffs.get("billing_start") or ""))
+    tariffs["billing_start"] = f"{int(start[1]):02d}.{int(start[2]):02d}." if start and 1 <= int(start[1]) <= 31 and 1 <= int(start[2]) <= 12 else ""
     energy["tariffs"] = tariffs
     energy["sensors"] = sanitize_energy_sensors(energy.get("sensors"))
     return energy

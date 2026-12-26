@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from importlib import import_module
 
+import re
+
 import pytest
 
 from app.brain import reply_guard
@@ -91,7 +93,7 @@ def test_last_in_the_table(temp_db, monkeypatch):
 def test_honest_about_what_is_not_measured():
     from datetime import date
     ev = import_module("app.skills.054_everyday")
-    assert "nur ganze Tage" in ev.unknown("Wie viel Strom brauchen wir nachts?") and ev.unknown("Reicht der Akku über Nacht für den Strom?") is None
+    assert re.search("Stromzähler|Watt|ganze Tage", ev.unknown("Wie viel Strom brauchen wir nachts?")) and ev.unknown("Reicht der Akku über Nacht für den Strom?") is None
     assert "nicht gemeldet" in ev.unknown("Ist das Auto abgeschlossen?") and ev.unknown("Ist die Haustür abgeschlossen?") is None
     sat = date(2026, 12, 26)
     assert ev.shops("Haben die Geschäfte an Neujahr auf?", sat).startswith("An Neujahr haben die Geschäfte in der Regel zu") and "Feiertagen" in ev.shops("Hat der Bäcker an Neujahr auf?", sat) and "vormittags" in ev.shops("Hat der Bäcker am Sonntag auf?", sat)

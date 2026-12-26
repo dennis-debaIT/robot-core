@@ -168,6 +168,77 @@
     catch (e) { const b = document.getElementById('plus-forecast-body'); if (b) b.textContent = 'Die Prognose lässt sich gerade nicht laden.'; }
   };
 
+  // ── Stromcheck: Abschlag, Monat, Dauerverbrauch, Tagesverlauf ──
+  const num = (x, d = 0) => Number(x || 0).toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+  async function loadPower() {
+    const r = await fetch('/plus/power', { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+
+  function powerBody(d) {
+    if (d.missing) return `<p style="color:var(--muted);text-align:center;padding:40px 0;">${esc(d.missing)}</p>`;
+    const tile = (label, value, hint, color = 'var(--text)') => `<div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 16px;">
+      <div style="font-size:0.78rem;color:var(--muted);">${esc(label)}</div><div style="font-size:1.5rem;font-weight:800;color:${color};margin:2px 0;">${esc(value)}</div>
+      <div style="font-size:0.78rem;color:var(--muted);line-height:1.45;">${esc(hint)}</div></div>`;
+    const card = (title, inner) => `<div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-top:14px;">
+      <div style="font-size:0.95rem;font-weight:800;color:var(--text);margin-bottom:8px;">${title}</div>${inner}</div>`;
+    const para = (t, color = 'var(--text)') => `<div style="font-size:0.88rem;line-height:1.55;color:${color};margin:4px 0;">${esc(t)}</div>`;
+    const m = d.month, y = d.year, b = d.base, p = d.profile, eur = d.has_price;
+    const tiles = [];
+    if (y && y.balance !== null) tiles.push(tile(y.balance >= 0 ? 'Voraussichtlich zurück' : 'Voraussichtlich nachzahlen', `${num(Math.abs(y.balance))} €`, `bei ${num(y.advance)} € Abschlag im Monat`, y.level === 'bad' ? 'var(--danger)' : 'var(--success)'));
+    else if (y && eur) tiles.push(tile('Kosten im Abrechnungsjahr', `${num(y.cost)} €`, `etwa ${num(y.fair)} € im Monat`));
+    if (m) tiles.push(eur ? tile(`${m.name} am Monatsende`, `${num(m.cost)} €`, `bisher ${num(m.cost_so_far)} €${m.before ? ` · ${m.before_name} ${num(m.before)} €` : ''}`) : tile(`${m.name} am Monatsende`, `${num(m.kwh)} kWh`, `bisher ${num(m.so_far)} kWh aus dem Netz`));
+    if (b) tiles.push(tile('Läuft dauernd', `${num(b.watt)} W`, eur ? `${d.solar ? 'bis zu' : 'rund'} ${num(b.cost_year)} € im Jahr` : `${num(b.kwh_year)} kWh im Jahr`, b.level === 'high' ? 'var(--warning)' : 'var(--text)'));
+    let html = tiles.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;">${tiles.join('')}</div>` : '';
+    if (d.learning) html += card('Noch am Lernen', para(d.learning));
+    if (y) {
+      const range = eur ? para(`Wahrscheinlich zwischen ${num(y.low)} und ${num(y.high)} €. Gemessen sind ${y.measured} % des Jahres, der Rest ist aus eurem Verlauf und der Jahreszeit geschätzt.`, 'var(--muted)') : '';
+      html += card('Dein Stromjahr', para(y.text) + range);
+    }
+    if (b) html += card('Dauerverbrauch', para(`In der ruhigsten Stunde der Nacht braucht das Haus etwa ${num(b.watt)} Watt. ${b.text}`) + (b.change ? para(b.change.text, b.change.watt > 0 ? 'var(--warning)' : 'var(--success)') : ''));
+    if (p) {
+      const top = Math.max(...p.hours, 0.1);
+      const bars = p.hours.map((v, i) => `<rect x="${i * 20 + 3}" y="${(90 * (1 - v / top)).toFixed(1)}" width="14" height="${(90 * v / top).toFixed(1)}" rx="2" style="fill:var(--accent);opacity:${i === p.top ? 1 : 0.5}"/>`).join('');
+      html += card('Ein üblicher Tag', `<svg viewBox="0 0 480 108" style="width:100%;display:block;" role="img" aria-label="Verbrauch je Stunde">${bars}
+        ${[0, 6, 12, 18, 23].map(h => `<text x="${h * 20 + 10}" y="105" text-anchor="middle" font-size="11" style="fill:var(--muted)">${h} Uhr</text>`).join('')}</svg>
+        <div style="display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px;">${p.blocks.map(x => `<span style="font-size:0.82rem;color:var(--muted);">${esc(x.name)} <strong style="color:var(--text);">${x.share} %</strong></span>`).join('')}
+        <span style="font-size:0.82rem;color:var(--muted);">zusammen <strong style="color:var(--text);">${num(p.day, 1)} kWh</strong></span></div>`);
+    }
+    if (d.unusual.length) html += card('Auffällige Tage', d.unusual.map(u => para(u.text)).join(''));
+    if (d.tips.length) html += card('Was du tun kannst', d.tips.map(t => para(t)).join(''));
+    return html;
+  }
+
+  window.closePowerCheck = () => { clearTimeout(closeTimer); document.getElementById('plus-power')?.remove(); };
+  window.openPowerCheck = async () => {
+    window.closePowerCheck();
+    const el = document.createElement('div');
+    el.id = 'plus-power';
+    el.style.cssText = 'position:fixed;inset:0;z-index:8000;background:var(--bg);display:flex;flex-direction:column;';
+    el.innerHTML = `<div style="display:flex;align-items:center;padding:18px 26px;border-bottom:1px solid var(--border);">
+        <div style="flex:1;font-size:1.25rem;font-weight:800;color:var(--text);">Stromcheck</div>
+        <button onclick="closePowerCheck()" style="background:none;border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:0.9rem;font-weight:700;cursor:pointer;min-height:44px;padding:8px 14px;">Schließen</button></div>
+      <div id="plus-power-body" style="flex:1;overflow-y:auto;padding:20px 26px 32px;max-width:980px;width:100%;margin:0 auto;box-sizing:border-box;color:var(--muted);">Rechne…</div>`;
+    document.body.appendChild(el);
+    closeTimer = setTimeout(window.closePowerCheck, 5 * 60 * 1000);
+    const put = h => { const x = document.getElementById('plus-power-body'); if (x) x.innerHTML = h; };
+    try { put(powerBody(await loadPower())); } catch (e) { put('Der Stromcheck lässt sich gerade nicht laden.'); }
+  };
+
+  ErikaDisplay.registerWidget('plus_power', {
+    label: 'Stromcheck',
+    module: 'plus',
+    load: () => loadPower().catch(() => null),
+    render(d) {
+      if (!d || d.missing || !(d.month || d.base)) return '<div style="color:var(--muted);font-size:0.8rem;">Noch keine Auswertung</div>';
+      const rows = [d.year && d.year.balance !== null ? [d.year.balance >= 0 ? 'Jahr: zurück' : 'Jahr: nachzahlen', `${num(Math.abs(d.year.balance))} €`] : null,
+                    d.month ? [`${d.month.name} am Ende`, d.has_price ? `${num(d.month.cost)} €` : `${num(d.month.kwh)} kWh`] : null, d.base ? ['Läuft dauernd', `${num(d.base.watt)} W`] : null].filter(Boolean);
+      return `<div onclick="openPowerCheck()" style="cursor:pointer;">${rows.map(([a, b]) => `<div style="display:flex;justify-content:space-between;gap:10px;margin:4px 0;">
+        <span style="font-size:0.8rem;color:var(--muted);">${esc(a)}</span><strong style="font-size:0.84rem;color:var(--text);">${esc(b)}</strong></div>`).join('')}</div>`;
+    },
+  });
+
   ErikaDisplay.registerWidget('plus_forecast', {
     label: 'Prognose',
     module: 'plus',
