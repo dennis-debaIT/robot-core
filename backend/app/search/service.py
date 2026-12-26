@@ -77,6 +77,11 @@ class SearchService:
             r"|heute\s+(?:passiert|gemeldet|bekannt|angekündigt))\b",
             re.IGNORECASE,
         ),
+        # „Wann hat der Weihnachtsmarkt heute auf?“ — das Modell fragte erst, ob es suchen soll
+        re.compile(
+            r"\böffnungszeit\w*|\bwann\s+(?:hat|haben|macht|machen|ist|sind)\s+(?!.*\b(?:\w*tür\w*|\w*tor|fenster\w*|\w*ll[äa]den|garage\w*|licht\w*|wir|ich|du)\b).{3,60}\b(?:geöffnet|auf|zu|offen)\W*$",
+            re.IGNORECASE,
+        ),
         # Faktenfragen: Wer/Was ist X, Wie alt/groß/hoch, Wann wurde X gegründet/geboren
         re.compile(
             # „wer sind denn wir?“ meint die Leute im Haus, nicht Wikipedia
@@ -265,12 +270,44 @@ class SearchService:
     def format_prompt_block(self, result: SearchResult) -> str:
         source = "Wikipedia" if "wikipedia.org" in (result.url or "") else "Web-Recherche"
         kind = "stabiler Fakt" if result.is_stable else "aktuelle Information"
+        hint = self._open_hint(result.query, result.url, result.snippet)
+        snippet = self._drop_loose_closed(result.snippet) if hint else result.snippet
         return (
-            f"[{source} — {kind}]: {result.snippet} "
+            f"[{source} — {kind}]: {snippet} "
             f"(Quelle: {result.title or result.url}) "
             f"Beantworte die Frage auf Basis dieser Information — fasse sie kurz und natürlich zusammen. "
             f"Angaben wie 'vor 50 Jahren' oder 'heute' stammen vom Tag des Textes: lass sie weg."
+            f"{hint}"
         )
+
+    _RANGE = re.compile(r"(\d{1,2})\.\s*(?:bis(?:\s+zum)?|-|–)\s*(\d{1,2})\.\s*(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)", re.IGNORECASE)
+    _DATED = re.compile(r"(?:mon|diens|donners|frei|sams|sonn|feier|weihnachts|ruhe)tag|mittwoch|\b(?:mo|di|mi|do|fr|sa|so)\b|\d{1,2}\.\s*(?:\d|jan|feb|mär|apr|mai|jun|jul|aug|sep|okt|nov|dez)|heiligabend|silvester|neujahr", re.IGNORECASE)
+
+    @classmethod
+    def _drop_loose_closed(cls, text: str) -> str:
+        """„Hallenbad. Öffnungszeiten · Geschlossen“ ohne Tag: Gemma machte daraus viermal von vier „morgen geschlossen“."""
+        return re.sub(r"\s*[·:;,-]?\s*\bgeschlossen\b", lambda m: m.group(0) if cls._DATED.search(text[max(0, m.start() - 40):m.end() + 25]) else "", text, flags=re.IGNORECASE)
+
+    @staticmethod
+    def _open_hint(query: str, url: str = "", text: str = "") -> str:
+        """Bei Öffnungszeiten den Wochentag mitgeben: Aus „24. bis 26. geschlossen“ wurde „morgen geschlossen“ (am 26.)."""
+        if not re.search(r"öffnungszeit|geöffnet|\bauf\b|\boffen\b|geschlossen", query, re.IGNORECASE):
+            return ""
+        from datetime import timedelta
+        from app.services.period import DAYS
+        from app.services.situation_service import now_local
+        today = now_local().date()
+        day = lambda d: f"{DAYS[d.weekday()]}, {d.day}.{d.month}.{d.year}"  # noqa: E731
+        asked = today + timedelta(days=2 if re.search(r"\bübermorgen\b", query, re.IGNORECASE) else 1 if re.search(r"\bmorgen\b", query, re.IGNORECASE) else 0)
+        self_ranges = ""
+        for a, b, month in SearchService._RANGE.findall(text):            # Gemma zählte den 27. zu „24.-26. Dezember“
+            if month.lower()[:3] == ("jan", "feb", "mär", "apr", "mai", "jun", "jul", "aug", "sep", "okt", "nov", "dez")[asked.month - 1]:
+                inside = int(a) <= asked.day <= int(b)
+                self_ranges += f"Der {asked.day}. {month} ({DAYS[asked.weekday()]}) gehört {'' if inside else 'NICHT '}zu „{a}. bis {b}. {month}“. "
+        site = re.sub(r"^https?://(?:www\.)?([^/]+).*$", r"\1", url or "")
+        return (f" Heute ist {day(today)}, morgen {day(today + timedelta(days=1))}. Nenne nur Zeiten, die dort ausdrücklich für den gefragten Tag oder Wochentag stehen. "
+                f"Der Text besteht aus Bruchstücken: Ein „Geschlossen“ ohne Datum oder Wochentag direkt daneben sagt nichts, behaupte dann nicht, es sei geschlossen. "
+                f"{self_ranges}Fehlt der gefragte Tag, sag, dass du die Zeiten für diesen Tag nicht sicher gefunden hast{f', und nenne {site} zum Nachsehen' if site else ''}.")
 
     @staticmethod
     def _build_memory_content(query: str, title: str, snippet: str) -> str:

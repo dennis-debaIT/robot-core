@@ -31,6 +31,10 @@ _BALL = re.compile(r"\b(?:platz|spiel\w*|gegen\s+wen|punkte|tore|gewonnen|verlor
 _THEY = re.compile(r"\b(?P<v>stehen|spielen|haben|sind|steigen|werden|steht|spielt|hat|ist)\s+(?P<p>die|sie|er|der)\b", _I)
 _SINGULAR = {"stehen": "steht", "spielen": "spielt", "haben": "hat", "sind": "ist", "steigen": "steigt", "werden": "wird"}
 _ROBOT_ASK = re.compile(r"\b(?:zuletzt|gebraucht|gefahren|gereinigt|gesaugt|gewischt|geschafft|unterwegs|fertig)\b", _I)
+# „und was könnte drin sein?“ nach der Frage, was die Solaranlage heute schafft
+_SUN_MORE = re.compile(r"^\W*(?:(?:und|aber|ok|okay|hm+|na|ja)\W+)*(?:was|wie\s*viel)\s+(?:(?:könnte|kann|wäre|ist|wird|würde|geht|kommt|käme|schafft\s+(?:sie|die)|dürfte)\b)(?:\s+(?:es|das|da|denn|sie|heute|noch|insgesamt|maximal|ungefähr|etwa|so|voraussichtlich|am\s+ende))*"
+                       r"(?:\s+(?:drin|möglich|werden|sein|schaffen|zusammen\w*|dazu\w*|rein\w*|rauskommen|kommen|rum\w*))+\W*$|^\W*(?:und\s+)?wie\s*viel\s+(?:kommt|wird|geht)\s+(?:da\s+|es\s+)?(?:heute\s+)?noch(?:\s+(?:dazu|rein))?\W*$", _I)
+_SUN_TALK = re.compile(r"\b(?:solar\w*|pv\S*|photovoltaik\w*|sonnenstrom)\b|\bstrom\b.*\b(?:produzier\w*|erzeug\w*)", _I)
 _full: dict[str, tuple[float, str, str]] = {}
 _lock = threading.Lock()
 
@@ -123,6 +127,17 @@ def complete(text: str, person: str | None, core: Any) -> str | None:
     """Der vollständige Satz oder None, wenn nichts zu ergänzen ist."""
     t = " ".join((text or "").split())
     if not t or len(t) > 90 or len(t.split()) > 12:
+        return None
+    from app.services import lookup_offer, robot_speech
+    if robot_speech.is_yes(t) or re.match(r"^\W*(?:ja\W+)?(?:such|schau|guck|sieh)\w*(?:\s+(?:bitte|mal|doch|das|nach|raus|heraus))+\W*$", t, _I):
+        said, replies = _earlier(person)
+        what = lookup_offer.query(replies[0], [x for x in said if x.strip() != text.strip()]) if replies else None
+        return f"Suche im Internet nach {what}" if what else None
+    if _SUN_MORE.match(t):
+        base, reply = _before(person, t)
+        if _SUN_TALK.search(f"{base} {reply}") and not re.search(r"verbrauch|\bakku\b|\bgestern\b|\bletzte", base, _I):
+            day = re.search(r"\b(?:morgen|übermorgen)\b", base, _I)
+            return f"Wie viel Strom könnte die Solaranlage {day.group(0).lower() if day else 'heute'} noch produzieren?"
         return None
     when, after, word = _AND_TIME.match(t), _DAY_AFTER.match(t), _AND_WORD.match(t)
     they, cost, that, rest = _BALL.search(t) and _THEY.search(t), _COST.match(t), _LIST_THAT.match(t), _REST_TOO.match(t)

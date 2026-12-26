@@ -12,7 +12,7 @@ try:  # Plus-Skill — fehlt im Community-Build (backend/Dockerfile)
     EXPECTED_ORDER.append("chores")
 except ImportError:
     pass
-EXPECTED_ORDER += ["home_check", "home_status", "door_and_cameras", "house_sensors", "news", "quick_action", "joke", "say_it", "cannot"]
+EXPECTED_ORDER += ["home_check", "home_status", "door_and_cameras", "house_sensors", "outing", "news", "quick_action", "joke", "say_it", "cannot"]
 
 
 def test_get_skills_finds_all_migrated_skills_in_order():

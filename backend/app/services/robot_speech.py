@@ -39,6 +39,11 @@ _PAST = re.compile(r"\b(?:hab|habe|haben|hat|habt|hast|hatte\w*|wurde|wurden|war
 _ASKING = re.compile(r"^\W*(?:erika\W+)?(?:muss|müssen|müsste\w*|soll|sollen|sollte\w*)\b", _I)
 _PASSIVE_END = re.compile(r"\b(?:werden|wird)\b", _I)
 
+# „wenn das geht“, „das wäre nett“, „kannst du gerne machen“ — höfliche Formen für Ja
+POLITE_YES = (r"^\W*(?:(?:ja|jo|ok|okay|gern|gerne|oh|sehr gern|sehr gerne|au ja)\W+)*(?:wenn (?:das|es) (?:geht|möglich ist|klappt)|wenn (?:du|sie) (?:das |es |so )?(?:kannst|magst|möchtest|willst|nett bist)"
+              r"|(?:das |es )?wäre (?:(?:sehr|echt|wirklich|ganz) )?(?:nett|super|toll|gut|lieb|prima|klasse|schön|hilfreich|spitze)(?: von dir)?"
+              r"|(?:das )?(?:kannst|darfst) du (?:das |es )?(?:(?:gern|gerne|ruhig|mal) )*(?:machen|tun)|sehr gerne?|warum nicht|von mir aus|gute idee|ich bitte darum)(?:\W+(?:bitte|danke|gern|gerne|ja))*\W*$")
+_POLITE = re.compile(POLITE_YES, _I)
 _YES = re.compile(r"^\W*(?:ja|jo|jep|gern|gerne|ok|okay|klar|bitte|mach|natürlich|unbedingt|auf jeden fall|super|er soll|soll er|los|genau)\b"
                   r"(?:[\s,]+(?:ja|bitte|gern|gerne|mach|machen|tu|das|es|mal|klar|doch|danke|er|soll|sofort|los|jetzt|fahren|losfahren|ihn|schick|sehr))*\W*$", _I)
 
@@ -55,7 +60,7 @@ STEER = (
 
 
 def is_yes(text: str) -> bool:
-    return bool(_YES.match(text or ""))
+    return bool(_YES.match(text or "") or _POLITE.match(text or ""))
 
 
 def wants_cleaning(text: str) -> bool:

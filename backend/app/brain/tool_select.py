@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.services.robot_speech import POLITE_YES
+
 LOOKUP = "nachschlagen"
 READ_ONLY = frozenset({LOOKUP, "verlauf_abfragen", "strombilanz"})
 
@@ -38,7 +40,7 @@ _NOT_DONE = re.compile(r"\b(?:muss|müss\w*|soll\w*|könnt\w*|gehört|noch nicht
 
 # „ja bitte“, „gern“, „mach das“ — nimmt Erikas letztes Angebot an
 _YES = re.compile(r"^\W*(?:ja|jo|jep|gern|gerne|ok|okay|klar|bitte|mach|natürlich|unbedingt|auf jeden fall|super)\b"
-                  r"(?:[\s,]+(?:ja|bitte|gern|gerne|mach|tu|das|es|mal|klar|doch|danke|sehr))*\W*$", re.IGNORECASE)
+                  r"(?:[\s,]+(?:ja|bitte|gern|gerne|mach|tu|das|es|mal|klar|doch|danke|sehr))*\W*$|" + POLITE_YES, re.IGNORECASE)
 
 
 # „um 7“, „ach und Butter auch“, „doch lieber 15“ — setzt den vorigen Satz fort

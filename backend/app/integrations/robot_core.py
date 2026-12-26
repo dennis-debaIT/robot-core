@@ -1397,8 +1397,13 @@ class RobotCore:
                 if prev:
                     query = self.search.extract_query(prev)
             search_result = self.search.search(query)
+            asked_web = re.match(r"\W*suche im internet nach\b", captured, re.IGNORECASE)
+            if not search_result and asked_web:
+                search_result = self.search.search(query)          # zugesagt, also ein zweiter Versuch
             if search_result:
                 search_context = self.search.format_prompt_block(search_result)
+            elif asked_web:                                         # sonst behauptet das Modell, es habe kein Internet
+                search_context = "[Web-Recherche]: Die Suche lief gerade, fand aber nichts. Sag genau das in einem kurzen Satz. Nenne keine Vermutung und behaupte nicht, du hättest kein Internet."
 
         # Kurze Bestätigung ("ja gerne", "bitte", etc.) → prüfe was Erika zuletzt angeboten hat
         _AFFIRMATION = re.compile(
@@ -2241,7 +2246,7 @@ class RobotCore:
         from app.brain import tools as T
         messages = payload.get("messages") or []
         wanted = tool_select.wanted(T.last_user_text(messages), messages[1:-1])
-        if tool == tool_select.LOOKUP and "?" not in T.last_user_text(messages) \
+        if tool == tool_select.LOOKUP and "?" not in T.last_user_text(messages) and not tool_select._YES.match(T.last_user_text(messages)) \
                 and not self._answer_from_own_data(T.last_user_text(messages)):
             return None             # „ich schaue mal nach“ auf eine bloße Bemerkung
         if tool != tool_select.LOOKUP and tool not in wanted:

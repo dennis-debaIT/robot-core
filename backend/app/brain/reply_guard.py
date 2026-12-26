@@ -176,7 +176,7 @@ def invented_degrees(sentence: str, facts: str) -> bool:
 
 WEB = "websuche"
 _NO_DATA = re.compile(r"\b(?:das|dies|es|dazu|davon|darüber)\s+(?:weiß|kann)\s+ich\s+(?:\w+\s+){0,4}(?:nicht|nichts)\b|\bich\s+(?:weiß|kann)\s+(?:es|das|dir\s+das)?\s*(?:\w+\s+){0,3}nicht\s+(?:genau\s+)?(?:sagen|beantworten|wissen)\b"
-                      r"|\bliegen\s+mir\s+(?:\w+\s+){0,4}(?:keine|nicht)\b|\bfehlen\s+mir\b.*\b(?:daten|informationen|angaben)\b|\bhabe\s+ich\s+(?:\w+\s+){0,3}keine\s+(?:\w+\s+)?(?:daten|informationen|angaben)\b", re.IGNORECASE)
+                      r"|\bliegen\s+mir\s+(?:\w+\s+){0,4}(?:keine|nicht)\b|\bfehlen\s+mir\b.*\b(?:daten|informationen|angaben)\b|\b(?:ich\s+habe|habe\s+ich)\s+(?:\w+\s+){0,3}keine\s+(?:\w+\s+)?(?:daten|information(?:en)?|infos?|angaben)\b|\bich\s+weiß\s+(?:leider|gerade|momentan|es|das)\s+(?:\w+\s+){0,2}nicht\b", re.IGNORECASE)
 # Fragen nach dem eigenen Haus oder der Person kann das Internet nicht beantworten
 _PRIVATE = re.compile(r"\b(?:ich|mein\w*|mir|mich|wir|uns|unser\w*|du|dein\w*|dir|dich|hier|haus\w*|zuhause|jemand|auto|\w*roboter|\w*sauger|licht\w*|tür\w*|küche|bad|flur|wäsche|maschine|post|paket\w*|"
                       r"termin\w*|kalender|timer|wecker|liste|heute\s+abend\s+essen)\b", re.IGNORECASE)

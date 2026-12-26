@@ -367,6 +367,20 @@ _CHARGE = re.compile(r"\b(?:laden|aufladen|lade|geladen)\b", _I)
 _FUEL = re.compile(r"\b(?:tanken|tanke|sprit|diesel|benzin|volltanken)\b", _I)
 _SUN = re.compile(r"\b(?:sonnen|solar|pv|ertrags?|strom)-?\s?(?:prognose|vorhersage)\b|\b(?:solaranlage|pv|solarstrom|sonnenstrom|photovoltaik)\b.*\b(?:morgen|übermorgen|die\s+nächsten\s+tage|nächste\w*\s+tage)\b"
                   r"|\b(?:morgen|übermorgen|nächste\w*\s+tage)\b.*\b(?:solaranlage|pv|solarstrom|sonnenstrom|photovoltaik)\b", _I)
+# „Wie viel Strom könnte ich heute produzieren?“ — das Modell sah nur die Leistung von jetzt und riet
+_MAKE = re.compile(r"\b(?:produzier\w*|erzeug\w*|ernte\w*|einfang\w*)\b", _I)
+_BRING = re.compile(r"\b(?:mach(?:t|en)|bring(?:t|en)|liefer(?:t|n)|schaff(?:t|en)|rein\w*|drin|erwarte\w*|rausholen|rechnen)\b", _I)
+_MAY = re.compile(r"\b(?:könnt\w*|kann|können|kannst|werden?|wird|dürfte\w*|voraussichtlich|vermutlich|wahrscheinlich|erwarte\w*|noch|möglich|rechnen)\b", _I)
+_DAY = re.compile(r"\b(?:heute|morgen|übermorgen|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch)\b", _I)
+_SOLAR = re.compile(r"\b(?:solar\w*|pv\S*|photovoltaik\w*|sonnenstrom)\b", _I)
+_PAST = re.compile(r"\b(?:verbrauch\w*|gestern|bisher|bis\s+jetzt|schon|gerade|aktuell|momentan|letzte\w*|haben|habe|hatte\w*|wurde\w*|mit\s+(?:dem\s+|unserem\s+)?(?:solar|sonnen|pv|strom)\w*|auto|laden)\b", _I)
+
+
+def _may_make(t: str) -> bool:
+    return bool(re.match(r"^\W*(?:erika\W+)?(?:und\s+)?(?:wie\s*viel\w*|was|mit\s+wie\s*viel)\b", t, _I) and _MAY.search(t) and (_DAY.search(t) or re.search(r"\bnoch\b", t, _I)) and not _PAST.search(t)
+                and (_MAKE.search(t) and re.search(r"\b(?:strom|energie|kwh|kilowattstunden|anlage)\b|\bwie\s*viel\s+(?:könn|kann|werd|wird|dürft)|" + _SOLAR.pattern, t, _I) or _SOLAR.search(t) and _BRING.search(t)))
+
+
 _NOT = re.compile(r"\b(?:erinner\w*|bescheid|sobald|wenn|handy|telefon|laptop|roller|fahrrad|e-?bike|laden\s+(?:auf|zu|offen)|hat|war|zuletzt|haare?|autos?\s+waschen|wagen\s+waschen|hände|termin\w*|reinigung|fertig|kaputt|reparier\w*)\b", _I)
 
 
@@ -375,7 +389,7 @@ def wanted(text: str, cars: list[str]) -> str | None:
     t = " ".join((text or "").split())
     if len(t) > 110 or _NOT.search(t):
         return None
-    if _SUN.search(t):
+    if _SUN.search(t) or _may_make(t):
         return "solar"
     if _FUEL.search(t) and (_WHEN.search(t) or re.search(r"\blohnt\b|\b(?:jetzt|heute|lieber|noch)\b.*\btanken\b", t, _I)):
         return "fuel"
@@ -416,6 +430,8 @@ def handle(text: str) -> str | None:
     if data.get("missing"):
         return data["missing"]
     if what == "solar":
+        if re.search(r"\bheute\b|\bnoch\b", text, _I) and not re.search(r"\bmorgen\s*\W*$|\b(?:übermorgen|nächste\w*|\w+tag|mittwoch)\b|\bund\s+morgen\b", text, _I) and (said := spoken_today(data, cfg, now_local())):
+            return said
         return spoken_days(data, text)
     tip = next((t for t in data["tips"] if t["id"] == what), None)
     if not tip:
@@ -443,9 +459,48 @@ def _note(key: str) -> None:
     discover.note(key)
 
 
+def spoken_today(data: dict[str, Any], cfg: dict[str, Any], now: datetime) -> str | None:
+    """Was heute insgesamt drin ist: schon erzeugt plus erwarteter Rest, dazu der Vergleich mit morgen."""
+    today = next((d for d in data["days"] if d["rest"]), None)
+    if not today:
+        return None
+    left = today["kwh"]
+    if today["hours"] and today["hours"][0]["h"] == now.hour:
+        left = max(0.0, left - today["hours"][0]["pv"] * now.minute / 60)        # von der laufenden Stunde nur der Rest
+    try:
+        from app.modules.pv.today import today_energy
+        done = (today_energy(cfg) or {}).get("pv_kwh")
+    except Exception:  # noqa: BLE001 — dann nur der Ausblick
+        done = None
+    num = lambda x: _de(x, 0 if x >= 10 else 1)  # noqa: E731
+    if left < 0.15:
+        return f"Heute kommt kaum noch etwas dazu.{f' Bisher waren es {num(done)} Kilowattstunden.' if done is not None else ''}{_tomorrow(data, None)}"
+    if done is None:
+        return f"Heute erwarte ich noch etwa {num(left)} Kilowattstunden von der Solaranlage.{_tomorrow(data, None)}"
+    if done < 0.05:
+        return f"Heute dürften etwa {num(left)} Kilowattstunden drin sein.{_tomorrow(data, left)}"
+    return f"Heute dürften insgesamt etwa {num(done + left)} Kilowattstunden drin sein. {num(done)} sind schon da, etwa {num(left)} kommen noch dazu.{_tomorrow(data, done + left)}"
+
+
+def _tomorrow(data: dict[str, Any], today: float | None) -> str:
+    d = next((d for d in data["days"] if d["name"] == "Morgen"), None)
+    if not d:
+        return ""
+    kwh = _de(d["kwh"], 0 if d["kwh"] >= 10 else 1)
+    if today is None:
+        return f" Morgen erwarte ich etwa {kwh}."
+    if d["kwh"] > today * 1.3 and d["kwh"] - today >= 1:
+        return f" Morgen sieht es mit etwa {kwh} besser aus."
+    if d["kwh"] < today * 0.7 and today - d["kwh"] >= 1:
+        return f" Morgen wird es mit etwa {kwh} weniger."
+    return f" Morgen wird es mit etwa {kwh} ähnlich."
+
+
 def spoken_days(data: dict[str, Any], text: str) -> str:
     days = data["days"]
     ask = next((i for i, rx in ((2, r"\bübermorgen\b"), (1, r"\bmorgen\b")) if re.search(rx, text, _I)), None)
+    if ask is None:
+        ask = next((i for i, d in enumerate(days) if d["name"].endswith(("tag", "woch")) and re.search(rf"\b{d['name']}\b", text, _I)), None)
     if ask is not None and ask < len(days):
         d = days[ask]
         word = {"good": "Das reicht gut für Waschmaschine, Trockner oder Auto.", "some": "Etwas davon bleibt übrig, für größere Geräte wird es knapp.", "none": "Das braucht das Haus selbst, übrig bleibt kaum etwas."}[d["level"]]
