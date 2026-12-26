@@ -246,7 +246,7 @@ def _handle(ctx: SkillContext):
         rows = sorted(last.items(), key=lambda kv: kv[1]["start"])
         if not rows:
             return None, None
-        never = sorted(n for n in known if n not in last)
+        never = sorted(n for n in known if n not in last and not any(F.strip(o) == n for o in last))     # „Flur“, wenn „Flur oben“ dran war
         first = f"Am längsten nicht {what} wurde {_nominative(rows[0][0])}, zuletzt {_when(rows[0][1]['start'], now, clock=False)}."
         more = f" Danach kommt {_nominative(rows[1][0])}, zuletzt {_when(rows[1][1]['start'], now, clock=False)}." if len(rows) > 1 else ""
         return (first + more).replace("..", ".") + (f" Für {_join(never)} habe ich gar keinen Eintrag." if never else ""), None

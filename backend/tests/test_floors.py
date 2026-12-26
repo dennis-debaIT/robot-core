@@ -192,7 +192,8 @@ def test_hallways_are_kept_apart(house, monkeypatch):
     assert "Den Flur unten hat Willi zuletzt heute" in house.say("Wann wurde der Flur zuletzt gesaugt?")
     said = house.say("Wann wurde der Flur oben zuletzt gesaugt?")
     assert "Max zuletzt vorgestern" in said and "Willi" not in said
-    assert house.say("Welcher Raum wurde am längsten nicht gesaugt?").startswith("Am längsten nicht gesaugt wurde der Flur oben")
+    said = house.say("Welcher Raum wurde am längsten nicht gesaugt?")
+    assert said.startswith("Am längsten nicht gesaugt wurde der Flur oben") and "Flur habe ich" not in said
 
 
 def test_yes_or_no(house, monkeypatch):
