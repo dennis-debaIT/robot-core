@@ -289,7 +289,10 @@ class HomeAssistantProvider:
         if not rows:
             return F.missing(query, "kein Licht")
         targets = [l for l in rows if l not in keep]
-        if settings.get("step"):                      # heller/dunkler gilt nur, was schon brennt
+        if settings["brightness_pct"] or settings["color_name"]:      # „auf 30 Prozent“ darf keine Steckdose einschalten
+            targets = [l for l in targets if l["entity_id"].startswith("light.")]
+        if settings.get("step") or re.search(r"\bdimm", query) and any(str(l.get("state")).lower() == "on" for l in targets):
+            # heller/dunkler gilt nur, was schon brennt
             targets = [l for l in targets if str(l.get("state")).lower() == "on"]
         where = F.spoken(query)
         where = where[0].upper() + where[1:]
@@ -328,6 +331,13 @@ class HomeAssistantProvider:
         from app.modules.floors import service as F
         floors = F.pick(q, names=[l["name"] for l in lights])
         if floors is not None:
+            parts = [p for p in re.split(r"\s*(?:,|\bund\b)\s*", q) if p]
+            acts = [re.findall(r"\b(aus|an|ein)(?:schalten|machen)?\b", p) for p in parts]
+            if len({w == "aus" for a in acts for w in a}) > 1:       # „unten aus und oben an“: jede Hälfte für sich
+                if len(parts) > 1 and all(len(a) == 1 for a in acts) and all(F.pick(p) for p in parts):
+                    said = [self.execute_light_command(p if "licht" in p else f"licht {p}") for p in parts]
+                    return " ".join(s for s in said if s) or None
+                return "Das waren mir zwei Wünsche auf einmal. Sag sie mir bitte nacheinander."
             exc = self._LIGHT_BUT.search(q)
             head, tail = (q[:exc.start()], q[exc.end():]) if exc else (q, "")
             here = F.pick(head)

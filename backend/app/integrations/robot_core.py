@@ -4883,7 +4883,9 @@ class RobotCore:
                 and not re.search(r"\b(?:licht\w*|lampe\w*|mach|schalt\w*)\b", captured, re.IGNORECASE):
             return None                     # „Wir gehen jetzt alle aus dem Haus“ schaltete alle Lichter aus
         if not self.LIGHT_COMMAND_PATTERN.search(captured):
-            bare = self._bare_light_command(captured)
+            from app.modules.floors import service as F
+            bare = self._bare_light_command(captured) or (
+                f"{captured} licht" if re.match(r"^\W*(?:bitte\s+)?dimm\w*\b", captured, re.IGNORECASE) and F.pick(captured) else None)
             if not bare:
                 return None
             captured = bare

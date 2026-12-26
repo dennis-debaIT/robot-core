@@ -103,6 +103,18 @@ def test_floor_with_exception_and_whole_house(house):
     assert len(house.lights) == 4
 
 
+def test_one_floor_off_the_other_on(house):
+    house.say("Mach das Licht unten aus und oben an")
+    assert sorted(house.lights) == [("light.bad", "turn_on"), ("light.kueche", "turn_off"), ("light.lina", "turn_on")]
+    house.lights.clear()
+    house.say("Oben und unten alle Lichter aus")
+    assert {e for e, _ in house.lights} == {"light.bad", "light.kueche", "light.lina"} and {s for _, s in house.lights} == {"turn_off"}
+    house.lights.clear()
+    assert "nacheinander" in house.say("Mach das Licht unten aus und in der Küche an") and not house.lights
+    house.say("Dimme unten alles auf 30 Prozent")
+    assert house.lights == [("light.kueche", "turn_on")]
+
+
 def test_room_and_floor(house):
     house.cfg["floors"] = {**FLOORS, "lights": {"light.flur": "og"}}
     house.say("Mach oben im Flur das Licht aus")
