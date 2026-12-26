@@ -58,7 +58,7 @@ async def _load(cfg: dict[str, Any], first: date, last: date) -> dict[str, dict[
     if not out["pv"] and sensors.get("power"):
         out["pv"] = await S._integrate_power_to_daily_kwh(sensors["power"], start, end, ha)
     if sensors.get("grid"):
-        out["imp"], out["exp"] = await S._integrate_signed_power_to_daily_kwh(sensors["grid"], start, end, ha)
+        out["imp"], out["exp"] = await S._grid_days(cfg, sensors["grid"], start, end, ha)
         if pv_cfg.get("only_meter"):        # ohne Solaranlage gibt es nur Bezug, egal wie der Zähler zählt
             out["imp"] = {d: round(out["imp"].get(d, 0.0) + out["exp"].get(d, 0.0), 2) for d in {*out["imp"], *out["exp"]}}
             out["exp"] = {}

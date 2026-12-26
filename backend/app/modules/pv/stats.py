@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.search.providers.homeassistant import HomeAssistantProvider
-from app.services import premium
+from app.services import power_history, premium
 from app.services.integration_config_service import IntegrationConfigService
 
 router = APIRouter()
@@ -90,7 +90,7 @@ def _watts_scale(ha: "HomeAssistantProvider", entity_id: str) -> float:
     try:
         state = ha.get_state(entity_id)
         unit = ((state or {}).get("attributes") or {}).get("unit_of_measurement", "")
-        return 1000.0 if str(unit).strip().lower() == "kw" else 1.0
+        return power_history.scale(unit)
     except Exception:
         return 1.0
 
@@ -192,38 +192,10 @@ def _integrate_power_to_daily_kwh_from_history(
     states = ha.get_history(power_id, start_utc, end_utc, chunk_hours=24)
     scale = _watts_scale(ha, power_id)
 
-    # Zeitstempel → epoch für präzise Δt-Berechnung
-    by_date: dict[str, list[tuple[float, float]]] = defaultdict(list)
-    for s in states:
-        v = _safe_float(s.get("state"))
-        if v is None or v < 0:
-            continue
-        v *= scale
-        ts_str = s.get("last_changed") or s.get("last_updated") or ""
-        if not ts_str:
-            continue
-        try:
-            dt_utc = datetime.fromisoformat(ts_str)
-            if dt_utc.tzinfo is None:
-                dt_utc = dt_utc.replace(tzinfo=timezone.utc)
-            dt_loc = dt_utc.astimezone(_LOCAL_TZ)
-        except Exception:
-            continue
-        date_key = dt_loc.strftime("%Y-%m-%d")
-        by_date[date_key].append((dt_utc.timestamp(), v))
-
     result: dict[str, float] = {}
-    for date_key, readings in by_date.items():
-        readings.sort(key=lambda x: x[0])
-        kwh = 0.0
-        for i in range(len(readings) - 1):
-            dt_secs = readings[i + 1][0] - readings[i][0]
-            # Lücken > 30 min ignorieren (Nacht, Ausfall) um Überschätzung zu vermeiden
-            if 0 < dt_secs <= 1800:
-                kwh += readings[i][1] * dt_secs / 3_600_000  # W·s → kWh
-        result[date_key] = round(kwh, 2)
-
-    return result
+    for day, seconds, value in power_history.segments(states, end_utc):
+        result[day] = result.get(day, 0.0) + max(0.0, value) * scale * seconds / 3_600_000
+    return {d: round(v, 2) for d, v in result.items()}
 
 
 async def _integrate_power_to_daily_kwh_from_stats(
@@ -303,42 +275,13 @@ def _integrate_signed_power_to_daily_kwh_from_history(
     """
     states = ha.get_history(power_id, start_utc, end_utc, chunk_hours=24)
     scale = _watts_scale(ha, power_id)
-    by_date: dict[str, list[tuple[float, float]]] = defaultdict(list)
-    for s in states:
-        v = _safe_float(s.get("state"))
-        if v is None:
-            continue
-        v *= scale
-        ts_str = s.get("last_changed") or s.get("last_updated") or ""
-        if not ts_str:
-            continue
-        try:
-            dt_utc = datetime.fromisoformat(ts_str)
-            if dt_utc.tzinfo is None:
-                dt_utc = dt_utc.replace(tzinfo=timezone.utc)
-            dt_loc = dt_utc.astimezone(_LOCAL_TZ)
-        except Exception:
-            continue
-        date_key = dt_loc.strftime("%Y-%m-%d")
-        by_date[date_key].append((dt_utc.timestamp(), v))
-
     import_daily: dict[str, float] = {}
     export_daily: dict[str, float] = {}
-    for date_key, readings in by_date.items():
-        readings.sort(key=lambda x: x[0])
-        imp = exp = 0.0
-        for i in range(len(readings) - 1):
-            dt_secs = readings[i + 1][0] - readings[i][0]
-            if 0 < dt_secs <= 1800:
-                w = readings[i][1]
-                kwh = abs(w) * dt_secs / 3_600_000
-                if w >= 0:
-                    exp += kwh
-                else:
-                    imp += kwh
-        import_daily[date_key] = round(imp, 2)
-        export_daily[date_key] = round(exp, 2)
-    return import_daily, export_daily
+    for day, seconds, value in power_history.segments(states, end_utc):
+        kwh = value * scale * seconds / 3_600_000
+        import_daily[day] = import_daily.get(day, 0.0) + max(0.0, -kwh)
+        export_daily[day] = export_daily.get(day, 0.0) + max(0.0, kwh)
+    return {d: round(v, 2) for d, v in import_daily.items()}, {d: round(v, 2) for d, v in export_daily.items()}
 
 
 async def _integrate_signed_power_to_daily_kwh_from_stats(
@@ -403,6 +346,40 @@ async def _integrate_signed_power_to_daily_kwh(
     return imp_d, exp_d
 
 
+async def _grid_days(config: dict, grid_id: str, start: datetime, end: datetime, ha: Any) -> tuple[dict[str, float], dict[str, float]]:
+    """(Bezug, Einspeisung) je Tag: echte Zählerstände, wo eingestellt, sonst aus der Leistung gerechnet."""
+    imp_d, exp_d = await _integrate_signed_power_to_daily_kwh(grid_id, start, end, ha) if grid_id else ({}, {})
+    for export, target in ((False, imp_d), (True, exp_d)):
+        if entity := power_history.counter(config, export):
+            target.update(await power_history.counter_days(ha, entity, start, end))
+    return imp_d, exp_d
+
+
+async def _pv_days(sensors: dict[str, str], start: datetime, end: datetime, ha: Any) -> dict[str, float]:
+    if daily_id := sensors.get("daily"):
+        rows = (await ha.get_pv_statistics([daily_id], start, end, "day", ["state"])).get(daily_id) or []
+        if rows:
+            return {d.strftime("%Y-%m-%d"): v for r in rows if (d := _stat_to_local(r.get("start"))) and (v := _safe_float(r.get("state"))) is not None}
+        return _history_to_daily_max(ha.get_history(daily_id, start, end))
+    return await _integrate_power_to_daily_kwh(sensors["power"], start, end, ha) if sensors.get("power") else {}
+
+
+async def _balance(config: dict, sensors: dict[str, str], start: datetime, end: datetime, ha: Any, tariffs: dict, want_savings: bool, want_autarkie: bool) -> tuple[dict | None, dict | None, str | None]:
+    """Ersparnis und Autarkie, nur aus Tagen mit Werten von Solaranlage UND Stromzähler.
+
+    Sonnenstrom ab Mai gegen Netzbezug ab Mitte Dezember ergab 68,7 Prozent Autarkie (26.12.2026)."""
+    pv = await _pv_days(sensors, start, end, ha)
+    imp_d, exp_d = await _grid_days(config, sensors.get("grid", ""), start, end, ha)
+    days = sorted(set(pv) & (set(imp_d) | set(exp_d)))
+    if not days:
+        return None, None, None
+    total = lambda d: round(sum(v for k, v in d.items() if k in set(days)), 2)  # noqa: E731
+    made, fed, bought = total(pv), total(exp_d), total(imp_d)
+    charged = total(await _integrate_power_to_daily_kwh(sensors["battery_power"], start, end, ha)) if sensors.get("battery_power") else 0.0
+    since = days[0] if min(pv) < days[0] else None        # der Stromzähler zeichnet erst später auf
+    return (_calc_savings(made, fed, tariffs, charged) if want_savings else None), (_calc_autarkie(made, fed, bought) if want_autarkie else None), since
+
+
 @router.get("/ha/pv/history", dependencies=[Depends(premium.require("pv_stats"))])
 async def get_pv_history(view: str = Query("today")) -> dict[str, Any]:
     config = IntegrationConfigService().get_config()
@@ -460,6 +437,9 @@ async def get_pv_history(view: str = Query("today")) -> dict[str, Any]:
         if (_savings_enabled or _autarkie_enabled) and total is not None:
             today_str = now_loc.strftime("%Y-%m-%d")
             imp_d, exp_d = _integrate_signed_power_to_daily_kwh_from_history(grid_id, start_utc, now_utc, ha)
+            for export, target in ((False, imp_d), (True, exp_d)):
+                if (entity := power_history.counter(config, export)) and (kwh := power_history.counter_today(ha, entity, now_utc)) is not None:
+                    target[today_str] = kwh
             feed_in_kwh = exp_d.get(today_str, 0.0)
             import_kwh  = imp_d.get(today_str, 0.0)
             batt_charge_kwh = 0.0
@@ -505,23 +485,13 @@ async def get_pv_history(view: str = Query("today")) -> dict[str, Any]:
 
         total = round(sum(v for v in values if v is not None), 1)
 
-        savings = autarkie = None
+        savings = autarkie = since = None
         if _savings_enabled or _autarkie_enabled:
-            imp_d, exp_d = await _integrate_signed_power_to_daily_kwh(grid_id, s7_utc, now_utc, ha)
-            feed_in_kwh = round(sum(exp_d.values()), 2)
-            import_kwh  = round(sum(imp_d.values()), 2)
-            batt_charge_kwh = 0.0
-            if batt_pwr_id:
-                batt_d = await _integrate_power_to_daily_kwh(batt_pwr_id, s7_utc, now_utc, ha)
-                batt_charge_kwh = round(sum(batt_d.values()), 2)
-            if _savings_enabled:
-                savings = _calc_savings(total, feed_in_kwh, tariff_cfg, batt_charge_kwh)
-            if _autarkie_enabled:
-                autarkie = _calc_autarkie(total, feed_in_kwh, import_kwh)
+            savings, autarkie, since = await _balance(config, sensors, s7_utc, now_utc, ha, tariff_cfg, _savings_enabled, _autarkie_enabled)
 
         return {"view": "7days", "labels": labels, "values": values,
                 "unit": "kWh", "total": total, "total_unit": "kWh",
-                "savings": savings, "autarkie": autarkie}
+                "savings": savings, "autarkie": autarkie, "since": since}
 
     # ── Monat: alle Tage des Monats ───────────────────────────
     if view == "month":
@@ -552,23 +522,13 @@ async def get_pv_history(view: str = Query("today")) -> dict[str, Any]:
 
         total = round(sum(v for v in values if v is not None), 1)
 
-        savings = autarkie = None
+        savings = autarkie = since = None
         if _savings_enabled or _autarkie_enabled:
-            imp_d, exp_d = await _integrate_signed_power_to_daily_kwh(grid_id, sm_utc, now_utc, ha)
-            feed_in_kwh = round(sum(exp_d.values()), 2)
-            import_kwh  = round(sum(imp_d.values()), 2)
-            batt_charge_kwh = 0.0
-            if batt_pwr_id:
-                batt_d = await _integrate_power_to_daily_kwh(batt_pwr_id, sm_utc, now_utc, ha)
-                batt_charge_kwh = round(sum(batt_d.values()), 2)
-            if _savings_enabled:
-                savings = _calc_savings(total, feed_in_kwh, tariff_cfg, batt_charge_kwh)
-            if _autarkie_enabled:
-                autarkie = _calc_autarkie(total, feed_in_kwh, import_kwh)
+            savings, autarkie, since = await _balance(config, sensors, sm_utc, now_utc, ha, tariff_cfg, _savings_enabled, _autarkie_enabled)
 
         return {"view": "month", "labels": labels, "values": values,
                 "unit": "kWh", "total": total, "total_unit": "kWh",
-                "savings": savings, "autarkie": autarkie}
+                "savings": savings, "autarkie": autarkie, "since": since}
 
     # ── Jahr: Monatserträge ───────────────────────────────────
     if view == "year":
@@ -624,22 +584,12 @@ async def get_pv_history(view: str = Query("today")) -> dict[str, Any]:
 
         total = round(sum(v for v in values if v is not None), 1)
 
-        savings = autarkie = None
+        savings = autarkie = since = None
         if _savings_enabled or _autarkie_enabled:
-            imp_d, exp_d = await _integrate_signed_power_to_daily_kwh(grid_id, sy_utc, now_utc, ha)
-            feed_in_kwh = round(sum(exp_d.values()), 2)
-            import_kwh  = round(sum(imp_d.values()), 2)
-            batt_charge_kwh = 0.0
-            if batt_pwr_id:
-                batt_d = await _integrate_power_to_daily_kwh(batt_pwr_id, sy_utc, now_utc, ha)
-                batt_charge_kwh = round(sum(batt_d.values()), 2)
-            if _savings_enabled:
-                savings = _calc_savings(total, feed_in_kwh, tariff_cfg, batt_charge_kwh)
-            if _autarkie_enabled:
-                autarkie = _calc_autarkie(total, feed_in_kwh, import_kwh)
+            savings, autarkie, since = await _balance(config, sensors, sy_utc, now_utc, ha, tariff_cfg, _savings_enabled, _autarkie_enabled)
 
         return {"view": "year", "labels": labels, "values": values,
                 "unit": "kWh", "total": total, "total_unit": "kWh",
-                "savings": savings, "autarkie": autarkie}
+                "savings": savings, "autarkie": autarkie, "since": since}
 
     raise HTTPException(400, f"Unbekannte View: {view}")

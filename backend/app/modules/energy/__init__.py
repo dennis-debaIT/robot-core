@@ -89,6 +89,10 @@ def sanitize_energy_sensors(value: Any) -> list[dict[str, Any]]:
         }
         if role == "vehicle":
             sensor["vehicle_id"] = vehicle_id
+        if role == "grid":                      # echte Zählerstände in kWh, genauer als die Momentanleistung
+            for key in ("import_counter", "export_counter"):
+                if chosen := str(item.get(key) or "").strip():
+                    sensor[key] = chosen
         sensors.append(sensor)
     return sensors
 

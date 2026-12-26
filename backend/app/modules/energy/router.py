@@ -14,10 +14,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
+from app.api.admin_auth import require_admin
 from app.search.providers.homeassistant import HomeAssistantProvider
-from app.services import premium
+from app.services import power_history, premium
 from app.services.integration_config_service import IntegrationConfigService
 
 router = APIRouter()
@@ -81,7 +82,7 @@ def _watts_scale(ha: "HomeAssistantProvider", entity_id: str) -> float:
     try:
         state = ha.get_state(entity_id)
         unit = ((state or {}).get("attributes") or {}).get("unit_of_measurement", "")
-        return 1000.0 if str(unit).strip().lower() == "kw" else 1.0
+        return power_history.scale(unit)
     except Exception as exc:
         from app.audit.service import AuditService
         AuditService().log_warn(source="energy_costs", message=f"Einheit des Energiesensors {entity_id} konnte nicht von Home Assistant ermittelt werden, nutze Watt als Fallback: {type(exc).__name__}: {exc}")
@@ -109,48 +110,15 @@ def _integrate_power_daily_from_history(
     (durchgehend ein paar hundert Watt) von echtem Laden."""
     states = ha.get_history(entity_id, start_utc, end_utc, chunk_hours=24)
 
-    by_date: dict[str, list[tuple[float, float]]] = defaultdict(list)
-    for s in states:
-        v = _safe_float(s.get("state"))
-        if v is None:
-            continue
-        v *= scale
-        if not signed and v < 0:
-            continue
-        ts_str = s.get("last_changed") or s.get("last_updated") or ""
-        if not ts_str:
-            continue
-        try:
-            dt_utc = datetime.fromisoformat(ts_str)
-            if dt_utc.tzinfo is None:
-                dt_utc = dt_utc.replace(tzinfo=timezone.utc)
-            dt_loc = dt_utc.astimezone(_LOCAL_TZ)
-        except Exception:
-            continue
-        by_date[dt_loc.strftime("%Y-%m-%d")].append((dt_utc.timestamp(), v))
-
     result: dict[str, dict[str, float]] = {}
-    for date_key, readings in by_date.items():
-        readings.sort(key=lambda x: x[0])
-        ein = 0.0
-        bez = 0.0
-        for i in range(len(readings) - 1):
-            dt_secs = readings[i + 1][0] - readings[i][0]
-            if 0 < dt_secs <= 1800:
-                v_i = readings[i][1]
-                if not signed and min_power_w > 0 and v_i < min_power_w:
-                    continue  # Standby/Leerlauf unterhalb der Schwelle zählt nicht
-                kwh = v_i * dt_secs / 3_600_000
-                if signed:
-                    if kwh > 0:
-                        ein += kwh   # positiv = Einspeisung
-                    else:
-                        bez -= kwh   # negativ → positiver Bezugswert
-                else:
-                    bez += kwh       # Gerätesensor: alles Verbrauch
-        result[date_key] = {"einspeisung": round(ein, 2), "netzbezug": round(bez, 2)}
-
-    return result
+    for day, seconds, value in power_history.segments(states, end_utc):
+        bucket = result.setdefault(day, {"einspeisung": 0.0, "netzbezug": 0.0})
+        kwh = value * scale * seconds / 3_600_000
+        if signed:
+            bucket["einspeisung" if kwh > 0 else "netzbezug"] += abs(kwh)      # positiv = Einspeisung, negativ = Bezug
+        elif kwh > 0 and value * scale >= min_power_w:                          # Standby unterhalb der Schwelle zählt nicht
+            bucket["netzbezug"] += kwh
+    return {d: {k: round(x, 2) for k, x in v.items()} for d, v in result.items()}
 
 
 async def _integrate_power_daily_from_stats(
@@ -232,6 +200,15 @@ async def _integrate_power_daily(
         result.update(today)
 
     return result
+
+
+async def _with_counters(config: dict, daily: dict[str, dict[str, float]], start_utc: datetime, end_utc: datetime, ha: Any) -> dict[str, dict[str, float]]:
+    """Echte Zählerstände ersetzen die aus der Leistung geschätzten Tageswerte. Tage ohne Zählerstand bleiben geschätzt."""
+    for export, key in ((False, "netzbezug"), (True, "einspeisung")):
+        if entity := power_history.counter(config, export):
+            for day, kwh in (await power_history.counter_days(ha, entity, start_utc, end_utc)).items():
+                daily.setdefault(day, {"einspeisung": 0.0, "netzbezug": 0.0})[key] = kwh
+    return daily
 
 
 def _fixed_costs(start: datetime, end: datetime, annual_eur: float) -> float:
@@ -317,6 +294,17 @@ def _vehicle_charged_daily(
     return result
 
 
+@router.get("/ha/energy/counters", dependencies=[Depends(require_admin)])
+def energy_counters() -> dict[str, Any]:
+    """Vorschläge für die Einstellung: Zählerstände in kWh, die nur steigen."""
+    out = []
+    for s in HomeAssistantProvider()._get("/states") or []:
+        a = s.get("attributes") or {}
+        if a.get("device_class") == "energy" and a.get("state_class") in ("total", "total_increasing") and str(a.get("unit_of_measurement")).lower() in ("kwh", "wh", "mwh"):
+            out.append({"entity_id": s.get("entity_id"), "name": a.get("friendly_name") or s.get("entity_id"), "state": s.get("state"), "unit": a.get("unit_of_measurement")})
+    return {"counters": sorted(out, key=lambda x: str(x["name"]).lower())[:300]}
+
+
 @router.get("/ha/energy/history")
 async def get_energy_history(view: str = Query("today")) -> dict[str, Any]:
     config = IntegrationConfigService().get_config()
@@ -364,6 +352,8 @@ async def get_energy_history(view: str = Query("today")) -> dict[str, Any]:
         else:
             min_power_w = _safe_float(sensor.get("min_power_w")) or 0.0
             daily = await _integrate_power_daily(sensor["entity_id"], period_start_utc, now_utc, ha, signed, min_power_w)
+            if signed:
+                daily = await _with_counters(config, daily, period_start_utc, now_utc, ha)
 
         # Das Display kennt nur "grid" und "device" — ein Fahrzeug wird wie ein Gerät angezeigt.
         entry: dict[str, Any] = {
@@ -403,7 +393,11 @@ async def get_energy_history(view: str = Query("today")) -> dict[str, Any]:
                 entry["einspeisung_total"] = ein_total
                 entry["netzbezug_total"] = bez_total
                 if costs_enabled:
-                    fixed = _fixed_costs(period_start_loc, now_loc, annual_fixed_eur)
+                    # Grundpreis nur für Tage, für die es auch einen Verbrauch gibt
+                    first = datetime.fromisoformat(min(daily)) if daily else period_start_loc
+                    fixed = _fixed_costs(max(period_start_loc.replace(tzinfo=None), first), now_loc, annual_fixed_eur)
+                    if daily and first.date() > period_start_loc.date():
+                        entry["since"] = min(daily)
                     entry["costs"] = _energy_costs(ein_total, bez_total, feed_in_ct, grid_price_ct, fixed)
             else:
                 entry["labels"] = labels

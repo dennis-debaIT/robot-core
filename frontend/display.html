@@ -2377,7 +2377,7 @@
       if (s.feed_in_locked) {
         return `
         <div style="margin-bottom:24px;padding-bottom:20px;border-bottom:1px solid var(--border);">
-          <div style="font-size:0.78rem;font-weight:800;color:var(--text);margin-bottom:12px;">${label}</div>
+          <div style="font-size:0.78rem;font-weight:800;color:var(--text);margin-bottom:12px;">${label}${s.since ? ` <span style="font-weight:500;color:var(--muted);">(aufgezeichnet seit ${new Date(s.since).toLocaleDateString('de-DE')})</span>` : ''}</div>
           <div style="font-size:0.72rem;font-weight:700;color:var(--warning);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:8px;">↓ Netzbezug</div>
           ${labels.length ? _svgEnergyBar(labels, s.netzbezug || [], 'kWh', 680, 160, '#ffa032') : '<div style="color:var(--muted);text-align:center;padding:20px 0;font-size:0.85rem;">Keine Daten verfügbar</div>'}
           <div style="display:flex;justify-content:space-between;margin:6px 0 14px;">
@@ -2391,7 +2391,7 @@
       const bezChart = labels.length ? _svgEnergyBar(labels, s.netzbezug  || [], 'kWh', 680, 160, '#ffa032') : '';
       return `
         <div style="margin-bottom:24px;padding-bottom:20px;border-bottom:1px solid var(--border);">
-          <div style="font-size:0.78rem;font-weight:800;color:var(--text);margin-bottom:12px;">${label}</div>
+          <div style="font-size:0.78rem;font-weight:800;color:var(--text);margin-bottom:12px;">${label}${s.since ? ` <span style="font-weight:500;color:var(--muted);">(aufgezeichnet seit ${new Date(s.since).toLocaleDateString('de-DE')})</span>` : ''}</div>
           <div style="font-size:0.72rem;font-weight:700;color:var(--success);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:8px;">↑ Einspeisung</div>
           ${einChart}
           <div style="display:flex;justify-content:space-between;margin-top:6px;margin-bottom:16px;">

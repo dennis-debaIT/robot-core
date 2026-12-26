@@ -1319,6 +1319,7 @@ def push_pv() -> bool:
             _LOCAL_TZ,
         )
         from app.search.providers.homeassistant import HomeAssistantProvider
+        from app.services import power_history
         from datetime import datetime, timezone
 
         cfg = IntegrationConfigService().get_config()
@@ -1368,8 +1369,11 @@ def push_pv() -> bool:
                 daily = _integrate_power_daily_from_history(
                     eid, start_utc, now_utc, ha, signed
                 )
-                today = daily.get(today_key, {})
+                today = dict(daily.get(today_key, {}))
                 if signed:
+                    for export, name in ((False, "netzbezug"), (True, "einspeisung")):
+                        if (entity := power_history.counter(cfg, export)) and (kwh := power_history.counter_today(ha, entity, now_utc)) is not None:
+                            today[name] = kwh
                     daily_feed_in  += today.get("einspeisung", 0.0)
                     daily_grid_draw += today.get("netzbezug", 0.0)
 

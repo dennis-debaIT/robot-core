@@ -1,0 +1,109 @@
+"""Strom richtig rechnen: selten meldende Zähler, echte Zählerstände, falsche Einheiten, ungleiche Zeiträume (Rückmeldung 26.12.2026)."""
+from __future__ import annotations
+
+import asyncio
+import importlib
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.modules.energy import normalize_config
+from app.modules.pv import stats as ps
+from app.services import power_history as ph
+from app.services.pv_service import PvService
+
+er = importlib.import_module("app.modules.energy.router")
+UTC = timezone.utc
+
+
+def _row(v, t):
+    return {"state": str(v), "last_changed": t}
+
+
+class HA:
+    def __init__(self, history=None, stats=None, states=None):
+        self.h, self.s, self.st = history or {}, stats or {}, states or {}
+
+    def get_state(self, e):
+        v = self.st.get(e)
+        return {"entity_id": e, "state": str(v[0]), "attributes": {"unit_of_measurement": v[1]}} if v else None
+
+    def get_history(self, e, *a, **k):
+        return self.h.get(e, [])
+
+    async def get_pv_statistics(self, ids, start, end, period, types):
+        return {i: self.s.get(i, []) for i in ids}
+
+
+def _kwh(rows, end=None):
+    out = {}
+    for d, s, w in ph.segments(rows, end):
+        out[d] = round(out.get(d, 0) + w * s / 3.6e6, 3)
+    return out
+
+
+def test_constant_value_counts_until_now():
+    now = datetime(2026, 6, 14, 12, tzinfo=UTC)
+    assert _kwh([_row(1000, "2026-06-14T10:00:00+00:00"), _row(2000, "2026-06-14T11:00:00+00:00")], now) == {"2026-06-14": 3.0}
+
+
+def test_unavailable_ends_and_midnight_splits():
+    assert _kwh([_row(1000, "2026-06-14T10:00:00+00:00"), _row("unavailable", "2026-06-14T10:30:00+00:00"), _row(500, "2026-06-14T20:00:00+00:00"), _row(0, "2026-06-14T21:00:00+00:00")]) == {"2026-06-14": 1.0}
+    # 23:30 bis 0:30 Uhr deutscher Zeit
+    assert _kwh([_row(1000, "2026-06-14T21:30:00+00:00"), _row(0, "2026-06-14T22:30:00+00:00")]) == {"2026-06-14": 0.5, "2026-06-15": 0.5}
+
+
+@pytest.mark.parametrize("unit,factor", [("W", 1), ("kW", 1000), ("Wh", 1), ("", 1), (None, 1)])
+def test_units(unit, factor):
+    assert ph.scale(unit) == factor
+
+
+def test_counter_reset_and_live_value():
+    now = datetime(2026, 6, 14, 12, tzinfo=UTC)
+    ha = HA({"sensor.z": [_row(100, "2026-06-13T22:00:00+00:00"), _row("unavailable", "2026-06-14T01:00:00+00:00"), _row(104, "2026-06-14T08:00:00+00:00")]}, states={"sensor.z": (105.5, "kWh")})
+    assert ph.counter_today(ha, "sensor.z", now) == 5.5
+    ha.h["sensor.z"].append(_row(0, "2026-06-14T09:00:00+00:00"))
+    ha.st["sensor.z"] = (1, "kWh")
+    assert ph.counter_today(ha, "sensor.z", now) == 5.0
+
+
+def test_counter_days_from_statistics():
+    t0 = datetime(2026, 6, 10, 22, tzinfo=UTC)          # 0 Uhr am 11. deutscher Zeit
+    rows = [{"start": int((t0 + timedelta(hours=h)).timestamp() * 1000), "sum": 10 + h * 0.5} for h in range(-1, 48)]
+    got = asyncio.run(ph.counter_days(HA(stats={"sensor.z": rows}, states={"sensor.z": (1, "kWh")}), "sensor.z", t0, t0 + timedelta(days=2)))
+    assert got == {"2026-06-11": 12.0, "2026-06-12": 12.0}
+
+
+CFG = {"energy": {"enabled": True, "sensors": [{"label": "Netz", "entity_id": "sensor.netz", "role": "grid", "import_counter": " sensor.z ", "export_counter": ""}, {"label": "Trockner", "entity_id": "sensor.t", "import_counter": "sensor.x"}]}}
+
+
+def test_setting_is_kept_for_the_meter_only():
+    grid, dryer = normalize_config(dict(CFG["energy"]))["sensors"]
+    assert grid["import_counter"] == "sensor.z" and "import_counter" not in dryer
+    assert ph.counter(CFG) == "sensor.z" and ph.counter(CFG, export=True) == "" and ph.counter({}) == ""
+
+
+def test_counter_beats_estimate(monkeypatch):
+    async def days(*a):
+        return {"2026-06-11": 12.3}
+    monkeypatch.setattr(ph, "counter_days", days)
+    got = asyncio.run(er._with_counters(CFG, {"2026-06-10": {"einspeisung": 0.0, "netzbezug": 7.0}, "2026-06-11": {"einspeisung": 0.4, "netzbezug": 9.0}}, None, None, None))
+    assert got == {"2026-06-10": {"einspeisung": 0.0, "netzbezug": 7.0}, "2026-06-11": {"einspeisung": 0.4, "netzbezug": 12.3}}
+
+
+def test_autarkie_only_from_common_days(monkeypatch):
+    async def pv(*a):
+        return {"2026-05-20": 200.0, "2026-12-16": 1.0, "2026-12-17": 1.0}
+
+    async def grid(*a):
+        return {"2026-12-16": 9.0, "2026-12-17": 9.0}, {"2026-12-16": 0.0, "2026-12-17": 0.0}
+    monkeypatch.setattr(ps, "_pv_days", pv)
+    monkeypatch.setattr(ps, "_grid_days", grid)
+    savings, autarkie, since = asyncio.run(ps._balance({}, {"grid": "sensor.netz"}, None, None, None, {"grid_price_ct": 28}, True, True))
+    assert autarkie["autarkie_pct"] == 10.0 and savings["savings_eur"] == 0.56 and since == "2026-12-16"
+
+
+def test_live_house_use_with_a_kilowatt_meter():
+    ha = HA(states={"sensor.pv": (300, "W"), "sensor.netz": (-0.405, "kW")})
+    got = PvService(ha).get_state({"power": "sensor.pv", "grid": "sensor.netz"})
+    assert got["house_consumption"]["value"] == "705" and got["grid"] == {"value": "-405", "unit": "W", "entity_id": "sensor.netz"}

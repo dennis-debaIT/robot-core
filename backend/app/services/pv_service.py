@@ -98,6 +98,13 @@ class PvService:
         # Hausverbrauch berechnen wenn PV-Leistung + Netz-Sensor vorhanden
         # grid:         positiv = Einspeisung (Export), negativ = Netzbezug (Import)
         # battery_power: positiv = Laden (Batterie zieht Strom), negativ = Entladen
+        # Leistungen einheitlich in Watt: Ein Zähler in kW machte aus 0,405 kW „0 W Verbrauch“
+        from app.services import power_history
+        for key in ("power", "grid", "battery_power"):
+            entry = result.get(key)
+            value = _safe_float((entry or {}).get("value"))
+            if value is not None and str(entry.get("unit") or "W") != "W":
+                result[key] = {**entry, "value": f"{value * power_history.scale(entry.get('unit')):g}", "unit": "W"}
         pv_w      = _safe_float((result.get("power")         or {}).get("value"))
         grid_w    = _safe_float((result.get("grid")          or {}).get("value"))
         bat_w     = _safe_float((result.get("battery_power") or {}).get("value"))

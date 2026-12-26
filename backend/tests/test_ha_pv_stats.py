@@ -70,13 +70,14 @@ def test_integrate_power_to_daily_kwh_from_history_basic():
     assert result["2026-06-14"] == 1.0
 
 
-def test_integrate_power_to_daily_kwh_from_history_ignores_large_gaps():
+def test_integrate_power_to_daily_kwh_from_history_holds_for_two_hours():
     ha = FakeHA(history=[
         _state(1000, "2026-06-14T10:00:00+00:00"),
-        _state(1000, "2026-06-14T11:00:00+00:00"),  # 60 min Lücke -> ignoriert
+        _state(1001, "2026-06-14T11:00:00+00:00"),  # HA schreibt nur Änderungen auf: eine Stunde lang 1000 W
+        _state(0, "2026-06-14T16:00:00+00:00"),     # fünf Stunden Stille: höchstens zwei zählen
     ])
     result = mod._integrate_power_to_daily_kwh_from_history("sensor.pv", None, None, ha)
-    assert result["2026-06-14"] == 0.0
+    assert result["2026-06-14"] == 3.0
 
 
 def test_integrate_power_to_daily_kwh_from_history_ignores_negative_readings():
@@ -116,7 +117,7 @@ def test_integrate_power_to_daily_kwh_short_range_uses_history():
     ha = FakeHA(
         history=[
             _state(1000, "2026-06-14T10:00:00+00:00"),
-            _state(1000, "2026-06-14T10:30:00+00:00"),
+            _state(0, "2026-06-14T10:30:00+00:00"),
         ],
         stats={"sensor.pv": [_stat_row(mean=5000, start_iso="2026-06-14T10:00:00+00:00")]},
     )
@@ -141,7 +142,7 @@ def test_integrate_power_to_daily_kwh_falls_back_to_history_if_stats_empty():
     ha = FakeHA(
         history=[
             _state(1000, "2026-01-15T10:00:00+00:00"),
-            _state(1000, "2026-01-15T10:30:00+00:00"),
+            _state(0, "2026-01-15T10:30:00+00:00"),
         ],
         stats={},
     )
@@ -160,7 +161,7 @@ def test_integrate_power_to_daily_kwh_merges_today_from_history():
     today_reading_utc = today_reading_loc.astimezone(timezone.utc)
     history = [
         _state(1000, today_reading_utc.isoformat()),
-        _state(1000, (today_reading_utc + timedelta(minutes=30)).isoformat()),
+        _state(0, (today_reading_utc + timedelta(minutes=30)).isoformat()),
     ]
     ha = FakeHA(
         history=history,
@@ -221,7 +222,7 @@ def test_history_endpoint_today_total_derived_from_power_sensor(temp_db, monkeyp
     ha = FakeHA(
         history=[
             _state(1000, reading_utc.isoformat()),
-            _state(1000, (reading_utc + timedelta(minutes=30)).isoformat()),
+            _state(0, (reading_utc + timedelta(minutes=30)).isoformat()),
         ],
         states={"sensor.pv_power": {"state": "0"}},
     )

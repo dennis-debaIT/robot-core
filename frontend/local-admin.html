@@ -1474,7 +1474,7 @@
           <section class="module-card">
             <div class="section-copy">
               <div class="section-title">Stromverbrauch-Sensoren</div>
-              <p>Trage hier Leistungssensoren (W) ein, die im Strom-Bereich angezeigt werden sollen. Genau ein Sensor kann die Rolle <b>„Gesamt-Netzbezug"</b> haben (signiert: positiv = Einspeisung, negativ = Netzbezug — versorgt sowohl die PV-Hausverbrauchsberechnung oben als auch Saldo &amp; Grundpreis hier). Alle weiteren Sensoren sind <b>„Ger&auml;t"</b> (z. B. Waschmaschine, Trockner, Backofen) und zeigen Verbrauch + Kosten des jeweiligen Ger&auml;ts.</p>
+              <p>Trage hier Leistungssensoren (W) ein, die im Strom-Bereich angezeigt werden sollen. Genau ein Sensor kann die Rolle <b>„Gesamt-Netzbezug"</b> haben (signiert: positiv = Einspeisung, negativ = Netzbezug — versorgt sowohl die PV-Hausverbrauchsberechnung oben als auch Saldo &amp; Grundpreis hier). Alle weiteren Sensoren sind <b>„Ger&auml;t"</b> (z. B. Waschmaschine, Trockner, Backofen) und zeigen Verbrauch + Kosten des jeweiligen Ger&auml;ts. Hat dein Z&auml;hler auch einen <b>Z&auml;hlerstand in kWh</b>, trag ihn beim Netzbezug mit ein: Dann rechnet Erika mit echten Z&auml;hlerst&auml;nden statt mit der Momentanleistung.</p>
             </div>
             <div style="display:flex;gap:10px;padding:0 36px 6px 2px;font-size:0.68rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;">
               <span style="flex:1;min-width:150px;">Entity-ID (Leistung, W)</span>
@@ -5843,7 +5843,20 @@
                  value="${s.min_power_w || ''}" oninput="_energySensors[${i}].min_power_w=this.value">
           ` : ''}
           <button type="button" class="layout-remove-btn" onclick="_removeEnergySensor(${i})" title="Entfernen">×</button>
+          ${s.role === 'grid' ? `
+          <div style="flex-basis:100%;display:flex;gap:10px;flex-wrap:wrap;">
+            <label style="flex:1;min-width:200px;font-size:0.72rem;color:var(--muted);">Zählerstand Netzbezug (kWh, empfohlen)
+              <input class="field-input" list="energy-counter-list" placeholder="sensor.xxx_energie_gesamt" value="${(s.import_counter||'').replace(/"/g,'&quot;')}" oninput="_energySensors[${i}].import_counter=this.value"></label>
+            <label style="flex:1;min-width:200px;font-size:0.72rem;color:var(--muted);">Zählerstand Einspeisung (kWh, falls vorhanden)
+              <input class="field-input" list="energy-counter-list" placeholder="leer = aus der Leistung" value="${(s.export_counter||'').replace(/"/g,'&quot;')}" oninput="_energySensors[${i}].export_counter=this.value"></label>
+          </div>` : ''}
         </div>`).join('');
+      if (_energySensors.some(s => s.role === 'grid') && !document.getElementById('energy-counter-list')) {
+        const list = document.createElement('datalist');
+        list.id = 'energy-counter-list';
+        document.body.appendChild(list);
+        fetchJson('/ha/energy/counters').then(d => { list.innerHTML = (d.counters || []).map(c => `<option value="${_esc(c.entity_id)}">${_esc(c.name)} (${_esc(c.state)} ${_esc(c.unit)})</option>`).join(''); }).catch(() => list.remove());
+      }
     }
 
     function addEnergySensor() {
@@ -5888,6 +5901,7 @@
           entity_id: s.role === 'vehicle' ? '' : (s.entity_id||'').trim(), label: (s.label||'').trim(), role: s.role || 'device',
           min_power_w: s.role === 'device' ? (parseFloat(s.min_power_w) || 0) : 0,
           vehicle_id: s.role === 'vehicle' ? (s.vehicle_id || '') : '',
+          ...(s.role === 'grid' ? { import_counter: (s.import_counter||'').trim(), export_counter: (s.export_counter||'').trim() } : {}),
         }))
         .filter(s => s.role === 'vehicle' ? s.vehicle_id : s.entity_id);
       // Gesamt-Netzbezug-Sensor versorgt zusaetzlich pv.sensors.grid (Hausverbrauch-

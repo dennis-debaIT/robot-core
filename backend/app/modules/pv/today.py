@@ -133,27 +133,15 @@ def _daily_max(ha: Any, entity_id: str, start: datetime, end: datetime, now: dat
 def _integrate_signed(ha: Any, entity_id: str, start: datetime, end: datetime) -> tuple[float, float]:
     """Leistungssensor (W, kW) integrieren → (negativ_kwh, positiv_kwh)."""
     unit = str(((ha.get_state(entity_id) or {}).get("attributes") or {}).get("unit_of_measurement") or "W")
-    scale = 1000.0 if unit.lower() == "kw" else 1.0
-    pts = []
-    for r in ha.get_history(entity_id, start, end, chunk_hours=24) or []:
-        v = _f(r.get("state"))
-        ts = r.get("last_changed") or r.get("last_updated")
-        if v is None or not ts:
-            continue
-        try:
-            pts.append((datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp(), v * scale))
-        except ValueError:
-            continue
-    pts.sort()
+    from app.services import power_history
+    scale = power_history.scale(unit)
     neg = pos = 0.0
-    for (t0, w), (t1, _) in zip(pts, pts[1:]):
-        dt = t1 - t0
-        if 0 < dt <= 1800:
-            kwh = abs(w) * dt / 3_600_000
-            if w < 0:
-                neg += kwh
-            else:
-                pos += kwh
+    for _day, seconds, w in power_history.segments(ha.get_history(entity_id, start, end, chunk_hours=24), end):
+        kwh = abs(w) * scale * seconds / 3_600_000
+        if w < 0:
+            neg += kwh
+        else:
+            pos += kwh
     return round(neg, 2), round(pos, 2)
 
 
@@ -204,6 +192,11 @@ def energy_for_day(config: dict[str, Any], day: date, ha: Any = None, now: datet
         eid = counters.get(key)
         if eid:
             vals[key] = _counter_delta(ha, eid, start, end, now, _kwh(by_id.get(eid)))
+    from app.services import power_history
+    for key, export in (("import", False), ("export", True)):            # im Admin eingestellter Zählerstand hat Vorrang
+        if eid := power_history.counter(config, export):
+            own_count = _counter_delta(ha, eid, start, end, now, _kwh(by_id.get(eid)))
+            vals[key] = own_count if own_count is not None else vals[key]
     imp, exp = vals["import"], vals["export"]
     if (imp is None or exp is None) and sensors.get("grid"):
         neg, pos = _integrate_signed(ha, sensors["grid"], start, min(end, now))   # negativ = Bezug

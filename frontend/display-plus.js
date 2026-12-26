@@ -532,7 +532,7 @@
 
       content.innerHTML = `
         <div style="font-size:0.72rem;font-weight:700;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:12px;">${title}</div>
-        ${chart}${totalHtml}${savingsHtml}${autarkieHtml}${gridHtml}`;
+        ${chart}${totalHtml}${d.since ? `<div style="font-size:0.72rem;color:var(--muted);margin:4px 0 10px;">Ersparnis und Autarkie ab ${new Date(d.since).toLocaleDateString('de-DE')}, vorher fehlen Werte vom Stromzähler.</div>` : ''}${savingsHtml}${autarkieHtml}${gridHtml}`;
     } catch(e) {
       content.innerHTML = `<div style="padding:40px 0;">${_widgetPlaceholder(true, 'PV-Statistik gerade nicht abrufbar.')}</div>`;
     }
