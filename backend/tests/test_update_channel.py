@@ -91,3 +91,26 @@ def test_device_without_git_still_connects(monkeypatch, temp_db):
         raise FileNotFoundError("git")
     monkeypatch.setattr(system, "_current_version", broken)
     assert agent._hello()["update"] == {}
+
+
+def test_update_service_offers_through_its_own_way(repo, monkeypatch):
+    from app.modules.remote import agent
+    repo["config"]("erika.quelle", "server")
+    offer = {"version": "0.3.99", "commit": repo["C"]}
+    monkeypatch.setattr(agent, "offered_update", lambda commit: offer)
+    monkeypatch.setattr(repo["S"], "_fetch", lambda *_: pytest.fail("GitHub gefragt"))
+    seen = _on(repo, monkeypatch, "A")
+    assert seen["update_available"] and seen["latest_version"] == "0.3.99"
+    assert agent._update()["channel"] == "server"
+    offer["commit"] = "f" * 40                                           # noch nie gesehener Stand
+    assert _on(repo, monkeypatch, "A")["update_available"]
+    offer["commit"] = repo["A"]
+    assert not _on(repo, monkeypatch, "B")["update_available"]           # kein Rückschritt
+    offer.clear()                                                        # für dieses Gerät ist nichts freigegeben
+    assert not _on(repo, monkeypatch, "A")["update_available"]
+
+    def down(_commit):
+        raise RuntimeError("Der Update-Server ist gerade nicht erreichbar.")
+    monkeypatch.setattr(agent, "offered_update", down)
+    gone = _on(repo, monkeypatch, "A")
+    assert not gone["update_available"] and "nicht erreichbar" in gone["error"]

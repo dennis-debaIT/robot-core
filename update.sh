@@ -44,6 +44,76 @@ echo "[update] Starte Update: $(date)"
 CHANNEL=$(git -c safe.directory=. config --get erika.channel 2>/dev/null || true)
 case "$CHANNEL" in main|stabil) ;; *) CHANNEL=stabil ;; esac
 echo "[update] Kanal: $CHANNEL"
+# Welcher Stand läuft gerade?
+PREV=$(git -c safe.directory=. rev-parse HEAD)
+# Was wirklich läuft, zählt: Nach einem Stromausfall mitten im Update ist der Code schon neu, Erika noch alt.
+_running=$(docker inspect robot-core --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null | sed -n 's/^GIT_HASH=//p' | head -1 || true)
+if [ -n "$_running" ] && git -c safe.directory=. cat-file -e "$_running^{commit}" 2>/dev/null; then PREV=$(git -c safe.directory=. rev-parse "$_running^{commit}"); fi
+
+# Quelle: „server“ holt unterschriebene Pakete von unserem Update-Dienst, sonst GitHub.
+# Umstellen: git config erika.quelle server
+SOURCE=$(git -c safe.directory=. config --get erika.quelle 2>/dev/null || true)
+[ "$SOURCE" = "server" ] || SOURCE=github
+_url="${ERIKA_UPDATE_URL:-https://erika.wdk-it.de:9000}"
+_pin="${ERIKA_UPDATE_PIN:-sha256//0/W7WbFBEBExuStHMrJBsK73CTa9caEogH3sUoycqGc=}"      # derselbe Schlüssel wie in modules/remote/agent.py
+
+_srv() {                # $1 = Pfad, $2 = Zieldatei; gibt den HTTP-Code aus (000 = nicht erreicht)
+    # Das Geräte-Geheimnis geht über stdin an curl, sonst stünde es in der Prozessliste.
+    printf 'header = "X-Erika-Device: %s"\nheader = "X-Erika-Secret: %s"\n' "$_dev" "$_sec" \
+        | curl -sk --pinnedpubkey "$_pin" --connect-timeout 15 --max-time 300 -K - -o "$2" -w '%{http_code}' "$_url$1" 2>/dev/null || true
+}
+_refuse() {             # Ein Paket, dem wir nicht trauen, wird nie eingespielt und auch nicht über GitHub ersetzt.
+    REASON=$1
+    echo "[update] FEHLER: $1 — Update abgebrochen: $(date)"
+    rm -rf "$_box"
+    exit 1
+}
+_ask_server() {         # setzt NEW; Rückgabe 1 = Dienst nicht erreichbar
+    local _img _code _want _size _sum
+    _box=$(mktemp -d)
+    # Auch wenn Erika gerade nicht läuft: Kennung und Geheimnis liegen auf ihrem Datenträger.
+    _img=$(docker inspect robot-core --format '{{.Image}}' 2>/dev/null || true)
+    _dev=$(docker run --rm --network none --volumes-from robot-core --entrypoint cat "$_img" /data/device_id 2>/dev/null | tr -d '[:space:]' || true)
+    _sec=$(docker run --rm --network none --volumes-from robot-core --entrypoint cat "$_img" /data/remote_secret 2>/dev/null | tr -d '[:space:]' || true)
+    if [ -z "$_dev" ] || [ -z "$_sec" ]; then echo "[update] Geräte-Kennung fehlt noch"; rm -rf "$_box"; return 1; fi
+    _code=$(_srv "/update/anfrage?commit=$PREV" "$_box/zettel")
+    case "$_code" in 200|204) git -c safe.directory=. config erika.serverat "$(date +%s)" || true ;; *) echo "[update] Update-Dienst antwortet nicht (Code ${_code:-000})"; rm -rf "$_box"; return 1 ;; esac
+    NEW=$PREV
+    if [ "$_code" = "204" ]; then echo "[update] Für dieses Gerät ist nichts freigegeben"; rm -rf "$_box"; return 0; fi
+    _want=$(sed -n 's/^commit=//p' "$_box/zettel" | head -1)
+    echo "$_want" | grep -q -E '^[0-9a-f]{40}$' || _refuse "Beipackzettel ist unlesbar"
+    if [ "$_want" = "$PREV" ]; then rm -rf "$_box"; return 0; fi
+    [ "$(_srv "/update/$_want/signatur" "$_box/zettel.sig")" = "200" ] || { rm -rf "$_box"; return 1; }
+    ssh-keygen -Y verify -f support/update-unterzeichner -I erika -n erika-update -s "$_box/zettel.sig" < "$_box/zettel" >/dev/null 2>&1 \
+        || _refuse "Unterschrift des Updates ist ungültig"
+    [ "$(head -1 "$_box/zettel")" = "erika-update 1" ] || _refuse "Beipackzettel ist unlesbar"
+    if ! git -c safe.directory=. cat-file -e "$_want^{commit}" 2>/dev/null; then
+        [ "$(_srv "/update/$_want/paket" "$_box/paket")" = "200" ] || { rm -rf "$_box"; return 1; }
+        _size=$(sed -n 's/^groesse=//p' "$_box/zettel" | head -1); _sum=$(sed -n 's/^sha256=//p' "$_box/zettel" | head -1)
+        [ "$(wc -c < "$_box/paket" | tr -d ' ')" = "$_size" ] && [ "$(sha256sum "$_box/paket" | cut -d' ' -f1)" = "$_sum" ] || _refuse "Update-Paket ist beschädigt"
+        git -c safe.directory=. fetch "$_box/paket" "+refs/update/paket:refs/remotes/update/neu" 2>&1 || _refuse "Update-Paket lässt sich nicht lesen"
+        [ "$(git -c safe.directory=. rev-parse refs/remotes/update/neu)" = "$_want" ] || _refuse "Update-Paket passt nicht zum Beipackzettel"
+    fi
+    git -c safe.directory=. update-ref refs/remotes/update/neu "$_want"
+    NEW=$_want
+    rm -rf "$_box"
+    echo "[update] Vom Update-Dienst: ${NEW:0:7}, Unterschrift geprüft"
+}
+
+if [ "$SOURCE" = "server" ] && ! _ask_server; then
+    # Damit kein Gerät für immer hängen bleibt, wenn es den Dienst nicht mehr gibt: nach 14 Tagen wieder GitHub.
+    _last=$(git -c safe.directory=. config --get erika.serverat 2>/dev/null || true)
+    if [ -z "$_last" ]; then _last=$(date +%s); git -c safe.directory=. config erika.serverat "$_last" || true; fi
+    if [ $(( $(date +%s) - _last )) -lt $(( 14 * 24 * 3600 )) ]; then
+        REASON="Update-Dienst nicht erreichbar"
+        echo "[update] FEHLER: Update-Dienst nicht erreichbar — nächster Versuch beim nächsten Lauf: $(date)"
+        exit 1
+    fi
+    echo "[update] Update-Dienst seit 14 Tagen nicht erreichbar — diesmal von GitHub"
+    SOURCE=github; CHANNEL=stabil
+fi
+
+if [ "$SOURCE" = "github" ]; then
 # SSH-Fetch (falls Key vorhanden), Fallback auf HTTPS (Public Repo, kein Token nötig).
 # timeout schützt vor unbegrenztem Haengen bei Netzwerkproblemen (z.B. TLS-Handshake-
 # Timeout beim GitHub-Zugriff) — ohne das konnte ein einzelner haengender Lauf die
@@ -60,6 +130,9 @@ else
         exit 1
     fi
 fi
+NEW=$(git -c safe.directory=. rev-parse "refs/remotes/origin/$CHANNEL")
+fi
+
 # Sicherung gegen Datenverlust: uncommitted Änderungen (z.B. ein per SFTP/SCP
 # direkt aufgespielter Hotfix, der nie committed wurde) würden von "reset --hard"
 # stillschweigend und unwiederbringlich zerstört. Stattdessen: wegsichern statt
@@ -78,15 +151,10 @@ if [ -n "$(git -c safe.directory=. status --porcelain 2>/dev/null)" ]; then
 fi
 
 # Wohin? Normalerweise auf den neuesten Stand des Kanals, mit zwei Ausnahmen.
-PREV=$(git -c safe.directory=. rev-parse HEAD)
-# Was wirklich läuft, zählt: Nach einem Stromausfall mitten im Update ist der Code schon neu, Erika noch alt.
-_running=$(docker inspect robot-core --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null | sed -n 's/^GIT_HASH=//p' | head -1 || true)
-if [ -n "$_running" ] && git -c safe.directory=. cat-file -e "$_running^{commit}" 2>/dev/null; then PREV=$(git -c safe.directory=. rev-parse "$_running^{commit}"); fi
-NEW=$(git -c safe.directory=. rev-parse "refs/remotes/origin/$CHANNEL")
 TARGET=$NEW
 _bad=$(git -c safe.directory=. config --get erika.badcommit 2>/dev/null || true)
 _bad_n=$(git -c safe.directory=. config --get erika.badcount 2>/dev/null || true)
-if [ "$NEW" != "$PREV" ] && [ "$CHANNEL" = "stabil" ] && git -c safe.directory=. merge-base --is-ancestor "$NEW" "$PREV" 2>/dev/null; then
+if [ "$NEW" != "$PREV" ] && { [ "$CHANNEL" = "stabil" ] || [ "$SOURCE" = "server" ]; } && git -c safe.directory=. merge-base --is-ancestor "$NEW" "$PREV" 2>/dev/null; then
     echo "[update] Dieses Gerät ist schon weiter als die Freigabe — bleibt auf ${PREV:0:7}"
     TARGET=$PREV
 elif [ "$NEW" != "$PREV" ] && [ "$NEW" = "$_bad" ] && [ "${_bad_n:-0}" -ge 2 ]; then

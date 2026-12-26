@@ -133,7 +133,7 @@ def test_version_report_needs_the_right_server_and_carries_no_name(tmp_path, mon
         def connect(self): pass
         def close(self): pass
         def request(self, *a): sent.append(a)
-        def getresponse(self): return SimpleNamespace(status=200)
+        def getresponse(self): return SimpleNamespace(status=200, read=lambda *_: b"")
     monkeypatch.setattr(http.client, "HTTPSConnection", Conn)
     monkeypatch.setattr(agent, "_SECRET_FILE", tmp_path / "remote_secret")
     with pytest.raises(agent.PinError):

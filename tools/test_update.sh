@@ -14,6 +14,7 @@ case "$1" in
   compose) case "$*" in
       *build\ robot-core*) has "$GIT_HASH" BAUFEHLER && exit 1; echo "img-$GIT_HASH" > $Z/neuestes;;
       *up*robot-core*) h=$(sed 's/^img-//' $Z/neuestes); has "$h" STARTFEHLER && { cp $Z/neuestes $Z/laeuft; exit 1; }; cp $Z/neuestes $Z/laeuft; echo 0 > $Z/fragen;; esac;;
+  run) case "$*" in *device_id*) echo geraet-1;; *remote_secret*) echo geheim;; esac;;
   exec) [ "$3" = robot-core ] && cat > /dev/null; echo "[update] Datenbank kopiert";;
 esac
 exit 0
@@ -21,7 +22,12 @@ D
 cat > $B/curl <<'D'
 #!/bin/bash
 Z=/zustand; h=$(sed 's/^img-//' $Z/laeuft); has() { git -C /root/robot-core -c safe.directory='*' cat-file -e "$h:$1" 2>/dev/null; }
-case "$*" in *status*) ;; *) exit 0;; esac
+case "$*" in *status*) ;; */update/*)       # nachgestellter Update-Dienst: Dateien liegen in $Z/dienst
+    grep -q 'X-Erika-Secret: geheim' || { printf 403; exit 0; }
+    out=; while [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done; url=$1; d=$Z/dienst
+    [ -f $d/aus ] && { printf 000; exit 7; }; [ -f $d/leer ] && { : > "$out"; printf 204; exit 0; }
+    case "$url" in *anfrage*) f=zettel;; */signatur) f=zettel.sig;; */paket) f=paket;; esac; echo "$f" >> $Z/geholt
+    cp $d/$f "$out" && printf 200; exit 0;; *) exit 0;; esac
 n=$(( $(cat $Z/fragen 2>/dev/null || echo 0) + 1 )); echo $n > $Z/fragen
 has STUMM && exit 7; has STIRBT && [ $n -gt 1 ] && exit 7; exit 0
 D
@@ -30,11 +36,13 @@ chmod +x $B/*
 git config --global user.email t@t; git config --global user.name t; git config --global --add safe.directory '*'; git config --global init.defaultBranch main
 for u in git@github.com:dennis-debaIT/robot-core.git https://github.com/dennis-debaIT/robot-core.git; do git config --global --add url.file:///fern.git.insteadOf $u; done
 
+mkdir -p /schluessel /fremd; ssh-keygen -q -t ed25519 -N '' -f /schluessel/update-schluessel
 OK=0; BAD=0
 pruefe() { if [ "$2" = "$3" ]; then OK=$((OK+1)); echo "  ok    $1"; else BAD=$((BAD+1)); echo "  FALSCH $1: erwartet $3, ist $2"; tail -25 /root/robot-core/update.log | sed 's/^/        /'; fi; }
 neu() {        # frisches Gerät auf Stand A, Kanal nach $1 (leer = nicht gesetzt)
     rm -rf /arbeit /fern.git /root/robot-core $Z/*; rmdir /tmp/robot-core-update.lock 2>/dev/null
     git init -q /arbeit; cd /arbeit; cp /quelle/update.sh .; touch reboot-watcher.sh setup-watcher.sh docker-compose.yml; cp /quelle/.gitignore .
+    mkdir -p support tools; cp /quelle/tools/update_bereitstellen.sh tools/; echo 0.3 > VERSION; echo "erika namespaces=\"erika-update\" $(cut -d' ' -f1,2 /schluessel/update-schluessel.pub)" > support/update-unterzeichner
     git add -A; git commit -qm A; git clone -q --bare /arbeit /fern.git; git -C /fern.git branch stabil main; git remote add f /fern.git
     git clone -q /fern.git /root/robot-core; A=$(git rev-parse HEAD); echo "img-$A" > $Z/laeuft; cp $Z/laeuft $Z/neuestes
     [ -n "$1" ] && git -C /root/robot-core config erika.channel "$1"; }
@@ -60,4 +68,20 @@ echo "7. Freigabe-Zweig nicht erreichbar"; neu; git -C /fern.git branch -q -D st
 echo "8. Eigene Änderung auf dem Gerät"; neu main; B1=$(stand B); echo x >> /root/robot-core/docker-compose.yml; lauf; pruefe "auf B" "$(laeuft)" "$B1"; pruefe "Änderung aufgehoben" "$(git -C /root/robot-core stash list | wc -l)" 1
 echo "9. Nichts Neues"; neu; lauf; pruefe "A" "$(laeuft)" "$A"; pruefe "keine Sicherung im Stash" "$(git -C /root/robot-core stash list | wc -l)" 0; pruefe "Ende gut" "$RC" 0; pruefe "meldet aktuell" "$(merk lastresult)" aktuell
 echo "10. Alte Sperre"; neu main; B1=$(stand B); mkdir /tmp/robot-core-update.lock; lauf; pruefe "junge Sperre hält" "$(laeuft)" "$A"; touch -d '4 hours ago' /tmp/robot-core-update.lock; lauf; pruefe "alte Sperre nicht" "$(laeuft)" "$B1"
+paket() { mkdir -p $Z/dienst; (cd /arbeit && ERIKA_HOME=${1:-/schluessel} bash tools/update_bereitstellen.sh packen $Z/dienst) > $Z/packen.log 2>&1 || cat $Z/packen.log; }
+server() { neu; git -C /root/robot-core config erika.quelle server; }
+grund() { merk lastreason; }
+echo "11. Update-Dienst liefert ein unterschriebenes Paket"; server; B1=$(stand B); paket; lauf; pruefe "auf B" "$(laeuft)" "$B1"; pruefe "Code auf B" "$(code)" "$B1"; pruefe "meldet aktualisiert" "$(merk lastresult)" aktualisiert; pruefe "GitHub nicht gefragt" "$(grep -c 'Fetch via' /root/robot-core/update.log)" 0
+rm $Z/geholt; lauf; pruefe "zweiter Lauf lädt nichts mehr" "$(cat $Z/geholt)" zettel; pruefe "bleibt auf B" "$(laeuft)" "$B1"; pruefe "keine Reste" "$(ls -d /tmp/tmp.* 2>/dev/null | wc -l)" 0
+echo "12. Nichts freigegeben"; server; B1=$(stand B); frei "$B1"; mkdir -p $Z/dienst; touch $Z/dienst/leer; lauf; pruefe "bleibt auf A, auch wenn GitHub mehr hat" "$(laeuft)" "$A"; pruefe "meldet aktuell" "$(merk lastresult)" aktuell
+echo "13. Gefälschte Pakete"
+server; B1=$(stand B); ssh-keygen -q -t ed25519 -N '' -f /fremd/update-schluessel; paket; cp $Z/dienst/zettel.sig /tmp/echt.sig; rm $Z/dienst/zettel.sig; ssh-keygen -q -Y sign -f /fremd/update-schluessel -n erika-update $Z/dienst/zettel 2>/dev/null; pruefe "Fälschung ist eine" "$(cmp -s $Z/dienst/zettel.sig /tmp/echt.sig; echo $?)" 1; lauf; pruefe "fremder Schlüssel" "$(laeuft) $(grund)" "$A Unterschrift des Updates ist ungültig"
+paket; sed -i 's/^notiz=.*/notiz=anders/' $Z/dienst/zettel; lauf; pruefe "Zettel verändert" "$(laeuft) $(grund)" "$A Unterschrift des Updates ist ungültig"
+paket; echo x >> $Z/dienst/paket; lauf; pruefe "Paket verändert" "$(laeuft) $(grund)" "$A Update-Paket ist beschädigt"; pruefe "Fehler gemeldet" "$RC" 1
+echo '<html>' > $Z/dienst/zettel; lauf; pruefe "Unsinn statt Zettel" "$(laeuft) $(grund)" "$A Beipackzettel ist unlesbar"
+echo "14. Altes Paket wird untergeschoben"; server; B1=$(stand B); paket; cp -r $Z/dienst /alt; C1=$(stand C); paket; lauf; pruefe "auf C" "$(laeuft)" "$C1"; cp /alt/* $Z/dienst/; lauf; pruefe "kein Rückschritt" "$(laeuft)" "$C1"; rm -rf /alt
+echo "15. Kaputte Fassung vom Update-Dienst"; server; B1=$(stand B STUMM); paket; lauf; pruefe "A läuft wieder" "$(laeuft)" "$A"; pruefe "gemerkt" "$(merk badcommit)" "$B1"; pruefe "meldet zurückgenommen" "$(merk lastresult)" zurueckgenommen
+C1=$(stand C); paket; lauf; pruefe "nächstes Paket klappt" "$(laeuft)" "$C1"
+echo "16. Update-Dienst nicht erreichbar"; server; B1=$(stand B); frei "$B1"; mkdir -p $Z/dienst; touch $Z/dienst/aus; lauf; pruefe "bleibt auf A" "$(laeuft)" "$A"; pruefe "mit Grund" "$(grund)" "Update-Dienst nicht erreichbar"; lauf; pruefe "auch beim zweiten Mal" "$(laeuft)" "$A"
+git -C /root/robot-core config erika.serverat $(( $(date +%s) - 15*24*3600 )); lauf; pruefe "nach 14 Tagen von GitHub" "$(laeuft)" "$B1"
 echo; echo "bestanden $OK, falsch $BAD"; [ $BAD = 0 ]

@@ -166,10 +166,11 @@ def _update() -> dict[str, str]:
     """Version, Kanal und Ausgang des letzten Update-Laufs (schreibt update.sh in die Git-Konfiguration)."""
     try:
         from app.api.routers import system
-        rows = system._git("config", "--get-regexp", r"^erika\.last").splitlines()
+        rows = system._git("config", "--get-regexp", r"^erika\.(last|badcommit)").splitlines()
         last = {key: value for key, _, value in (r.partition(" ") for r in rows)}
-        return {"version": system._current_version(), "channel": system._channel(), "result": last.get("erika.lastresult", ""),
-                "reason": last.get("erika.lastreason", ""), "at": last.get("erika.lastat", "")}
+        return {"version": system._current_version(), "channel": "server" if system._source() == "server" else system._channel(), "result": last.get("erika.lastresult", ""),
+                "reason": last.get("erika.lastreason", ""), "at": last.get("erika.lastat", ""),
+                "failed": last.get("erika.badcommit", "")}
     except Exception:  # noqa: BLE001
         return {}
 
@@ -202,28 +203,42 @@ def _hello() -> dict[str, Any]:
     }
 
 
-def _report_version(update: dict[str, str]) -> None:
-    """Version melden, wenn die Fernwartung aus ist: eine einzelne Anfrage ohne Tunnel, ohne Namen und ohne Kundendaten.
-    Updates und ihre Kontrolle hängen nicht an der Fernwartung."""
+def _request(method: str, path: str, body: dict[str, Any] | None = None, headers: dict[str, str] | None = None) -> tuple[int, str]:
+    """Eine einzelne Anfrage an unseren Server. Ohne passenden Schlüssel geht nichts hinaus."""
     import http.client
     from urllib.parse import urlparse
-    from app.services.license_service import LicenseService
     where = urlparse(SERVER_URL)
     conn = http.client.HTTPSConnection(where.hostname, where.port or 443, timeout=15, context=_ssl_context())
     try:
         conn.connect()
         der = conn.sock.getpeercert(binary_form=True)
         if not der or spki_pin(der) not in SERVER_PINS:
-            raise PinError("Schlüssel des Sync-Servers stimmt nicht, Version nicht gemeldet")
-        conn.request("POST", "/remote/report", json.dumps({
-            "device_id": LicenseService.device_id(), "secret": _secret(),
-            "version": (os.environ.get("GIT_HASH") or "dev")[:12], "update": update,
-        }), {"Content-Type": "application/json"})
-        status = conn.getresponse().status
-        if status != 200:
-            raise RuntimeError(f"Server antwortet mit {status}")
+            raise PinError("Schlüssel des Sync-Servers stimmt nicht")
+        conn.request(method, path, json.dumps(body) if body is not None else None, {"Content-Type": "application/json", **(headers or {})})
+        answer = conn.getresponse()
+        return answer.status, answer.read(100_000).decode("utf-8", "replace")
     finally:
         conn.close()
+
+
+def offered_update(commit: str) -> dict[str, str]:
+    """Beipackzettel des Pakets, das der Update-Dienst für dieses Gerät hat, sonst leer. Nur zur Anzeige:
+    Unterschrift und Prüfsumme prüft update.sh vor dem Einspielen."""
+    from app.services.license_service import LicenseService
+    status, text = _request("GET", f"/update/anfrage?commit={commit}", headers={"X-Erika-Device": LicenseService.device_id(), "X-Erika-Secret": _secret()})
+    if status not in (200, 204):
+        raise RuntimeError("Der Update-Server ist gerade nicht erreichbar.")
+    return dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+
+
+def _report_version(update: dict[str, str]) -> None:
+    """Version melden, wenn die Fernwartung aus ist: eine einzelne Anfrage ohne Tunnel, ohne Namen und ohne Kundendaten.
+    Updates und ihre Kontrolle hängen nicht an der Fernwartung."""
+    from app.services.license_service import LicenseService
+    status, _ = _request("POST", "/remote/report", {"device_id": LicenseService.device_id(), "secret": _secret(),
+                                                    "version": (os.environ.get("GIT_HASH") or "dev")[:12], "update": update})
+    if status != 200:
+        raise RuntimeError(f"Server antwortet mit {status}")
 
 
 _report: dict[str, Any] = {"told": None, "at": 0.0, "checked": 0.0}

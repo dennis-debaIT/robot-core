@@ -102,6 +102,14 @@ def _channel() -> str:
     return name if name in ("main", "stabil") else "stabil"
 
 
+def _source() -> str:
+    """„server“ = unterschriebene Pakete von unserem Update-Dienst, sonst „github“ (wie in update.sh)."""
+    try:
+        return "server" if _git("config", "--get", "erika.quelle") == "server" else "github"
+    except Exception:  # noqa: BLE001
+        return "github"
+
+
 def _rolled_back() -> dict[str, Any] | None:
     """Hat dieses Gerät das letzte Update selbst zurückgenommen?"""
     try:
@@ -159,17 +167,23 @@ def get_update_status() -> dict[str, Any]:
 @router.post("/system/update/check", dependencies=[Depends(require_admin)])
 def check_for_update() -> dict[str, Any]:
     try:
-        ref = f"origin/{(channel := _channel())}"
-        _fetch(f"+{channel}:refs/remotes/{ref}")
         # Laufender Build-Hash (gebacken beim docker build)
         built = _built_hash() or _git("rev-parse", "HEAD")
-        latest_hash = _git("rev-parse", "--verify", "--quiet", ref)
+        if _source() == "server":
+            from app.modules.remote.agent import offered_update
+            offer = offered_update(built)
+            latest_hash, latest_version = offer.get("commit", "") or built, offer.get("version", "") or _current_version()
+        else:
+            ref = f"origin/{(channel := _channel())}"
+            _fetch(f"+{channel}:refs/remotes/{ref}")
+            latest_hash = _git("rev-parse", "--verify", "--quiet", ref)
+            latest_version = _version_from_count(ref) if latest_hash else _current_version()
         # Ist dieses Gerät schon weiter als die Freigabe, gibt es nichts zu holen
         available = bool(latest_hash) and built[:12] != latest_hash[:12] and _git("merge-base", built, latest_hash) != latest_hash
         result: dict[str, Any] = {
             "update_available": available,
             "current_version": _current_version(),
-            "latest_version":  _version_from_count(ref) if latest_hash else _current_version(),
+            "latest_version":  latest_version,
             "current_hash": built[:12],
             "latest_hash":  latest_hash[:12],
             "checked_at": datetime.now(timezone.utc).isoformat(),
@@ -177,7 +191,7 @@ def check_for_update() -> dict[str, Any]:
         }
     except Exception as exc:
         from app.audit.service import AuditService
-        AuditService().log_warn(source="system", message=f"Update-Check (git fetch von GitHub) fehlgeschlagen: {type(exc).__name__}: {exc}")
+        AuditService().log_warn(source="system", message=f"Update-Check fehlgeschlagen: {type(exc).__name__}: {exc}")
         result = {
             "update_available": False,
             "current_version": _current_version(),

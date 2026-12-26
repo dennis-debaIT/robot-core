@@ -2766,7 +2766,7 @@
           <section class="module-card">
             <div class="section-copy">
               <div class="section-title">Updates</div>
-              <p>Software-Updates werden über GitHub bereitgestellt. Hier kannst du manuell prüfen und Updates installieren.</p>
+              <p>Updates kommen nachts von selbst. Hier kannst du manuell prüfen und Updates installieren.</p>
             </div>
             <div class="field-grid" style="margin-bottom:12px;">
               <label class="field-block">
@@ -8638,7 +8638,7 @@
       const box = document.getElementById('update-status-box');
       btn.disabled = true;
       btn.textContent = '⏳ Prüfe…';
-      box.innerHTML = '<span style="color:var(--muted);">Verbinde mit GitHub…</span>';
+      box.innerHTML = '<span style="color:var(--muted);">Suche nach Updates…</span>';
       try {
         const r = await fetch('/system/update/check', { method: 'POST' });
         const d = await r.json();
