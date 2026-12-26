@@ -40,6 +40,9 @@ async def robot_error_history_loop(interval_seconds: int = 15) -> None:
         await asyncio.sleep(interval_seconds)
 
 
+CHECK_S = 1800
+
+
 async def robot_eta_learn_loop(interval_seconds: int = 6 * 3600) -> None:
     """Lernt alle 6 Stunden aus der HA-Historie, wie lange die Saugroboter pro
     Auftrag/Raum brauchen (für die Restlaufzeit, siehe eta.py)."""
@@ -47,10 +50,11 @@ async def robot_eta_learn_loop(interval_seconds: int = 6 * 3600) -> None:
     from app.services.integration_config_service import IntegrationConfigService
     from app.services.robot_service import RobotService
     from .eta import EtaService
+    from .history import catch_up
     audit = AuditService()
     await asyncio.sleep(180)   # nach dem Start versetzt
 
-    def _learn_all() -> None:
+    def _learn_all(only_new: bool = False) -> None:
         cfg = IntegrationConfigService().get_config()
         if (cfg.get("robots") or {}).get("enabled") is False:
             return
@@ -59,13 +63,18 @@ async def robot_eta_learn_loop(interval_seconds: int = 6 * 3600) -> None:
             if robot.get("domain") != "vacuum":
                 continue
             try:
+                if only_new and not catch_up(robot["entity_id"]):
+                    continue
                 svc.learn(robot["entity_id"])
             except Exception as exc:  # noqa: BLE001
                 audit.log_warn(source="robot_eta", message=f"Restlaufzeit-Lernen für {robot['entity_id']} fehlgeschlagen: {type(exc).__name__}: {exc}")
 
+    # Zwischendurch nur nachsehen, ob eine Reinigung fertig geworden ist
+    checks, n = max(1, interval_seconds // CHECK_S), 0
     while True:
         try:
-            await asyncio.to_thread(_learn_all)
+            await asyncio.to_thread(_learn_all, n % checks != 0)
         except Exception as exc:  # noqa: BLE001
             audit.log_warn(source="robot_eta", message=f"Restlaufzeit-Lernen fehlgeschlagen: {type(exc).__name__}: {exc}")
-        await asyncio.sleep(interval_seconds)
+        n += 1
+        await asyncio.sleep(min(interval_seconds, CHECK_S))

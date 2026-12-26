@@ -192,6 +192,19 @@ def plan_areas(runs: list[dict[str, Any]], single: dict[str, float]) -> dict[str
         if len(rooms) > 1 and d.get("area") and d.get("complete"):
             combos.setdefault(plan_key(rooms), []).append(d["area"] / max(1, r.get("cycles") or 1))
     out = dict(single)
+    # Aus Kombinationen auf fehlende Räume schließen: Bad+Flur 10 m², Bad allein 3 → Flur 7.
+    # Nur, wenn der Rest groß ist: Bei kleinen Resten überwiegt die Schwankung der ganzen Fahrt.
+    for _ in range(3):
+        found: dict[str, list[float]] = {}
+        for key, v in combos.items():
+            missing = [x for x in key.split("+") if x not in out]
+            if len(missing) == 1 and key.count("+") <= 3:
+                rest = _median(v) - sum(out[x] for x in key.split("+") if x in out)
+                if rest >= max(1, 0.35 * _median(v)):
+                    found.setdefault(missing[0], []).append(rest)
+        if not found:
+            break
+        out.update({room: _median(v) for room, v in found.items()})
     for key, v in combos.items():
         if any(x not in single for x in key.split("+")):   # sonst genügt die Summe
             out[key] = _median(v)

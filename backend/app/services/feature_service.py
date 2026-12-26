@@ -41,6 +41,7 @@ FEATURES: dict[str, str] = {
     "moderation":      "plus",   # Morgensendung
     "character":       "plus",   # Charakter wählbar
     "stories":         "plus",   # Lange Gutenachtgeschichten mit Namen aus dem Haus
+    "robot_history":   "plus",   # Roboter: Rückblick auf vergangene Reinigungen
     "week_review":     "plus",   # Wochenrückblick
     "forecast":        "plus",   # Prognosen: Sonne für Auto und Geräte, günstige Zeiten zum Tanken
     "month_report":    "plus",   # Monatsbericht in Euro (Display, Admin, App)

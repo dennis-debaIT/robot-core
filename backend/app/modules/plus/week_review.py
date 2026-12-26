@@ -81,18 +81,18 @@ def _energy(cfg: dict[str, Any], first: date, last: date, tz: Any) -> list[str]:
 
 
 def _robots(cfg: dict[str, Any], first: date, last: date, tz: Any, only: list[str] | None = None) -> list[str]:
-    from app.modules.robots.eta import load_runs
+    from app.modules.robots import history
     from app.services import equipment
     start, end = datetime(first.year, first.month, first.day, tzinfo=tz), datetime(last.year, last.month, last.day, tzinfo=tz) + timedelta(days=1)
     runs, rooms = [], {}
     for r in equipment.robots(cfg):
         if only and r["entity_id"] not in only:
             continue
-        jobs = [j for j in load_runs(r["entity_id"], days=(datetime.now(tz) - start).days + 1) if start <= j["start"] < end]
+        jobs = history.between(history.load(r, days=(datetime.now(tz) - start).days + 1), start, end)
         if jobs:
             runs.append((str(r.get("name")), len(jobs)))
         for j in jobs:
-            for room in j["rooms"] or j["planned"] or []:
+            for room in j["rooms"]:
                 rooms[room] = rooms.get(room, 0) + 1
     if not runs:
         return []

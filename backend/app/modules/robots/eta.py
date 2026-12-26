@@ -814,6 +814,17 @@ def store_runs(entity_id: str, jobs: list[dict[str, Any]]) -> int:
     return added
 
 
+def _room_names(entity_id: str) -> dict[str, str]:
+    """„Raum 5“ → „Flur“: So hießen die Räume, bevor sie in der App benannt wurden."""
+    try:
+        from app.services.integration_config_service import IntegrationConfigService
+        robots = (IntegrationConfigService().get_config() or {}).get("robots") or {}
+        rooms = ((robots.get("vacuum_configs") or {}).get(entity_id) or {}).get("rooms") or []
+        return {f"Raum {x['id']}": str(x["name"]) for x in rooms if x.get("id") is not None and x.get("name")}
+    except Exception:  # noqa: BLE001 — dann bleiben die gespeicherten Namen
+        return {}
+
+
 def load_runs(entity_id: str, days: int = RUN_LOG_DAYS) -> list[dict[str, Any]]:
     import json
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
@@ -823,17 +834,21 @@ def load_runs(entity_id: str, days: int = RUN_LOG_DAYS) -> list[dict[str, Any]]:
             "SELECT * FROM robot_runs WHERE entity_id=? AND started_at>=? ORDER BY started_at", (entity_id, since)
         ).fetchall()
     out = []
+    # Alte Teilstücke eines Auftrags, der inzwischen als Ganzes gespeichert ist, zählen nicht noch einmal
+    exact = [(_parse_ts(r["started_at"]), _parse_ts(r["ended_at"])) for r in rows if r["detail"]]
+    names = _room_names(entity_id)
     for r in rows:
         start, end = _parse_ts(r["started_at"]), _parse_ts(r["ended_at"])
         if not start or not end:
             continue
         detail = json.loads(r["detail"]) if r["detail"] else None
-        if not detail and out and out[-1].get("detail") and start < out[-1]["end"]:
-            continue   # altes Teilstück eines Auftrags, der inzwischen als Ganzes gespeichert ist
+        if not detail and any(a and b and start < b and end > a for a, b in exact):
+            continue
         out.append({"start": start, "end": end, "running": False, "kind": r["kind"] or "",
                     "detail": detail, "pause_s": (detail or {}).get("pause_s") or 0,
                     "mode": r["mode"] or "", "cycles": r["cycles"], "suction": r["suction"],
-                    "planned": json.loads(r["planned"] or "[]"), "rooms": json.loads(r["rooms"] or "{}"),
+                    "planned": [names.get(x, x) for x in json.loads(r["planned"] or "[]")],
+                    "rooms": {names.get(k, k): v for k, v in json.loads(r["rooms"] or "{}").items()},
                     "source": r["source"], "phases": r["phases"], "last_phase_s": r["last_phase_s"]})
     return out
 
@@ -893,24 +908,26 @@ class EtaService:
         out = {key: _timeline(rows.get(eid) or []) for key, eid in ids.items()}
         return {k: v for k, v in out.items() if any(x.lower() not in _INVALID for _, x in v)}
 
+    def finished_jobs(self, entity_id: str, slug: str, start: datetime, now: datetime, chunk_hours: int = 24) -> list[dict[str, Any]]:
+        """Reinigungen aus der HA-Historie, mit allem, was Erika darüber weiß."""
+        status, rooms, modes = self._history(slug, start, now, chunk_hours=chunk_hours)
+        starts, sig = _starts(entity_id), self._signals(slug, start, now, chunk_hours)
+        jobs = [refine(apply_start(j, match_start(j["start"], starts)))
+                for j in split_jobs(status, rooms, now, modes, sig, starts)
+                # am Fensteranfang abgeschnittene Läufe (Start = Fensterbeginn) nicht speichern,
+                # ebenso wenig, wenn die Aufzeichnung in HA erst mitten im Lauf beginnt
+                if (j["start"] - start).total_seconds() > 1 and status[0][0] < j["start"]]
+        for j in jobs:
+            if not j.get("planned"):
+                j["planned"] = plan_for(entity_id, j["start"])   # während des Laufs gemerkt
+        return jobs
+
     def learn(self, entity_id: str, now: datetime | None = None) -> dict[str, Any] | None:
         slug = self._slug(entity_id)
         if not slug:
             return None
         now = now or datetime.now(timezone.utc)
-        status, rooms, modes = self._history(slug, now - timedelta(days=LEARN_DAYS), now, chunk_hours=24)
-        starts = _starts(entity_id)
-        window_start = now - timedelta(days=LEARN_DAYS)
-        sig = self._signals(slug, window_start, now)
-        jobs = [refine(apply_start(j, match_start(j["start"], starts)))
-                for j in split_jobs(status, rooms, now, modes, sig, starts)
-                # am Fensteranfang abgeschnittene Läufe (Start = Fensterbeginn) nicht speichern,
-                # ebenso wenig, wenn die Aufzeichnung in HA erst mitten im Lauf beginnt
-                if (j["start"] - window_start).total_seconds() > 1 and status[0][0] < j["start"]]
-        for j in jobs:
-            if not j.get("planned"):
-                j["planned"] = plan_for(entity_id, j["start"])   # während des Laufs gemerkt
-        store_runs(entity_id, jobs)
+        store_runs(entity_id, self.finished_jobs(entity_id, slug, now - timedelta(days=LEARN_DAYS), now))
         # Aus dem ganzen Protokoll lernen (reicht weiter zurück als HA)
         profile = learn_profile(load_runs(entity_id))
         profile["learned_at"] = now.isoformat()
