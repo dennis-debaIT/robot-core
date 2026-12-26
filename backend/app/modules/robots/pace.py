@@ -34,6 +34,7 @@ MODE_WEIGHT = {"sweeping": 1.3, "mopping": 1.7, "sweeping_and_mopping": 1.7, TWO
 MIN_PROGRESS = 8               # darunter sagt der Fortschritt noch nichts
 CHARGE_PER_MIN = 0.65          # Zwischenladen, % je Minute
 CHARGE_TARGET = 77             # ab hier putzt er weiter
+CHARGE_NEEDED = 25             # nur darunter ist ein langer Stopp eine Ladepause
 CHARGE_BELOW = 11              # so leer fährt er zum Zwischenladen
 
 

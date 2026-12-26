@@ -588,8 +588,12 @@ def estimate_live(profile: dict[str, Any], job: dict[str, Any], planned: list[st
         rest = rest_live
     else:
         rest = weight * rest_live + (1.0 - weight) * rest_usual
-    extra = (pace.recharge_left(charge) if job.get("charging") and (charge := _battery(sig, now)) is not None
-             else pace.recharge_ahead(rest, sig.get("battery"), job["start"], now))
+    # Fast jeder Stopp ist Wasser nachfüllen und Mopps waschen (rund 3 Min, Akku
+    # voll genug). Geladen wird nur, wenn er mit leerem Akku angekommen ist.
+    empty = _battery(sig, job["last_work_end"]) if job.get("charging") else None
+    loading = empty is not None and empty <= pace.CHARGE_NEEDED
+    extra = (pace.recharge_left(_battery(sig, now) or empty) if loading
+             else 0.0 if job.get("charging") else pace.recharge_ahead(rest, sig.get("battery"), job["start"], now))
     out = _result(max(rest, 60.0) + extra, now, base.get("rooms") or [], base.get("unknown_rooms") or [],
                   basis="live" if rest_live is not None else base.get("basis") or "area")
     out["partial"] = False
@@ -605,7 +609,7 @@ def estimate_live(profile: dict[str, Any], job: dict[str, Any], planned: list[st
     if extra:
         out["recharge_min"] = round(extra / 60)
         out["rough"] = True
-    if job.get("charging"):
+    if loading:
         out["charging"] = True
     return out
 

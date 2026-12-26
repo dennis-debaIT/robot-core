@@ -190,3 +190,16 @@ def test_progress_jumping_back_does_not_raise_the_remaining_time():
     after = _live(ramp(0, 40, 20), progress, at(37.5))
     assert after["remaining_min"] <= before["remaining_min"] + 1 and after["intensive"] == 2
     assert pace.reached([(at(0), 100.0), (at(1), 0.0), (at(2), 7.0)]) == 7.0
+
+
+def test_long_refill_stop_is_not_called_charging():
+    """Wasser nachfüllen mit gut gefülltem Akku ist keine Ladepause."""
+    status, sig = _charging_break()
+    now = at(75)
+    seen = {k: [x for x in v if x[0] <= now] for k, v in sig.items()}
+    seen["battery"] = ramp(0, 60, 80, first=95)
+    job = E.refine(E.split_jobs([x for x in status if x[0] <= now], [(at(0), "Küche")], now, [(at(-5), "mopping")], seen, [])[-1])
+    prof = E.learn_profile([run(-900 + k * 200, 100, "mopping", 50) for k in range(3)])
+    res = E.estimate_live(prof, job, ["Küche"], "", now, seen)
+    assert res["available"] and not res.get("charging") and not res.get("recharge_min")
+    assert E.remark(res) == "" and 30 <= res["remaining_min"] <= 50
