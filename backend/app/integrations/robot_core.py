@@ -1300,6 +1300,27 @@ class RobotCore:
         from app.services.situation_service import lookup
         return "\n".join([str(m.get("content")) for m in messages] + list(lookup(["weather"]) or [])) or " "
 
+    def _truth_source(self, payload: dict[str, Any], extra: list[str] | None = None) -> dict[str, Any]:
+        """Woraus Termine und Laufzeiten stammen dürfen. Erikas eigene frühere Sätze zählen nicht, sonst bestätigt sich eine Erfindung selbst."""
+        if payload.get("llm_long"):
+            return {}                             # Geschichten dürfen erfinden
+        rows = payload.get("messages") or []
+        known = "\n".join([str(m.get("content")) for m in rows if m.get("role") != "assistant"
+                           and not (m.get("role") == "user" and str(m.get("content")).rstrip().endswith("?"))] + list(extra or [])) or " "
+
+        def calendar(sentence: str) -> str:
+            from app.search.providers.homeassistant import HomeAssistantProvider
+            self.audit.log_warn(source="assistant.action", message=f"Erfundener Termin durch den Kalender ersetzt: '{sentence.strip()[:160]}'")
+            m = re.search(r"\b(übermorgen|morgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|diese\s+woche)\b", sentence, re.IGNORECASE)
+            day = (m.group(1) if m else "heute").lower()
+            try:
+                found = HomeAssistantProvider().search(f"Was steht {'am ' if day.endswith('tag') or day == 'mittwoch' else ''}{day} an?")
+            except Exception:  # noqa: BLE001
+                found = None
+            said = " ".join(str((found or {}).get("snippet") or "").split())
+            return f"Im Kalender steht: {said}" + ("" if said.endswith((".", "!")) else ".") if said else ""
+        return {"known": lambda: known, "calendar": calendar}
+
     @staticmethod
     def _local_only() -> bool:
         """Nur lokales Sprachmodell: auch keine Websuche — die Frage bliebe sonst nicht im Haus."""
@@ -1877,6 +1898,11 @@ class RobotCore:
                 llm_result = {"reply": "Das konnte ich leider auch nicht herausfinden.", "provider": llm_result.get("provider", "mock"), "used_fallback": True}
 
         reply = self._sanitize_reply_text(llm_result["reply"])
+        if llm_result.get("provider") != "core" and (truth := self._truth_source(payload, [str(a.get("result")) for a in llm_result.get("actions") or []])):
+            from app.brain.reply_guard import invented_appointment, invented_duration, invented_moment, Gate
+            if invented_appointment(reply, truth["known"]()) or invented_duration(reply, truth["known"]()) or any(invented_moment(x, truth["known"]()) for x in re.split(r"(?<=[.!?])\s+", reply)):
+                gate = Gate(claims=False, **truth)
+                reply = (gate.push(reply) + gate.finish()).strip() or reply
         if not llm_result.get("actions"):
             claim = self._unbacked_action_claim(reply)
             if claim:
@@ -2049,7 +2075,7 @@ class RobotCore:
             gate = Gate(offers=bool(tool_select.wanted(last_user_text(_msgs), _msgs[1:-1])), refusals=command_tool.relevant(captured), web=web_question(captured) and not self._local_only(),
                         limit=0 if self._COMPLEX_QUESTION.search(captured) or payload.get("llm_long") else self.SPOKEN_LIMIT,
                         asked=[str(m.get("content")) for m in _msgs[1:-1] if m.get("role") == "assistant"][-4:],
-                        facts=lambda: self._weather_facts(_msgs))
+                        facts=lambda: self._weather_facts(_msgs), **self._truth_source(payload))
             try:
                 for fragment in fragments:
                     if isinstance(fragment, ToolCalls):
@@ -2393,7 +2419,7 @@ class RobotCore:
             # Kein Werkzeug hat geklappt: „Ich habe das notiert“ wäre gelogen
             failed = not any(str(r).startswith("OK") for _, r in all_results)
             gate = Gate(claims=False, drop_claims=T.only_lookups(results) or failed, web=T.only_lookups(results) and not already_spoken
-                        and not self._local_only() and web_question(ctx.user_message))
+                        and not self._local_only() and web_question(ctx.user_message), **self._truth_source({**payload, "messages": messages}))
             try:
                 _provider, fragments, _fb = self.llm.stream_generate(
                     follow, timeout_seconds=settings.llm_timeout_seconds)

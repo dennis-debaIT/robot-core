@@ -268,6 +268,21 @@ def collect(person_name: str | None, types: tuple[str, ...]) -> list[str]:
     return out
 
 
+def tomorrow_facts() -> list[str]:
+    """Termine, Müll, Erinnerungen und Wetter für morgen, nur aus den Daten."""
+    from app.services.integration_config_service import IntegrationConfigService
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    cfg, ha, tz, out = IntegrationConfigService().get_config(), HomeAssistantProvider(), _tz(), []
+    for fn in (_evening_weather, _evening_calendar, _evening_reminders, _evening_waste):
+        try:
+            if seg := fn(cfg, ha, datetime.now(tz), tz):
+                out.append(seg)
+        except Exception as exc:  # noqa: BLE001
+            from app.audit.service import AuditService
+            AuditService().log_warn(source="summary", message=f"Überblick für morgen ohne '{fn.__name__}': {type(exc).__name__}: {exc}")
+    return out
+
+
 def build_summary(person_id: int, person_name: str, only_types: tuple[str, ...] | None = None) -> str:
     from app.services.integration_config_service import IntegrationConfigService
     from app.search.providers.homeassistant import HomeAssistantProvider

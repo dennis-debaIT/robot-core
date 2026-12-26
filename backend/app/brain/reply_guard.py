@@ -176,6 +176,74 @@ def invented_degrees(sentence: str, facts: str) -> bool:
     return any(n not in known for n in _DEGREES.findall(sentence))
 
 
+# „Du hast morgen um 9 Uhr einen Termin beim Zahnarzt und ein Treffen mit Sarah“ — frei erfunden (26.12.2026)
+_SCHEDULE = re.compile(r"\b(?:\w*termine?n?|treffen|verabredung\w*|meetings?|besprechung\w*|\w*(?:arzt|ärztin)|friseur\w*|einladung\w*|elternabend)\b", re.IGNORECASE)
+_YOURS = re.compile(r"\b(?:du\s+(?:hast|musst|triffst)|(?:hast|musst|triffst)\s+du|ihr\s+(?:habt|müsst|trefft)|(?:habt|müsst|trefft)\s+ihr|dein\w*|euer|eure\w*|steht|stehen|liegt|wartet|es\s+gibt)\b", re.IGNORECASE)
+_WEEKDAY = r"(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)"
+_DAY = re.compile(rf"\b(?:heute|morgen|übermorgen|{_WEEKDAY}s?|woche|wochenende)\b", re.IGNORECASE)
+_CLOCK = re.compile(r"\b(\d{1,2})[:.](\d{2})\b|\b(\d{1,2})\s+uhr(?:\s+(\d{2})\b)?", re.IGNORECASE)
+_NO_APPOINTMENT = re.compile(r"\b(?:keine?n?|nichts?)\b", re.IGNORECASE)
+# „Da hast du ja einen freien Tag“, „morgen steht noch nichts fest“, ohne im Kalender nachgesehen zu haben
+_FREE = re.compile(r"\b(?:freien?|leeren?|terminfreien?)\s+(?:tag|vormittag|nachmittag|abend|kalender)\b|\bnichts\s+(?:\w+\s+){0,2}(?:fest|geplant|an|vor|eingetragen)\b|\bohne\s+(?:\w+\s+)?termine\b", re.IGNORECASE)
+_LOOKED_UP = re.compile(r"\btermine\s+der\s+nächsten\b|\bkeine\s+termine\b", re.IGNORECASE)
+_PLAIN_NOUNS = re.compile(rf"^(?:termin\w*|treffen|meetings?|besprechung\w*|verabredung\w*|einladung\w*|uhr|tage?s?|kalender\w*|morgen|mittag|nachmittag|abend|vormittag|nacht|woche\w*|wochenende|{_WEEKDAY}s?|zeit|ruhe|plan|pläne|"
+                          r"januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember|haus|hause|beispiel|erinnerung\w*)$", re.IGNORECASE)
+
+
+def _clock_set(text: str) -> set[str]:
+    return {f"{int(a or c)}:{b or d or '00'}" for a, b, c, d in _CLOCK.findall(text or "")}
+
+
+def invented_appointment(sentence: str, known: str) -> bool:
+    """Behauptet der Satz einen Termin der Person, dessen Uhrzeit oder Inhalt in keinen Angaben steht?"""
+    if sentence.rstrip().endswith("?"):
+        return False
+    looked = bool(_LOOKED_UP.search(known))
+    if _FREE.search(sentence) and _DAY.search(sentence):
+        return not looked
+    if not _SCHEDULE.search(sentence) or not _YOURS.search(sentence):
+        return False
+    clocks = _clock_set(sentence)
+    if not clocks and not _DAY.search(sentence):
+        return False
+    low = known.casefold()
+    if clocks - _clock_set(known):
+        return True
+    if looked and (clocks or _NO_APPOINTMENT.search(sentence)):
+        return False                              # nachgesehen, und jede Uhrzeit stimmt
+    if _NO_APPOINTMENT.search(sentence) and not clocks:
+        return True
+    words = re.findall(r"\b[A-ZÄÖÜ][\wäöüß-]{3,}", sentence.strip().partition(" ")[2])
+    return any(w.casefold()[:5] not in low for w in words if not _PLAIN_NOUNS.match(w))
+
+
+# „Wann war das nochmal?“ — „Das war am Montag um 18:30 Uhr im Fitnessstudio“
+_THAT_WAS = re.compile(rf"^\W*das\s+(?:war|ist|wäre)\s+(?:\w+\s+)?(?:am|gestern|heute|morgen|vorgestern|übermorgen)\b", re.IGNORECASE)
+NOT_SURE = "Das weiß ich nicht sicher, und raten möchte ich nicht."
+
+
+def invented_moment(sentence: str, known: str) -> bool:
+    return bool(_THAT_WAS.search(sentence) and _clock_set(sentence) - _clock_set(known)) and not sentence.rstrip().endswith("?")
+
+
+# „Das Licht im Flur war heute 4 Stunden und 12 Minuten an“, ohne dass jemand nachgesehen hat
+_DEVICE = re.compile(r"\b(?:\w*licht\w*|\w*lampe\w*|fernseher|heizung|\w*tür|fenster|waschmaschine|trockner|spülmaschine|geschirrspüler|\w*roboter|\w*sauger|\w*mäher)\b", re.IGNORECASE)
+_RAN = re.compile(r"\b(?:war|waren|lief|liefen|brannte\w*|brennt|gelaufen|seit)\b", re.IGNORECASE)
+_SPAN = re.compile(r"(\d+)\s*(stunden?|std|minuten?|min)\b", re.IGNORECASE)
+NO_RECORD = "Wie lange das war, weiß ich leider nicht, dazu habe ich keine Aufzeichnung gelesen."
+
+
+def invented_duration(sentence: str, known: str) -> bool:
+    spans = _SPAN.findall(sentence)
+    if not spans or not _DEVICE.search(sentence) or not _RAN.search(sentence) or sentence.rstrip().endswith("?"):
+        return False
+    total = sum(int(n) * (60 if u.lower().startswith("st") else 1) for n, u in spans)
+    seen = {int(n) * (60 if u.lower().startswith("st") else 1) for n, u in _SPAN.findall(known)}
+    pairs = {int(a) * 60 + int(b) for a, b in re.findall(r"(\d+)\s*(?:stunden?|std)\W+(?:und\s+)?(\d+)\s*min", known, re.IGNORECASE)}
+    return total not in seen | pairs
+
+
+NO_CALENDAR = "Deinen Kalender kann ich gerade nicht lesen, deshalb sage ich dir lieber keine Termine."
 WEB = "websuche"
 _NO_DATA = re.compile(r"\b(?:das|dies|es|dazu|davon|darüber)\s+(?:weiß|kann)\s+ich\s+(?:\w+\s+){0,4}(?:nicht|nichts)\b|\bich\s+(?:weiß|kann)\s+(?:es|das|dir\s+das)?\s*(?:\w+\s+){0,3}nicht\s+(?:genau\s+)?(?:sagen|beantworten|wissen)\b"
                       r"|\bliegen\s+mir\s+(?:\w+\s+){0,4}(?:keine|nicht)\b|\bfehlen\s+mir\b.*\b(?:daten|informationen|angaben)\b|\b(?:ich\s+habe|habe\s+ich)\s+(?:\w+\s+){0,3}keine\s+(?:\w+\s+)?(?:daten|information(?:en)?|infos?|angaben)\b|\bich\s+weiß\s+(?:leider|gerade|momentan|es|das)\s+(?:\w+\s+){0,2}nicht\b", re.IGNORECASE)
@@ -201,7 +269,11 @@ class Gate:
 
     def __init__(self, enabled: bool = True, claims: bool = True, offers: bool = True,
                  drop_claims: bool = False, limit: int = 0, refusals: bool = False,
-                 asked: list[str] | None = None, web: bool = False, facts: Callable[[], str] | None = None) -> None:
+                 asked: list[str] | None = None, web: bool = False, facts: Callable[[], str] | None = None,
+                 known: Callable[[], str] | None = None, calendar: Callable[[str], str] | None = None) -> None:
+        self.known = known               # Angaben, aus denen Termine und Laufzeiten stammen dürfen
+        self.calendar = calendar         # liest den echten Kalender zu einem erfundenen Satz
+        self.truth = ""                  # ersetzt ab dem erfundenen Satz den Rest der Antwort
         self.facts = facts               # liefert den Text, aus dem Wetterzahlen stammen dürfen
         self.no_weather = False
         self.enabled = enabled
@@ -261,6 +333,17 @@ class Gate:
         return bool(self.limit) and self.said and self.length + len(sentence) > self.limit
 
     def _unwanted(self, sentence: str) -> bool:
+        if self.truth:
+            return True
+        if self.known and (_SCHEDULE.search(sentence) or _FREE.search(sentence)) and invented_appointment(sentence, self.known()):
+            self.truth = (self.calendar(sentence) if self.calendar else "") or NO_CALENDAR
+            return True
+        if self.known and _THAT_WAS.search(sentence) and invented_moment(sentence, self.known()):
+            self.truth = NOT_SURE
+            return True
+        if self.known and _SPAN.search(sentence) and invented_duration(sentence, self.known()):
+            self.truth = NO_RECORD
+            return True
         if _FOREIGN.search(sentence) or (self.claims or self.drop_claims) and _BODY.search(sentence):
             return True
         if self.asked and sentence.rstrip().endswith("?") and _plain(sentence) in self.asked:
@@ -283,6 +366,8 @@ class Gate:
         rest, self.buffer = self.buffer, ""
         if self.enabled and rest.strip() and (self._unwanted(rest) or self._full(rest)):
             rest = ""
+        if self.enabled and self.truth and self.tool is None:
+            return f" {self.truth}" if self.said else self.truth
         if self.enabled and not rest.strip() and not self.said and self.tool is None:
             return self.dropped.strip() or (NO_WEATHER if self.no_weather else "")         # lieber ein Angebot als gar keine Antwort
         if self.enabled and (self.claims or self.web) and self.tool is None and (tool := self._suspect(rest)) is not None:

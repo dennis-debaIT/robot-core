@@ -82,6 +82,7 @@ Beide Modelle verlieren bei kurzen Folgesätzen den Bezug. Deshalb merkt sich Er
 | 20 °C = „etwa sechzig“ Fahrenheit | Umrechnung im Code | Skill 057 |
 | Gleiche Strecke: 2 Stunden (Gemma), 20 Minuten (Groq) | Entfernung aus Koordinaten, das Modell formuliert nur | `services/drive_time.py` |
 | Pläne, Termine, Familienbräuche | Pläne nur aus Kalender und Gemerktem; `_BODY` | `services/household_plans.py` |
+| **Ganzer Tag erfunden** („Zahnarzt um 9, Treffen um 14:30“), freie Tage und Laufzeiten ohne Nachsehen | Überblick immer aus Daten; Satz wird durch den echten Kalender ersetzt | Skill 024, `reply_guard.invented_*` |
 | Zahlen in Ansagen | jede Zahl muss in den Angaben stehen | Ansagen-Prüfung |
 | „genau 50 Jahre her“ aus altem Webtext | Hinweis beim Suchergebnis | `search/service.py` |
 | **Spieltermin erfunden** („Bayern am 26.12. gegen Wolfsburg“) | Spielplan wird immer nachgesehen | `search/service.py`, `providers/football.py` |
@@ -235,3 +236,11 @@ Dafür bräuchte man:
 - **Anlass:** Die Sendung klang bei jedem Charakter fast gleich. Der Prompt verlangte „lebendig, warm“ und dazu eine zufällige Stimmung, beides übertönte den Charakter.
 - **Jetzt:** Ist ein Charakter gewählt, bestimmt er den Ton allein. Die Begrüßung gibt es je Charakter fest, also auch ohne Sprachmodell.
 - **Auf Zuruf:** „Ich möchte die Morgensendung hören“ wurde wegen „hör“ als Abbruch verstanden; nur noch „hör auf“ bricht ab.
+
+## 26.12.2026: Keine erfundenen Termine mehr
+
+- **Anlass:** „Gib mir das Morgenbriefing“ kannte kein fester Befehl. Das Modell erfand einen Zahnarzttermin und ein Treffen. Auf „Flur“ nach „Welches Licht meinst du?“ erfand es eine Laufzeit.
+- **Überblick:** Briefing, Tagesüberblick, „Was erwartet mich morgen?“ und Ähnliches kommen aus Wetter, Kalender, Erinnerungen und Müll, auch ohne Modell und ohne Plus. Ab 18 Uhr geht es um morgen.
+- **Sperre:** Termin, freier Tag, Zeitpunkt oder Laufzeit ohne Beleg in Prompt, Aussagen der Person oder Werkzeugdaten wird nicht gesagt. Erikas eigene frühere Sätze gelten nicht als Beleg. Statt des Satzes kommt der echte Kalender, der Rest der Antwort entfällt.
+- **Grenze:** Geprüft werden Uhrzeiten und Hauptwörter. Eine falsche Deutung echter Angaben („du triffst dich mit dem Hitquiz“) bleibt möglich. Geschichten sind ausgenommen.
+- **Mitgeteilter Termin:** „Ich habe am Dienstag um 15 Uhr einen Termin beim Friseur“ → Erika bietet das Eintragen an und trägt erst nach „Ja“ ein.

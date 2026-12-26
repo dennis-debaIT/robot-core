@@ -589,7 +589,8 @@ class HomeAssistantProvider:
                                  r"|\w*eintrag\w*|lösch\w*|entfern\w*|verschieb\w*|änder\w*|neue[nr]?\s+termin)\b",
                                  re.IGNORECASE)
     _CALENDAR_NOT_ME = re.compile(r"\b(?:wann\s+(?:hat|wurde|ist)\s+(?!\s*(?:ich|wir|mein))\w+.{0,30}geburtstag"
-                                  r"|im\s+internet|wer\s+hat\s+am)\b", re.IGNORECASE)
+                                  r"|im\s+internet|wer\s+hat\s+am|(?:wie\s+lange|seit\s+wann)\s+(?:war|ist|lief|läuft|brannte|brennt)"
+                                  r"|(?:licht|lampe|fernseher|heizung)\w*\s+(?:heute\s+)?an)\b", re.IGNORECASE)
     _WEEKDAYS = ("montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag")
 
     def can_handle(self, query: str) -> bool:

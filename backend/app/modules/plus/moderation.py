@@ -135,4 +135,7 @@ def handle(text: str, person: str | None) -> str | None:
         return premium.refusal("moderation")
     from . import discover
     discover.note("moderation")
+    if re.search(r"\b(?:für|von)\s+morgen\b", text or "", _I):
+        from app.services import summary_service
+        return build(person, summary_service.tomorrow_facts() or ["Für morgen liegt nichts Besonderes an."])
     return build(person)

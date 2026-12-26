@@ -4,6 +4,8 @@ Die Fragen wurden als Befehl verstanden und schalteten das Licht ein."""
 from __future__ import annotations
 
 import re
+import threading
+import time
 from datetime import datetime
 from importlib import import_module
 
@@ -18,12 +20,24 @@ _BRIGHT = re.compile(r"\bwie\s+(?:hell|dunkel|stark)\b|\b(?:auf\s+)?wie\s*viele?
 _COLOR = re.compile(r"\bwelche\s+(?:licht)?farbe\b", _I)
 _COUNT = re.compile(r"\bwie\s*viele?\s+(?:lichter|lampen)\b.*\b(?:an|ein\w*|brennen|leuchten)\W*$", _I)
 _NOT = re.compile(r"\b(?:wenn|sobald|erinner\w*|kostet|kosten|strom\w*|verbrauch\w*|morgen|soll\w*|kann\w*|geht|gehen)\b", _I)
+TTL_S = 90
+_open: dict[str, tuple[float, str]] = {}          # Person → Frage, zu der noch der Raum fehlt
+_lock = threading.Lock()
 
 
 def _handle(ctx: SkillContext):
-    text = " ".join((ctx.message or "").split())
+    text, who_asks = " ".join((ctx.message or "").split()), (ctx.person_name or "").lower()
+    with _lock:
+        at, question = _open.pop(who_asks, (0.0, ""))
+    if question and time.monotonic() - at < TTL_S and len(text.split()) <= 4 and not _LIGHT.search(text):
+        # „Welches Licht meinst du?“ — „Flur“: Das Sprachmodell erfand daraufhin eine Dauer
+        from app.search.providers.homeassistant import HomeAssistantProvider as P
+        ha = P()
+        if ha._find_lights(text.lower(), ha.get_lights()):
+            place = text.strip(" .!?")
+            text = _LIGHT.sub(lambda m: f"{m[0]} {place}", question, count=1)
     long, since, who, bright, color = (rx.search(text) for rx in (_LONG, _SINCE, _WHO, _BRIGHT, _COLOR))
-    if not _LIGHT.search(text) or not (long or since or who or bright or color or _COUNT.search(text)) or _NOT.search(text) or len(text.split()) > 12:
+    if not _LIGHT.search(text) or not (long or since or who or bright or color or _COUNT.search(text)) or _NOT.search(text) or len(text.split()) > 14:
         return None, None
     from app.brain.tools import local_tz
     from app.search.providers.homeassistant import HomeAssistantProvider
@@ -42,6 +56,8 @@ def _handle(ctx: SkillContext):
         if not lights or re.search(r"\b(?:im|in|bei)\b", text, _I):
             return ctx.core._light_elsewhere(text), None
         if len(hits) != 1:
+            with _lock:
+                _open[who_asks] = (time.monotonic(), text)
             return "Welches Licht meinst du? Sag mir bitte den Raum dazu.", None
     x = hits[0]
     name, on = " ".join(str(x["name"]).split()), str(x.get("state")).lower() == "on"
