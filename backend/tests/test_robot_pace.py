@@ -181,3 +181,12 @@ def test_signals_are_fetched_in_one_request():
     svc = E.EtaService(provider=Provider(), ha=object())
     assert svc._signals("x", at(0), at(60)) == {"state": [(at(0), "sweeping")]}
     assert len(asked) == 1 and "switch.x_customized_cleaning" in asked[0]
+
+
+def test_progress_jumping_back_does_not_raise_the_remaining_time():
+    """3 Min vor Schluss fiel die Anzeige von 95 auf 53 % → aus 10 Min wurden 61."""
+    progress = ramp(0, 36, 95) + [(at(37), "53")]
+    before = _live(ramp(0, 40, 20), progress, at(36.5))
+    after = _live(ramp(0, 40, 20), progress, at(37.5))
+    assert after["remaining_min"] <= before["remaining_min"] + 1 and after["intensive"] == 2
+    assert pace.reached([(at(0), 100.0), (at(1), 0.0), (at(2), 7.0)]) == 7.0

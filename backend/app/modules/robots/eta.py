@@ -522,7 +522,7 @@ def estimate_live(profile: dict[str, Any], job: dict[str, Any], planned: list[st
     this = passes[-1]
     began = job["start"] + timedelta(seconds=this["at"])
     prog = pace.points(sig.get("progress"), began, job.get("last_work_end") or now)
-    progress = prog[-1][1] if prog else 0.0
+    progress = pace.reached(prog)
     # nach dem Zwischenladen zählt er da weiter, wo er war
     offset = (detail.get("first_progress") or 0.0) if len(passes) == 1 else 0.0
     offset = offset if offset > pace.MIN_PROGRESS else 0.0

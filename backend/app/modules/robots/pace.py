@@ -52,6 +52,15 @@ def points(timeline: Timeline | None, start: datetime, end: datetime) -> list[tu
     return out
 
 
+def reached(progress: list[tuple[datetime, float]]) -> float:
+    """Höchster Fortschritt im Durchgang. Die Anzeige springt gelegentlich
+    zurück (26.12., 3 Min vor Schluss: 95 % → 53 %), geputzt bleibt geputzt."""
+    values = [v for _, v in progress]
+    while len(values) > 1 and values[0] >= 95 and values[1] < values[0]:
+        values.pop(0)            # Rest vom vorigen Auftrag
+    return max(values, default=0.0)
+
+
 def doing(state: Timeline | None, start: datetime, end: datetime) -> str:
     """Was er in dieser Zeit überwiegend getan hat ("" = nicht gemeldet)."""
     spent: dict[str, float] = {}
