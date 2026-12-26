@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta, timezone
+from importlib import import_module
 
 from app.skills.base import Skill, SkillContext
 
@@ -67,6 +68,8 @@ def undo(said: str, person: str | None) -> str | None:
         return "Okay, die Erinnerung ist wieder gelöscht." if _drop_reminder(person, False) else None
     if re.match(r"Okay, (?:ich führe den Lichtbefehl|.*schalte ich ebenfalls)", said):
         return "Okay, dann bleibt das Licht, wie es ist." if _drop_reminder(person, True) else None
+    if m := re.match(r"Eingetragen: .+ für .+, (?:je )?\d+ Punkte?\.", said.strip()):
+        return import_module("app.skills.155_chores").take_back(said.strip()) if m else None
     if re.match(r"Termin\b.*eingetragen", said):
         return "Aus dem Kalender kann ich nichts löschen. Den Termin musst du dort selbst entfernen."
     return None

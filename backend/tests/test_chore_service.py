@@ -1,7 +1,16 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from app.database.db import get_connection
 from app.modules.chores.service import ChoreService
+
+
+@pytest.fixture(autouse=True)
+def _count_every_tap(monkeypatch):
+    from datetime import timedelta
+    from app.modules.chores import service
+    monkeypatch.setattr(service, "DOUBLE_TAP", timedelta(0))
 
 
 def _insert_person(name: str) -> int:
@@ -116,7 +125,7 @@ def test_task_stats_unknown_task_returns_none(temp_db):
     assert svc.task_stats(999, "week") is None
 
 
-def test_overall_weekly_stats_combines_active_tasks(temp_db):
+def test_overall_weekly_stats_keeps_points_of_deleted_tasks(temp_db):
     svc = ChoreService()
     task1 = svc.create_task("Treppe saugen")
     task2 = svc.create_task("Müll rausbringen")
@@ -134,7 +143,7 @@ def test_overall_weekly_stats_combines_active_tasks(temp_db):
 
     stats = svc.overall_weekly_stats()
     by_person = {p["person_id"]: p["total_completions"] for p in stats["persons"]}
-    assert by_person == {tobias: 3, anna: 1}
+    assert by_person == {tobias: 3, anna: 2}          # gelöscht heißt nicht: nie gemacht
     assert stats["leader"]["person_id"] == tobias
     assert stats["leader"]["total_completions"] == 3
 

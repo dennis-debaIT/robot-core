@@ -178,17 +178,68 @@ def _last_week(name: str | None = None) -> str:
     return f"Letzte Woche {'lag' if len(top) == 1 else 'lagen'} {' und '.join(top)} vorn mit {'je ' if len(top) > 1 else ''}{_pts_dat(rows[0]['pts'])}" + (f". Dahinter: {rest}." if rest else ".")
 
 
+def _and(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " und " + names[-1]
+
+
+def _several(text: str, tasks: list[dict], persons: dict[str, tuple[int, str]], speaker: str | None) -> list[tuple[dict, tuple[int, str]]]:
+    """„Ich habe den Müll rausgebracht und das Bad geputzt“, „Max und Lena haben das Bad geputzt“: alle Paare aus Aufgabe und Person."""
+    me = persons.get((speaker or "").strip().lower())
+    out: list[tuple[dict, tuple[int, str]]] = []
+    waiting: list[tuple[int, str]] = []
+    last: list[tuple[int, str]] = []
+    for part in re.split(r"\s*,\s*|\s+(?:und|sowie)\s+", text):
+        low = part.lower()
+        who = [v for n, v in persons.items() if re.search(rf"\b{re.escape(n)}\b", low)]
+        if me and re.search(r"\b(?:ich|wir)\b", low) and me not in who:
+            who.append(me)
+        task = match_task(low, tasks)
+        if not task:
+            waiting += who
+            continue
+        last = [*waiting, *who] or last or ([me] if me else [])
+        waiting = []
+        out += [(task, p) for p in last if (task["id"], p[0]) not in {(t["id"], q[0]) for t, q in out}]
+    return out
+
+
+def take_back(said: str) -> str | None:
+    """„Doch nicht“ nach „Eingetragen: Bad putzen für Max, 3 Punkte.“: nimmt genau diese Einträge zurück."""
+    svc = _service()
+    if svc is None:
+        return None
+    from app.database.db import get_connection
+    since = (datetime.now(timezone.utc) - timedelta(minutes=4)).isoformat()
+    with get_connection() as conn:
+        rows = conn.execute("SELECT c.id, t.name AS task, p.name AS who FROM chore_completions c JOIN chore_tasks t ON t.id=c.task_id JOIN persons p ON p.id=c.person_id "
+                            "WHERE c.completed_at>=? ORDER BY c.id DESC", (since,)).fetchall()
+    from app.services import sync_service
+    gone: list[str] = []
+    seen: set[tuple[str, str]] = set()
+    for r in rows:
+        key = (r["task"], r["who"])
+        if key in seen or f"{r['task']} für " not in said or not re.search(rf"\b{re.escape(r['who'].strip())}\b", said):
+            continue
+        seen.add(key)
+        ok, sync_id = svc.delete_completion(r["id"])
+        if ok:
+            sync_service.push_chore_completion_deletion(r["id"], sync_id)
+            gone.append(r["task"])
+    names = list(dict.fromkeys(reversed(gone)))
+    return f"Okay, {_and(names)} {'ist' if len(names) == 1 else 'sind'} wieder ausgetragen." if names else None
+
+
 def _ranking_reply(svc) -> str:
     stats = svc.overall_weekly_stats()
     persons = stats.get("persons") or []
     if not persons:
         return "Diese Woche wurde noch keine Hausaufgabe eingetragen."
     lead = persons[0]
-    others = ", ".join(f"{p['name']} {p['total_points']}" for p in persons[1:4])
+    top = [p["name"] for p in persons if p["total_points"] == lead["total_points"]]
+    others = ", ".join(f"{p['name']} {p['total_points']}" for p in persons[len(top):len(top) + 3])
     text = f"Diese Woche führt {lead['name']} mit {_pts_dat(lead['total_points'])}"
-    if len(persons) > 1 and persons[1]["total_points"] == lead["total_points"]:
-        text = f"Diese Woche liegen {lead['name']} und {persons[1]['name']} gleichauf mit je {_pts_dat(lead['total_points'])}"
-        others = ", ".join(f"{p['name']} {p['total_points']}" for p in persons[2:5])
+    if len(top) > 1:
+        text = f"Diese Woche liegen {_and(top)} gleichauf mit je {_pts_dat(lead['total_points'])}"
     return text + (f". Dahinter: {others}." if others else ".")
 
 
@@ -305,6 +356,22 @@ def handle_text(text: str, speaker: str | None) -> str | None:
     if not _DONE_CUE.search(low) or not _done_said(low):
         return None
     tasks = svc.list_tasks()
+    pairs = _several(text, tasks, persons, speaker)
+    if len(pairs) > 1:
+        fresh = [(t, p) for t, p in pairs if not _recently_logged(t["id"], p[0])]
+        if not fresh:
+            return "Das ist alles schon eingetragen."
+        for t, p in fresh:
+            svc.log_completion(t["id"], p[0])
+        by: dict[int, tuple[dict, list[str]]] = {}
+        for t, p in fresh:
+            by.setdefault(t["id"], (t, []))[1].append(p[1])
+        points = [int(t.get("points") or 1) for t, _ in fresh]
+        if len(by) == 1:
+            t, names = next(iter(by.values()))
+            return f"Eingetragen: {t['name']} für {_and(names)}, {'je ' if len(names) > 1 else ''}{_pts(points[0])}."
+        what = _and([t["name"] + " für " + _and(n) for t, n in by.values()])
+        return f"Eingetragen: {what}, {_pts(sum(points))}."
     task = match_task(low, tasks)
     if not task:
         return "Sehr schön, danke dir! Eine passende Hausaufgabe gibt es dafür nicht, deshalb gibt es keine Punkte." if _HOUSEWORK.search(text) and not _similar(low, tasks) else None

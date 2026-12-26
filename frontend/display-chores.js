@@ -148,12 +148,13 @@
     if (!state.overallWinnerEnabled) return '';
     const overall = await _fetchOverallStats();
     if (!overall || !overall.leader) {
-      return '<div class="chore-banner">🏆 Wochensieger: noch keine Erledigungen diese Woche.</div>';
+      return '<div class="chore-banner">🏆 Diese Woche vorn: noch keine Erledigungen diese Woche.</div>';
     }
     const l = overall.leader;
     const pts = l.total_points ?? l.count ?? 0;
     const unit = pts === 1 ? 'Punkt' : 'Punkte';
-    return `<div class="chore-banner">🏆 Wochensieger: ${escapeHTML(l.name)} (${pts} ${unit})</div>`;
+    const tied = (overall.leaders || []).length > 1 ? overall.leaders.map(p => escapeHTML(p.name)).join(' und ') : null;
+    return `<div class="chore-banner">🏆 ${tied ? `Gleichstand: ${tied} (je ${pts} ${unit})` : `Diese Woche vorn: ${escapeHTML(l.name)} (${pts} ${unit})`}</div>`;
   }
 
   // Eigenes Balkendiagramm statt window._svgEnergyBar: Erledigungen sind
@@ -348,7 +349,7 @@
       const medals = ['🥇', '🥈', '🥉'];
       rankHtml = sorted.map((p, i) => {
         const medal = medals[i] || `${i + 1}.`;
-        const isLeader = overall?.leader?.person_id === p.person_id;
+        const isLeader = (overall?.leaders || [overall?.leader]).some(l => l?.person_id === p.person_id);
         const pts = p.total_points ?? p.count ?? 0;
         const compl = p.total_completions ?? p.count ?? 0;
         const ptLabel = pts === 1 ? 'Punkt' : 'Punkte';
@@ -427,7 +428,7 @@
     const winsLabel = person.wins === 1 ? 'Sieg' : 'Siege';
     const wonHtml = (person.won_weeks || []).map(w => `
       <div class="chore-recent-row">
-        <span style="flex:1;min-width:0;font-weight:600;">${escapeHTML(w.week_label)}</span>
+        <span style="flex:1;min-width:0;font-weight:600;">${escapeHTML(w.week_label)}${w.shared ? ' · geteilt' : ''}</span>
         <span style="color:var(--muted);font-size:0.78rem;flex-shrink:0;">${w.points} ${w.points === 1 ? 'Pkt' : 'Pkt'} · ${w.completions}×</span>
       </div>`).join('');
 

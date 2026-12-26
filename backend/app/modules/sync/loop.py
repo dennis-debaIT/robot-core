@@ -67,10 +67,7 @@ async def sync_loop(interval_seconds: int = 60) -> None:
                     _sync.pull_reminders()
 
                 if modules.get("chores", False):
-                    _sync.push_persons()
-                    _sync.push_chore_tasks()
-                    _sync.push_chore_completions()
-                    _sync.pull_chore_completions()
+                    _sync.sync_chores(cfg)
 
                 if modules.get("waste", False):
                     _sync.push_waste()

@@ -62,7 +62,9 @@ def winner_text(stats: dict[str, Any]) -> str | None:
 
 def _in_window(now_local: datetime, start: str) -> bool:
     hm = now_local.strftime("%H:%M")
-    return start <= hm < LATEST
+    # wer selbst eine späte Uhrzeit einstellt, bekommt sie auch: eine Stunde ab dann, längstens bis Mitternacht
+    until = LATEST if start < "21:00" else "24:00" if start >= "23:00" else f"{int(start[:2]) + 1:02d}{start[2:]}"
+    return start <= hm < until
 
 
 def check(config: dict[str, Any], svc: Any = None, announce: Callable[[str, str], Any] | None = None,

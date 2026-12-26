@@ -146,10 +146,9 @@ def trigger_sync() -> dict[str, Any]:
 
     if modules.get("chores", False):
         try:
-            svc.push_persons()
-            pushed += svc.push_chore_tasks()
-            pushed += svc.push_chore_completions()
-            pulled += svc.pull_chore_completions()
+            sent, got = svc.sync_chores(IntegrationConfigService().get_config())
+            pushed += sent
+            pulled += got
         except Exception as exc:
             errors.append(f"chores: {_tb.format_exc()}")
 

@@ -30,6 +30,19 @@ def clean_interval(value: Any) -> int | None:
     return n if 1 <= n <= MAX_INTERVAL_DAYS else None
 
 
+DOUBLE_TAP = timedelta(seconds=1.5)
+
+
+class UnknownEntry(ValueError):
+    """Aufgabe oder Person gibt es nicht (mehr)."""
+
+
+def leaders(persons: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Alle mit der höchsten Punktzahl. Bei Gleichstand gewinnt nicht, wer im Alphabet vorn steht."""
+    top = max((int(p.get("total_points") or 0) for p in persons), default=0)
+    return [p for p in persons if top and int(p.get("total_points") or 0) == top]
+
+
 class TaskNameTaken(ValueError):
     """Eine andere aktive Aufgabe heißt schon so."""
 
@@ -207,11 +220,24 @@ class ChoreService:
         return cur.rowcount > 0
 
     def log_completion(self, task_id: int, person_id: int) -> dict[str, Any]:
+        """Trägt eine Erledigung ein. Ein versehentlicher Doppeltipp zählt nur einmal, ein bewusster zweiter Eintrag schon.
+
+        Jeder Eintrag bekommt eine eigene weltweite Kennung für den Abgleich. Die laufende Nummer taugt dafür nicht: Nach
+        einer Wiederherstellung aus der Sicherung wird sie ein zweites Mal vergeben."""
+        import uuid
+        from app.services.sync_service import ensure_sync_schema
+        ensure_sync_schema()
         now = datetime.now(timezone.utc)
         with get_connection() as conn:
+            if not conn.execute("SELECT 1 FROM chore_tasks WHERE id=?", (task_id,)).fetchone() or not conn.execute("SELECT 1 FROM persons WHERE id=?", (person_id,)).fetchone():
+                raise UnknownEntry(f"Aufgabe {task_id} oder Person {person_id} gibt es nicht")
+            twin = conn.execute("SELECT id, completed_at FROM chore_completions WHERE task_id=? AND person_id=? AND completed_at>=? ORDER BY completed_at DESC LIMIT 1",
+                                (task_id, person_id, (now - DOUBLE_TAP).isoformat())).fetchone()
+            if twin:
+                return {"id": twin["id"], "task_id": task_id, "person_id": person_id, "completed_at": twin["completed_at"]}
             cur = conn.execute(
-                "INSERT INTO chore_completions(task_id, person_id, completed_at) VALUES (?, ?, ?)",
-                (task_id, person_id, now.isoformat()),
+                "INSERT INTO chore_completions(task_id, person_id, completed_at, sync_id) VALUES (?, ?, ?, ?)",
+                (task_id, person_id, now.isoformat(), str(uuid.uuid4())),
             )
         return {"id": cur.lastrowid, "task_id": task_id, "person_id": person_id, "completed_at": now.isoformat()}
 
@@ -313,7 +339,7 @@ class ChoreService:
                 FROM chore_completions c
                 JOIN persons p ON p.id = c.person_id
                 JOIN chore_tasks t ON t.id = c.task_id
-                WHERE t.active = 1 AND c.completed_at >= ?
+                WHERE c.completed_at >= ?
                 GROUP BY p.id, p.name
                 ORDER BY total_points DESC, total_completions DESC, p.name ASC
                 """,
@@ -332,6 +358,7 @@ class ChoreService:
             "period": "week",
             "persons": persons,
             "leader": persons[0] if persons else None,
+            "leaders": leaders(persons),
         }
 
     def weekly_hall_of_fame(self) -> dict[str, Any]:
@@ -386,7 +413,8 @@ class ChoreService:
         weeks: list[dict[str, Any]] = []
         for week_num in sorted(weeks_data.keys()):
             persons = weeks_data[week_num]  # sorted by total_points DESC
-            winner = persons[0]
+            winners = leaders(persons)
+            winner = winners[0]
             year = week_num // 100
             week_n = week_num % 100
             week_label = f"KW {week_n:02d} / {year}"
@@ -395,22 +423,18 @@ class ChoreService:
                 "week_label": week_label,
                 "persons": persons,
                 "winner": winner,
+                "winners": winners,
             })
-            pid = winner["person_id"]
-            if pid not in winner_counts:
-                winner_counts[pid] = {
-                    "person_id": pid,
-                    "name": winner["name"],
-                    "wins": 0,
-                    "won_weeks": [],
-                }
-            winner_counts[pid]["wins"] += 1
-            winner_counts[pid]["won_weeks"].append({
-                "week_num": week_num,
-                "week_label": week_label,
-                "points": winner["total_points"],
-                "completions": winner["total_completions"],
-            })
+            for w in winners:
+                entry = winner_counts.setdefault(w["person_id"], {"person_id": w["person_id"], "name": w["name"], "wins": 0, "won_weeks": []})
+                entry["wins"] += 1
+                entry["won_weeks"].append({
+                    "week_num": week_num,
+                    "week_label": week_label,
+                    "points": w["total_points"],
+                    "completions": w["total_completions"],
+                    "shared": len(winners) > 1,
+                })
 
         hall_of_fame = sorted(winner_counts.values(), key=lambda x: (-x["wins"], x["name"]))
         return {

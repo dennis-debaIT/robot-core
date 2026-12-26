@@ -711,7 +711,20 @@ def push_persons() -> int:
         })
         if result:
             count += 1
+    _push_person_deletions({str(r["id"]) for r in rows})
     return count
+
+
+def _push_person_deletions(now: set[str]) -> None:
+    """Hier gelöschte Personen auch auf dem Server ausblenden, sonst stehen sie in der App weiter zur Auswahl."""
+    from app.database.db import read_state, write_state
+    with get_connection() as conn:
+        before = {str(x) for x in read_state(conn, "__persons_pushed__", []) or []}
+    if not now or before == now:
+        return
+    failed = {pid for pid in before - now if not _acked(_sync_call("DELETE", f"/persons/{_q(pid)}")[0])}
+    with get_connection() as conn:
+        write_state(conn, "__persons_pushed__", sorted(now | failed))
 
 
 # ── Notizen ────────────────────────────────────────────────────────────────
@@ -1008,10 +1021,24 @@ def pull_reminders() -> int:
 
 # ── Hausaufgaben ───────────────────────────────────────────────────────────
 
-def push_chore_tasks() -> int:
+def sync_chores(config: dict) -> tuple[int, int]:
+    """Personen, Aufgaben und Erledigungen abgleichen: (gesendet, geholt).
+
+    Ist das Modul aus oder die Lizenz abgelaufen, werden die Aufgaben auf dem Server nur ausgeblendet, damit die App nicht
+    weiter einen alten Stand zeigt. Gelöscht wird dabei nichts."""
+    from app.services import equipment
+    on = equipment.chores(config)
+    if not on:
+        return push_chore_tasks(hidden=True), 0
+    push_persons()
+    sent = push_chore_tasks() + push_chore_completions()
+    return sent, pull_chore_completions()
+
+
+def push_chore_tasks(hidden: bool = False) -> int:
     with get_connection() as conn:
         rows = conn.execute(
-            "SELECT id, name, icon, sort_order, active, points, created_at, updated_at FROM chore_tasks"
+            "SELECT id, name, icon, sort_order, active, points, interval_days, created_at, updated_at FROM chore_tasks"
         ).fetchall()
     count = 0
     for r in rows:
@@ -1020,8 +1047,9 @@ def push_chore_tasks() -> int:
             "name":       r["name"],
             "icon":       r["icon"],
             "sort_order": r["sort_order"],
-            "active":     bool(r["active"]),
+            "active":     bool(r["active"]) and not hidden,
             "points":     r["points"] if r["points"] is not None else 1,
+            "interval_days": r["interval_days"],
             "created_at": r["created_at"],
         })
         if result and not result.get("error"):
@@ -1039,12 +1067,9 @@ def push_chore_completions() -> int:
         ).fetchall()
     count = 0
     for r in rows:
-        # Sicherheitsnetz: Zeilen mit Server-UUID nie unter lokaler ID senden
-        if r["sync_id"]:
-            _mark_clean("chore_completions", r["id"], r["sync_dirty"])
-            continue
+        # Zeilen mit eigener Kennung nie unter der lokalen Nummer senden, sonst stehen sie doppelt auf dem Server
         status, _ = _sync_call("POST", "/chores/completions", {
-            "id":           str(r["id"]),
+            "id":           r["sync_id"] or str(r["id"]),
             "task_id":      str(r["task_id"]),
             "person_id":    str(r["person_id"]),
             "completed_at": r["completed_at"],
@@ -1081,9 +1106,29 @@ def _set_chores_last_pull(ts: str) -> None:
         )
 
 
+CHORE_FULL_KEY = "__chores_last_full__"
+CHORE_FULL_EVERY = 24 * 3600
+
+
+def _repair_chore_gaps(conn: Any, completions: list[dict]) -> int:
+    """Einträge, die als gesendet gelten, auf dem Server aber fehlen, noch einmal vormerken."""
+    known = {str(c.get("id", "")) for c in completions}
+    rows = conn.execute("SELECT id, sync_id FROM chore_completions WHERE sync_dirty = 0").fetchall()
+    missing = [r["id"] for r in rows if (r["sync_id"] or str(r["id"])) not in known]
+    conn.executemany("UPDATE chore_completions SET sync_dirty = 1 WHERE id = ?", [(i,) for i in missing])
+    return len(missing)
+
+
 def pull_chore_completions() -> int:
+    """Holt neue und gelöschte Erledigungen. Einmal am Tag den ganzen Bestand: Was einmal verloren ging, fehlte sonst für immer."""
+    from app.database.db import read_state, write_state
     ensure_sync_schema()
     since = _get_chores_last_pull()
+    with get_connection() as conn:
+        last_full = float(read_state(conn, CHORE_FULL_KEY, 0) or 0)
+    full = since is None or not 0 <= time.time() - last_full < CHORE_FULL_EVERY
+    if full:
+        since = None
     path  = "/chores/completions" + (f"?since={_q(since)}" if since else "")
     result = _sync_request("GET", path)
     if not result:
@@ -1103,19 +1148,20 @@ def pull_chore_completions() -> int:
             if comp.get("deleted"):
                 try:
                     local_id = int(sync_id)
-                    conn.execute("DELETE FROM chore_completions WHERE id = ?", (local_id,))
+                    # nur Zeilen ohne eigene Kennung: Eine andere kann zufällig dieselbe laufende Nummer haben
+                    cur = conn.execute("DELETE FROM chore_completions WHERE sync_id = ? OR (id = ? AND sync_id IS NULL)", (sync_id, local_id))
                 except (ValueError, TypeError):
-                    conn.execute(
+                    cur = conn.execute(
                         "DELETE FROM chore_completions WHERE sync_id = ?", (sync_id,)
                     )
-                merged += 1
+                merged += max(0, cur.rowcount)
                 continue
 
             # Duplikat-Prüfung: Integer-IDs über id, UUID-IDs über sync_id
             try:
                 local_id = int(sync_id)
                 existing = conn.execute(
-                    "SELECT id FROM chore_completions WHERE id = ?", (local_id,)
+                    "SELECT id FROM chore_completions WHERE sync_id = ? OR (id = ? AND sync_id IS NULL)", (sync_id, local_id)
                 ).fetchone()
             except (ValueError, TypeError):
                 local_id = None
@@ -1123,11 +1169,13 @@ def pull_chore_completions() -> int:
                     "SELECT id FROM chore_completions WHERE sync_id = ?", (sync_id,)
                 ).fetchone()
 
-            if existing:
+            # dieselbe Erledigung unter zwei Kennungen (Altlast vom Sommer 2026) nicht noch einmal eintragen
+            if existing or conn.execute("SELECT 1 FROM chore_completions WHERE task_id = ? AND person_id = ? AND completed_at = ?",
+                                        (task_id, person_id, comp.get("completed_at"))).fetchone():
                 continue
 
             try:
-                if local_id is not None:
+                if local_id is not None and not conn.execute("SELECT 1 FROM chore_completions WHERE id = ?", (local_id,)).fetchone():
                     conn.execute(
                         "INSERT INTO chore_completions(id, task_id, person_id, completed_at, sync_dirty) VALUES (?,?,?,?,0)",
                         (local_id, task_id, person_id, comp["completed_at"]),
@@ -1138,8 +1186,12 @@ def pull_chore_completions() -> int:
                         (task_id, person_id, comp["completed_at"], sync_id),
                     )
                 merged += 1
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                from app.audit.service import AuditService
+                AuditService().log_warn(source="sync_chores", message=f"Erledigung {sync_id[:8]} nicht übernommen: {type(exc).__name__}: {exc}")
+        if full and "completions" in result:
+            _repair_chore_gaps(conn, result["completions"])
+            write_state(conn, CHORE_FULL_KEY, time.time())
     # Cursor mit Server-Uhr (wie Einkaufsliste)
     if result.get("server_time"):
         _set_chores_last_pull(result["server_time"])

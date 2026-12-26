@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from .service import ChoreService, TaskNameTaken
+from .service import ChoreService, TaskNameTaken, UnknownEntry
 from app.services import premium
 from app.services.integration_config_service import IntegrationConfigService
 
@@ -89,7 +89,10 @@ def log_chore_completion(payload: dict[str, Any]) -> dict[str, Any]:
         person_id = int(payload.get("person_id"))
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="task_id/person_id fehlen")
-    return ChoreService().log_completion(task_id, person_id)
+    try:
+        return ChoreService().log_completion(task_id, person_id)
+    except UnknownEntry:
+        raise HTTPException(status_code=404, detail="Aufgabe oder Person nicht gefunden")
 
 
 @router.delete("/chores/completions/{completion_id}")
