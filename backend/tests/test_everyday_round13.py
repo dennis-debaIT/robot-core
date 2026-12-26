@@ -106,7 +106,7 @@ def test_opening_hours_are_looked_up(temp_db, text, yes):
     assert "Heute ist" in SearchService._open_hint("Öffnungszeiten Zoo") and not SearchService._open_hint("Papagei")
 
 
-def test_closed_without_a_day_says_nothing():
+def test_closed_without_a_day_says_nothing(temp_db):
     from app.search.service import SearchResult, SearchService
     block = lambda q, s: SearchService().format_prompt_block(SearchResult(q, s, "Bad", "https://www.bad.example/zeiten/", False, None))  # noqa: E731
     text = "Öffnungszeiten in den Schulferien · Geschlossen ; Hallenbad. Öffnungszeiten · Geschlossen ; Sauna"
@@ -117,7 +117,7 @@ def test_closed_without_a_day_says_nothing():
     assert text in block("Geschichte vom Bad", text)
 
 
-def test_day_outside_the_range(monkeypatch):
+def test_day_outside_the_range(temp_db, monkeypatch):
     from datetime import datetime
     from app.search.service import SearchService
     from app.services import situation_service
