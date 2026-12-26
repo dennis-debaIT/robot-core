@@ -219,7 +219,7 @@ class ChoreService:
             )
         return cur.rowcount > 0
 
-    def log_completion(self, task_id: int, person_id: int) -> dict[str, Any]:
+    def log_completion(self, task_id: int, person_id: int, days_ago: int = 0) -> dict[str, Any]:
         """Trägt eine Erledigung ein. Ein versehentlicher Doppeltipp zählt nur einmal, ein bewusster zweiter Eintrag schon.
 
         Jeder Eintrag bekommt eine eigene weltweite Kennung für den Abgleich. Die laufende Nummer taugt dafür nicht: Nach
@@ -227,12 +227,12 @@ class ChoreService:
         import uuid
         from app.services.sync_service import ensure_sync_schema
         ensure_sync_schema()
-        now = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc) - timedelta(days=max(0, days_ago))
         with get_connection() as conn:
             if not conn.execute("SELECT 1 FROM chore_tasks WHERE id=?", (task_id,)).fetchone() or not conn.execute("SELECT 1 FROM persons WHERE id=?", (person_id,)).fetchone():
                 raise UnknownEntry(f"Aufgabe {task_id} oder Person {person_id} gibt es nicht")
-            twin = conn.execute("SELECT id, completed_at FROM chore_completions WHERE task_id=? AND person_id=? AND completed_at>=? ORDER BY completed_at DESC LIMIT 1",
-                                (task_id, person_id, (now - DOUBLE_TAP).isoformat())).fetchone()
+            twin = conn.execute("SELECT id, completed_at FROM chore_completions WHERE task_id=? AND person_id=? AND completed_at>=? AND completed_at<=? ORDER BY completed_at DESC LIMIT 1",
+                                (task_id, person_id, (now - DOUBLE_TAP).isoformat(), now.isoformat())).fetchone()
             if twin:
                 return {"id": twin["id"], "task_id": task_id, "person_id": person_id, "completed_at": twin["completed_at"]}
             cur = conn.execute(

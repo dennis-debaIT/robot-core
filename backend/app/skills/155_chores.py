@@ -13,7 +13,7 @@ Plus-only: wird im Community-Build zusammen mit dem Modul app/modules/chores ent
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from app.skills.base import Skill, SkillContext
 
@@ -42,6 +42,40 @@ _DUE = re.compile(r"\b(fällig\w*|überfällig\w*|ansteh\w*|zu tun|dran)\b")
 _POINTS_PERSON = re.compile(r"wie\s*viele?\s+punkte\s+(hat|habe|haben)\s+(\w+)")
 
 
+# „ist fertig“ meldet hier das Gerät, niemand hat etwas ausgeräumt
+_DEVICE_DONE = re.compile(r"\b(?:spülmaschine|geschirrspüler|waschmaschine|trockner|wäsche|roboter|saugroboter)\b[^,]*\b(?:ist|sind)\s+(?:\w+\s+)?fertig\b")
+_MACHINE = re.compile(r"\b(?:\w*roboter|staubsauger|sauger|maschine|automat)\s+(?:hat|haben|ist)\b")
+_THIRD = re.compile(r"\b(?:hat|haben)\b")
+# gleiches Hauptwort, andere Arbeit: „eingeräumt“ ist nicht „ausräumen“
+_OTHER_WORK = re.compile(r"\b(?:repariert|gekauft|bestellt|kaputt\w*|umgeworfen|umgekippt|angestellt|angemacht|eingeschaltet|ausgeschaltet|angeschaltet|gestartet|vergessen)\b")
+_WAS_SHOPPING = re.compile(r"\b(?:war|waren)\b(?P<mid>(?:\s+(?!wollt|woll)\w+){0,4}?)\s+einkaufen\b")
+_DAYS = ("montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag")
+_WEEKDAY = re.compile(rf"\b(?:am|letzten|für)\s+(?P<d>{'|'.join(_DAYS)})\b")
+_ASK_DONE = re.compile(r"^\W*(?:erika\W+)?(?:ist|sind|wurde|wurden|hat|habe|haben)\b")
+_ASK_MUST = re.compile(r"^\W*(?:erika\W+)?(?:muss|müssen)\b.*\b(?:werden|gemacht|noch)\b")
+_ASK_DUE = re.compile(r"^\W*(?:erika\W+)?(?:welche\s+(?:haushalts)?aufgaben\s+(?:sind|stehen|muss|müssen)\b.*\b(?:fällig|offen|an|dran|machen|erledigen|erledigt\s+werden|gemacht\s+werden)"
+                      r"|was\s+(?:muss|ist|steht)\b.*\b(?:im\s+haushalt|zu\s*hause|gemacht\s+werden)\b.*)\W*$")
+_ASK_VALUE = re.compile(r"\bwie\s*viele?\s+punkte\s+(?:gibt|bringt|bekomm\w*|krieg\w*|zählt)\b")
+_ASK_OFTEN = re.compile(r"\bwie\s+oft\s+(?:hab\w*|hat|wurde)\b")
+_ASK_TODAY = re.compile(r"^\W*(?:erika\W+)?was\s+hat\b.*\b(?P<when>heute|gestern|diese\s+woche)\b.*\b(?:gemacht|erledigt|geschafft)\W*$")
+_ASK_CHAMPION = re.compile(r"\bwochensieger\w*\b|\bhall\s+of\s+fame\b|\bwer\b.*\b(?:am\s+öftesten|am\s+häufigsten|die\s+meisten\s+wochen)\b.*\bgewonnen\b")
+_LAST_WEEK_WON = re.compile(r"^\W*(?:erika\W+)?wer\s+hat\s+(?:die\s+)?(?:letzte|vorige|vergangene)\s+woche\s+gewonnen\W*$")
+_NEW_TASK = re.compile(r"\b(?:neue|weitere)\s+(?:hausaufgabe|haushaltsaufgabe)\b|\b(?:leg|lege|erstell|erstelle|füg|füge)\b.*\b(?:hausaufgabe|haushaltsaufgabe)\b")
+_DROP_LAST = re.compile(r"\b(?:lösch|lösche|entfern|entferne|streich|streiche|nimm)\b.*\bletzte\w*\s+(?:eintrag|hausaufgabe|erledigung)\b")
+
+
+def _days_ago(low: str) -> tuple[int, str]:
+    """„gestern“ → (1, "gestern"), „am Montag“ → letzter Montag. Ohne Angabe (0, "")."""
+    from app.services.situation_service import now_local
+    if re.search(r"\bvorgestern\b", low):
+        return 2, "vorgestern"
+    if re.search(r"\bgestern\b", low):
+        return 1, "gestern"
+    if m := _WEEKDAY.search(low):
+        return (now_local().weekday() - _DAYS.index(m["d"])) % 7, m["d"].capitalize()
+    return 0, ""
+
+
 def _done_said(low: str) -> bool:
     if re.search(r"\b(erledigt|gemacht|fertig|abgehakt|abhaken|eintragen|trag\w*\b.*\bein)\b", low):
         return True
@@ -65,6 +99,14 @@ def _variants(word: str) -> set[str]:
 
 
 def _word_match(task_word: str, said: list[set[str]]) -> bool:
+    if _starts_like(task_word, said):
+        return True
+    # „im Garten gearbeitet“ ist Gartenarbeit: beide Hälften einzeln gesagt
+    every = {v for vs in said for v in vs}
+    return any(len(v) >= 4 and len(task_word) - len(v) >= 5 and task_word.startswith(v) and any(o != v and o.startswith(task_word[len(v):][:5]) for o in every) for v in every)
+
+
+def _starts_like(task_word: str, said: list[set[str]]) -> bool:
     n = 4 if len(task_word) <= 7 else 5  # putzen~geputzt, rausbringen~rausgebracht
     if len(task_word) <= 4:
         return any(task_word in vs for vs in said)
@@ -75,8 +117,26 @@ def _word_match(task_word: str, said: list[set[str]]) -> bool:
 def _clean_name(name: str) -> str:
     """„Zimmer aufräumen (15min)“ → „Zimmer aufräumen“, „30 Minuten Gartenarbeit“ → „Gartenarbeit“."""
     name = re.sub(r"\([^)]*\)", " ", name or "")
+    name = re.sub(r"\b(\w{2,4})-\s*/\s*(?:\w+)", " ", name)      # „Wäsche um-/einladen“: siehe _names
     name = re.sub(r"\b\d+\s*(min\w*|std\w*|stunden?)\b", " ", name, flags=re.I)
     return name
+
+
+def _names(name: str) -> list[str]:
+    """„Wäsche um-/einladen“ sind zwei Arbeiten: „Wäsche umladen“ und „Wäsche einladen“."""
+    if m := re.search(r"\b(\w{2,4})-\s*/\s*(\w+)", name or ""):
+        stem = next((m[2][len(p):] for p in _PARTICLES if m[2].startswith(p) and len(m[2]) > len(p) + 3), m[2])
+        return [name.replace(m[0], m[1] + stem), name.replace(m[0], m[2])]
+    return [name or ""]
+
+
+def _other_work(name: str, text: str) -> bool:
+    """Nennt der Satz eine andere Arbeit am selben Ding? „Spülmaschine ausräumen“ ↔ „eingeräumt“."""
+    if _OTHER_WORK.search(text):
+        return True
+    task_verbs = [w for w in _words(name) if w.startswith(("aus", "ein", "auf", "ab"))]
+    against = {"aus": ("einge", "ange"), "ein": ("ausge",), "auf": ("abge",), "ab": ("aufge",)}
+    return any(re.search(rf"\b(?:{'|'.join(against[p])})\w+", text) for w in task_verbs for p in against if w.startswith(p) and p + "ge" not in text)
 
 
 def match_task(text: str, tasks: list[dict]) -> dict | None:
@@ -98,10 +158,14 @@ def match_task(text: str, tasks: list[dict]) -> dict | None:
 
     full, nouns = [], []
     for t in tasks:
-        clean = _clean_name(t.get("name") or "")
-        tw = [w for w in _words(clean) if len(w) >= 3]
-        if tw and all(_word_match(w, said) for w in tw):
-            full.append((len(tw), t))
+        for one in _names(t.get("name") or ""):
+            tw = [w for w in _words(_clean_name(one)) if len(w) >= 3]
+            if tw and all(_word_match(w, said) for w in tw):
+                full.append((len(tw), t))
+                break
+        clean = _clean_name(_names(t.get("name") or "")[0])
+        if _other_work(clean, text.lower()):
+            continue
         nw = [w.lower() for w in re.findall(r"\b[A-ZÄÖÜ][a-zäöüß]{2,}", clean)]
         if nw and all(_word_match(w, said) for w in nw):
             nouns.append((len(nw), t))
@@ -144,9 +208,14 @@ def _service():
     return ChoreService() if premium.has("chores") else None
 
 
-def _recently_logged(task_id: int, person_id: int, minutes: int = 10) -> bool:
+def _recently_logged(task_id: int, person_id: int, days: int = 0) -> bool:
+    """Heute: in den letzten zehn Minuten. Nachgetragen: an dem Tag überhaupt."""
     from app.database.db import get_connection
-    since = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+    since = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+    if days:
+        start, end = _span("tag", -days)
+        with get_connection() as conn:
+            return conn.execute("SELECT 1 FROM chore_completions WHERE task_id=? AND person_id=? AND completed_at>=? AND completed_at<? LIMIT 1", (task_id, person_id, start, end)).fetchone() is not None
     with get_connection() as conn:
         row = conn.execute(
             "SELECT 1 FROM chore_completions WHERE task_id=? AND person_id=? AND completed_at>=? LIMIT 1",
@@ -162,20 +231,48 @@ def _pts_dat(n: int) -> str:  # „mit 4 Punkten“
     return "1 Punkt" if n == 1 else f"{n} Punkten"
 
 
-def _last_week(name: str | None = None) -> str:
-    """Punkte der Vorwoche; der Dienst kennt nur die laufende."""
-    from app.database.db import get_connection
+def _span(unit: str, back: int = 0) -> tuple[str, str]:
+    """Anfang und Ende eines Zeitraums (Ortszeit) als UTC; back=-1 ist der vorige."""
     from app.services.situation_service import now_local
     now = now_local()
-    monday = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    day = now.date()
+    if unit == "tag":
+        a = day + timedelta(days=back)
+        b = a + timedelta(days=1)
+    elif unit == "woche":
+        a = day - timedelta(days=day.weekday() - 7 * back)
+        b = a + timedelta(days=7)
+    elif unit == "monat":
+        n = day.year * 12 + day.month - 1 + back
+        a, b = date(n // 12, n % 12 + 1, 1), date((n + 1) // 12, (n + 1) % 12 + 1, 1)
+    else:
+        a, b = date(day.year + back, 1, 1), date(day.year + back + 1, 1, 1)
+    return tuple(datetime(d.year, d.month, d.day, tzinfo=now.tzinfo).astimezone(timezone.utc).isoformat() for d in (a, b))
+
+
+def _asked_span(low: str) -> tuple[str, int, str] | None:
+    """„letzten Monat“ → ("monat", -1, "Letzten Monat")."""
+    if m := re.search(r"\b(?P<which>dies|letzt|vorig|vergangen)\w*\s+(?P<u>woche|monat|jahr)\b", low):
+        this = m["which"] == "dies"
+        word = {"woche": ("Diese Woche", "Letzte Woche"), "monat": ("Diesen Monat", "Letzten Monat"), "jahr": ("Dieses Jahr", "Letztes Jahr")}[m["u"]]
+        return m["u"], 0 if this else -1, word[0 if this else 1]
+    if m := re.search(r"\b(?:heute|gestern)\b", low):
+        return "tag", 0 if m[0] == "heute" else -1, m[0].capitalize()
+    return None
+
+
+def _ranking(unit: str, back: int, label: str) -> str:
+    """Punkte eines beliebigen Zeitraums; der Dienst kennt nur die laufende Woche."""
+    from app.database.db import get_connection
     with get_connection() as conn:
         rows = conn.execute("SELECT p.name AS name, SUM(COALESCE(t.points,1)) AS pts FROM chore_completions c JOIN persons p ON p.id=c.person_id JOIN chore_tasks t ON t.id=c.task_id "
-                            "WHERE c.completed_at>=? AND c.completed_at<? GROUP BY p.id ORDER BY pts DESC, p.name", ((monday - timedelta(days=7)).astimezone(timezone.utc).isoformat(), monday.astimezone(timezone.utc).isoformat())).fetchall()
+                            "WHERE c.completed_at>=? AND c.completed_at<? GROUP BY p.id ORDER BY pts DESC, p.name", _span(unit, back)).fetchall()
     if not rows:
-        return "Letzte Woche ist keine Hausaufgabe eingetragen."
+        return f"{label} ist {'noch ' if not back else ''}keine Hausaufgabe eingetragen."
     top = [r["name"] for r in rows if r["pts"] == rows[0]["pts"]]
     rest = ", ".join(f"{r['name']} {r['pts']}" for r in rows[len(top):len(top) + 4])
-    return f"Letzte Woche {'lag' if len(top) == 1 else 'lagen'} {' und '.join(top)} vorn mit {'je ' if len(top) > 1 else ''}{_pts_dat(rows[0]['pts'])}" + (f". Dahinter: {rest}." if rest else ".")
+    verb = ("liegt" if len(top) == 1 else "liegen") if not back else ("lag" if len(top) == 1 else "lagen")
+    return f"{label} {verb} {_and(top)} vorn mit {'je ' if len(top) > 1 else ''}{_pts_dat(rows[0]['pts'])}" + (f". Dahinter: {rest}." if rest else ".")
 
 
 def _and(names: list[str]) -> str:
@@ -209,10 +306,11 @@ def take_back(said: str) -> str | None:
     if svc is None:
         return None
     from app.database.db import get_connection
-    since = (datetime.now(timezone.utc) - timedelta(minutes=4)).isoformat()
+    then = datetime.now(timezone.utc) - timedelta(days=_days_ago(said.split(":")[0].lower())[0])
+    since = (then - timedelta(minutes=4)).isoformat()
     with get_connection() as conn:
         rows = conn.execute("SELECT c.id, t.name AS task, p.name AS who FROM chore_completions c JOIN chore_tasks t ON t.id=c.task_id JOIN persons p ON p.id=c.person_id "
-                            "WHERE c.completed_at>=? ORDER BY c.id DESC", (since,)).fetchall()
+                            "WHERE c.completed_at>=? AND c.completed_at<=? ORDER BY c.id DESC", (since, then.isoformat())).fetchall()
     from app.services import sync_service
     gone: list[str] = []
     seen: set[tuple[str, str]] = set()
@@ -299,8 +397,66 @@ def _last_done_reply(svc, text: str) -> str | None:
     done = datetime.fromisoformat(str(row["completed_at"]).replace("Z", "+00:00"))
     done = (done if done.tzinfo else done.replace(tzinfo=timezone.utc)).astimezone(now.tzinfo)
     days = (now.date() - done.date()).days
+    due = next((t for t in svc.tasks_with_due() if t["id"] == task["id"]), {})
+    tail = " Heute ist es wieder fällig." if due.get("due_state") == "today" else " Es ist überfällig." if due.get("due_state") == "overdue" else ""
     when = "heute" if days == 0 else "gestern" if days == 1 else f"vor {days} Tagen, am {done.day}.{done.month}."
-    return f"„{task['name']}“ hat zuletzt {row['name']} erledigt, {when.rstrip('.')}."
+    return f"„{task['name']}“ hat zuletzt {row['name']} erledigt, {when.rstrip('.')}.{tail}"
+
+
+def _drop_last(svc, name: str, pid: int) -> str:
+    """Den jüngsten eigenen Eintrag der letzten 24 Stunden löschen, ältere nur am Bildschirm."""
+    from app.database.db import get_connection
+    from app.services import sync_service
+    since = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    with get_connection() as conn:
+        row = conn.execute("SELECT c.id, t.name FROM chore_completions c JOIN chore_tasks t ON t.id=c.task_id WHERE c.person_id=? AND c.completed_at>=? ORDER BY c.completed_at DESC LIMIT 1", (pid, since)).fetchone()
+    if not row:
+        return f"Für {name} ist seit gestern keine Hausaufgabe eingetragen. Ältere Einträge kannst du am Bildschirm löschen."
+    ok, sync_id = svc.delete_completion(row["id"])
+    if ok:
+        sync_service.push_chore_completion_deletion(row["id"], sync_id)
+    return f"Okay, {row['name']} für {name} ist wieder ausgetragen."
+
+
+def _how_often(low: str, task: dict, persons: dict[str, tuple[int, str]], speaker: str | None) -> str:
+    from app.database.db import get_connection
+    who = _named_person(low, persons) or (persons.get((speaker or "").strip().lower()) if re.search(r"\bich\b", low) else None)
+    unit = _asked_span(low)
+    start, end = _span(unit[0], unit[1]) if unit else ("", "9")
+    with get_connection() as conn:
+        n = conn.execute("SELECT COUNT(*) FROM chore_completions WHERE task_id=? AND completed_at>=? AND completed_at<? AND (? IS NULL OR person_id=?)", (task["id"], start, end, who and who[0], who and who[0])).fetchone()[0]
+    label = unit[2] if unit else "Insgesamt"
+    count = "noch nie" if not n and not unit else "gar nicht" if not n else "einmal" if n == 1 else f"{n}-mal"
+    return f"{label} ist „{task['name']}“ {count} eingetragen{f' für {who[1]}' if who else ''}."
+
+
+def _done_by(name: str, pid: int, low: str) -> str | None:
+    from app.database.db import get_connection
+    unit = _asked_span(low)
+    with get_connection() as conn:
+        rows = conn.execute("SELECT t.name FROM chore_completions c JOIN chore_tasks t ON t.id=c.task_id WHERE c.person_id=? AND c.completed_at>=? AND c.completed_at<? ORDER BY c.completed_at", (pid, *_span(unit[0], unit[1]))).fetchall()
+    names = list(dict.fromkeys(r["name"] for r in rows))
+    return f"{unit[2]} hat {name} erledigt: {_and(names[:8])}." if names else None
+
+
+def _champions(svc) -> str:
+    hall = svc.weekly_hall_of_fame()
+    if not hall["hall_of_fame"]:
+        return "Es gibt noch keine abgeschlossene Woche mit Hausaufgaben."
+    last = hall["weeks"][0]
+    rows = ", ".join(f"{p['name']} {p['wins']}" for p in hall["hall_of_fame"][:5])
+    return f"Gewonnene Wochen: {rows}. Zuletzt gewonnen: {_and([w['name'] for w in last['winners']])}."
+
+
+def _ambiguous(text: str, tasks: list[dict]) -> list[str]:
+    """Aufgaben, die gleich gut passen („Wäsche gewaschen“ bei „Wäsche sortieren“ und „Wäsche umladen“)."""
+    said = [_variants(w) for w in _words(text)]
+    out = []
+    for t in tasks:
+        nouns = [w.lower() for w in re.findall(r"\b[A-ZÄÖÜ][a-zäöüß]{2,}", _clean_name(t.get("name") or ""))]
+        if nouns and all(_word_match(w, said) for w in nouns):
+            out.append(t["name"])
+    return out
 
 
 def _similar(text: str, tasks: list[dict]) -> bool:
@@ -313,6 +469,7 @@ def handle_text(text: str, speaker: str | None) -> str | None:
     svc = _service()
     if svc is None:
         return None
+    text = _WAS_SHOPPING.sub(lambda m: "hat" + m["mid"] + " eingekauft", text)      # „Ich war einkaufen“
     low = text.lower().strip()
     persons = _persons()
 
@@ -325,10 +482,29 @@ def handle_text(text: str, speaker: str | None) -> str | None:
         if who in persons:  # nur bekannte Personen — „Wie viele Punkte hat Bayern“ bleibt Fußball
             pid, name = persons[who]
             return _person_points_reply(svc, name, pid)
+    if _NEW_TASK.search(low):
+        return "Neue Hausaufgaben legst du am Computer im Admin unter Alltag, Hausaufgaben an."
+    if _DROP_LAST.search(low) and (_CHORE_WORD.search(low) or "erledigung" in low):
+        me = persons.get((speaker or "").strip().lower())
+        return _drop_last(svc, me[1], me[0]) if me else "Dafür muss ich wissen, wer du bist. Am Bildschirm kannst du jeden Eintrag löschen."
+    if _ASK_CHAMPION.search(low) and not re.search(r"\b(?:liga|verein|spiel\w*|turnier)\b", low):
+        return _champions(svc)
+    if _LAST_WEEK_WON.search(low):
+        return _ranking("woche", -1, "Letzte Woche")
+    if _ASK_DUE.search(low) and any(t.get("interval_days") for t in svc.list_tasks()):
+        return _due_reply(svc)
+    if _ASK_VALUE.search(low) and (task := match_task(text, svc.list_tasks())):
+        return f"„{task['name']}“ bringt {_pts(int(task.get('points') or 1))}."
+    if _ASK_OFTEN.search(low) and (task := match_task(text, svc.list_tasks())):
+        return _how_often(low, task, persons, speaker)
+    if _ASK_TODAY.search(low) and (named := _named_person(low, persons)) and (reply := _done_by(named[1], named[0], low)):
+        return reply
+    if (_ASK_DONE.search(low) and _done_said(low) and not re.search(r"\bfertig\b", low) or _ASK_MUST.search(low)) and (reply := _last_done_reply(svc, text)):
+        return reply
     if _WHO_LAST.search(low) and (reply := _last_done_reply(svc, text)):
         return reply
-    if re.search(r"\b(?:letzte|vorige|vergangene)\w*\s+woche\b", low) and (_MOST.search(low) or _POINTS_WEEK.search(low) or _CHORE_WORD.search(low) and _RANKING.search(low)):
-        return _last_week()
+    if (span := _asked_span(low)) and span[0] != "tag" and span[:2] != ("woche", 0) and (_MOST.search(low) or _POINTS_WEEK.search(low) or _CHORE_WORD.search(low) and _RANKING.search(low)):
+        return _ranking(*span)
     if _MOST.search(low):
         return _ranking_reply(svc)
     if (own := _MINE.search(low)) and speaker and speaker.strip().lower() in persons:
@@ -355,27 +531,43 @@ def handle_text(text: str, speaker: str | None) -> str | None:
         return None
     if not _DONE_CUE.search(low) or not _done_said(low):
         return None
+    if _MACHINE.search(low) and not re.search(r"\b(?:ich|wir)\b", low):
+        return None
+    if _DEVICE_DONE.search(low) and not re.search(r"\b(?:ich|wir|gemacht|erledigt)\b", low) and not _named_person(low, persons):
+        return None
     tasks = svc.list_tasks()
-    pairs = _several(text, tasks, persons, speaker)
+    days, day = _days_ago(low)
+    head = f"Eingetragen für {day}:" if days else "Eingetragen:"
+    if days and re.search(r"\bheute\b", low):
+        return "Mehrere Tage kann ich nur einzeln eintragen. Sag mir bitte jeden Tag für sich."
+    # „Oma hat …“: kein bekannter Name und nicht „ich“
+    stranger = bool(_THIRD.search(low)) and not re.search(r"\b(?:ich|wir|mir|mich)\b", low) and not _named_person(low, persons)
+    pairs = [] if stranger else _several(text, tasks, persons, speaker)
     if len(pairs) > 1:
-        fresh = [(t, p) for t, p in pairs if not _recently_logged(t["id"], p[0])]
+        fresh = [(t, p) for t, p in pairs if not _recently_logged(t["id"], p[0], days)]
         if not fresh:
             return "Das ist alles schon eingetragen."
         for t, p in fresh:
-            svc.log_completion(t["id"], p[0])
+            svc.log_completion(t["id"], p[0], days)
         by: dict[int, tuple[dict, list[str]]] = {}
         for t, p in fresh:
             by.setdefault(t["id"], (t, []))[1].append(p[1])
         points = [int(t.get("points") or 1) for t, _ in fresh]
         if len(by) == 1:
             t, names = next(iter(by.values()))
-            return f"Eingetragen: {t['name']} für {_and(names)}, {'je ' if len(names) > 1 else ''}{_pts(points[0])}."
+            return f"{head} {t['name']} für {_and(names)}, {'je ' if len(names) > 1 else ''}{_pts(points[0])}."
         what = _and([t["name"] + " für " + _and(n) for t, n in by.values()])
-        return f"Eingetragen: {what}, {_pts(sum(points))}."
+        return f"{head} {what}, {_pts(sum(points))}."
     task = match_task(low, tasks)
+    if not task and _HOUSEWORK.search(text) and len(same := _ambiguous(text, tasks)) > 1:
+        return f"Das passt zu mehreren Hausaufgaben: {' oder '.join(f'„{n}“' for n in same[:4])}. Sag zum Beispiel: Trag mir {same[0]} ein."
+    if not task and _HOUSEWORK.search(text) and len(same) == 1:
+        return f"Sehr schön, danke dir! Punkte gibt es hier nur für „{same[0]}“."
     if not task:
         return "Sehr schön, danke dir! Eine passende Hausaufgabe gibt es dafür nicht, deshalb gibt es keine Punkte." if _HOUSEWORK.search(text) and not _similar(low, tasks) else None
     named = _named_person(low, persons)
+    if stranger:            # nicht der sprechenden Person gutschreiben
+        return f"Für wen soll ich „{task['name']}“ eintragen? Diese Person kenne ich nicht, eintragen kann ich nur für {_and([v[1] for v in persons.values()])}." if persons else None
     if named:
         pid, who = named
     elif speaker and speaker.strip().lower() in persons:
@@ -383,13 +575,13 @@ def handle_text(text: str, speaker: str | None) -> str | None:
     else:
         return (f"Für wen soll ich „{task['name']}“ eintragen? "
                 f"Sag zum Beispiel: Max hat {task['name']} erledigt.")
-    if _recently_logged(task["id"], pid):
-        return f"„{task['name']}“ ist für {who} schon eingetragen."
-    svc.log_completion(task["id"], pid)
+    if _recently_logged(task["id"], pid, days):
+        return f"„{task['name']}“ ist für {who} {f'{day} ' if day in ('gestern', 'vorgestern') and days else ''}schon eingetragen."
+    svc.log_completion(task["id"], pid, days)
     total = _week_points(svc, pid)
     pts = int(task.get("points") or 1)
-    tail = f" Diese Woche sind das {_pts(total)}." if total > pts else ""
-    return f"Eingetragen: {task['name']} für {who}, {_pts(pts)}.{tail}"
+    tail = f" Diese Woche sind das {_pts(total)}." if total > pts and not days else ""
+    return f"{head} {task['name']} für {who}, {_pts(pts)}.{tail}"
 
 
 def _handle(ctx: SkillContext):

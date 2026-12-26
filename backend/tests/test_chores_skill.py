@@ -98,7 +98,7 @@ def test_ambiguous_task_is_not_logged(temp_db):
     svc.create_task("Bad lüften")
     _person("Max")
     assert skill.match_task("ich habe das bad gemacht", svc.list_tasks()) is None
-    assert skill.handle_text("Ich habe das Bad gemacht", "Max") is None
+    assert skill.handle_text("Ich habe das Bad gemacht", "Max").startswith("Das passt zu mehreren Hausaufgaben")
 
 
 def test_skill_inactive_when_module_disabled(temp_db):

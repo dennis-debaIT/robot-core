@@ -345,10 +345,11 @@
     if (!persons.length) {
       rankHtml = '<div class="cal-placeholder">Noch keine Erledigungen diese Woche.</div>';
     } else {
-      const sorted = [...persons].sort((a, b) => b.count - a.count);
+      const sorted = persons;      // kommt nach Punkten sortiert
       const medals = ['🥇', '🥈', '🥉'];
       rankHtml = sorted.map((p, i) => {
-        const medal = medals[i] || `${i + 1}.`;
+        const at = _place(sorted, i, x => x.total_points);
+        const medal = medals[at] || `${at + 1}.`;
         const isLeader = (overall?.leaders || [overall?.leader]).some(l => l?.person_id === p.person_id);
         const pts = p.total_points ?? p.count ?? 0;
         const compl = p.total_completions ?? p.count ?? 0;
@@ -390,7 +391,8 @@
 
     const medals = ['🥇', '🥈', '🥉'];
     const rankHtml = data.hall_of_fame.map((p, i) => {
-      const medal = medals[i] || `${i + 1}.`;
+      const at = _place(data.hall_of_fame, i, x => x.wins);
+      const medal = medals[at] || `${at + 1}.`;
       const wins = p.wins;
       const wLabel = wins === 1 ? 'Sieg' : 'Siege';
       return `<div class="chore-rank-row" style="cursor:pointer;" onclick="window._choresPlus.showHallOfFamePerson(${p.person_id})">
@@ -494,6 +496,27 @@
 
   const _choresLoggingInFlight = new Set();
 
+  // Nach Eintragen/Löschen: Fälligkeit links und Verlauf in der Mitte neu
+  async function _refreshAfterChange() {
+    await _loadTasks();
+    if (!_isOpen) return;
+    const lc = document.getElementById('left-content');
+    if (lc) lc.innerHTML = _renderTaskList();
+    await _renderCenter();
+  }
+
+  // Platz nach Wert: Gleichstand bekommt dieselbe Medaille
+  function _place(list, i, value) {
+    return list.findIndex(p => value(p) === value(list[i]));
+  }
+
+  function _notSaved(text) {
+    const overlay = document.getElementById('cal-overlay');
+    if (!_isOpen || !overlay) return;
+    overlay.querySelector('.chore-error')?.remove();
+    overlay.insertAdjacentHTML('afterbegin', `<div class="chore-banner chore-error" style="color:var(--danger);">${escapeHTML(text)}</div>`);
+  }
+
   async function logCompletion(personId) {
     if (!state.selectedTaskId) return;
     // Doppel-Tap auf dem Touchscreen ignorieren, solange die vorherige
@@ -507,26 +530,27 @@
       setTimeout(() => el.classList.remove('chore-person-flash'), 400);
     }
     try {
-      await fetchWithTimeout('/chores/completions', {
+      await fetchJson('/chores/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ task_id: state.selectedTaskId, person_id: personId }),
       });
     } catch {
+      _notSaved('Das wurde nicht eingetragen. Bitte noch einmal antippen.');
       return;
     } finally {
       _choresLoggingInFlight.delete(personId);
     }
-    await _renderCenter();
+    await _refreshAfterChange();
   }
 
   async function deleteCompletion(completionId) {
     try {
-      await fetchWithTimeout(`/chores/completions/${completionId}`, { method: 'DELETE' });
-    } catch {
-      return;
+      await fetchJson(`/chores/completions/${completionId}`, { method: 'DELETE' });
+    } catch (e) {
+      if (e?.status !== 404) { _notSaved('Der Eintrag wurde nicht gelöscht. Bitte noch einmal versuchen.'); return; }
     }
-    await _renderCenter();
+    await _refreshAfterChange();
   }
 
   function close() {
