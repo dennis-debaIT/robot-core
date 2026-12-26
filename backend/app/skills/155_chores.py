@@ -369,7 +369,7 @@ def _due_reply(svc) -> str:
         nxt = sorted((t for t in tasks if t.get("due_state") == "ok"), key=lambda t: t["due_date"])
         if nxt:
             d = datetime.fromisoformat(nxt[0]["due_date"]).strftime("%d.%m.")
-            return f"Gerade ist keine Hausaufgabe fällig. Als Nächstes: {nxt[0]['name']} am {d}."
+            return f"Gerade ist keine Hausaufgabe fällig. Als Nächstes: {nxt[0]['name']} am {d}"
         return "Gerade ist keine Hausaufgabe fällig."
     parts = []
     for t in sorted(due, key=lambda t: -int(t.get("days_overdue") or 0))[:8]:

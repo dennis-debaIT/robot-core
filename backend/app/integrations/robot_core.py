@@ -1381,7 +1381,7 @@ class RobotCore:
                         )
 
         # Web-Recherche wenn nötig (nie nach Leuten aus dem Haus)
-        from app.services import household_people
+        from app.services import household_people, lookup_open
         search_result: SearchResult | None = None
         search_context: str | None = None
         from app.brain import no_llm
@@ -1396,12 +1396,15 @@ class RobotCore:
                 prev = self._get_last_user_message(person_name)
                 if prev:
                     query = self.search.extract_query(prev)
-            search_result = self.search.search(query) if query else None
+            unclear = not query or query.strip().lower() == captured.strip().lower() and lookup_open.wanted(captured)       # „such im Internet“ ohne Thema
+            search_result = None if unclear else self.search.search(query)
             asked_web = re.match(r"\W*suche im internet nach\b", captured, re.IGNORECASE)
             if not search_result and asked_web:
                 search_result = self.search.search(query)          # zugesagt, also ein zweiter Versuch
             if search_result:
                 search_context = self.search.format_prompt_block(search_result)
+            elif unclear and lookup_open.wanted(captured):
+                search_context = "[Web-Recherche]: Es wurde nicht gesucht, weil unklar ist, wonach. Frag in einem kurzen Satz, wonach du suchen sollst."
             elif asked_web:                                         # sonst behauptet das Modell, es habe kein Internet
                 search_context = "[Web-Recherche]: Die Suche lief gerade, fand aber nichts. Sag genau das in einem kurzen Satz. Nenne keine Vermutung und behaupte nicht, du hättest kein Internet."
 

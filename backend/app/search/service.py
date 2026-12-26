@@ -272,7 +272,8 @@ class SearchService:
     def format_prompt_block(self, result: SearchResult) -> str:
         source = "Wikipedia" if "wikipedia.org" in (result.url or "") else "Web-Recherche"
         kind = "stabiler Fakt" if result.is_stable else "aktuelle Information"
-        hint = self._open_hint(result.query, result.url, result.snippet)
+        from app.services import lookup_open
+        hint = lookup_open.hint(result.query, result.snippet) or self._open_hint(result.query, result.url, result.snippet)
         snippet = self._drop_loose_closed(result.snippet) if hint else result.snippet
         return (
             f"[{source} — {kind}]: {snippet} "

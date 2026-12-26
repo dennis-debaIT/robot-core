@@ -242,9 +242,13 @@ def _short(t: str, person: str | None) -> str | None:
 def complete(text: str, person: str | None, core: Any) -> str | None:
     """Der vollständige Satz oder None, wenn nichts zu ergänzen ist."""
     t = " ".join((text or "").split())
+    from app.services import lookup_offer, lookup_open, robot_speech
+    if what := lookup_open.open_query(t):
+        return f"Suche im Internet nach {what}"
     if not t or len(t) > 90 or len(t.split()) > 12:
         return None
-    from app.services import lookup_offer, robot_speech
+    if lookup_open.wanted(t) and (what := lookup_open.from_before(t, _earlier(person)[0])):
+        return f"Suche im Internet nach {what}"
     if robot_speech.is_yes(t) or re.match(r"^\W*(?:ja\W+)?(?:such|schau|guck|sieh)\w*(?:\s+(?:bitte|mal|doch|das|nach|raus|heraus))+\W*$", t, _I):
         said, replies = _earlier(person)
         what = lookup_offer.query(replies[0], [x for x in said if x.strip() != text.strip()]) if replies else None
