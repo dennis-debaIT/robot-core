@@ -249,12 +249,18 @@ def solar_fault(pv: dict[str, float], today: date) -> dict[str, Any] | None:
         return None
     # üblicher Tag aus der besseren Hälfte: Ein Ausfall, der schon länger läuft, soll das Maß nicht verderben
     usual = median(good[:max(20, len(earlier) // 2)]) * SUN[today.month - 1] * 0.8
+    # Eine kleine oder verschattete Anlage liefert im Winterhalbjahr zu Recht nichts: Die Sonne steht zu tief. Dann nur warnen, wenn der
+    # gleiche Monat im Vorjahr gut lief. Große Anlagen und die hellen Monate sind eindeutig.
+    year_ago = [v for d, v in earlier.items() if d.month == today.month and d.year < today.year]
+    proven = len(year_ago) >= 15 and sum(year_ago) / len(year_ago) >= usual * 0.5
+    if not proven and SUN[today.month - 1] < 0.9 and median(good[:20]) < 8:
+        return None
     mean = sum(recent) / len(recent)
     if usual < 0.1 or mean >= usual * 0.1:
         return None
     last = max((d for d, v in known.items() if v >= usual * 0.5), default=None)
     since = f"seit dem {last.day}. {_month(last)}" if last else "seit Wochen"
-    return {"since": last.isoformat() if last else None, "usual": round(usual, 1), "text": f"Die Solaranlage liefert {since} fast nichts, üblich wären um diese Zeit etwa {_n(usual, 1)} kWh am Tag. Bitte prüfen: Wechselrichter, Stecker und Sicherung. Schnee auf den Modulen kann auch der Grund sein."}
+    return {"since": last.isoformat() if last else None, "usual": round(usual, 1), "text": f"Die Solaranlage liefert {since} fast nichts, üblich wären um diese Zeit etwa {_n(usual, 1)} kWh am Tag. Schau bitte in die App des Wechselrichters. Zeigt sie Ertrag, ist nur die Verbindung gestört, sonst prüfe Stecker und Sicherung. Auch Schnee auf den Modulen kann der Grund sein."}
 
 
 def watch_solar(cfg: dict[str, Any], now: datetime) -> bool:

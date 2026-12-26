@@ -175,6 +175,21 @@ def test_counter_is_found_and_checked(temp_db, monkeypatch, per_day, found):
     assert ph.counter({"energy": {"sensors": [{"role": "grid", "entity_id": "sensor.zaehler_leistung", "import_counter": "sensor.selbst"}]}}) == "sensor.selbst"
 
 
+def test_lifetime_counter_of_the_inverter(temp_db):
+    t0 = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=20)
+    hours = [{"start": (t0 + timedelta(hours=h)).isoformat(), "sum": h * 0.1} for h in range(20 * 24)]
+    days = [{"start": (t0 + timedelta(days=d)).isoformat(), "state": 0.0 if d in (5, 6) else 2.4} for d in range(20)]
+    ha = HA(stats={"sensor.wr_gesamtertrag": hours, "sensor.wr_tagesertrag": days, "sensor.wr_jahresertrag": hours}, states={"sensor.wr_gesamtertrag": (48, "kWh")})
+    e = lambda n: {"entity_id": n, "state": "1", "attributes": {"device_class": "energy", "state_class": "total_increasing", "unit_of_measurement": "kWh"}}  # noqa: E731
+    ha._get = lambda path: [e("sensor.wr_jahresertrag_gesamt"), e("sensor.wr_gesamte_dc_eingangsenergie"), e("sensor.wr_gesamtertrag"), e("sensor.anderes_gesamtertrag")]
+    cfg = {"pv": {"sensors": {"daily": "sensor.wr_tagesertrag"}}}
+    ph.refresh_auto(cfg, ha)
+    assert ph.solar_counter(cfg) == "sensor.wr_gesamtertrag" and ph.solar_counter({"pv": {"sensors": {"daily": "sensor.neu"}}}) == ""
+    got = asyncio.run(ps._pv_days(cfg, cfg["pv"]["sensors"], t0, t0 + timedelta(days=20), ha))
+    gap = (t0 + timedelta(days=5, hours=12)).astimezone(ph.TZ).strftime("%Y-%m-%d")
+    assert got[gap] == pytest.approx(2.4, abs=0.11)                 # Tageswert 0, Gesamtzähler weiß es besser
+
+
 def test_dark_days_without_a_report_count_as_zero(monkeypatch):
     async def pv(*a):
         return {"2026-11-01": 2.0}

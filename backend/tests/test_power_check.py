@@ -133,8 +133,15 @@ def _sun(silent_from=None, first=date(2026, 5, 20)):
 
 def test_silent_solar_plant():
     assert P.solar_fault(_sun(), TODAY) is None
-    hit = P.solar_fault(_sun(date(2026, 10, 4)), TODAY)
+    big = {d: v * 10 for d, v in _sun(date(2026, 10, 4)).items()}
+    hit = P.solar_fault(big, TODAY)
     assert hit["since"] in ("2026-10-03", "2026-10-01") and "Wechselrichter" in hit["text"] and "Oktober" in hit["text"]
+    # kleine Balkonanlage mit schlechter Lage: im Winter ist nichts normal, im Juni nicht
+    assert P.solar_fault(_sun(date(2026, 10, 4)), TODAY) is None
+    assert P.solar_fault({d: v for d, v in _sun(date(2026, 8, 1)).items() if d < "2026-08-20"}, date(2026, 8, 20))
+    # im Vorjahr lief sie im Dezember
+    year = {d.isoformat(): 0.6 for d in P._span(date(2025, 12, 1), date(2025, 12, 31))}
+    assert P.solar_fault(_sun(date(2026, 10, 4)) | year, TODAY)
     assert P.solar_fault(_sun(date(2026, 12, 20)), TODAY) is None and P.solar_fault({"2026-12-01": 1.0}, TODAY) is None
 
 
@@ -144,7 +151,7 @@ def test_solar_warning_comes_once(house, monkeypatch):
     sent = []
     monkeypatch.setattr(N, "create_manual_notification", lambda self, text, **k: sent.append(k["title"]))
     monkeypatch.setattr(equipment, "solar", lambda cfg: True)
-    house["data"]["pv"] = _sun(date(2026, 10, 4))
+    house["data"]["pv"] = {d: v * 10 for d, v in _sun(date(2026, 10, 4)).items()}
     assert P.watch_solar({}, NOW) and not P.watch_solar({}, NOW) and not P.watch_solar({}, NOW + timedelta(days=1)) and P.watch_solar({}, NOW + timedelta(days=31))
     assert sent == ["☀️ Solaranlage prüfen"] * 2 and not P.watch_solar({}, NOW.replace(hour=3))
 

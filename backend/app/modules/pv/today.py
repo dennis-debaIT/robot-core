@@ -206,6 +206,10 @@ def energy_for_day(config: dict[str, Any], day: date, ha: Any = None, now: datet
 
     daily_id = sensors.get("daily") or ""
     pv = _daily_max(ha, daily_id, start, end, now, _kwh(by_id.get(daily_id))) if daily_id else None
+    if daily_id:
+        from app.services import power_history
+        if (eid := power_history.solar_counter(config)) and (total := _counter_delta(ha, eid, start, end, now, _kwh(by_id.get(eid)))) is not None:
+            pv = total
     if pv is None and sensors.get("power"):
         pv = _integrate_signed(ha, sensors["power"], start, min(end, now))[1]
         result["estimated"] = True

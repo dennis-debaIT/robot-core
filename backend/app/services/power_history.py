@@ -6,6 +6,7 @@ Mitternacht. Bei Zählern, die selten melden, fehlte so ein Teil des Verbrauchs 
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterator
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -77,13 +78,27 @@ def counter(config: dict[str, Any], export: bool = False) -> str:
         return chosen
     if grid.get("import_counter") or grid.get("export_counter"):
         return ""                               # von Hand eingestellt, dann ist auch das leere Feld gewollt
+    auto = _auto()
+    return str(auto.get("export" if export else "import") or "") if auto.get("grid") == grid.get("entity_id") else ""
+
+
+def _auto() -> dict[str, Any]:
     try:
         from app.database.db import get_connection, read_state
         with get_connection() as conn:
-            auto = read_state(conn, AUTO_KEY, {}) or {}
+            return read_state(conn, AUTO_KEY, {}) or {}
     except Exception:  # noqa: BLE001
-        return ""
-    return str(auto.get("export" if export else "import") or "") if auto.get("grid") == grid.get("entity_id") else ""
+        return {}
+
+
+def solar_counter(config: dict[str, Any]) -> str:
+    """Gesamtzähler des Wechselrichters, selbst gefunden. Der Tageswert fehlt an Tagen mit Funkpause, der Gesamtzähler holt sie nach."""
+    daily = str(((config.get("pv") or {}).get("sensors") or {}).get("daily") or "")
+    auto = _auto()
+    return str(auto.get("solar") or "") if daily and auto.get("daily") == daily else ""
+
+
+_LIFETIME = re.compile(r"(?=.*(?:gesamt|total|lifetime|kumuliert))(?=.*(?:ertrag|produ[ck]tion|erzeug|yield|energie|energy))(?!.*(?:dc_|eingang|input|jahr|year|monat|month|tag|dai?ly|stund|hour|verbrauch|consum|bezug|einspeis|export|import|batter|_\d+$))", re.I)
 
 
 async def find_auto(config: dict[str, Any], ha: Any) -> dict[str, str] | None:
@@ -95,10 +110,12 @@ async def find_auto(config: dict[str, Any], ha: Any) -> dict[str, str] | None:
     from app.modules.energy.router import _integrate_power_daily
     from app.modules.pv.today import find_counters
     grid = next((str(s.get("entity_id") or "") for s in (config.get("energy") or {}).get("sensors") or [] if isinstance(s, dict) and s.get("role") == "grid"), "")
-    if not grid:
+    daily = str(((config.get("pv") or {}).get("sensors") or {}).get("daily") or "")
+    if not grid and not daily:
         return None
-    hit = find_counters(ha._get("/states") or [], {"grid": grid})
-    out = {"grid": grid, "import": "", "export": ""}
+    states = ha._get("/states") or []
+    hit = find_counters(states, {"grid": grid}) if grid else {}
+    out = {"grid": grid, "import": "", "export": "", "daily": daily, "solar": ""}
     now = datetime.now(timezone.utc)
     start = datetime.combine((now - timedelta(days=21)).astimezone(TZ).date(), datetime.min.time(), tzinfo=TZ).astimezone(timezone.utc)
     if hit.get("import"):
@@ -111,6 +128,24 @@ async def find_auto(config: dict[str, Any], ha: Any) -> dict[str, str] | None:
                 sold, fed = await counter_days(ha, hit["export"], start, now), sum(v["einspeisung"] for v in power.values())
                 if fed < 3 or 0.8 <= sum(sold.values()) / fed <= 1.6:
                     out["export"] = hit["export"]
+    if daily:
+        from app.modules.pv.today import _prefix
+        rows = (await ha.get_pv_statistics([daily], start, now, "day", ["state"])).get(daily) or []
+        made = {t.astimezone(TZ).strftime("%Y-%m-%d"): v for r in rows if (t := at(r.get("start"))) and (v := num(r.get("state"))) is not None}
+        for s in states:
+            entity, a = str(s.get("entity_id") or ""), s.get("attributes") or {}
+            if not entity.startswith(_prefix(daily) or "?") or a.get("device_class") != "energy" or a.get("state_class") not in ("total", "total_increasing") or not _LIFETIME.match(entity.split(".", 1)[-1]):
+                continue
+            count = await counter_days(ha, entity, start, now)
+            ratio = [count[d] / v for d, v in made.items() if v >= 0.3 and d in count]
+            # Nach Funkpausen steht im Gesamtzähler mehr als im Tageswert, an den meisten Tagen aber dasselbe
+            if len(ratio) >= 5 and 0.85 <= median(ratio) <= 1.20:
+                out["solar"] = entity
+                break
+            if len(ratio) < 5 and len(made) >= 10 and max(count.values(), default=0.0) <= 30:
+                # dunkle Jahreszeit bei kleiner Anlage: Es gibt nichts zu vergleichen, der Name und die Größe passen
+                out["solar"] = entity
+                break
     return out
 
 
@@ -170,8 +205,8 @@ async def counter_days(ha: Any, entity: str, start: datetime, end: datetime) -> 
     out: dict[str, float] = {}
     now = datetime.now(timezone.utc)
     today = now.astimezone(TZ).strftime("%Y-%m-%d")
-    # eine Stunde früher anfangen, damit auch der erste Tag einen Anfangsstand hat
-    rows = (await ha.get_pv_statistics([entity], start - timedelta(hours=1), end, "hour", ["sum", "state"])).get(entity) or []
+    # zehn Tage früher anfangen: Begann ein Ausfall vor dem Zeitraum, fehlte sonst der Stand davor und mit ihm der ganze Zuwachs
+    rows = (await ha.get_pv_statistics([entity], start - timedelta(days=10), end, "hour", ["sum", "state"])).get(entity) or []
     factor = _to_kwh(((ha.get_state(entity) or {}).get("attributes") or {}).get("unit_of_measurement"))
     last: tuple[datetime, float] | None = None
     for r in rows:

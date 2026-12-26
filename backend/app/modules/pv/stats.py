@@ -361,12 +361,14 @@ async def _grid_days(config: dict, grid_id: str, start: datetime, end: datetime,
     return imp_d, exp_d
 
 
-async def _pv_days(sensors: dict[str, str], start: datetime, end: datetime, ha: Any) -> dict[str, float]:
+async def _pv_days(config: dict, sensors: dict[str, str], start: datetime, end: datetime, ha: Any) -> dict[str, float]:
+    """Ertrag je Tag: Tageswert des Wechselrichters, wo vorhanden ergänzt durch seinen Gesamtzähler."""
     if daily_id := sensors.get("daily"):
         rows = (await ha.get_pv_statistics([daily_id], start, end, "day", ["state"])).get(daily_id) or []
-        if rows:
-            return {d.strftime("%Y-%m-%d"): v for r in rows if (d := _stat_to_local(r.get("start"))) and (v := _safe_float(r.get("state"))) is not None}
-        return _history_to_daily_max(ha.get_history(daily_id, start, end))
+        out = {d.strftime("%Y-%m-%d"): v for r in rows if (d := _stat_to_local(r.get("start"))) and (v := _safe_float(r.get("state"))) is not None} if rows else _history_to_daily_max(ha.get_history(daily_id, start, end))
+        if entity := power_history.solar_counter(config):
+            out.update(await power_history.counter_days(ha, entity, start, end))
+        return out
     return await _integrate_power_to_daily_kwh(sensors["power"], start, end, ha) if sensors.get("power") else {}
 
 
@@ -374,7 +376,7 @@ async def _balance(config: dict, sensors: dict[str, str], start: datetime, end: 
     """Ersparnis und Autarkie, nur aus Tagen mit Werten von Solaranlage UND Stromzähler.
 
     Sonnenstrom ab Mai gegen Netzbezug ab Mitte Dezember ergab 68,7 Prozent Autarkie (26.12.2026)."""
-    pv = await _pv_days(sensors, start, end, ha)
+    pv = await _pv_days(config, sensors, start, end, ha)
     imp_d, exp_d = await _grid_days(config, sensors.get("grid", ""), start, end, ha)
     # Ab dem ersten Solartag zählt jeder Tag mit Zählerwert. Meldet der Wechselrichter an dunklen Tagen nichts, sind das 0 kWh.
     days = sorted(d for d in set(imp_d) | set(exp_d) if pv and d >= min(pv))
@@ -469,17 +471,7 @@ async def get_pv_history(view: str = Query("today")) -> dict[str, Any]:
         s7_utc = (start_utc - timedelta(days=6))
 
         if daily_id:
-            stats = await ha.get_pv_statistics([daily_id], s7_utc, now_utc, "day", ["state"])
-            rows  = stats.get(daily_id) or []
-            if rows:
-                daily: dict[str, float] = {}
-                for r in rows:
-                    dt = _stat_to_local(r.get("start"))
-                    if dt:
-                        daily[dt.strftime("%Y-%m-%d")] = _safe_float(r.get("state")) or 0.0
-            else:
-                states = ha.get_history(daily_id, s7_utc, now_utc)
-                daily = _history_to_daily_max(states)
+            daily = await _pv_days(config, sensors, s7_utc, now_utc, ha)
         else:
             # Ableitung aus Leistungssensor (W → kWh via Integration)
             daily = await _integrate_power_to_daily_kwh(power_id, s7_utc, now_utc, ha)
@@ -507,17 +499,7 @@ async def get_pv_history(view: str = Query("today")) -> dict[str, Any]:
         sm_utc = now_loc.replace(day=1, hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
 
         if daily_id:
-            stats = await ha.get_pv_statistics([daily_id], sm_utc, now_utc, "day", ["state"])
-            rows  = stats.get(daily_id) or []
-            if rows:
-                daily_m: dict[str, float] = {}
-                for r in rows:
-                    dt = _stat_to_local(r.get("start"))
-                    if dt:
-                        daily_m[dt.strftime("%Y-%m-%d")] = _safe_float(r.get("state")) or 0.0
-            else:
-                states = ha.get_history(daily_id, sm_utc, now_utc)
-                daily_m = _history_to_daily_max(states)
+            daily_m = await _pv_days(config, sensors, sm_utc, now_utc, ha)
         else:
             daily_m = await _integrate_power_to_daily_kwh(power_id, sm_utc, now_utc, ha)
 
@@ -544,24 +526,9 @@ async def get_pv_history(view: str = Query("today")) -> dict[str, Any]:
         sy_utc = now_loc.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
 
         if daily_id:
-            # Tageswerte ("state" = Tagesertrag bei Mitternacht) je Monat summieren —
-            # robuster als monatliche "sum"-Statistik (kumulativer Zähler, der erst
-            # per Differenzbildung in Monatswerte umgerechnet werden müsste).
-            stats = await ha.get_pv_statistics([daily_id], sy_utc, now_utc, "day", ["state"])
-            rows  = stats.get(daily_id) or []
-            if rows:
-                monthly: dict[int, float] = defaultdict(float)
-                for r in rows:
-                    dt = _stat_to_local(r.get("start"))
-                    state = _safe_float(r.get("state"))
-                    if dt and state is not None:
-                        monthly[dt.month] += state
-            else:
-                states = ha.get_history(daily_id, sy_utc, now_utc)
-                daily_y = _history_to_daily_max(states)
-                monthly = defaultdict(float)
-                for date_key, v in daily_y.items():
-                    monthly[int(date_key[5:7])] += v
+            monthly: dict[int, float] = defaultdict(float)
+            for date_key, v in (await _pv_days(config, sensors, sy_utc, now_utc, ha)).items():
+                monthly[int(date_key[5:7])] += v
             labels = [_DE_MONTHS_SHORT[m - 1] for m in sorted(monthly)]
             values = [round(monthly[m], 1) for m in sorted(monthly)]
         else:

@@ -39,6 +39,7 @@ def _kwh(x: float) -> str:
 async def _load(cfg: dict[str, Any], first: date, last: date) -> dict[str, dict[str, float]]:
     from app.modules.pv import stats as S
     from app.search.providers.homeassistant import HomeAssistantProvider
+    from app.services import power_history
     from app.services.equipment import energy_config
     pv_cfg = (energy_config(cfg) or {}).get("pv") or {}
     sensors, tz = pv_cfg.get("sensors") or {}, S._LOCAL_TZ
@@ -47,13 +48,9 @@ async def _load(cfg: dict[str, Any], first: date, last: date) -> dict[str, dict[
     end = min((datetime(last.year, last.month, last.day, tzinfo=tz) + timedelta(days=1)).astimezone(timezone.utc), now)
     ha, out = HomeAssistantProvider(), {"pv": {}, "imp": {}, "exp": {}, "batt": {}}
     if daily_id := sensors.get("daily"):
-        rows = (await ha.get_pv_statistics([daily_id], start, end, "day", ["state"])).get(daily_id) or []
-        for r in rows:
-            at, value = S._stat_to_local(r.get("start")), S._safe_float(r.get("state"))
-            if at and value is not None:
-                out["pv"][at.strftime("%Y-%m-%d")] = value
+        out["pv"] = await S._pv_days(cfg, sensors, start, end, ha)
         today = now.astimezone(tz).strftime("%Y-%m-%d")
-        if end >= now and (live := S._safe_float((ha.get_state(daily_id) or {}).get("state"))) is not None:
+        if end >= now and not power_history.solar_counter(cfg) and (live := S._safe_float((ha.get_state(daily_id) or {}).get("state"))) is not None:
             out["pv"][today] = live
     if not out["pv"] and sensors.get("power"):
         out["pv"] = await S._integrate_power_to_daily_kwh(sensors["power"], start, end, ha)
