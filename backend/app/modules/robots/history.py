@@ -46,8 +46,8 @@ def load(robot: dict[str, Any], days: int = 365) -> list[dict[str, Any]]:
         mode = run.get("mode") or ""
         detail = run.get("detail") or {}
         passes = run.get("cycles")
-        if not passes and detail.get("area") and not detail.get("custom"):
-            passes = pace.cycles_from_area(detail["area"], pace.plan_area(areas, rooms))
+        if not passes and detail.get("area"):
+            passes = 1 if detail.get("custom") else pace.cycles_from_area(detail["area"], pace.plan_area(areas, rooms))
         out.append({"robot": str(robot.get("name") or robot["entity_id"]), "start": run["start"], "end": run["end"],
                     "minutes": minutes, "rooms": [own.get(x, x) for x in rooms], "mode": mode, "passes": passes, "deep": detail.get("route") == "deep",
                     "wet": "mop" in mode, "dry": mode != "mopping",
@@ -77,8 +77,10 @@ def usual(runs: list[dict[str, Any]], rooms: list[str], dry: bool = False, wet: 
     """(Art, übliche Minuten, Anzahl) je Reinigungsart für genau diese Räume, häufigste zuerst."""
     from statistics import median
     groups: dict[str, list[float]] = {}
-    for run in runs:
-        if set(run["rooms"]) != set(rooms) or run["mode"] not in MODES or (wet and not run["wet"]) or (dry and not wet and run["wet"]):
+    # Ohne Fläche ist unklar, ob einfach oder doppelt geputzt wurde: nur nehmen, wenn es nichts anderes gibt
+    same = [r for r in runs if set(r["rooms"]) == set(rooms)]
+    for run in [r for r in same if r.get("passes")] or same:
+        if run["mode"] not in MODES or (wet and not run["wet"]) or (dry and not wet and run["wet"]):
             continue
         name = MODES[run["mode"]]
         if (run.get("passes") or 1) > 1:

@@ -109,6 +109,13 @@ def test_renamed_rooms_keep_their_history(temp_db):
     assert run["planned"] == ["Arbeitszimmer"] and run["rooms"] == {"Arbeitszimmer": 960.0}
 
 
+def test_runs_without_area_do_not_distort_the_usual_duration():
+    run = {"rooms": ["Küche"], "mode": "mopping_after_sweeping", "wet": True, "dry": True, "deep": False}
+    unclear, once = {**run, "passes": None, "minutes": 60}, {**run, "passes": 1, "minutes": 28}
+    assert H.usual([unclear, unclear, once], ["Küche"]) == [("erst saugen, dann wischen", 28, 1)]
+    assert H.usual([unclear], ["Küche"]) == [("erst saugen, dann wischen", 60, 1)]
+
+
 def test_room_sizes_are_derived_from_combined_runs():
     runs = [{"planned": p, "cycles": 1, "detail": {"area": a, "complete": True}} for p, a in
             ((["Bad"], 3), (["Bad", "Flur"], 10), (["Bad", "Flur", "Büro"], 16))]
