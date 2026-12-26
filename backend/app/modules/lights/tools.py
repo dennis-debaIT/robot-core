@@ -41,7 +41,16 @@ def _switch(args: dict[str, Any], ctx: ToolContext) -> str:
     wanted = [_norm(w) for w in wanted if _norm(w)]
     if not wanted:
         return "FEHLER: Welche Lichter? Verfügbar: " + ", ".join(l["name"] for l in lights)
-    if any(w in {"alle", "alles", "alle lichter"} for w in wanted):
+    from app.modules.floors import service as F
+    names = [str(l["name"]) for l in lights]
+    everything = any(w in {"alle", "alles", "alle lichter"} for w in wanted)
+    # „alle“ bei „oben alles aus“ meint nur oben; „oben“ kommt auch als Name an
+    floors = F.pick(ctx.user_message or "", names=names) if everything else F.pick(" ".join(wanted), names=names)
+    if floors is not None and (everything or not any(F.strip(w) for w in wanted)):
+        targets = F.on_floor(lights, floors)
+        if not targets:
+            return "FEHLER: Auf dieser Etage ist kein Licht eingetragen (Admin → Geräte → Etagen), nichts geändert."
+    elif everything:
         # „Es ist so dunkel hier“: das Modell wählte „alle“, obwohl das niemand gesagt hatte
         if service == "turn_on" and ctx.user_message and not re.search(
                 r"\b(?:all\w*|überall|ganze\w*|sämtliche\w*|jede\w*|komplett\w*|lichter|lampen|ja|gern\w*|ok\w*|bitte)\b", ctx.user_message, re.IGNORECASE):

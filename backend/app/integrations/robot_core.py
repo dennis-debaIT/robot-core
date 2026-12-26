@@ -2893,7 +2893,9 @@ class RobotCore:
         r"|\bin\s+(?:\d+|einer|eine|einem|zwei|drei)\s+(?:halben\s+)?(?:minuten?|min|stunden?|std)\b",
         re.IGNORECASE)
     _ROBOT_QUESTION_START = re.compile(
-        r"^\W*(?:wann|wurde|wurden|warum|wieso|weshalb|hat|haben|ist|war|wie|welche[rsn]?|was)\b", re.IGNORECASE)
+        # „Wer putzt bei Lina?“ schickte den Roboter los
+        r"^\W*(?:(?:erika|und|sag\s+mal)\W+)*(?:wann|wurde|wurden|warum|wieso|weshalb|hat|haben|ist|war|wie|welche[rsnm]?|was|wer|wem|wen|wo|woher|wohin|womit|seit\s+wann"
+        r"|saugt|wischt|putzt|reinigt|fährt|arbeitet)\b", re.IGNORECASE)                  # „Putzt Willi oben?“
 
     # Offene Rückfrage je Person → Auftrag, Art, Zeitpunkt. Art: „choice“ (welcher Roboter?),
     # „offer“ (Soll Carsten …?), „rooms“ (Welche Räume?)
@@ -2989,6 +2991,9 @@ class RobotCore:
         if len(named) != 1 and re.search(r"\b(?:beide|alle|jeder|zusammen)\b", query, re.IGNORECASE):
             self._robot_choice.pop(key, None)
             return pend["query"], [r["entity_id"] for r in vacuums]
+        if not named:                             # „oben“ auf „Welcher soll fahren?“
+            from app.modules.floors import service as F
+            named = [r for r in vacuums if F.robot_floor(r["entity_id"]) in (F.pick(query) or [])]
         if len(named) != 1:
             return None
         self._robot_choice.pop(key, None)
@@ -3069,16 +3074,34 @@ class RobotCore:
             return {"return_to_base": f"{who} {'fahren' if many else 'fährt'} zurück zur Station.",
                     "pause": f"{who} {'machen' if many else 'macht'} Pause.",
                     "stop": f"{who} {'halten' if many else 'hält'} an."}[cmd]
+        from app.modules.floors import service as F
+        floors = F.pick(q, names=all_rooms + [r["name"] for r in vacuums])
         wish = "start" if resumed is not None else robot_speech.intent(
             q, all_rooms, self._person_names(), bool(named), bool(self._VACUUM_TIMES.search(q)))
         if wish is None:
             return None
+        whole_floor = False
+        if floors is not None and resumed is None:
+            here = [r for r in vacuums if F.robot_floor(r["entity_id"]) in floors]
+            if not here:
+                return F.missing(q, "kein Saugroboter")
+            if named and not [r for r in named if r in here]:
+                home = F.place(F.robot_floor(named[0]["entity_id"]))
+                return f"{named[0]['name']} fährt {home}, nicht {F.spoken(q)}." if home else f"Auf welcher Etage {named[0]['name']} fährt, ist noch nicht eingetragen. Das geht im Admin unter Geräte, Etagen."
+            named = [r for r in named if r in here]
+            if not any(self._room_in_text(x, q) for x in all_rooms):
+                if robot_speech.leftover(time_parse_de.strip_time_expressions(F.strip(q)), [r["name"] for r in vacuums] + ["alle", "alles", "räume", "ganz", "ganze", "komplett", "überall"]):
+                    return None           # „Saug oben die Treppe“: das kann keiner
+                whole_floor = alle = True
+            elif not any(self._room_in_text(str(x.get("name") or ""), q) for r in here for x in (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or []):
+                return f"Den Raum gibt es {F.spoken(q)} bei den Saugrobotern nicht."
+            vacuums = here
         if not any((c or {}).get("rooms") for c in vacuum_configs.values()):
             return self._whole_house(q, vacuums, named, wish, bool(resumed), svc, person_name)
         plans: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
         for r in (named or vacuums):
             rooms = (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or []
-            hit = rooms if (alle and (named or len(vacuums) == 1)) else [x for x in rooms if self._room_in_text(str(x.get("name") or ""), q)]
+            hit = rooms if (alle and (named or whole_floor or len(vacuums) == 1)) else [x for x in rooms if self._room_in_text(str(x.get("name") or ""), q)]
             if hit:
                 plans.append((r, hit))
         if not plans and named and not alle:
@@ -3111,6 +3134,10 @@ class RobotCore:
             if doppelt:
                 room, who = next(iter(doppelt.items()))
                 self._remember_robot_choice(person_name, q)
+                spots = [(r["name"], F.place(F.robot_floor(r["entity_id"]))) for r, _ in plans if r["name"] in who]
+                if all(p for _, p in spots) and len({p for _, p in spots}) == len(spots):
+                    where = _room_accusative(room.capitalize())
+                    return f"{where[0].upper()}{where[1:]} gibt es " + " und ".join(f"{p} bei {n}" for n, p in spots) + ". Welcher soll fahren?"
                 return f"Den Raum „{room.capitalize()}“ kennen {' und '.join(who)} — welcher soll fahren?"
 
         # Reinigungsart: "saugen" → nur saugen, "wischen" → nur wischen,
@@ -3163,7 +3190,7 @@ class RobotCore:
                     body[k] = mode[k]
             what = {"sweeping": "saugen", "mopping": "wischen"}.get(mode["key"], "saugen und wischen")
             known = (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or []
-            room_str = "alle Räume" if len(hit) > 3 and len(hit) == len(known) else " und ".join(_room_accusative(str(x["name"])) for x in hit)
+            room_str = "alle Räume" if (len(hit) > 3 or whole_floor) and len(hit) == len(known) else " und ".join(_room_accusative(str(x["name"])) for x in hit)
             times = {1: "", 2: " in zwei Durchgängen", 3: " in drei Durchgängen"}[cycles]
             if cond:
                 from app.modules.watches import service as ws
@@ -4831,6 +4858,8 @@ class RobotCore:
         from app.search.providers.homeassistant import HomeAssistantProvider
         ha = HomeAssistantProvider()
         lights = ha.get_lights()
+        if (said := ha.floor_state(captured, lights)) is not None:
+            return said
         # Bei Fragen zählen auch Schalter mit dem Raum im Namen, eingeschaltete zuerst
         words = [w for w in re.findall(r"[a-zäöüß]{3,}", captured.lower()) if w not in ha._LIGHT_STOP]
         hits = [l for l in lights if any(ha._word_hits_name(w, l["name"]) for w in words)]

@@ -49,8 +49,10 @@ def _handle(ctx: SkillContext):
         if _ALL.match(text):
             return HomeAssistantProvider().execute_light_command(f"alle Lichter {act}"), None
         if not re.search(r"\b(?:nein|nee|nicht|egal|vergiss)\b", text, _I):
+            from app.modules.floors import service as F
             ha = HomeAssistantProvider()
-            if ha._find_lights(text.lower(), ha.get_lights()):
+            lights = ha.get_lights()
+            if ha._find_lights(text.lower(), lights) or F.pick(text, names=[x["name"] for x in lights]):
                 return ha.execute_light_command(f"Licht {re.sub(r'[.!,]', '', text)} {act}"), None
     if _WHY.search(text) and HomeAssistantProvider().get_lights():
         with _lock:

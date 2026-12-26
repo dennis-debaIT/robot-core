@@ -15,13 +15,15 @@ _CLEAN = r"(?:gesaugt|gewischt|geputzt|gereinigt|gefahren|gemacht|geschafft|saub
 _ROBOT = re.compile(r"\b(?:\w*roboter\w*|\w*sauger|sauger\w*)\b", _I)
 _LAST = re.compile(r"\bwann\b.*\b" + _CLEAN + r"\b|\bwie\s+lange\s+ist\s+es\s+her\b.*\b" + _CLEAN + r"\b|\b(?:wurde|ist)\b.*\b(?:heute|schon)\b.*\b" + _CLEAN + r"(?:\s+worden)?\W*$", _I)
 _OFTEN = re.compile(r"\b(?:wie\s+oft|wie\s*viele?\s*mal\w*)\b.*\b" + _CLEAN + r"\b", _I)
-_MUCH = re.compile(r"\bwie\s+(?:lange|viel\w*|groß\w*)\b.*\b" + _CLEAN + r"\b", _I)
+_MUCH = re.compile(r"\bwie\s+(?:lange|viel\w*|groß\w*)\b.*\b(?:" + _CLEAN + r"|unterwegs)\b", _I)
+_YESNO = re.compile(r"^\W*(?:erika\W+)?(?:hat|haben|wurden?|ist|sind)\b.*\b" + _CLEAN + r"(?:\s+worden)?\W*$", _I)
+_LEFT_OUT = re.compile(r"\b(?:nicht|noch\s+nicht|kein\w*)\b", _I)
 _DID = re.compile(r"\bwas\s+(?:hat|haben)\b.*\b" + _CLEAN + r"\W*$|\bwelche\s+(?:räume|zimmer)\b.*\b(?:hat|haben|wurden?)\b.*\b" + _CLEAN + r"\b", _I)
 _LONGEST = re.compile(r"\b(?:welche[rs]?\s+(?:raum|räume|zimmer)|wo)\b.*\b(?:am\s+längsten|(?:schon\s+)?lange|länger)\s+(?:nicht|nichts)\b"
                       r"|\b(?:welche[rs]?\s+(?:raum|räume|zimmer)|wo)\b.*\b(?:muss|müsste|sollte)\b.*\b(?:wieder|mal)\b.*\b(?:gesaugt|gewischt|geputzt)\s+werden\b", _I)
 _USUAL = re.compile(r"\bwie\s+lange\s+(?:dauert|braucht)\b", _I)
 _USUAL_WORD = re.compile(r"\b(?:normalerweise|gewöhnlich|üblicherweise|sonst|meistens|im\s+schnitt|durchschnittlich|für|saugen|wischen|putzen|zu\s+\w+en)\b", _I)
-_NOT = re.compile(r"\b(?:ich|wir|du|erinner\w*|auto|fenster|wäsche|rasen|mäh\w*|noch)\b", _I)
+_NOT = re.compile(r"\b(?:ich|wir|du|erinner\w*|auto|fenster|wäsche|rasen|mäh\w*|noch(?!\s+nicht))\b", _I)
 _DAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 
 
@@ -72,7 +74,9 @@ def _times(n: int) -> str:
 
 def _the(room: str) -> str:
     from app.integrations.robot_core import _room_accusative
-    return _room_accusative(room)
+    from app.modules.floors import service as F
+    base = F.strip(room)                              # „Flur oben“ → „den Flur oben“
+    return _room_accusative(base) + room[len(base):] if base and room.startswith(base) else _room_accusative(room)
 
 
 def _cap(text: str) -> str:
@@ -118,7 +122,7 @@ def _usual(core: Any, text: str, robots: list, conf: dict[str, Any]) -> str | No
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
     usual = _USUAL.search(text) and _USUAL_WORD.search(text)
-    kind = ("longest" if _LONGEST.search(text) else "often" if _OFTEN.search(text) else "did" if _DID.search(text)
+    kind = ("yesno" if _YESNO.search(text) else "longest" if _LONGEST.search(text) else "often" if _OFTEN.search(text) else "did" if _DID.search(text)
             else "much" if _MUCH.search(text) else "last" if _LAST.search(text) else "usual" if usual else None)
     if not kind or _NOT.search(text) or len(text.split()) > 14:
         return None, None
@@ -132,9 +136,15 @@ def _handle(ctx: SkillContext):
         return None, None
     if not robots:
         return None, None
+    from app.modules.floors import service as F
+    conf = (cfg.get("robots") or {}).get("vacuum_configs") or {}
     named = ctx.core._robots_named(text, robots)
     about, picked = bool(named or _ROBOT.search(text)), named or robots
-    conf = (cfg.get("robots") or {}).get("vacuum_configs") or {}
+    floors = F.pick(text, cfg, [str(x.get("name") or "") for vc in conf.values() for x in (vc or {}).get("rooms") or []])
+    if floors is not None:
+        picked = [r for r in picked if F.robot_floor(r["entity_id"], cfg) in floors]
+        if not picked:
+            return F.missing(text, "kein Saugroboter") if about or kind == "longest" else None, None
     if kind == "usual":
         return _usual(ctx.core, text, picked, conf), None
     known = {str(x["name"]) for r in picked for x in (conf.get(r["entity_id"]) or {}).get("rooms") or [] if x.get("name")}
@@ -149,10 +159,14 @@ def _handle(ctx: SkillContext):
     runs = sorted((x for r in picked for x in H.load(r)), key=lambda x: x["start"])
     for x in runs:
         x["start"], x["end"] = x["start"].astimezone(local_tz()), x["end"].astimezone(local_tz())
+    runs = H.by_floor(runs, {str(r["name"]): F.place(F.robot_floor(r["entity_id"], cfg), cfg) for r in picked})
     names = known | {room for x in runs for room in x["rooms"]}
-    asked = [n for n in names if ctx.core._room_in_text(n, text.lower())]
+    names = {n for n in names if not any(o != n and F.strip(o) == n for o in names)}      # „Flur“, wenn es „Flur oben“ gibt
+    plain = F.strip(text).lower() if floors is not None else text.lower()
+    asked = sorted(n for n in names if ctx.core._room_in_text(F.strip(n) or n, plain))
     # Ohne Roboter in der Frage nur, wenn es um einen seiner Räume geht und niemand als Putzender genannt ist
-    if not about and not (kind == "longest" or passive and asked):
+    all_rooms = kind == "did" and passive and re.search(r"\b(?:räume|zimmer)\b", text, _I)
+    if not about and not (kind == "longest" or passive and asked or all_rooms):
         return None, None
     if named and len(named) < len(robots) and not asked:
         other = {str(x["name"]) for r in robots for x in (conf.get(r["entity_id"]) or {}).get("rooms") or [] if x.get("name")}
@@ -165,10 +179,28 @@ def _handle(ctx: SkillContext):
         runs = [x for x in runs if x["wet"]]
     if asked:
         # „Bad“ steckt auch in „Badezimmer“: der längste Treffer gewinnt
-        asked = [n for n in asked if not any(n != o and n.lower() in o.lower() for o in asked)]
+        asked = [n for n in asked if not any(n != o and F.strip(n).lower() != F.strip(o).lower() and n.lower() in o.lower() for o in asked)]
         runs = [x for x in runs if set(asked) & set(x["rooms"])]
     what = "gewischt" if wet else "gesaugt" if re.search(r"\bgesaugt\b", text, _I) else "geputzt"
     where = f" {_join([_the(n) for n in asked])}" if asked else ""
+    if kind == "yesno":
+        if not asked and not named:
+            return None, None
+        period = period or _period("heute", now)
+        if period[2] != "heute" and not premium.has("robot_history"):
+            return premium.refusal("robot_history"), None
+        hits = H.between(runs, period[0], period[1])
+        who = _join([r["name"] for r in named])
+        if hits:
+            last = hits[-1]
+            rooms = [x for x in last["rooms"] if not asked or x in asked]
+            return f"Ja, {last['robot']} hat {_when(last['start'], now)} {_join([_the(x) for x in rooms])} {_verb(last)}.", None
+        no = f"Nein, {period[2]} nicht."
+        if runs and period[2] == "heute":
+            no += f" Zuletzt war das {_when(runs[-1]['start'], now)}."
+        elif not runs:
+            no = "Nein, davon habe ich keinen Eintrag, seit ich mitschreibe."
+        return no, None
     if kind == "last" and not period:
         out = []
         for room in asked:
@@ -193,6 +225,10 @@ def _handle(ctx: SkillContext):
     if word != "heute" and not premium.has("robot_history"):
         return premium.refusal("robot_history"), None
     hits = H.between(runs, start, end)
+    if all_rooms and _LEFT_OUT.search(text):
+        done_rooms = {x for run in hits for x in run["rooms"]}
+        left = sorted(n for n in names if n in known or F.strip(n) in known if n not in done_rooms)
+        return (f"{word[0].upper()}{word[1:]} noch nicht {what}: {', '.join(left)}." if left else f"{word[0].upper()}{word[1:]} war überall ein Roboter."), None
     busy = [r["name"] for r in picked if str(r.get("base_state") or "").lower() == "cleaning"] if word == "heute" else []
     tail = f" Gerade {'ist' if len(busy) == 1 else 'sind'} {_join(busy)} noch unterwegs, das zählt erst am Ende." if busy else ""
     who = _join([r["name"] for r in named]) if named else ""

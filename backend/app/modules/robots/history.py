@@ -55,6 +55,17 @@ def load(robot: dict[str, Any], days: int = 365) -> list[dict[str, Any]]:
     return out
 
 
+def by_floor(runs: list[dict[str, Any]], floors: dict[str, str]) -> list[dict[str, Any]]:
+    """Den Flur gibt es oben und unten: gleiche Namen auf verschiedenen Etagen auseinanderhalten.
+    ``floors``: Robotername → „oben“."""
+    seen: dict[str, set[str]] = {}
+    for run in runs:
+        for room in run["rooms"]:
+            seen.setdefault(room, set()).add(floors.get(run["robot"], ""))
+    twice = {room for room, where in seen.items() if len(where - {""}) > 1}
+    return [{**run, "rooms": [f"{x} {floors[run['robot']]}" if x in twice and floors.get(run["robot"]) else x for x in run["rooms"]]} for run in runs]
+
+
 def between(runs: list[dict[str, Any]], start: datetime, end: datetime) -> list[dict[str, Any]]:
     return [r for r in runs if start <= r["start"] < end]
 

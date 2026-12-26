@@ -266,6 +266,51 @@ class HomeAssistantProvider:
             label = "an"
         return service, data, label
 
+    def floor_state(self, query: str, lights: list[dict]) -> str | None:
+        """„Ist oben noch Licht an?“ — ``None``, wenn nicht nach einer ganzen Etage gefragt ist."""
+        from app.modules.floors import service as F
+        floors = F.pick(query, names=[l["name"] for l in lights])
+        if floors is None or self._find_lights(F.strip(query.lower()), lights):
+            return None
+        rows = F.on_floor(lights, floors)
+        if not rows:
+            return F.missing(query, "kein Licht")
+        where = F.spoken(query)
+        on = [" ".join(str(l["name"]).split()) for l in rows if str(l.get("state")).lower() == "on"]
+        return f"{where[0].upper()}{where[1:]} ist noch an: {', '.join(on[:6])}." if on else f"{where[0].upper()}{where[1:]} sind alle Lichter aus."
+
+    def _whole_floor(self, query: str, floors: list[str], lights: list[dict], settings: dict, keep: list[dict]) -> str | None:
+        """„Unten alles aus“, auch „außer in der Küche“."""
+        from app.modules.floors import service as F
+        from app.services import light_memory
+        if not settings["is_on"] and not settings["is_off"] and not settings.get("step"):
+            return None
+        rows = F.on_floor(lights, floors)
+        if not rows:
+            return F.missing(query, "kein Licht")
+        targets = [l for l in rows if l not in keep]
+        if settings.get("step"):                      # heller/dunkler gilt nur, was schon brennt
+            targets = [l for l in targets if str(l.get("state")).lower() == "on"]
+        where = F.spoken(query)
+        where = where[0].upper() + where[1:]
+        if not targets:
+            return f"{where} brennt gerade kein Licht."
+        light_memory.remember(targets, lights, step=bool(settings.get("step")))
+        said = ""
+        for t in targets:
+            service, data, label = self._build_svc_data(settings, t)
+            said = label if len(label) > len(said) else said
+            self.call_service(t["entity_id"].split(".")[0], service, {"entity_id": t["entity_id"], **data})
+        out = f"{where} alle Lichter {said}" + (", außer " + " und ".join(str(k["name"]).strip() for k in keep) if keep else "") + "."
+        if settings["is_off"]:
+            known = F.light_floors(lights)
+            inside = {str(m) for l in lights if l.get("is_group") for m in l.get("members") or []}
+            left = [str(l["name"]).strip() for l in lights if l.get("is_group") and not known[l["entity_id"]][0]
+                    and l["entity_id"] not in inside and str(l.get("state")).lower() == "on"]
+            if left:
+                out += f" Noch an und keiner Etage zugeordnet: {', '.join(left[:4])}."
+        return out
+
     def execute_light_command(self, query: str) -> str | None:
         """
         Lichtsteuerung per Sprache.
@@ -280,9 +325,36 @@ class HomeAssistantProvider:
         if not lights:
             return None                 # sonst hieß es „Alle Lichter aus.“, obwohl es keine gibt
 
+        from app.modules.floors import service as F
+        floors = F.pick(q, names=[l["name"] for l in lights])
+        if floors is not None:
+            exc = self._LIGHT_BUT.search(q)
+            head, tail = (q[:exc.start()], q[exc.end():]) if exc else (q, "")
+            here = F.pick(head)
+            if here is None:                          # „alle Lichter aus außer oben“
+                rest = F.on_floor(lights, floors)
+                if not rest:
+                    return F.missing(q, "kein Licht")
+                everything = [l for l in lights if l["is_group"]] or lights
+                others = [l for l in everything if l not in rest]
+                settings = self._extract_light_settings(head + " " + F.strip(tail))
+                if not (settings["is_on"] or settings["is_off"]) or not others:
+                    return None
+                service, data, label = self._build_svc_data(settings, others[0])
+                from app.services import light_memory
+                light_memory.remember(others, lights)
+                for t in others:
+                    self.call_service(t["entity_id"].split(".")[0], service, {"entity_id": t["entity_id"], **(data if t["entity_id"].startswith("light.") else {})})
+                return f"Alle Lichter {label}, nur {F.spoken(tail)} nicht."
+            keep = self._find_lights(F.strip(tail), lights) if tail else []
+            if tail and not keep:
+                return None                           # Ausnahme nicht verstanden → lieber nichts schalten
+            if not self._find_lights(F.strip(head), lights):
+                return self._whole_floor(q, floors, lights, self._extract_light_settings(q), keep)
+
         # "alle Lichter" — vor Multi-Split prüfen
         # „überall aus außer im Flur“ schaltete sonst nur den Flur aus
-        if re.search(r"\b(all[e]?s?|gesamt\w*|überall|sämtliche)\b", q) or self._LIGHT_BUT.search(q):
+        if floors is None and (re.search(r"\b(all[e]?s?|gesamt\w*|überall|sämtliche)\b", q) or self._LIGHT_BUT.search(q)):
             s = self._extract_light_settings(q)
             if not s["is_on"] and not s["is_off"]:
                 return None
@@ -327,7 +399,16 @@ class HomeAssistantProvider:
                 continue
             if not s.get("step") and not s["brightness_pct"]:
                 s["step"] = global_settings.get("step", 0)
-            for target in self._find_lights(seg, lights):
+            pool, spot = lights, floors and (F.pick(seg) or floors)
+            if spot:                                  # „Flur oben“: nur dort suchen, und wo keine Etage bekannt ist
+                where = F.light_floors(lights)
+                pool = [l for l in lights if where[l["entity_id"]][0] in spot] or [l for l in lights if not where[l["entity_id"]][0]]
+                pool += [l for l in lights if not where[l["entity_id"]][0] and l not in pool]
+                seg = F.strip(seg)
+                if not self._find_lights(seg, pool) and (hit := self._find_lights(seg, lights)):
+                    results.append(f"{hit[0]['name']} gibt es {F.spoken(q)} nicht")
+                    continue
+            for target in self._find_lights(seg, pool):
                 if s.get("step", 0) < 0 and str(target.get("state")).lower() != "on":
                     results.append(f"{target['name']} ist schon aus")
                     continue
@@ -346,7 +427,7 @@ class HomeAssistantProvider:
         if not results:
             return None
         if len(results) == 1:
-            return f"Licht {results[0]}."
+            return f"Licht {results[0]}." if calls or not floors else f"{results[0]}."
         return "Lichter gesetzt: " + ", ".join(results) + "."
 
     def call_service(self, domain: str, service: str, data: dict) -> bool:

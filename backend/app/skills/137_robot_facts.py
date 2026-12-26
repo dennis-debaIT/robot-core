@@ -61,6 +61,12 @@ def dust_bin(svc, robots: list) -> str:
     full = [r["name"] for r in robots if (c := robot_status.cause(svc, r)) and any(w in f"{c['code']} {c['text']}".lower() for w in ("dust", "bin", "staub", "beutel", "bag"))]
     if full:
         return f"{' und '.join(full)} {'meldet' if len(full) == 1 else 'melden'} etwas zum Staubbehälter: {robot_status.cause(svc, next(r for r in robots if r['name'] == full[0]))['text']}."
+    from app.services import robot_faults
+    for r in robots:                                  # die Meldung ist weg, sobald er wieder fährt
+        if hit := next((f for f in robot_faults.since(svc, r, 7) if any(w in f["code"] for w in ("dust", "bin", "bag"))), None):
+            from app.brain.tools import local_tz
+            return (f"{r['name']} hat {when(hit['at'].astimezone(local_tz()), datetime.now(local_tz()))} gemeldet: {hit['text']}. "
+                    "Im Moment meldet er nichts mehr. Ob der Beutel gewechselt wurde, sehe ich nicht.")
     return f"Den Füllstand {'meldet' if len(robots) == 1 else 'melden'} {' und '.join(r['name'] for r in robots)} mir nicht, eine Störung liegt aber nicht vor."
 
 
@@ -141,6 +147,8 @@ def _handle(ctx: SkillContext):
                 ok = any(("mop" if wet else "sweep") in k for k in keys)
                 out.append(f"{r['name']} kann {'auch ' if ok and wet else ''}{'' if ok else 'nicht '}{'wischen' if wet else 'saugen'}")
         return (". ".join(out) + "." if out else "Das weiß ich nicht, für die Saugroboter sind noch keine Reinigungsarten eingerichtet."), None
+    if who and not named and re.match(r"^\W*(?:erika\W+)?(?:wer|welcher)\b.*\b(?:saugt|wischt|putzt|reinigt)\b", text, _I) and not re.search(r"\b(?:heute|morgen|gerade|muss|soll)\b", text, _I):
+        about = True                                  # „Wer putzt bei Lina?“
     if who and not named:
         conf = (cfg.get("robots") or {}).get("vacuum_configs") or {}
         hits = [(r["name"], str(x["name"])) for r in robots for x in (conf.get(r["entity_id"]) or {}).get("rooms") or []

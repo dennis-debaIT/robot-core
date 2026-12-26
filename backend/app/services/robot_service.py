@@ -17,6 +17,8 @@ class RobotService:
     _WARN_ERROR_STATES = {"rain_delay", "rain_delayed"}
     # Steht im Fehler-Sensor, ist aber eine Statusmeldung: fertig, bitte Waschbrett reinigen
     _STATUS_NOTES = {"clean_mop_pad"}
+    # Tätigkeiten, die im Zustand stehen, aber keine Störung sind
+    _NOT_FAULTS = _OK_STATUS_STATES | {"starting", "cleaning", "searching_zone", "searching_home", "leaving", "completed", "resting"}
     _CRITICAL_ERROR_STATES = {
         "lifted",
         "lifted_during_mowing",
@@ -177,7 +179,7 @@ class RobotService:
         source: str,
     ) -> None:
         normalized = self._normalize_error_state(raw_state)
-        if normalized in self._NO_ERROR_STATES or not when:
+        if normalized in self._NO_ERROR_STATES or normalized in self._NOT_FAULTS or not when:
             return
         label = self._translate_error_state(raw_state)
         with get_connection() as conn:
@@ -283,18 +285,37 @@ class RobotService:
                 ORDER BY occurred_at DESC
                 LIMIT ?
                 """,
-                (entity_id, limit),
+                (entity_id, limit * 30),
             ).fetchall()
+        rows = self._merge_repeats(rows)
         entries = [
             {
                 "when": row["occurred_at"],
-                "state": self._translate_error_state(row["raw_state"]),
+                "state": self._translate_error_state(row["raw_state"]) + (f" ({row['count']}×)" if row["count"] > 1 else ""),
                 "raw_state": row["raw_state"],
+                "count": row["count"],
                 "severity": self._severity_for_state(entity_id, row["raw_state"], config),
             }
             for row in rows
         ]
-        return [entry for entry in entries if entry["severity"] != "hidden"]
+        return [entry for entry in entries if entry["severity"] != "hidden"][:limit]
+
+    def _merge_repeats(self, rows: list[Any]) -> list[dict[str, Any]]:
+        """Dieselbe Meldung mehrmals am Tag ist ein Eintrag mit Anzahl: Im Winter meldet der Mäher
+        die Akku-Temperatur dutzendfach. Aus zwei Quellen gespeicherte Zeitpunkte zählen einmal."""
+        out: list[dict[str, Any]] = []
+        seen: dict[tuple[str, str], dict[str, Any]] = {}
+        for row in rows:                              # neueste zuerst
+            code, at = row["raw_state"], str(row["occurred_at"])
+            if code in self._NOT_FAULTS or code in self._NO_ERROR_STATES:
+                continue
+            entry = seen.get((code, at[:10]))
+            if entry is None:
+                entry = seen[(code, at[:10])] = {"raw_state": code, "occurred_at": at, "count": 0, "times": set()}
+                out.append(entry)
+            entry["times"].add(at[:19])
+            entry["count"] = len(entry["times"])
+        return out
 
     def list_robots(self) -> list[dict[str, Any]]:
         return self.list_robots_with_config(None)

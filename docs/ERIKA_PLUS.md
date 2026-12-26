@@ -6,7 +6,8 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Bereich | Kostenlos | Erika Plus |
 |---|---|---|
 | Licht, Szenen, Timer, Notizen, Kalender, Wetter, Radio, Roboter | alles | alles |
-| Roboter-Protokoll | heute, wann ein Raum zuletzt dran war, übliche Dauer | jeder Zeitraum: wie oft, wie lange, welche Räume |
+| Roboter-Protokoll | heute, wann ein Raum zuletzt dran war, übliche Dauer | jeder Zeitraum: wie oft, wie lange, welche Räume, Störungen |
+| Etagen (Licht und Saugroboter) | alles | alles |
 | Solaranlage | gerade und heute | jeder Zeitraum, Ersparnis, Autarkie, Statistik |
 | Strom | Verbrauch und Netzbezug in kWh | dazu Kosten |
 | Auto | aktueller Stand, Befehle | Lade- und Standortverlauf, Ladekosten |
