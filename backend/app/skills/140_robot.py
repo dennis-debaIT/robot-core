@@ -24,7 +24,7 @@ def _eta_reply(query: str) -> str | None:
     from app.services.integration_config_service import IntegrationConfigService
     from app.services.robot_service import RobotService
     try:
-        from app.modules.robots.eta import EtaService
+        from app.modules.robots.eta import EtaService, remark
     except ImportError:
         return None
     robots = [r for r in RobotService().list_robots_with_config(IntegrationConfigService().get_config())
@@ -52,7 +52,7 @@ def _eta_reply(query: str) -> str | None:
                 rough = " grob geschätzt" if eta.get("rough") else ""
                 n = eta["remaining_min"]
                 parts.append(f"{name} braucht{rough} noch etwa {n} Minute{'n' if n != 1 else ''}, "
-                             f"fertig gegen {finish} Uhr.")
+                             f"fertig gegen {finish} Uhr.{' ' + note if (note := remark(eta)) else ''}")
         elif eta.get("reason") == "not_running":
             if named:
                 parts.append(f"{name} putzt gerade nicht.")

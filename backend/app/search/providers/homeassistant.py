@@ -948,6 +948,27 @@ class HomeAssistantProvider:
             start.isoformat(), end.isoformat(), period, types,
         )
 
+    def get_history_many(self, entity_ids: list[str], start: datetime, end: datetime,
+                         chunk_hours: int = 24) -> dict[str, list[dict]]:
+        """Wie get_history, aber mehrere Sensoren mit einer Abfrage je Zeitstück."""
+        fmt = "%Y-%m-%dT%H:%M:%S%z"
+        out: dict[str, list[dict]] = {e: [] for e in entity_ids}
+        chunk_start = start
+        while chunk_start < end:
+            chunk_end = min(chunk_start + timedelta(hours=chunk_hours), end)
+            params = urllib.parse.urlencode({
+                "filter_entity_id": ",".join(entity_ids),
+                "end_time": chunk_end.strftime(fmt),
+                "no_attributes": "true",
+            })
+            result = self._get(f"/history/period/{chunk_start.strftime(fmt)}?{params}")
+            for rows in result if isinstance(result, list) else []:
+                eid = rows[0].get("entity_id") if isinstance(rows, list) and rows else None
+                if eid in out:
+                    out[eid].extend(rows)
+            chunk_start = chunk_end
+        return out
+
     def get_history(self, entity_id: str, start: datetime, end: datetime, chunk_hours: int = 2) -> list[dict]:
         """Rohe Zustandshistorie eines Sensors — in chunk_hours-Chunks um Truncation zu vermeiden."""
         fmt = "%Y-%m-%dT%H:%M:%S%z"

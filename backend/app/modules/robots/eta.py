@@ -17,6 +17,9 @@ Integration (``active_segments`` + ``rooms``). Fehlt das, gelten die bisher
 besuchten Räume plus der aktuelle — bei Raumreinigungen hier im Haushalt
 meist genau ein Raum.
 
+Was der Roboter wirklich tut (Modus, doppelte Durchgänge, Tempo, Ladepausen)
+und wie weit er ist, liest ``pace.py`` aus Zustand, Fläche und Fortschritt.
+
 Die Logik (``split_jobs``, ``learn_profile``, ``estimate``) ist rein und ohne
 HA testbar; ``EtaService`` holt die Daten und cacht.
 """
@@ -26,6 +29,8 @@ import statistics
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
+
+from app.modules.robots import pace
 
 WORKING = {
     "cleaning", "room_cleaning", "segment_cleaning", "zone_cleaning", "spot_cleaning",
@@ -37,12 +42,16 @@ MIN_JOB_S = 3 * 60             # kürzere Läufe = sofort abgebrochen, nicht ler
 MIN_ROOM_S = 60                # kürzer = Durchfahrt, zählt nicht als Raum
 MIN_ROOM_SHARE = 0.07          # Anteil an der Reinigung, ab dem ein Raum "gereinigt" statt durchfahren wurde
 LEARN_DAYS = 30
+AREA_TRUST = 0.3              # dasselbe, wenn es nur die Fläche gibt
+LIVE_TRUST = 0.9              # wie schnell der Fortschritt mehr zählt als die Erfahrung
 PROFILE_MAX_AGE_S = 12 * 3600
 LIVE_CACHE_S = 30
 STATE_KEY = "robot_eta_profile:"
 FINISH_CONFIRM_S = 60          # "completed" erst glauben, wenn er so lange nicht weiterputzt
 TRANSIT_SHARE = 0.5            # ungeplanter Raum zählt nur, wenn er mind. halb so lange wie sonst geputzt wurde
 TRANSIT_MIN_S = 5 * 60         # … bzw. (ohne Erfahrungswert) mind. 5 Min
+RECHARGE_MAX_S = 5 * 3600     # Zwischenladen bei großen Aufträgen (23.12.: 11 % → 77 %, rund 100 Min)
+RECENT = 6                    # nur die letzten Läufe eines Auftrags zählen
 BLIP_S = 120                   # kurzes "unavailable" (Integration neu geladen) unterbricht die Arbeit nicht
 
 Timeline = list[tuple[datetime, str]]   # (Zeitpunkt, Zustand), aufsteigend
@@ -100,7 +109,35 @@ def _working_intervals(status: Timeline, end: datetime) -> list[tuple[datetime, 
     return out
 
 
-def split_jobs(status: Timeline, rooms: Timeline, end: datetime, modes: Timeline | None = None) -> list[dict[str, Any]]:
+def _recharging(sig: dict[str, Timeline], since: datetime, until: datetime) -> bool:
+    """Lädt er mitten im Auftrag nach? Dann steht er auf "paused" und der
+    Auftrag ist nicht als abgeschlossen gemeldet."""
+    if not 0 <= (until - since).total_seconds() <= RECHARGE_MAX_S:
+        return False
+    late = since + timedelta(seconds=30)
+    if any(since <= ts <= until and v.lower() == "completed" for ts, v in sig.get("task") or []):
+        return False
+    return any(late <= ts <= until and v.lower() == "paused" for ts, v in sig.get("state") or [])
+
+
+def _new_order(sig: dict[str, Timeline], modes: Timeline, starts: list[dict[str, Any]],
+               last: tuple[datetime, datetime], nxt: tuple[datetime, datetime]) -> bool:
+    """Kurz nach dem Ende gleich der nächste Auftrag? (22.12.: Küche saugen,
+    3 Min später Küche saugen und wischen → zählte als "44 Min nur saugen")"""
+    for entry in starts:
+        at = _parse_ts(entry.get("at"))
+        if at and last[0] + timedelta(seconds=120) < at <= nxt[0] + timedelta(seconds=60):
+            return True
+    done = any(last[1] - timedelta(seconds=90) <= ts <= nxt[0] and v.lower() == "completed"
+               for ts, v in sig.get("task") or [])
+    if not done or _valid_at(modes, nxt[0]).lower() == pace.TWO_PASS:
+        return False
+    return pace.doing(sig.get("state"), *nxt) in ("sweeping", "sweeping_and_mopping")
+
+
+def split_jobs(status: Timeline, rooms: Timeline, end: datetime, modes: Timeline | None = None,
+               sig: dict[str, Timeline] | None = None,
+               starts: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Zerlegt die Status-Zeitleiste in Reinigungen.
 
     Ergebnis je Reinigung: start, end (Ankunft an der Station bzw. ``end``),
@@ -110,11 +147,12 @@ def split_jobs(status: Timeline, rooms: Timeline, end: datetime, modes: Timeline
     jobs: list[dict[str, Any]] = []
     intervals = _working_intervals(status, end)
     current: list[tuple[datetime, datetime]] = []
+    signals = sig or {}
 
     def _close(group: list[tuple[datetime, datetime]]) -> None:
         start, last_end = group[0][0], group[-1][1]
         # Ende = erster Zustand nach der letzten Arbeit, der kein Zurückfahren ist
-        finish, running = last_end, last_end >= end
+        finish, running, charging = last_end, last_end >= end, False
         if not running:
             finish = end
             arrived = False
@@ -127,7 +165,9 @@ def split_jobs(status: Timeline, rooms: Timeline, end: datetime, modes: Timeline
             # Kurz nach der Ankunft kann er noch weiterputzen (Zwischenstopp)
             pausing = ((end - last_end).total_seconds() <= RESUME_GAP_S
                        and _at(status, end).lower() not in ("idle", "sleeping"))
-            running = not arrived or pausing
+            charging = (arrived and not pausing and _at(status, end).lower().startswith("charging")
+                        and _recharging(signals, last_end, end))
+            running = not arrived or pausing or charging
         per_room: dict[str, float] = {}
         for a, b in group:
             # Raumwechsel innerhalb des Intervalls aufteilen
@@ -140,6 +180,7 @@ def split_jobs(status: Timeline, rooms: Timeline, end: datetime, modes: Timeline
         mode = _valid_at(modes or [], start).lower()
         jobs.append({
             "start": start, "end": finish, "running": running, "kind": kind, "mode": mode,
+            "charging": running and last_end < end and charging,
             "working_s": sum((b - a).total_seconds() for a, b in group),
             "rooms": per_room,
             # Abschnitte zwischen Stationsstopps (Saugen | Wischen …)
@@ -147,7 +188,14 @@ def split_jobs(status: Timeline, rooms: Timeline, end: datetime, modes: Timeline
             "phases": len(group),
             "last_phase_s": (finish - group[-1][0]).total_seconds(),
             "last_work_end": last_end,
+            "pause_s": sum(g for (_, x), (y, _) in zip(group, group[1:])
+                           if (g := (y - x).total_seconds()) > RESUME_GAP_S),
         })
+        if sig:
+            job = jobs[-1]
+            job["detail"] = pace.describe(job, signals, group)
+            job["detail"]["route"] = _valid_at(signals.get("route") or [], start).lower()
+            job["detail"]["custom"] = _valid_at(signals.get("custom") or [], start).lower() == "on"
 
     def _room_kind(t: datetime) -> bool:
         return _at(status, t).lower() in ("room_cleaning", "segment_cleaning")
@@ -156,8 +204,11 @@ def split_jobs(status: Timeline, rooms: Timeline, end: datetime, modes: Timeline
         # Neuer Auftrag: lange Pause — oder Wechsel zwischen ganzer Reinigung
         # und Raumreinigung (16.12., 19:42: Gesamtreinigung nach 7 s abgebrochen,
         # 19:44 Flur gestartet → wurde als ein "ganzer Durchgang" mit 177 Min gezählt).
-        if current and ((iv[0] - current[-1][1]).total_seconds() > RESUME_GAP_S
-                        or _room_kind(iv[0]) != _room_kind(current[0][0])):
+        # Große Aufträge unterbricht er zum Laden — das bleibt ein Auftrag.
+        if current and (((iv[0] - current[-1][1]).total_seconds() > RESUME_GAP_S
+                         and not _recharging(signals, current[-1][1], iv[0]))
+                        or _room_kind(iv[0]) != _room_kind(current[0][0])
+                        or _new_order(signals, modes or [], starts or [], current[-1], iv)):
             _close(current)
             current = []
         current.append(iv)
@@ -203,24 +254,65 @@ def _cycles(job: dict[str, Any]) -> int:
         return 1
 
 
+def refine(job: dict[str, Any]) -> dict[str, Any]:
+    """Was der Roboter wirklich tut, geht vor dem, was eingestellt war."""
+    detail = job.get("detail")
+    if detail:
+        job["mode"] = pace.real_mode(job.get("mode", ""), detail["passes"])
+        if detail.get("custom"):
+            job["cycles"] = None    # Einstellungen je Raum im Roboter: Erikas Durchgänge zählen nicht
+    return job
+
+
+def _variant(job: dict[str, Any]) -> str:
+    return pace.variant(job.get("mode", ""), (job.get("detail") or {}).get("route") or "")
+
+
+def _clean_runs(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Läufe, aus denen sich etwas lernen lässt, mit erkannten Durchgängen."""
+    runs = []
+    for j in jobs:
+        total = (j["end"] - j["start"]).total_seconds() - float(j.get("pause_s") or 0)
+        if j["running"] or total < MIN_JOB_S:
+            continue   # gleich wieder abgebrochen (z.B. "nach Hause" gleich nach dem Start)
+        runs.append({**j, "net_s": total, "mode": j.get("mode") or ""})
+    areas = pace.room_areas(runs)
+    for r in runs:
+        d = r.get("detail") or {}
+        if not r.get("cycles") and not d.get("custom"):
+            r["cycles"] = pace.cycles_from_area(d.get("area"), pace.plan_area(areas, r.get("planned") or []))
+    return runs
+
+
 def learn_profile(jobs: list[dict[str, Any]]) -> dict[str, Any]:
     """Median-Dauer je Raum (Sekunden, mehrere Schlüssel-Ebenen), Nebenzeit
     je Reinigung und Dauer ganzer Reinigungen. Nur abgeschlossene Reinigungen."""
+    runs = _clean_runs(jobs)
+    # Läufe mit geprüftem Modus gehen vor; ältere zählen nur, wo es sonst nichts gibt
+    checked = _learn([r for r in runs if r.get("detail") and r["detail"].get("complete")])
+    older = _learn([r for r in runs if not r.get("detail")])
+    return {
+        "rooms": {**older["rooms"], **checked["rooms"]},
+        "jobs_by_rooms": {**older["jobs_by_rooms"], **checked["jobs_by_rooms"]},
+        "overhead_s": checked["overhead_s"] or older["overhead_s"],
+        "full_s": {**older["full_s"], **checked["full_s"]},
+        "jobs": len([j for j in jobs if not j["running"]]),
+        "pace": pace.learn(runs),
+    }
+
+
+def _learn(jobs: list[dict[str, Any]]) -> dict[str, Any]:
     per_key: dict[str, list[float]] = {}
     per_sig: dict[str, list[float]] = {}
     per_sig_last: dict[str, list[float]] = {}
     overhead: list[float] = []
     full: dict[str, list[float]] = {}
     for job in jobs:
-        if job["running"]:
-            continue
-        total = (job["end"] - job["start"]).total_seconds()
-        if total < MIN_JOB_S:
-            continue   # gleich wieder abgebrochen (z.B. "nach Hause" gleich nach dem Start)
+        total, mode = job["net_s"], _variant(job)
         cycles = _cycles(job)
         rooms_of_job = list(job.get("planned") or []) or list(cleaned_rooms(job))
         if rooms_of_job:
-            for key in _sig_keys(rooms_of_job, job.get("mode", ""), cycles):
+            for key in _sig_keys(rooms_of_job, mode, cycles):
                 per_sig.setdefault(key, []).append(total)
                 if (job.get("phases") or 1) >= 2 and job.get("last_phase_s"):
                     per_sig_last.setdefault(key, []).append(float(job["last_phase_s"]))
@@ -231,24 +323,23 @@ def learn_profile(jobs: list[dict[str, Any]]) -> dict[str, Any]:
         for room, secs in cleaned_rooms(job).items():
             if planned_set and room not in planned_set:
                 continue   # Durchfahrt (Station im Flur), kein geplanter Raum
-            for key in _keys(room, job.get("kind", ""), job.get("mode", "")):
+            for key in _keys(room, job.get("kind", ""), mode):
                 per_key.setdefault(key, []).append(secs)
             counted += secs
         overhead.append(max(total - counted, 0.0))
         if job.get("kind") == "full":
-            full.setdefault(job.get("mode", ""), []).append(total)
+            full.setdefault(mode, []).append(total)
             full.setdefault("*", []).append(total)
     return {
         "rooms": {k: {"median_s": statistics.median(v), "samples": len(v)} for k, v in per_key.items()},
         # Ganze Aufträge: bei Krümel deutlich treffsicherer als Räume aufzusummieren
         # (Küche allein ~55 Min, im Mehr-Raum-Durchgang ~25 Min)
-        "jobs_by_rooms": {k: {"median_s": statistics.median(v), "samples": len(v),
+        "jobs_by_rooms": {k: {"median_s": statistics.median(v[-RECENT:]), "samples": len(v),
                               # letzter Abschnitt nach dem letzten Stationsstopp (z.B. das Wischen)
                               **({"last_phase_s": statistics.median(per_sig_last[k])} if per_sig_last.get(k) else {})}
                           for k, v in per_sig.items()},
         "overhead_s": statistics.median(overhead) if overhead else 0.0,
-        "full_s": {m: statistics.median(v) for m, v in full.items()},
-        "jobs": len([j for j in jobs if not j["running"]]),
+        "full_s": {m: statistics.median(v[-RECENT:]) for m, v in full.items()},
     }
 
 
@@ -281,7 +372,7 @@ def estimate(profile: dict[str, Any], job: dict[str, Any], planned: list[str], c
     unknown: list[str] = []
     remaining = 0.0
 
-    kind, mode = job.get("kind", ""), job.get("mode", "")
+    kind, mode = job.get("kind", ""), _variant(job)
     full_s = profile.get("full_s") or {}
     # Ganzer Hausdurchgang (Start mit "cleaning" statt Raumreinigung, z.B.
     # CleanGenius/Autoclean): die gelernte Gesamtdauer trifft besser als die
@@ -401,6 +492,128 @@ def estimate(profile: dict[str, Any], job: dict[str, Any], planned: list[str], c
     return result
 
 
+def _seen_cycles(profile: dict[str, Any], job: dict[str, Any], planned: list[str], progress: float) -> int | None:
+    """Zwei Durchgänge oder intensives Wischen meldet der Roboter nicht — man
+    sieht es an der Fläche: 20 m² bei 40 % sind 50 m² für Räume mit 26 m²."""
+    area = (job.get("detail") or {}).get("area")
+    single = pace.plan_area((profile.get("pace") or {}).get("areas") or {}, planned)
+    if progress < 20 or not area or not single:
+        return None
+    return pace.cycles_from_area(area / progress * 100, single)
+
+
+def estimate_live(profile: dict[str, Any], job: dict[str, Any], planned: list[str], current_room: str,
+                  now: datetime, sig: dict[str, Timeline] | None = None) -> dict[str, Any]:
+    """Restlaufzeit aus Erfahrung *und* dem, was gerade passiert.
+
+    Am Anfang zählt die Erfahrung mit gleichen Aufträgen; je weiter er ist,
+    desto mehr zählt sein Fortschritt (Zeit bis hierhin / gelernter Anteil)."""
+    sig, learned, detail = sig or {}, profile.get("pace") or {}, job.get("detail") or {}
+    passes = detail.get("passes") or []
+    if not passes:
+        return estimate(profile, job, planned, current_room, now)
+    route, mode = detail.get("route") or "", job.get("mode", "")
+    phases = job.get("phase_starts") or []
+    if (mode == pace.TWO_PASS and len(passes) == 1 and len(phases) >= 2 and passes[0]["doing"] == "sweeping"):
+        # Die ersten Minuten nach dem Saugen wäscht er die Mopps: Zustand und
+        # Fläche zeigen das Wischen noch nicht an, begonnen hat es trotzdem.
+        cut = round((phases[-1] - job["start"]).total_seconds())
+        passes = [{**passes[0], "dur": cut}, {"at": cut, "dur": 0, "doing": "", "area": None}]
+    this = passes[-1]
+    began = job["start"] + timedelta(seconds=this["at"])
+    prog = pace.points(sig.get("progress"), began, job.get("last_work_end") or now)
+    progress = prog[-1][1] if prog else 0.0
+    # nach dem Zwischenladen zählt er da weiter, wo er war
+    offset = (detail.get("first_progress") or 0.0) if len(passes) == 1 else 0.0
+    offset = offset if offset > pace.MIN_PROGRESS else 0.0
+    seen = None if job.get("cycles") or detail.get("custom") else _seen_cycles(profile, job, planned, progress)
+    if seen:
+        job = {**job, "cycles": seen}
+    cycles = _cycles(job)
+    # Die Prozentanzeige hängt manchmal (26.12.: 42 % bis kurz vor Schluss) oder
+    # fehlt ganz — die geputzte Fläche zeigt dann, wie weit er ist.
+    if (job.get("cycles") or detail.get("custom")) and (this.get("area") or 0) >= 1 and not offset:
+        target = pace.plan_area(learned.get("areas") or {}, planned)
+        if target:
+            progress = max(progress, min(96.0, this["area"] / (target * cycles) * 100))
+    pause = float(job.get("pause_s") or 0)
+    idle = 0.0
+    if job.get("charging"):
+        idle = (now - job["last_work_end"]).total_seconds()
+    elapsed = (now - job["start"]).total_seconds() - pause - idle
+    # Erfahrung: ab hier ohne Ladepausen gerechnet
+    base = estimate(profile, {**job, "start": now - timedelta(seconds=elapsed)}, planned, current_room, now)
+    usual = None
+    if base.get("basis") == "same_job" and not base.get("scaled_cycles"):
+        usual = base["usual_min"] * 60.0
+    else:
+        usual = pace.by_area(learned, planned, mode, route, cycles)
+        if usual is None and base.get("usual_min"):
+            usual = base["usual_min"] * 60.0
+        elif usual is None and base.get("available"):
+            usual = elapsed + base["remaining_min"] * 60.0
+    curve = learned.get("curve")
+    ratios = learned.get("mop_ratio") or {}
+    ratio = ratios.get(pace.plan_key(planned)) or ratios.get("*") or 1.4
+    first_of_two = mode == pace.TWO_PASS and len(passes) == 1 and not offset and this["doing"] != "mopping"
+    known = 1.0 - pace.time_share(offset, curve) if offset else 1.0
+    if usual is not None:
+        usual *= known
+    # Zeit in diesem Durchgang, ohne Ladepausen
+    here = elapsed - (this["at"] if len(passes) > 1 else 0)
+    rest_live = weight = None
+    if progress >= max(pace.MIN_PROGRESS, offset + 5) and here > 60:
+        share = pace.time_share(progress, curve)
+        gone = share - pace.time_share(offset, curve)
+        rest_live = here * (1.0 - share) / max(gone, 0.05)
+        if first_of_two:
+            rest_live += (here + rest_live) * ratio + STATION_STOP_S
+        weight = min(0.95, 0.35 + share * LIVE_TRUST)
+        if not sig.get("progress"):
+            weight = share * AREA_TRUST   # nur ganze m²: bei kleinen Räumen sehr grob
+        if usual is not None and base.get("basis") == "same_job" and base.get("samples", 0) >= 2:
+            # Hängende Anzeige: nicht mehr als gut das Doppelte des Üblichen glauben
+            rest_live = min(rest_live, max(2.2 * usual - elapsed, 60.0))
+    if len(passes) == 2 and mode == pace.TWO_PASS and passes[0]["dur"] > 60:
+        # Beim Wischen zählt, wie lange das Saugen eben gedauert hat
+        usual = passes[0]["dur"] * (1.0 + ratio)
+    rest_usual = max(usual - elapsed, 60.0) if usual is not None else None
+    if rest_live is None and rest_usual is None:
+        return base
+    if rest_live is None:
+        if base.get("overdue"):
+            return base
+        rest = rest_usual
+    elif rest_usual is None or elapsed >= usual:
+        rest = rest_live
+    else:
+        rest = weight * rest_live + (1.0 - weight) * rest_usual
+    extra = (pace.recharge_left(charge) if job.get("charging") and (charge := _battery(sig, now)) is not None
+             else pace.recharge_ahead(rest, sig.get("battery"), job["start"], now))
+    out = _result(max(rest, 60.0) + extra, now, base.get("rooms") or [], base.get("unknown_rooms") or [],
+                  basis="live" if rest_live is not None else base.get("basis") or "area")
+    out["partial"] = False
+    out["overdue"] = False
+    if usual is not None and not offset:
+        out["usual_min"] = round(usual / 60)
+    if base.get("samples") and base.get("basis") == "same_job":
+        out["samples"] = base["samples"]
+    if (rest_live is None and base.get("basis") != "same_job") or progress and progress < 25:
+        out["rough"] = True
+    if seen and seen > 1:
+        out["intensive"] = seen
+    if extra:
+        out["recharge_min"] = round(extra / 60)
+        out["rough"] = True
+    if job.get("charging"):
+        out["charging"] = True
+    return out
+
+
+def _battery(sig: dict[str, Timeline], now: datetime) -> float | None:
+    return pace.number(_valid_at(sig.get("battery") or [], now))
+
+
 def _result(remaining_s: float | None, now: datetime, rooms: list[dict[str, Any]], unknown: list[str],
             basis: str) -> dict[str, Any]:
     if remaining_s is None:
@@ -465,6 +678,7 @@ CREATE TABLE IF NOT EXISTS robot_runs (
     source TEXT,
     phases INTEGER,
     last_phase_s REAL,
+    detail TEXT,
     recorded_at TEXT NOT NULL,
     UNIQUE(entity_id, started_at)
 )
@@ -479,7 +693,7 @@ def _conn():
 def _ensure_runs(conn: Any) -> None:
     conn.execute(_RUNS_SQL)
     cols = {r[1] for r in conn.execute("PRAGMA table_info(robot_runs)").fetchall()}
-    for col, typ in (("phases", "INTEGER"), ("last_phase_s", "REAL")):
+    for col, typ in (("phases", "INTEGER"), ("last_phase_s", "REAL"), ("detail", "TEXT")):
         if col not in cols:
             conn.execute(f"ALTER TABLE robot_runs ADD COLUMN {col} {typ}")
 
@@ -567,10 +781,12 @@ def store_runs(entity_id: str, jobs: list[dict[str, Any]]) -> int:
         for job in jobs:
             if job.get("running"):
                 continue
+            detail = (json.dumps({**job["detail"], "pause_s": job.get("pause_s") or 0}, ensure_ascii=False)
+                      if job.get("detail") else None)
             cur = conn.execute(
                 "INSERT INTO robot_runs(entity_id, started_at, ended_at, duration_s, kind, mode, cycles,"
-                " suction, planned, rooms, source, phases, last_phase_s, recorded_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                " suction, planned, rooms, source, phases, last_phase_s, recorded_at, detail)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
                 # ältere Einträge ohne Abschnitte nachtragen, sonst nichts überschreiben
                 " ON CONFLICT(entity_id, started_at) DO UPDATE SET phases=excluded.phases,"
                 " last_phase_s=excluded.last_phase_s"
@@ -579,9 +795,18 @@ def store_runs(entity_id: str, jobs: list[dict[str, Any]]) -> int:
                  (job["end"] - job["start"]).total_seconds(), job.get("kind"), job.get("mode") or "",
                  job.get("cycles"), job.get("suction"), json.dumps(job.get("planned") or [], ensure_ascii=False),
                  json.dumps(job.get("rooms") or {}, ensure_ascii=False), job.get("source") or "ha",
-                 job.get("phases"), job.get("last_phase_s"), now),
+                 job.get("phases"), job.get("last_phase_s"), now, detail),
             )
             added += cur.rowcount or 0
+            if detail and not cur.rowcount:
+                # Vor der Moduserkennung gespeichert: einmal mit den genauen Angaben neu schreiben
+                conn.execute(
+                    "UPDATE robot_runs SET ended_at=?, duration_s=?, mode=?, cycles=?, suction=?, planned=?, rooms=?,"
+                    " phases=?, last_phase_s=?, detail=? WHERE entity_id=? AND started_at=? AND detail IS NULL",
+                    (job["end"].isoformat(), (job["end"] - job["start"]).total_seconds(), job.get("mode") or "",
+                     job.get("cycles"), job.get("suction"), json.dumps(job.get("planned") or [], ensure_ascii=False),
+                     json.dumps(job.get("rooms") or {}, ensure_ascii=False), job.get("phases"), job.get("last_phase_s"),
+                     detail, entity_id, job["start"].isoformat()))
     return added
 
 
@@ -598,7 +823,11 @@ def load_runs(entity_id: str, days: int = RUN_LOG_DAYS) -> list[dict[str, Any]]:
         start, end = _parse_ts(r["started_at"]), _parse_ts(r["ended_at"])
         if not start or not end:
             continue
+        detail = json.loads(r["detail"]) if r["detail"] else None
+        if not detail and out and out[-1].get("detail") and start < out[-1]["end"]:
+            continue   # altes Teilstück eines Auftrags, der inzwischen als Ganzes gespeichert ist
         out.append({"start": start, "end": end, "running": False, "kind": r["kind"] or "",
+                    "detail": detail, "pause_s": (detail or {}).get("pause_s") or 0,
                     "mode": r["mode"] or "", "cycles": r["cycles"], "suction": r["suction"],
                     "planned": json.loads(r["planned"] or "[]"), "rooms": json.loads(r["rooms"] or "{}"),
                     "source": r["source"], "phases": r["phases"], "last_phase_s": r["last_phase_s"]})
@@ -606,6 +835,23 @@ def load_runs(entity_id: str, days: int = RUN_LOG_DAYS) -> list[dict[str, Any]]:
 
 
 _live_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+LIVE_HOURS = 14                # große Aufträge mit zwei Ladepausen dauern über 10 Stunden
+_SIGNALS = {
+    "state": "sensor.state", "task": "sensor.task_status", "progress": "sensor.cleaning_progress",
+    "area": "sensor.cleaned_area", "route": "select.cleaning_route", "custom": "switch.customized_cleaning",
+    "battery": "sensor.battery_level",
+}
+
+
+def remark(eta: dict[str, Any]) -> str:
+    """Was die Restzeit erklärt, als ganzer Satz ("" = nichts Besonderes)."""
+    if eta.get("charging"):
+        return "Er lädt gerade nach und putzt danach weiter."
+    if eta.get("recharge_min"):
+        return "Zwischendurch muss er wohl noch einmal laden."
+    if eta.get("intensive"):
+        return "Er putzt heute besonders gründlich, das dauert länger."
+    return ""
 
 
 class EtaService:
@@ -633,6 +879,16 @@ class EtaService:
             return _timeline(self.provider.get_history(entity, start, end, chunk_hours=chunk_hours))
         return _get(f"sensor.{slug}_status"), _get(f"sensor.{slug}_current_room"), _get(f"select.{slug}_cleaning_mode")
 
+    def _signals(self, slug: str, start: datetime, end: datetime, chunk_hours: int = 24) -> dict[str, Timeline]:
+        """Weitere Sensoren für Modus, Tempo und Ladepausen ({} = nicht verfügbar)."""
+        fetch = getattr(self.provider, "get_history_many", None)
+        if not callable(fetch):
+            return {}
+        ids = {key: f"{name.replace('.', f'.{slug}_', 1)}" for key, name in _SIGNALS.items()}
+        rows = fetch(list(ids.values()), start, end, chunk_hours=chunk_hours)
+        out = {key: _timeline(rows.get(eid) or []) for key, eid in ids.items()}
+        return {k: v for k, v in out.items() if any(x.lower() not in _INVALID for _, x in v)}
+
     def learn(self, entity_id: str, now: datetime | None = None) -> dict[str, Any] | None:
         slug = self._slug(entity_id)
         if not slug:
@@ -641,9 +897,12 @@ class EtaService:
         status, rooms, modes = self._history(slug, now - timedelta(days=LEARN_DAYS), now, chunk_hours=24)
         starts = _starts(entity_id)
         window_start = now - timedelta(days=LEARN_DAYS)
-        jobs = [apply_start(j, match_start(j["start"], starts)) for j in split_jobs(status, rooms, now, modes)
-                # am Fensteranfang abgeschnittene Läufe (Start = Fensterbeginn) nicht speichern
-                if (j["start"] - window_start).total_seconds() > 1]
+        sig = self._signals(slug, window_start, now)
+        jobs = [refine(apply_start(j, match_start(j["start"], starts)))
+                for j in split_jobs(status, rooms, now, modes, sig, starts)
+                # am Fensteranfang abgeschnittene Läufe (Start = Fensterbeginn) nicht speichern,
+                # ebenso wenig, wenn die Aufzeichnung in HA erst mitten im Lauf beginnt
+                if (j["start"] - window_start).total_seconds() > 1 and status[0][0] < j["start"]]
         for j in jobs:
             if not j.get("planned"):
                 j["planned"] = plan_for(entity_id, j["start"])   # während des Laufs gemerkt
@@ -713,8 +972,14 @@ class EtaService:
         slug = (prof or {}).get("slug") or self._slug(entity_id)
         if not slug:
             return {"available": False, "reason": "unsupported"}
-        status, rooms, modes = self._history(slug, now - timedelta(hours=6), now, chunk_hours=6)
-        jobs = split_jobs(status, rooms, now, modes)
+        since = now - timedelta(hours=LIVE_HOURS)
+        status, rooms, modes = self._history(slug, since, now, chunk_hours=LIVE_HOURS)
+        starts = _starts(entity_id)
+        # Die übrigen Sensoren nur laden, wenn er überhaupt unterwegs sein kann
+        rough = split_jobs(status, rooms, now, modes)
+        resting = _at(status, now).lower() in ("sleeping", "idle")
+        sig = {} if not rough or (resting and not rough[-1]["running"]) else self._signals(slug, since, now, LIVE_HOURS)
+        jobs = split_jobs(status, rooms, now, modes, sig, starts)
         job = jobs[-1] if jobs else None
         if job and not job.get("mode"):
             # kein gültiger Modus in der Historie → Live-Attribut ("Mopping after sweeping")
@@ -736,8 +1001,8 @@ class EtaService:
             return {"available": False, "reason": "not_running"}
         if not prof:
             return {"available": False, "reason": "learning"}
-        started_by_erika = match_start(job["start"], _starts(entity_id))
-        apply_start(job, started_by_erika)
+        started_by_erika = match_start(job["start"], starts)
+        refine(apply_start(job, started_by_erika))
         current_room = _at(rooms, now)
         if not _at(status, now).lower() in WORKING:
             current_room = ""   # an der Station: kein aktueller Raum
@@ -749,7 +1014,8 @@ class EtaService:
                 planned = remember_plan(entity_id, job["start"].isoformat(), self._planned_rooms(entity_id))
             except Exception:
                 planned = self._planned_rooms(entity_id)
-        result = estimate(prof, job, planned, current_room, now)
+        result = estimate_live(prof, job, planned, current_room, now, sig)
+        result["mode"] = job.get("mode") or ""
         result["started_at"] = job["start"].astimezone().isoformat()
         result.setdefault("samples", prof.get("jobs", 0))
         result["started_by_erika"] = bool(started_by_erika)
@@ -767,6 +1033,11 @@ class EtaService:
         job = {"start": now, "kind": "room", "mode": (mode or "").lower(), "rooms": {},
                "cycles": max(1, int(cycles or 1))}
         result = estimate(prof, job, rooms, "", now)
+        if result.get("basis") != "same_job" or result.get("scaled_cycles"):
+            # Genau das gab es noch nie: Fläche mal Tempo statt Räume zusammenzählen
+            secs = pace.by_area(prof.get("pace") or {}, rooms, job["mode"], "", job["cycles"])
+            if secs:
+                result = {**_result(secs, now, result.get("rooms") or [], [], basis="area"), "rough": True}
         result.pop("finish_at", None)
         result.pop("finish_hm", None)
         result.pop("overdue", None)

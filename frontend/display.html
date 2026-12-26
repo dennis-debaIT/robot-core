@@ -6974,7 +6974,14 @@
     const mins = Number(e.remaining_min) || 0;
     let at = '';
     try { at = new Date(e.finish_at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); } catch (_) {}
-    return `⏱ noch ca. ${mins} Min${at ? ` · fertig gegen ${at}` : ''}${e.rough ? ' <span style="font-weight:400;color:var(--muted);">(grob)</span>' : ''}`;
+    return `⏱ noch ca. ${mins} Min${at ? ` · fertig gegen ${at}` : ''}${e.rough ? ' <span style="font-weight:400;color:var(--muted);">(grob)</span>' : ''}${_vacEtaNote(e)}`;
+  }
+  // Warum es heute länger dauert: Ladepause oder gründliches Putzen
+  function _vacEtaNote(e) {
+    const note = e.charging ? 'lädt nach, putzt dann weiter'
+      : e.recharge_min ? 'mit Ladepause'
+      : e.intensive ? 'putzt heute gründlich' : '';
+    return note ? ` <span style="font-weight:400;color:var(--muted);">· ${note}</span>` : '';
   }
 
   async function _updateVacuumDetail(entityId, slug) {
@@ -7028,10 +7035,11 @@
       // Wasser auffüllen, Absaugen zwischen Saugen und Wischen): das Backend
       // weiß, ob der Auftrag noch läuft, der Roboter-Zustand allein nicht.
       let etaHtml = '';
+      let eta = null;
       const idleNow = ['idle', 'sleeping', 'standby', 'charging_completed', 'error', ''].includes(rawState);
       if (entityId.startsWith('vacuum.') && (isCleaning || !idleNow)) {
         try {
-          const eta = await fetchJson(`/ha/robots/${encodeURIComponent(entityId)}/eta`, { cache: 'no-store' })
+          eta = await fetchJson(`/ha/robots/${encodeURIComponent(entityId)}/eta`, { cache: 'no-store' })
             .catch(e => { if (e.status) return null; throw e; });
           if (eta) {
             etaHtml = _vacEtaText(eta);
@@ -7051,7 +7059,7 @@
       if (midJobStop) {
         progressHtml = `
           <div style="background:rgba(255,255,255,0.04);border-radius:8px;padding:7px 10px;margin-top:8px;">
-            <div style="font-size:0.71rem;color:var(--muted);margin-bottom:5px;">Zwischenstopp an der Station, die Reinigung geht weiter</div>
+            <div style="font-size:0.71rem;color:var(--muted);margin-bottom:5px;">${eta?.charging ? 'Lädt zwischendurch, die Reinigung geht danach weiter' : 'Zwischenstopp an der Station, die Reinigung geht weiter'}</div>
             <div style="font-size:0.78rem;font-weight:600;">${etaHtml}</div>
           </div>`;
       } else if (isCleaning && (roomLabel || progress > 0 || etaHtml)) {

@@ -11,7 +11,7 @@ def situation_line(config: dict[str, Any]) -> str | None:
     if (config.get("robots") or {}).get("enabled") is False:
         return None
     from app.services.robot_service import RobotService
-    from .eta import EtaService
+    from .eta import EtaService, remark
 
     parts = []
     svc = None
@@ -37,7 +37,8 @@ def situation_line(config: dict[str, Any]) -> str | None:
             continue
         finish = datetime.fromisoformat(eta["finish_at"]).astimezone().strftime("%H:%M")
         rough = ", grob geschätzt" if eta.get("rough") else ""
-        parts.append(f"{name} putzt gerade, noch ca. {eta['remaining_min']} Min (fertig gegen {finish} Uhr{rough})")
+        parts.append(f"{name} putzt gerade, noch ca. {eta['remaining_min']} Min (fertig gegen {finish} Uhr{rough})"
+                     + (f", {note[0].lower()}{note[1:].rstrip('.')}" if (note := remark(eta)) else ""))
     if not parts:
         return None
     return "Saugroboter: " + "; ".join(parts) + "."
