@@ -201,7 +201,7 @@
       const top = Math.max(...p.hours, 0.1);
       const bars = p.hours.map((v, i) => `<rect x="${i * 20 + 3}" y="${(90 * (1 - v / top)).toFixed(1)}" width="14" height="${(90 * v / top).toFixed(1)}" rx="2" style="fill:var(--accent);opacity:${i === p.top ? 1 : 0.5}"/>`).join('');
       html += card('Ein üblicher Tag', `<svg viewBox="0 0 480 108" style="width:100%;display:block;" role="img" aria-label="Verbrauch je Stunde">${bars}
-        ${[0, 6, 12, 18, 23].map(h => `<text x="${h * 20 + 10}" y="105" text-anchor="middle" font-size="11" style="fill:var(--muted)">${h} Uhr</text>`).join('')}</svg>
+        ${[0, 6, 12, 18, 23].map(h => `<text x="${h === 0 ? 3 : h === 23 ? 477 : h * 20 + 10}" y="104" text-anchor="${h === 0 ? 'start' : h === 23 ? 'end' : 'middle'}" font-size="9" style="fill:var(--muted)">${h} Uhr</text>`).join('')}</svg>
         <div style="display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px;">${p.blocks.map(x => `<span style="font-size:0.82rem;color:var(--muted);">${esc(x.name)} <strong style="color:var(--text);">${x.share} %</strong></span>`).join('')}
         <span style="font-size:0.82rem;color:var(--muted);">zusammen <strong style="color:var(--text);">${num(p.day, 1)} kWh</strong></span></div>`);
     }

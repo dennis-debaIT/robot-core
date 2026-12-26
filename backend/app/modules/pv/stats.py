@@ -376,7 +376,8 @@ async def _balance(config: dict, sensors: dict[str, str], start: datetime, end: 
     Sonnenstrom ab Mai gegen Netzbezug ab Mitte Dezember ergab 68,7 Prozent Autarkie (26.12.2026)."""
     pv = await _pv_days(sensors, start, end, ha)
     imp_d, exp_d = await _grid_days(config, sensors.get("grid", ""), start, end, ha)
-    days = sorted(set(pv) & (set(imp_d) | set(exp_d)))
+    # Ab dem ersten Solartag zählt jeder Tag mit Zählerwert. Meldet der Wechselrichter an dunklen Tagen nichts, sind das 0 kWh.
+    days = sorted(d for d in set(imp_d) | set(exp_d) if pv and d >= min(pv))
     if not days:
         return None, None, None
     total = lambda d: round(sum(v for k, v in d.items() if k in set(days)), 2)  # noqa: E731

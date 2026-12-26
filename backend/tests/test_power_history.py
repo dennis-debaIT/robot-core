@@ -116,6 +116,17 @@ def test_autarkie_only_from_common_days(monkeypatch):
     assert autarkie["autarkie_pct"] == 10.0 and savings["savings_eur"] == 0.56 and since == "2026-12-16"
 
 
+def test_dark_days_without_a_report_count_as_zero(monkeypatch):
+    async def pv(*a):
+        return {"2026-11-01": 2.0}
+
+    async def grid(*a):
+        return {"2026-10-31": 50.0, "2026-11-01": 8.0, "2026-11-02": 10.0}, {}
+    monkeypatch.setattr(ps, "_pv_days", pv)
+    monkeypatch.setattr(ps, "_grid_days", grid)
+    assert asyncio.run(ps._balance({}, {}, None, None, None, {}, False, True))[1]["autarkie_pct"] == 10.0
+
+
 def test_live_house_use_with_a_kilowatt_meter():
     ha = HA(states={"sensor.pv": (300, "W"), "sensor.netz": (-0.405, "kW")})
     got = PvService(ha).get_state({"power": "sensor.pv", "grid": "sensor.netz"})
