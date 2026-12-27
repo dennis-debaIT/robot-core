@@ -217,6 +217,9 @@ def _handle(ctx: SkillContext):
             return f"{_cap(F.spoken(text))} wurde, seit ich mitschreibe, nicht gewischt.", None
         hit = wiped[-1]
         return f"{_cap(F.spoken(text))} hat {hit['robot']} zuletzt {_when(hit['start'], now)} {_join([_the(x) for x in hit['rooms']])} {_verb(hit)}.", None
+    if not runs and not asked and kind in ("did", "often", "much") and period and period[2] == "heute" \
+            and (busy := [r["name"] for r in picked if str(r.get("base_state") or "").lower() in ("cleaning", "returning", "paused")]):
+        return f"{_join(busy)} {'ist' if len(busy) == 1 else 'sind'} gerade noch unterwegs, die Räume trage ich erst am Ende ein.", None
     if kind == "last" and not asked or not runs:
         return None, None                         # „Wann zuletzt gefahren?“ beantwortet robot_facts aus dem Gerät
     wet = bool(re.search(r"\b(?:gewischt|wischen)\b", text, _I))
@@ -274,9 +277,11 @@ def _handle(ctx: SkillContext):
         done_rooms = {x for run in hits for x in run["rooms"]}
         left = sorted(n for n in names if n in known or F.strip(n) in known if n not in done_rooms)
         return (f"{word[0].upper()}{word[1:]} noch nicht {what}: {', '.join(left)}." if left else f"{word[0].upper()}{word[1:]} war überall ein Roboter."), None
-    busy = [r["name"] for r in picked if str(r.get("base_state") or "").lower() == "cleaning"] if word == "heute" else []
+    busy = [r["name"] for r in picked if str(r.get("base_state") or "").lower() in ("cleaning", "returning", "paused")] if word == "heute" else []
     tail = f" Gerade {'ist' if len(busy) == 1 else 'sind'} {_join(busy)} noch unterwegs, das zählt erst am Ende." if busy else ""
     who = _join([r["name"] for r in named]) if named else ""
+    if not hits and busy and not asked:                # „hat heute nicht gesaugt“ klang falsch, während er gerade saugt
+        return f"{_join(busy)} {'ist' if len(busy) == 1 else 'sind'} gerade noch unterwegs, die Räume trage ich erst am Ende ein. Davor war heute noch keine Fahrt.", None
     if not hits:
         return (f"{who or 'Kein Saugroboter'} hat {word}{where} {'nicht ' if who else ''}{what}." + tail)[0:], None
     done = [f"{n} {_times(c)}" for n in dict.fromkeys(x["robot"] for x in hits) if (c := sum(x["robot"] == n for x in hits))]

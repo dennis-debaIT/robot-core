@@ -355,7 +355,27 @@ _LIGHTS_ON_ASK = re.compile(r"\b(?:welche\s+(?:lichter|lampen)\s+(?:sind|brennen
                             r"|(?:brennt|ist)\s+(?:(?:noch|irgendwo|überall|gerade|denn|hier)\s+)*licht(?:\s+an|(?=\W*$)))\b", re.I)
 
 
+_EXTREME = re.compile(r"\b(?:welche[srn]?|wo)\b.*\b(?:lampe|licht|lichter)\b.*\bam\s+(?P<w>hell|dunkel|dunkl)sten\b", re.I)
+
+
+def extreme(text: str) -> str | None:
+    """„Welche Lampe ist am hellsten?“ Gruppen zählen nicht, sonst gewinnt der Raum statt der Lampe."""
+    if not (m := _EXTREME.search(text)):
+        return None
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    lights = HomeAssistantProvider().get_lights()
+    on = [x for x in ([x for x in lights if not x.get("is_group")] or lights) if str(x.get("state")).lower() == "on" and x.get("brightness_pct")]
+    if not on:
+        return "Gerade ist kein dimmbares Licht an." if lights else None
+    best = (max if m["w"].lower() == "hell" else min)(int(x["brightness_pct"]) for x in on)
+    hit = [" ".join(str(x["name"]).split()) for x in on if int(x["brightness_pct"]) == best]
+    who = f"{', '.join(hit[:-1])} und {hit[-1]}" if len(hit) > 1 else hit[0]
+    return f"Am {'hellsten' if m['w'].lower() == 'hell' else 'dunkelsten'} {'sind' if len(hit) > 1 else 'ist'} gerade {who} mit {'je ' if len(hit) > 1 else ''}{best} Prozent."
+
+
 def lights_answer(text: str) -> str | None:
+    if said := extreme(text):
+        return said
     if not _LIGHTS_ON_ASK.search(text):
         return None
     from app.search.providers.homeassistant import HomeAssistantProvider

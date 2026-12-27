@@ -129,3 +129,12 @@ def test_overlapping_old_fragments_are_ignored_in_both_directions(temp_db):
     old = {k: v for k, v in _run(base, 19, {"Küche": 900.0}).items() if k != "detail"}
     E.store_runs("vacuum.a", [old, _run(base + timedelta(seconds=30), 18, {"Küche": 900.0})])
     assert len(E.load_runs("vacuum.a")) == 1
+
+
+def test_running_robot_is_not_called_idle(ask, monkeypatch):
+    from app.services import equipment
+    monkeypatch.setattr(equipment, "robots", lambda cfg, domain="vacuum": [{**R1, "base_state": "cleaning"}] if domain == "vacuum" else [])
+    said = ask("Welche Räume hat Max heute gesaugt?")
+    assert said.startswith("Max ist gerade noch unterwegs") and "nicht gesaugt" not in said
+    monkeypatch.setattr(H, "load", lambda r: [])                 # frisch eingerichtet, noch keine Fahrt aufgezeichnet
+    assert ask("Welche Räume hat Max heute gesaugt?") == "Max ist gerade noch unterwegs, die Räume trage ich erst am Ende ein."

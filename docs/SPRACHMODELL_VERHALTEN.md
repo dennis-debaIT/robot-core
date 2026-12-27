@@ -332,3 +332,6 @@ Dafür bräuchte man:
 * **Einkaufsliste:** Was schon draufsteht, kommt nicht doppelt drauf, außer mit „noch“. „Schreib auf die Liste: Senf“ landet nicht mehr bei den Notizen.
 * **Wetter:** „Kommt heute noch Regen?“ suchte einen Ort namens „Kommt“.
 * **Einzelne Geräte:** „Wie viel Strom hat der Trockner gebraucht?“ nannte den Verbrauch vom ganzen Haus. Jetzt sagt sie, dass sie Geräte nicht einzeln misst.
+* **Tauschen:** „Tausch Senf gegen Ketchup“ und „Nimm Ketchup statt Senf“ ändern die Einkaufsliste.
+* **Läuft noch:** Fährt ein Roboter gerade, sagt Erika das, statt „hat heute nicht gesaugt“.
+* **„Welche Lampe ist am hellsten?“** nennt die Lampe mit Prozentwert.

@@ -79,6 +79,10 @@ _AMOUNT = re.compile(r"^\W*(?:erika\W+)?mach\w*\s+(?:bitte\s+)?aus\s+(?:den\s+)?
 _NEED = re.compile(r"^\W*was\s+fehlt\s+(?:(?:uns|noch|alles)\s+)*(?:zum|beim|für\s+den|für\s+das)\s+(?:ein)?kauf\w*\W*$|^\W*was\s+(?:brauchen|fehlt)\s+(?:wir|uns)\s+(?:noch|alles|noch\s+alles)(?:\s+(?:ein|zu\s+hause))?\W*$", _I)
 _SEND = re.compile(rf"^\W*(?:erika\W+)?(?:bitte\s+)?(?:schick|send|gib)\w*\s+(?:bitte\s+)?(?:(?:die|unsere)\s+)?(?:einkaufsliste|einkaufszettel)\s+an\s+(?P<n>[\wäöüß-]+)\W*$|^\W*(?:erika\W+)?(?:schick|send)\w*\s+(?P<n2>[\wäöüß-]+)\s+(?:bitte\s+)?(?:die|unsere)\s+(?:einkaufsliste|einkaufszettel)\W*$", _I)
 _ONLY = re.compile(r"^\W*(?:nein\W+|ach\W+)?(?:doch\s+)?(?:lieber\s+)?nur\s+(?P<n>\d+|ein\w*|zwei|drei|vier|fünf|sechs)\s+(?:(?:packung|flasche|liter|kilo|dose|tüte|stück)\w*\s+)?(?P<x>[\wäöüß-]{3,30})\W*$", _I)
+# „Tausch Senf gegen Ketchup“, „Nimm Ketchup statt Senf“
+_SWAP = re.compile(rf"^\W*(?:erika\W+)?(?:bitte\s+)?(?:(?:tausch|ersetz|wechsel)\w*\s+(?:bitte\s+)?(?P<a>[\wäöüß -]{{2,40}}?)\s+(?:gegen|durch|mit)\s+(?P<b>[\wäöüß -]{{2,40}}?)"
+                   rf"|(?:nimm|setz|schreib|kauf)\w*\s+(?:lieber\s+)?(?P<b2>[\wäöüß -]{{2,40}}?)\s+(?:statt|anstatt|anstelle\s+von)\s+(?P<a2>[\wäöüß -]{{2,40}}?)"
+                   rf"|statt\s+(?P<a3>[\wäöüß-]{{2,30}})\s+(?:doch\s+)?lieber\s+(?P<b3>[\wäöüß -]{{2,40}}?))(?:\s+auf\s+(?:der|die)\s+{_LIST})?(?:\s+(?:bitte|aus))*\W*$", _I)
 SURE = "Soll ich wirklich alles von der Einkaufsliste löschen?"
 
 
@@ -105,6 +109,22 @@ def _more(ctx: SkillContext, text: str) -> str | None:
     if _CLEAR.search(text) and not text.endswith("?"):
         rows = names()
         return f"Darauf {'steht 1 Eintrag' if len(rows) == 1 else f'stehen {len(rows)} Einträge'}. {SURE}" if rows else "Die Einkaufsliste ist schon leer."
+    if m := _SWAP.match(text):
+        old, new = (_ART.sub("", (m[f"{k}"] or m[f"{k}2"] or m[f"{k}3"]).strip()) for k in ("a", "b"))
+        cap = lambda x: x[:1].upper() + x[1:]  # noqa: E731
+        rows = names()
+        hit = [i for i in rows if str(i["text"]).strip().casefold() == old.casefold()] or [i for i in rows if re.search(rf"\b{re.escape(old.casefold())}\b", str(i["text"]).casefold())]
+        if len(hit) == 1:
+            from app.services.sync_service import create_item
+            if not any(str(i["text"]).strip().casefold() == new.casefold() for i in rows):
+                create_item(cap(new))
+            delete_item(hit[0]["id"])
+            ctx.core._set_shopping_display_intent()
+            return f"Okay, auf der Einkaufsliste steht jetzt {cap(new)} statt {str(hit[0]['text']).strip()}."
+        if len(hit) > 1:
+            return f"Was davon soll ich tauschen: {', '.join(str(i['text']).strip() for i in hit[:4])}?"
+        if re.search(_LIST, f"{text} {said}", _I):           # sonst geht es um etwas anderes, etwa Reifen
+            return f"{cap(old)} steht nicht auf der Einkaufsliste."
     if m := _AMOUNT.match(text):
         hit = [i for i in names() if re.search(rf"\b{re.escape(m['x'].casefold())}\b", str(i["text"]).casefold())]
         if len(hit) == 1:

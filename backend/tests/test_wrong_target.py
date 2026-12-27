@@ -110,3 +110,33 @@ def test_reason_is_added_to_the_open_reminder(monkeypatch):
     monkeypatch.setattr(N, "last_reply", lambda p: "Welches Licht meinst du?")
     assert R._name_it("An den Kuchen", "Lina") is None
     assert R._SHIFT.match("um 10 Minuten") and not R._SHIFT.match("um 10 Uhr")
+
+
+def test_swap_an_item(monkeypatch):
+    from types import SimpleNamespace
+    import app.services.sync_service as sync
+    L = importlib.import_module("app.skills.145_shopping_list")
+    N = importlib.import_module("app.skills.004_never_mind")
+    rows = [{"id": 1, "text": "Senf"}, {"id": 2, "text": "Milch"}]
+    monkeypatch.setattr(N, "last_reply", lambda p: "")
+    monkeypatch.setattr(sync, "list_items", lambda: list(rows))
+    monkeypatch.setattr(sync, "create_item", lambda t: rows.append({"id": len(rows) + 9, "text": t}))
+    monkeypatch.setattr(sync, "delete_item", lambda i: rows.remove(next(r for r in rows if r["id"] == i)))
+
+    def ask(text):
+        return L._more(SimpleNamespace(message=text, person_name="Lina", core=SimpleNamespace(_set_shopping_display_intent=lambda: None)), text)
+    assert ask("Tausch Senf gegen Ketchup") == "Okay, auf der Einkaufsliste steht jetzt Ketchup statt Senf."
+    assert ask("Nimm Hafermilch statt Milch") == "Okay, auf der Einkaufsliste steht jetzt Hafermilch statt Milch."
+    assert [r["text"] for r in rows] == ["Ketchup", "Hafermilch"]
+    assert ask("Tausch die Reifen gegen Winterreifen") is None
+    assert ask("Tausch Brot gegen Brötchen auf der Einkaufsliste") == "Brot steht nicht auf der Einkaufsliste."
+
+
+def test_brightest_lamp(monkeypatch):
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    H = importlib.import_module("app.skills.160_home_status")
+    monkeypatch.setattr(HomeAssistantProvider, "get_lights", lambda self: [
+        {"name": "Wohnzimmer", "state": "on", "brightness_pct": 100, "is_group": True}, {"name": "Stehlampe", "state": "on", "brightness_pct": 80},
+        {"name": "Leselicht", "state": "on", "brightness_pct": 20}, {"name": "Flur", "state": "off", "brightness_pct": None}])
+    assert H.lights_answer("Welche Lampe ist am hellsten?") == "Am hellsten ist gerade Stehlampe mit 80 Prozent."
+    assert H.lights_answer("Welches Licht ist am dunkelsten?") == "Am dunkelsten ist gerade Leselicht mit 20 Prozent."
