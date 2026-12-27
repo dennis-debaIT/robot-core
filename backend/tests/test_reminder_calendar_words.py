@@ -244,3 +244,31 @@ def test_several_timers(core, monkeypatch):
     monkeypatch.setattr(core, "_try_timer_command", lambda t: seen.append(t) or f"{t} gestellt.", raising=False)
     TIMER.several("Stell zwei Timer, einen auf 5 und einen auf 10 Minuten", core)
     assert seen == ["Timer 5 Minuten", "Timer 10 Minuten"]
+
+
+def test_watcher_delivers_once_and_only_to_the_person(temp_db, monkeypatch):
+    import asyncio
+
+    from app import main
+    pushed = []
+    monkeypatch.setattr("app.services.push_service.send_notification", lambda title, body, **k: pushed.append((body, k.get("person"))))
+    now = datetime.now(timezone.utc)
+    with get_connection() as conn:
+        conn.execute("INSERT INTO persons(name, created_at, updated_at) VALUES ('Tobias','x','x')")
+        for text, ago, rule in (("Arzt", 5, None), ("Tabletten", 7200, "d1")):
+            conn.execute("INSERT INTO reminders(text, fire_at, person_name, repeat_rule, notified, dismissed, created_at) VALUES (?,?,?,?,0,0,?)",
+                         (text, (now - timedelta(seconds=ago)).isoformat(), "Tobias Baum", rule, now.isoformat()))
+    naps = []
+
+    async def nap(_):
+        naps.append(1)
+        if len(naps) == 3:
+            raise asyncio.CancelledError
+    monkeypatch.setattr(main.asyncio, "sleep", nap)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(main._reminder_watcher_loop())
+    assert [p[1] for p in pushed] == ["Tobias Baum"] * 2
+    assert pushed[1][0] == "Arzt" and pushed[0][0].startswith("Tabletten (war für ")
+    assert len(chat_feed_service.history("Tobias")["items"]) == 2 and chat_feed_service.history("Martina")["items"] == []
+    with get_connection() as conn:
+        assert conn.execute("SELECT count(*) FROM reminders WHERE notified=0 AND dismissed=0 AND text='Tabletten'").fetchone()[0] == 1
