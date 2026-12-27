@@ -40,7 +40,7 @@ def test_full_month_in_euro(house):
     d = mr.report(None, CFG, NOW)
     assert d["month"] == "2026-11" and d["complete"] and not d["empty"] and d["title"] == "November 2026"
     k = {x["id"]: x for x in d["kpis"]}
-    assert k["cost"]["value"] == "124,20 €"          # 330 kWh × 30 ct + 30 € Grundpreis − 60 kWh × 8 ct
+    assert k["cost"]["value"] == "129,00 €"          # 330 kWh × 30 ct + 30 € Grundpreis − 60 kWh × 8 ct
     assert k["cost"]["change"]["text"].startswith("Verbrauch ") and k["cost"]["change"]["good"] is False
     assert k["saved"]["value"] == "76,80 €"          # 240 kWh × 30 ct + 60 × 8 ct
     text = str(d)
@@ -94,7 +94,7 @@ def test_spoken_is_short_and_opens_display(house, monkeypatch):
     monkeypatch.setattr(equipment, "config", lambda: CFG)
     monkeypatch.setattr(situation_service, "now_local", lambda: NOW)
     said = mr.handle("Zeig mir den Monatsbericht für November")
-    assert "124,20 Euro" in said and len(said) < 330 and "€" not in said
+    assert "129,00 Euro" in said and len(said) < 330 and "€" not in said
     import json
     from app.database.db import get_connection, read_state
     with get_connection() as conn:
@@ -109,7 +109,7 @@ def test_notice_once_on_the_first(house):
     mr.tick(CFG, first, said.append)
     mr.tick(CFG, first + timedelta(minutes=1), said.append)
     mr.tick(CFG, first + timedelta(days=1), said.append)
-    assert len(said) == 1 and "November" in said[0] and "124,20 €" in said[0]
+    assert len(said) == 1 and "November" in said[0] and "129,00 €" in said[0]
     assert not mr.due({"plus": {"month_report": False}}, first) and not mr.due(CFG, first + timedelta(days=9))
 
 

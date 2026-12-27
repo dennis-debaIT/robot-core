@@ -47,12 +47,15 @@ def _energy_sensors(config: dict) -> list[dict[str, str]]:
 
 def _energy_tariffs(config: dict) -> tuple[float, float, float, float]:
     """Liefert (Einspeiseverguetung ct/kWh, Strombezugstarif ct/kWh,
-    Grundpreis €/Jahr brutto, weitere feste Gebühren €/Jahr brutto)."""
+    Grundpreis €/Jahr brutto, weitere feste Gebühren €/Jahr brutto).
+
+    Was getrennt bezahlt wird (PV-Miete), ist schon abgezogen: Es geht nicht an den Stromanbieter und macht sonst jede
+    Stromrechnung zu hoch, im Dezember 2026 standen 516 statt 350 Euro da."""
     tariffs = (config.get("energy") or {}).get("tariffs") or {}
     feed_in_ct = _safe_float(tariffs.get("feed_in_ct")) or 0.0
     grid_price_ct = _safe_float(tariffs.get("grid_price_ct")) or 0.0
     base_price_eur_year = _safe_float(tariffs.get("base_price_eur_year")) or 0.0
-    extra_fees_eur_year = _safe_float(tariffs.get("extra_fees_eur_year")) or 0.0
+    extra_fees_eur_year = max(0.0, (_safe_float(tariffs.get("extra_fees_eur_year")) or 0.0) - (_safe_float(tariffs.get("separate_eur_month")) or 0.0) * 12)
     return feed_in_ct, grid_price_ct, base_price_eur_year, extra_fees_eur_year
 
 

@@ -8,6 +8,7 @@ Arten:
                        für morgen, geprüft ab 16 Uhr, höchstens 1× pro Tag
 * ``time``           – {at: ISO-Zeit}: zu einer Uhrzeit
 * ``presence``       – jemand geht oder kommt heim, siehe ``presence_rule.py`` (Erika Plus)
+* ``car_charge``     – Auto laden, sobald das Kabel steckt, siehe ``car_charge.py``
 * ``device_online``  – {entity_id, name, action}: Gerät war offline; alle
                        ONLINE_CHECK_S prüfen, dann die Aktion ausführen und
                        kontrollieren, ob es wirklich startet (bis zu 3 Versuche)
@@ -101,6 +102,9 @@ def describe(kind: str, p: dict[str, Any]) -> str:
     if kind == "presence":
         from .presence_rule import describe as said
         return said(p)
+    if kind == "car_charge":
+        from .car_charge import describe as said
+        return said(p)
     if kind == "appliance_done":
         return f"{p.get('name')} ist fertig"
     if kind == "device_online":
@@ -181,6 +185,12 @@ def extend(watch_id: int) -> None:
     with _conn() as conn:
         conn.execute("UPDATE watches SET expires_at=? WHERE id=?",
                      ((datetime.now(timezone.utc) + timedelta(days=MAX_DAYS_REPEAT)).isoformat(), int(watch_id)))
+
+
+def keep_until(watch_id: int, until: datetime) -> None:
+    """Mindestens bis dahin laufen lassen."""
+    with _conn() as conn:
+        conn.execute("UPDATE watches SET expires_at=max(expires_at, ?) WHERE id=?", (until.isoformat(), int(watch_id)))
 
 
 def list_for_app(days_done: int = 7) -> list[dict[str, Any]]:
@@ -488,7 +498,7 @@ def _local_now() -> datetime:
 
 
 def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any = None) -> int:
-    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time", "device_online", "presence")]
+    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time", "device_online", "presence", "car_charge")]
     if not ws:
         return 0
     if config is None:
@@ -505,6 +515,9 @@ def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any
             if w["kind"] == "presence":
                 from .presence_rule import check
                 fired += check(w, local)
+            elif w["kind"] == "car_charge":
+                from .car_charge import check as charge
+                fired += charge(w, config)
             elif w["kind"] == "fuel_below":
                 if prices is None:
                     prices = fuel_prices(config)

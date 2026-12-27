@@ -271,6 +271,9 @@ def answer(ctx: SkillContext) -> str | None:
             said = f"Zuletzt gemeldet hat sich der {v['label']} {_at(at, today)}. Solange er steht, ändert sich meist nichts." if at else None
         elif kind in ("cable", "loads"):
             said = Q.plugged(v, loads=kind == "loads") if v.get("battery") else None
+            from app.modules.watches import car_charge
+            if said and (job := car_charge.pending(v["id"])) and (job.get("state") or {}).get("phase") != "charge":
+                said += f" Vorgemerkt ist: {car_charge.goal(job['params'])} laden, sobald {car_charge.describe(job['params'])}."
         elif kind == "size":
             size, level = float(v.get("battery_capacity_kwh") or 0), _num(v.get("battery"))
             said = None if not v.get("battery") else (f"Der Akku vom {v['label']} fasst {_de(size, 1).removesuffix(',0')} Kilowattstunden"

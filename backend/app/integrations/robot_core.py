@@ -3745,6 +3745,8 @@ class RobotCore:
         r"\blade?\s+(?:mal\s+|bitte\s+|jetzt\s+)*(?:das|den|die|mein(?:en)?|unser(?:en)?)?\s*" + _CAR_WORDS + r"\b"
         r"|\b(?:kannst|könntest|würdest|magst)\s+du\b.{0,40}\b" + _CAR_WORDS + r"\b.{0,25}\b(?:auf)?laden\b"
         r"|\b(?:starte?|beginne?)\b.{0,30}\b(?:laden|ladevorgang|ladung|aufladen)\b"
+        r"|^\W*(?:erika\W+)?(?:das|der|die|den|mein|unser)\s+" + _CAR_WORDS + r"\s+soll\b.*\b(?:geladen\s+werden|(?:auf)?laden)\b"
+        r"|\blade?\s+(?:bitte\s+|mal\s+|dann\s+|es\s+|ihn\s+|sie\s+)*(?:bis|auf)\s+(?:zu\s+)?\d{1,3}\s*(?:%|prozent)"
         r"|^\s*(?:bitte\s+)?(?:das\s+|den\s+)?" + _CAR_WORDS + r"\s+(?:bitte\s+|mal\s+|jetzt\s+)*(?:auf)?laden\b",
         re.IGNORECASE,
     )
@@ -3771,6 +3773,51 @@ class RobotCore:
         r"\b(?:wenn|sobald|falls|bis|ab|bei|um|morgen|später|nachher|heute\s+(?:abend|nacht))\b"
         r"|\bin\s+(?:\d+|einer|eine|einem|zwei|drei)\b", re.IGNORECASE)
     _NUM_WORDS = {"einer": 1, "eine": 1, "einem": 1, "zwei": 2, "drei": 3}
+
+    _CABLE_COND_PATTERN = re.compile(
+        r"\b(?:wenn|sobald|falls)\b.*\b(?:kabel|ladekabel|stecker|(?:an|ein)(?:ge)?steck\w*|angeschlossen|anschließe|steckt)\b", re.IGNORECASE)
+
+    @classmethod
+    def _charge_not_before(cls, q: str) -> datetime | None:
+        """Frühester Beginn in „lade morgen um 2 Uhr bis 80 Prozent“; None = sofort."""
+        rest = re.sub(r"\b(?:bis|auf|bei)?\s*(?:zu\s+)?\d{1,3}\s*(?:%|prozent)", " ", q)
+        if at := (cls._parse_vehicle_condition(rest, "start") or {}).get("at"):
+            return at
+        from app.brain.tools import local_tz
+        now = datetime.now(local_tz())
+        day = 2 if "übermorgen" in rest else 1 if re.search(r"(?<!heute )\bmorgen\b", rest) else 0
+        hour = 18 if re.search(r"\babend\b", rest) else 22 if re.search(r"\bnacht\b", rest) else 0
+        if not day and not hour:
+            return None
+        at = (now + timedelta(days=day)).replace(hour=hour, minute=0, second=0, microsecond=0)
+        return at if at > now else None
+
+    def _plan_charge(self, v: dict[str, Any], label: str, pct: int | None, at: datetime | None, state: dict[str, Any] | None,
+                     unplugged: bool, person_name: str | None) -> str:
+        """Vormerken: laden, sobald Kabel und Uhrzeit passen, und bei ``pct`` stoppen."""
+        from app.modules.watches import car_charge
+        if pct and pct < 100:
+            if not str(v.get("stop_charging_button_entity") or "").strip().startswith("button."):
+                return f"Beim {label} ist keine Taste zum Stoppen hinterlegt, deshalb kann ich nicht bei {pct} Prozent aufhören."
+            if not str(v.get("battery_entity") or "").strip():
+                return f"Beim {label} kenne ich den Akkustand nicht, deshalb kann ich nicht bei {pct} Prozent aufhören."
+        try:
+            until = car_charge.plan(v, label, pct, at, person_name)
+        except ValueError as exc:
+            return str(exc)
+        from app.brain.tools import local_tz
+        today, until = datetime.now(local_tz()).date(), until.astimezone(local_tz())
+        knows_plug = (state or {}).get("plug") is not None
+        when = ""
+        if at:
+            n = (at.date() - today).days
+            when = f"{ {0: 'heute', 1: 'morgen', 2: 'übermorgen'}.get(n, f'am {at:%d.%m.}')}" + (f" ab {at:%H:%M} Uhr" if at.hour or at.minute else "")
+        what = f"lade ich den {label}" + (f" bis {pct} Prozent" if pct and pct < 100 else "")
+        cable = "sobald das Kabel steckt" if knows_plug else "angesteckt sein muss er dann"
+        head = f"Okay, {when} {what}, {cable}." if when else f"Okay, {cable}, {what}." if knows_plug else f"Okay, dann {what}."
+        note = " Gerade steckt es nicht." if unplugged else ""
+        weekday = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")[until.weekday()]
+        return f"{head}{note} Das gilt bis {weekday} und steht unter Aufträge."
 
     @classmethod
     def _parse_vehicle_condition(cls, q: str, action: str) -> dict[str, Any] | None:
@@ -3913,7 +3960,8 @@ class RobotCore:
         elif self._VEHICLE_CLIMATE_PATTERN.search(m):
             action = "climate"
         elif self._VEHICLE_START_PATTERN.search(m):
-            if re.search(r"\bnicht\b", q) or self._VEHICLE_ADVICE_PATTERN.search(q):
+            wish = re.match(r"\W*(?:erika\W+)?(?:das|der|die|den|mein|unser)\s+auto\s+soll\b", m) and "?" not in q
+            if re.search(r"\bnicht\b", q) or self._VEHICLE_ADVICE_PATTERN.search(q) and not wish:
                 return None  # Frage/Ratschlag ("soll ich das Auto laden?") → Statusantwort
             action = "start"
         else:
@@ -3945,18 +3993,37 @@ class RobotCore:
                     if cur.get("id") == v.get("id"):
                         state = cur
                         break
+            if action == "stop" and not cond:
+                from app.modules.watches import car_charge
+                dropped = car_charge.drop(v.get("id"))
+            else:
+                dropped = False
             from app.modules.vehicles.service import VehicleService, is_unplugged
             unplugged = is_unplugged(((state or {}).get("plug") or {}).get("state"))
             loading = VehicleService._is_charging_state(((state or {}).get("charging") or {}).get("state") or "")
+            if dropped and not loading:
+                return f"Okay, das vorgemerkte Laden beim {label} ist gelöscht."
+            if action == "start":
+                cable, plug = bool(self._CABLE_COND_PATTERN.search(q)), (state or {}).get("plug")
+                until = int(cond["pct"]) if cond and cond.get("until") else None
+                if cable and not plug:
+                    return f"Ob beim {label} das Kabel steckt, wird mir nicht gemeldet. Ich kann aber zu einer Uhrzeit laden oder bei einem Akkustand aufhören."
+                not_before = self._charge_not_before(q) if cond and (until or plug or cable) else None
+                if not_before and (until or plug) and (not cond or cond.get("until") or "at" in cond or cond.get("unknown")):
+                    return self._plan_charge(v, label, until, not_before, state, unplugged, person_name)
+                if unplugged and not loading and (cable or until):
+                    try:
+                        level = float(((state or {}).get("battery") or {}).get("state"))
+                    except (TypeError, ValueError):
+                        level = None
+                    if until and level is not None and level >= until and not cable:
+                        return f"Der Akku vom {label} steht schon bei {round(level)} Prozent, ich habe nichts gestartet."
+                    return self._plan_charge(v, label, until, None, state, unplugged, person_name)
+                if cable and not until:
+                    cond = None                       # Kabel steckt schon: jetzt laden
             if action == "stop" and not cond and unplugged and not loading:
                 return f"Der {label} lädt gerade gar nicht, er ist nicht angesteckt."
-            if cond and action == "start" and "pct" in cond and unplugged and not loading:
-                # „bis 80 Prozent“ drückte die Taste auch ohne Kabel
-                return (f"Der {label} ist laut Home Assistant nicht angesteckt, deshalb starte ich nichts. "
-                        "Hast du das Kabel gerade erst eingesteckt, sag es in ein paar Minuten noch einmal.")
             if cond:
-                if "at" in cond and action == "start" and unplugged:
-                    return self._vehicle_conditional(cond, action, v, label, entity, state, person_name) + " Denk ans Kabel, gerade ist er nicht angesteckt."
                 return self._vehicle_conditional(cond, action, v, label, entity, state, person_name)
 
             if action == "start":
@@ -3972,7 +4039,7 @@ class RobotCore:
                         return f"Der {label} ist schon voll geladen."
                     if unplugged:
                         return (f"Der {label} ist laut Home Assistant nicht angesteckt, deshalb starte ich nichts. "
-                                "Hast du das Kabel gerade erst eingesteckt, sag es in ein paar Minuten noch einmal.")
+                                "Soll ich warten, sag „Lade das Auto, sobald das Kabel steckt“.")
 
             ok = self._press_vehicle_button(entity, action, label)
             if not ok:

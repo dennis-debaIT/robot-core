@@ -186,8 +186,7 @@ def money(cfg: dict[str, Any], data: dict[str, dict[str, float]], today: date) -
     feed_ct, price_ct, base, extra = _energy_tariffs(cfg)
     tariffs = (cfg.get("energy") or {}).get("tariffs") or {}
     # Die PV-Miete steht bei den festen Gebühren, wird aber getrennt bezahlt: Mit ihr kamen 1.998 € Nachzahlung heraus (27.12.2026)
-    apart = min(extra, float(tariffs.get("separate_eur_month") or 0) * 12)
-    extra -= apart
+    apart = min(float(tariffs.get("extra_fees_eur_year") or 0), float(tariffs.get("separate_eur_month") or 0) * 12)      # in ``extra`` schon abgezogen
     fixed_day = (base + extra) / 365
     done = {k: {d: v for d, v in data.get(k, {}).items() if d < today.isoformat()} for k in ("imp", "exp", "pv")}
     imp, exp = done["imp"], done["exp"]
@@ -234,7 +233,7 @@ def money(cfg: dict[str, Any], data: dict[str, dict[str, float]], today: date) -
             year["text"] = (f"{about} Mit {_n(advance)} € Abschlag " + (f"bekommst du etwa {_n(diff)} € zurück." if diff >= 0 and sure else f"musst du etwa {_n(-diff)} € nachzahlen. Passend wären rund {_n(total / 12)} € im Monat." if sure else f"kommst du ungefähr hin, nach heutigem Stand mit etwa {_n(abs(diff))} € {'Guthaben' if diff >= 0 else 'Nachzahlung'}."))
         else:
             year["text"] = f"{about} Das sind rund {_n(total / 12)} € im Monat. Trag deinen Abschlag im Admin unter Energie ein, dann sage ich dir, ob er reicht."
-        other = ([f"{f'{apart / 12:.2f}'.replace('.', ',')} € im Monat, die du getrennt zahlst"] if apart >= 1 else []) + (["die Einspeisevergütung vom Netzbetreiber"] if year["credit"] >= 5 else [])
+        other = ([f"{f'{apart / 12:.2f}'.replace('.', ',')} € im Monat, die du getrennt zahlst,"] if apart >= 1 else []) + (["die Einspeisevergütung vom Netzbetreiber"] if year["credit"] >= 5 else [])
         if other:
             year["text"] += f" Nicht mitgerechnet: {' und '.join(other)}."
     else:
@@ -362,9 +361,16 @@ def wanted(text: str) -> str | None:
     return next((k for k, rx in (("check", _CHECK), ("year", _ADVANCE), ("base", _BASE), ("odd", _ODD), ("when", _WHEN), ("ahead", _AHEAD)) if rx.search(t)), None)
 
 
+_RENT = re.compile(r"\b(?:pv|solar|photovoltaik|anlagen)\w*-?\s*miete\b|\bmiete\b.*\b(?:pv|solar\w*|photovoltaik\w*|anlage)\b", _I)
+
+
 def handle(text: str) -> tuple[str, bool] | None:
     """(Antwort, Ansicht öffnen)"""
     from app.services import equipment
+    if _RENT.search(text or "") and re.search(r"\bwie\s*viel\b|\bwie\s+hoch\b|\bwas\b", text, _I):
+        rent = float(((equipment.config().get("energy") or {}).get("tariffs") or {}).get("separate_eur_month") or 0)
+        return (f"Eingetragen sind {_n(rent, 2)} Euro im Monat, also {_n(rent * 12, 2)} im Jahr. Das zählt nicht zu den Stromkosten." if rent
+                else "Eine Miete für die Solaranlage ist im Admin unter Energie nicht eingetragen."), False
     if not (what := wanted(text)):
         return None
     if not equipment.meter(equipment.config()):

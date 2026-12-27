@@ -14,6 +14,7 @@ _I = re.IGNORECASE
 _CLEAN = r"(?:gesaugt|gewischt|geputzt|gereinigt|gefahren|gemacht|geschafft|sauber\s*gemacht)"
 _ROBOT = re.compile(r"\b(?:\w*roboter\w*|\w*sauger|sauger\w*)\b", _I)
 _LAST = re.compile(r"\bwann\b.*\b" + _CLEAN + r"\b|\bwie\s+lange\s+ist\s+es\s+her\b.*\b" + _CLEAN + r"\b|\b(?:wurde|ist)\b.*\b(?:heute|schon)\b.*\b" + _CLEAN + r"(?:\s+worden)?\W*$", _I)
+_GARBLED = re.compile(r"^\W*(?:\w+\s+){1,3}?(?P<rest>(?:das|der|die)\s+(?!letzte).*\b(?:zuletzt|das\s+letzte\s+mal)\b.*\b(?:gesaugt|gewischt|geputzt|gereinigt))\W*$", _I)
 _OFTEN = re.compile(r"\b(?:wie\s+oft|wie\s*viele?\s*mal\w*)\b.*\b" + _CLEAN + r"\b", _I)
 _MUCH = re.compile(r"\bwie\s+(?:lange|viel\w*|groß\w*)\b.*\b(?:" + _CLEAN + r"|unterwegs)\b", _I)
 _YESNO = re.compile(r"^\W*(?:erika\W+)?(?:hat|haben|wurden?|ist|sind)\b.*\b" + _CLEAN + r"(?:\s+worden)?\W*$", _I)
@@ -150,6 +151,8 @@ def _misheard(text: str, names: set[str]) -> tuple[str | None, str]:
 
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
+    if (m := _GARBLED.match(text)) and not re.match(r"\W*(?:erika\W+)?(?:wann|wer|wie|was|welche\w*|hat|haben|ist|sind|wurden?)\b(?!\s+bruder)", text, _I):
+        text = "wann wurde " + m["rest"]              # „mein Bruder das Zimmer … gesaugt“: verhörtes „wann wurde“, das Modell erfand eine Antwort
     usual = _USUAL.search(text) and _USUAL_WORD.search(text)
     kind = ("yesno" if _YESNO.search(text) else "longest" if _LONGEST.search(text) else "often" if _OFTEN.search(text) or _MORE.search(text) else "did" if _DID.search(text)
             else "much" if _MUCH.search(text) else "last" if _LAST.search(text) else "usual" if usual else None)

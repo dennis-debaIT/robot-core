@@ -80,7 +80,10 @@ def _fetch(url: str) -> Any:
         except HTTPError as exc:         # der Dienst hat geantwortet, sofort nochmal fragen macht es nur schlimmer
             last_exc = exc
             if exc.code == 429:
-                _pause["until"] = time.time() + 120
+                # Kommt gleich nach der Pause wieder 429, länger warten: 2, 4, 8 … höchstens 30 Minuten
+                again = time.time() - _pause["until"] < 600
+                _pause["wait"] = min(1800, _pause.get("wait", 60) * 2) if again else 120
+                _pause["until"] = time.time() + _pause["wait"]
             if exc.code < 500:
                 break
         except Exception as exc:  # noqa: BLE001 — Timeout/Netz: einmal wiederholen
@@ -88,6 +91,20 @@ def _fetch(url: str) -> Any:
     from app.audit.service import AuditService
     AuditService().log_warn(source="openligadb", message=f"OpenLigaDB-Abruf fehlgeschlagen ({url}): {type(last_exc).__name__}: {last_exc}")
     return None
+
+
+_groups: dict[str, tuple[float, dict]] = {}
+
+
+def _current_group(oldb_code: str) -> Any:
+    """Laufender Spieltag, zehn Minuten gemerkt: Er wechselt einmal die Woche, wurde aber für jede Mannschaft neu gefragt."""
+    at, hit = _groups.get(oldb_code, (0.0, None))
+    if hit and time.time() - at < 600:
+        return hit
+    group = _fetch(f"{BASE}/getcurrentgroup/{oldb_code}")
+    if isinstance(group, dict):
+        _groups[oldb_code] = (time.time(), group)
+    return group
 
 
 def _season_years_to_try() -> list[int]:
@@ -217,7 +234,7 @@ def _get_current_matches(oldb_code: str) -> list[dict[str, Any]]:
     Endergebnis, teils sogar Spiele eines anderen Spieltags) und wird deshalb
     nicht mehr benutzt. Schlägt die Abfrage fehl, kommt eine leere Liste
     zurück und get_state zeigt den letzten guten Stand weiter."""
-    group = _fetch(f"{BASE}/getcurrentgroup/{oldb_code}")
+    group = _current_group(oldb_code)
     if isinstance(group, dict):
         gid = group.get("groupOrderID") or group.get("groupOrderId")
         if gid is not None:
@@ -368,7 +385,7 @@ def get_team_last5(fdorg_code: str, team_name: str, current_matchday: int | None
 
     start_md = int(current_matchday) if current_matchday else None
     if not start_md:
-        group = _fetch(f"{BASE}/getcurrentgroup/{oldb_code}")
+        group = _current_group(oldb_code)
         if isinstance(group, dict):
             start_md = int(group.get("groupOrderID") or group.get("groupOrderId") or 34)
         else:

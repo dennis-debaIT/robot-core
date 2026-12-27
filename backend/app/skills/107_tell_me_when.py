@@ -31,11 +31,21 @@ def car_watch(cond: str, cfg: dict, who: str | None) -> str | None:
     svc = VehicleService()
     items = [v for v in svc._vehicle_configs(cfg) if v.get("enabled", True)]
     named = [v for v in items if re.search(rf"\b{re.escape(str(v['label']))}\b", cond, _I)]
-    if not named and not re.search(r"\b(?:auto|wagen)\b", cond, _I) or len(named or items) != 1:
+    cable = re.search(r"\b(?:lade)?(?:kabel|stecker)\b|\b(?:an|ein)gesteckt\b", cond, _I)
+    if not named and not re.search(r"\b(?:auto|wagen|ladekabel)\b", cond, _I) or len(named or items) != 1:
         return None
     v = (named or items)[0]
     label = v["label"]
     try:
+        if cable:
+            from app.modules.vehicles.service import find_plug_entity
+            if not (plug := find_plug_entity(v)):
+                return f"Ob beim {label} das Kabel steckt, wird mir nicht gemeldet."
+            out = bool(re.search(r"\bnicht\b|\babgesteckt\b|\bgezogen\b|\bab\b|\braus\b", cond, _I))
+            ws.create("entity", {"entity_id": plug, "states": ["off", "unplugged", "disconnected", "not_connected"] if out else ["on", "plugged", "plugged_in", "connected", "charging", "plugged_waiting_for_charge"],
+                                 "name": f"Kabel vom {label}", "op": "is", "value": "ab" if out else "angesteckt", "value_label": "abgezogen" if out else "angesteckt", "busy_first": True},
+                      f"{label} ist {'abgesteckt' if out else 'angesteckt'}", who, days=3)
+            return equipment.car_grammar(f"Okay, ich sage Bescheid, sobald der {label} {'abgesteckt' if out else 'angesteckt'} wird.", [label])
         if m := _CAR_PCT.search(cond):
             pct = int(m[1])
             if not v.get("battery_entity") or not 1 <= pct <= 100:

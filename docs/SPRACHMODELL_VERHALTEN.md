@@ -305,3 +305,5 @@ Dafür bräuchte man:
 * **Auto:** „Seit wann steht das Auto da?“, „Wie viele Kilometer diesen Monat?“, „Steckt das Kabel?“, „Wie lange bis 80 Prozent?“ beantwortet `skills/067_car_details.py`. Vorher kam jedes Mal der Akkustand.
 * **Winter:** Weniger Reichweite bei Kälte ist normal. Erika erklärt sie von November bis März so und meldet sie nicht als Fehler.
 * Feste Muster gelten nur bei klaren Fragen. „Schönes Wetter heute“ oder „Das Auto ist dreckig“ gehen weiter ans Modell.
+* **Laden vormerken:** „Lade das Auto bis 80 Prozent“ wartet ohne Kabel und startet beim Einstecken (`modules/watches/car_charge.py`). „Welche Aufträge laufen?“ und „Lösche den Auftrag vom Auto“ gehen ohne Modell (`skills/105_tasks.py`).
+* **Verhört:** „mein Bruder das Zimmer … das letzte Mal gesaugt“ ist „wann wurde …“, das Modell hatte eine Antwort erfunden. „… im Wohnzimmer Lasso“ ist „lass so“ und schaltet nichts.

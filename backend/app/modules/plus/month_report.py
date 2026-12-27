@@ -16,7 +16,7 @@ from app.services.period import DAYS, MONTHS
 _I = re.IGNORECASE
 FEATURE = "month_report"
 KEY = "plus_month_reports"
-VERSION = 2
+VERSION = 3                    # 3: Kosten ohne PV-Miete und Einspeisevergütung, Zählerwerte
 KEEP = 24
 
 
@@ -115,8 +115,8 @@ def _energy(cfg: dict[str, Any], month: str, last: date, out: dict[str, Any]) ->
             if fixed >= 0.01:
                 lines.append(f"Grundpreis und feste Gebühren: {_euro(fixed)}")
             if credit >= 0.01:
-                lines.append(f"Gutschrift fürs Einspeisen: {_euro(-credit)}")
-            out["kpis"].append({"id": "cost", "label": "Strom hat gekostet", "value": _euro(bought + fixed - credit), "hint": f"davon Verbrauch {_euro(bought)}" if fixed >= 0.01 or credit >= 0.01 else "",
+                lines.append(f"Einspeisevergütung, kommt getrennt vom Netzbetreiber: {_euro(credit)}")
+            out["kpis"].append({"id": "cost", "label": "Strom hat gekostet", "value": _euro(bought + fixed), "hint": f"davon Verbrauch {_euro(bought)}" if fixed >= 0.01 else "",
                                 "change": _change(now["imp"], old["imp"], True, "Verbrauch ") if full_before else None})
             out["sections"].append({"title": "Stromrechnung", "lines": lines})
         else:

@@ -208,6 +208,9 @@ class HomeAssistantProvider:
         return out
 
     _LIGHT_BUT = re.compile(r"\b(?:außer|ausser|bis\s+auf)\b")
+    _ROOM_WORD = re.compile(r"\b(?:im|in\s+der|in\s+dem|auf\s+(?:der|dem)|am)\s+((?:gäste|bade?|schlaf|kinder|wohn|ess|arbeits|spiel|hobby)(?:zimmer|bad)|bad|gästewc|wc|klo|küche|waschküche|keller|büro|garage|garten|dachboden|treppenhaus|terrasse|balkon|flur|diele|hauswirtschaftsraum)\b")
+    # „lass … so / wie es ist / in Ruhe“; „Lasso“ und „lassen“ am Ende sind Hörfehler davon. „lass an“ und „lass aus“ schalten.
+    _LEAVE_ALONE = re.compile(r"\blass(?:e|en)?\b(?=.*\b(?:so|wie\s+(?:es|sie|er)\s+(?:ist|sind)|in\s+ruhe)\b)|\b(?:so|wie\s+(?:es|sie|er)\s+(?:ist|sind)|in\s+ruhe)\s+lassen\b|\blasso\b|(?<!an )(?<!aus )\blass\s+so\b|(?<!an )(?<!aus )(?<!an)(?<!aus)\blassen\W*$")
     _LIGHT_EXCEPT = re.compile(r"\b(?:außer|ausser|bis\s+auf|aber|ohne|lass|lasse|lassen)\b(?P<rest>.*)$")
 
     def _extract_light_settings(self, seg: str) -> dict:
@@ -374,6 +377,17 @@ class HomeAssistantProvider:
         if not lights:
             return None                 # sonst hieß es „Alle Lichter aus.“, obwohl es keine gibt
 
+        # „Stehlampe aus und das Wohnzimmer lass so“ schaltete auch das Wohnzimmer aus (27.12.2026)
+        clauses = [c for c in re.split(r",\s*|\s+und\s+", q) if c.strip()]
+        kept = [c for c in clauses if self._LEAVE_ALONE.search(c)]
+        if kept:
+            names = [l["name"] for c in kept for l in self._find_lights(self._LEAVE_ALONE.sub(" ", c), lights)]
+            rest = [c for c in clauses if c not in kept]
+            done = self.execute_light_command(("" if "licht" in " ".join(rest) else "licht ") + " und ".join(rest)) if rest else ""
+            if done is None or not names:
+                return None if not done else done
+            return f"{done} {' und '.join(names)} {'bleibt' if len(names) == 1 else 'bleiben'} so.".strip()
+
         from app.modules.floors import service as F
         floors = F.pick(q, names=[l["name"] for l in lights])
         if floors is not None:
@@ -442,6 +456,7 @@ class HomeAssistantProvider:
         global_is_on  = global_settings["is_on"] or (not global_is_off)
 
         results: list[str] = []
+        unknown: list[str] = []
         spoken: dict[str, str] = {}
         changed: list[dict] = []
         calls: list[tuple[str, str, dict]] = []
@@ -464,7 +479,10 @@ class HomeAssistantProvider:
                 if not self._find_lights(seg, pool) and (hit := self._find_lights(seg, lights)):
                     results.append(f"{hit[0]['name']} gibt es {F.spoken(q)} nicht")
                     continue
-            for target in self._find_lights(seg, pool):
+            found = self._find_lights(seg, pool)
+            if not found and (m := self._ROOM_WORD.search(seg)):
+                unknown.append(m.group(1))            # „im Flur aus und das im Bad auch“: Das Bad fiel stillschweigend weg
+            for target in found:
                 if s.get("step", 0) < 0 and str(target.get("state")).lower() != "on":
                     results.append(f"{target['name']} ist schon aus")
                     continue
@@ -488,11 +506,12 @@ class HomeAssistantProvider:
             failed = []
         if not results:
             return None
+        miss = f" Ein Licht für {' und '.join(w.capitalize() for w in unknown)} kenne ich nicht." if unknown else ""
         if failed:
-            return f"Lichter gesetzt: {', '.join(results)}. {self._not_reached(failed)}"
+            return f"Lichter gesetzt: {', '.join(results)}. {self._not_reached(failed)}{miss}"
         if len(results) == 1:
-            return f"Licht {' '.join(results[0].split())}." if calls or not floors else f"{results[0]}."
-        return "Lichter gesetzt: " + ", ".join(results) + "."
+            return (f"Licht {' '.join(results[0].split())}." if calls or not floors else f"{results[0]}.") + miss
+        return "Lichter gesetzt: " + ", ".join(results) + "." + miss
 
     def call_service(self, domain: str, service: str, data: dict) -> bool:
         """Ruft einen HA-Service auf (z.B. light.turn_on)."""

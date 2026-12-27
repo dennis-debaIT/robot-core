@@ -190,7 +190,10 @@ def answer(text: str, cfg: dict[str, Any] | None = None, today: date | None = No
         if fed < 0.05:
             return f"{label} wurde nichts eingespeist, ihr habt alles selbst verbraucht.{late}"
         share = f" Das ist {_n(fed / total['pv'] * 100, 0)} Prozent von dem, was die Anlage geliefert hat." if total["pv"] >= fed > 0 else ""
-        return f"{label} sind {_kwh(fed)} ins Netz gegangen.{share}{late}"
+        from app.modules.energy.router import _energy_tariffs
+        paid = fed * _energy_tariffs(cfg)[0] / 100
+        money = f" Dafür gibt es rund {_n(paid, 2)} Euro." if paid >= 0.01 and re.search(r"\bbekomm\w*|\bvergüt\w*|\beuro\b|\bgeld\b|\bverdien\w*", text, re.I) else ""
+        return f"{label} sind {_kwh(fed)} ins Netz gegangen.{money or share}{late}"
     if what == "autark":
         own = max(0.0, total["pv"] - total["exp"])
         used = own + total["imp"]
