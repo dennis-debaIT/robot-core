@@ -274,7 +274,26 @@ Aufgaben werden im Admin-Panel unter **Hausaufgaben** angelegt:
 | `Erstelle einen Kalendereintrag: Meeting am Dienstag um 10 Uhr` | Termin mit Details |
 | `Trag in meinen Kalender ein: Sport am Freitag um 18 Uhr` | Persönlicher Termin |
 
+### Termin ändern, löschen, daran erinnern
+
+| Befehl | Was passiert |
+|--------|-------------|
+| `Verschieb den Zahnarzt auf Freitag um 10` | Termin verschieben, die Dauer bleibt |
+| `Verschieb den Zahnarzt eine Stunde nach hinten` | Um eine Zeitspanne verschieben |
+| `Lösch den Friseur morgen` | Fragt nach und löscht erst nach „Ja“ |
+| `Erinnere mich eine Stunde vor dem Zahnarzt` | Erinnerung am Termin, nur für dich |
+| `Doch nicht` | Macht die letzte Änderung rückgängig |
+
+Passen mehrere Termine, fragt Erika nach. Bei einer Serie geht es per Sprache immer nur um einen Termin.
+
 **Auf dem Display und in der App:** Tippe auf „＋“ bzw. „＋ Termin“ oder im Monatskalender auf einen Tag, um einen Termin einzutragen (auch ganztägig, mehrtägig oder als Serie). Tippe einen Termin an, um ihn zu ändern oder zu löschen. Bei einer Serie fragt Erika, ob nur dieser Termin oder auch die folgenden gemeint sind.
+
+Am Termin kannst du außerdem festlegen:
+- **Erinnern:** zum Beispiel eine Stunde oder einen Tag vorher. Das ersetzt für diesen Termin die allgemeine Termin-Erinnerung.
+- **Für wen:** Dann erinnert Erika nur diese Personen auf dem Handy. Wer kein Handy angemeldet hat, bekommt den Hinweis am Display.
+- **Ort:** Ist „Rechtzeitig los“ eingeschaltet (Admin → Erika, oder in der App unter Einstellungen), meldet sich Erika mit geschätzter Fahrzeit zum Losfahren. Der Verkehr ist nicht eingerechnet.
+
+Überschneidet sich ein Termin mit einem anderen, sagt Erika Bescheid und fragt, ob sie ihn trotzdem eintragen soll. Erkennbar verschiedene Personen gelten nicht als Überschneidung. Erinnerung und Personen merkt sich Erika selbst, im Google-Kalender stehen sie nicht.
 
 > Das geht nur in Kalendern, die Home Assistant beschreiben darf. Bei Google-Kalendern legt Erika beim Ändern den Termin neu an und entfernt den alten; Einladungen und eigene Erinnerungen des Termins können dabei verloren gehen.
 

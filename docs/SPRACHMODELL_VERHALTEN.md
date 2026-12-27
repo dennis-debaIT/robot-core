@@ -271,4 +271,13 @@ Dafür bräuchte man:
 - **Jetzt:** `services/reminder_words.py` und Skill 106 bringen die Sätze auf eine Form, `modules/calendar/speech.py` liest Termine selbst. Das Modell liest einen Termin nur noch, wenn die feste Auswertung ihn nicht versteht.
 - **Nicht raten:** Fehlt Tag oder Uhrzeit, fragt Erika nach. Als Antwort gilt nur eine reine Zeitangabe, andere Sätze laufen normal weiter.
 - **Privat:** Die Erinnerung einer Person erscheint nur in ihrem eigenen Verlauf und nur in ihrem eigenen Gesprächskontext.
-- **Grenze:** Termine ändern, löschen und wiederkehrend anlegen geht per Sprache nicht. Erika verweist dafür auf den Kalender auf dem Display und in der App.
+- **Grenze:** Wiederkehrende Termine lassen sich per Sprache nicht anlegen. Erika verweist dafür auf den Kalender auf dem Display und in der App.
+
+## 27.12.2026: Licht mit mehreren Wünschen, Termine per Sprache ändern
+
+- **Anlass:** „Im Flur das Licht auf 1 % das Tresenlicht aus und …“ meldete „Flur aus“, geschaltet wurde dort nichts. Auf „der Flur ist aber noch an“ und „ja ausschalten“ behauptete das Modell nur, zu schalten.
+- **Licht:** Ein Satz wird auch ohne Komma nach jeder Angabe geteilt. „Aus“ schickt nie Helligkeit mit, das lehnt Home Assistant ab. Abgelehnte Befehle meldet Erika als nicht geklappt.
+- **„… ist aber noch an“:** Skill 034 schaltet noch einmal, wenn Erika es gerade gemeldet hatte, sonst fragt sie nach der Lampe und versteht das Ja. Blieb eine Schaltung nur behauptet, fragt Erika nach, statt den restlichen Satz des Modells stehen zu lassen.
+- **Termine:** `modules/calendar/change.py` verschiebt, löscht und erinnert ohne Modell. Gelöscht wird nur nach einem Ja. Bei mehreren Treffern und unverstandenen Zeitangaben fragt Erika. „Doch nicht“ macht die letzte Änderung rückgängig.
+- **Erinnern:** Der eigene Vorlauf am Termin hat feste Texte. Das Modell formuliert nur noch die allgemeine Termin-Erinnerung.
+- **Grenze:** Ganze Serien ändern und löschen geht nur auf dem Display und in der App.

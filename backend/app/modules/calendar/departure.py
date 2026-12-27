@@ -31,6 +31,12 @@ MAX_TRAVEL_MIN = 300    # weiter weg = vermutlich falsch gefundener Ort
 CACHE_PREFIX = "geo_search:"
 
 
+def enabled(attention: dict[str, Any]) -> bool:
+    """Eigener Schalter; ohne Einstellung wie bisher zusammen mit der Termin-Erinnerung."""
+    own = attention.get("departure_enabled")
+    return bool(attention.get("appointment_reminder_enabled")) if own is None else bool(own)
+
+
 def distance_km(a: tuple[float, float], b: tuple[float, float]) -> float:
     lat1, lon1, lat2, lon2 = map(math.radians, (a[0], a[1], b[0], b[1]))
     h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2

@@ -2170,6 +2170,8 @@
         ${row(when.bis ? 'Von' : 'Wann', when.von)}
         ${row('Bis', when.bis)}
         ${row('Ort', ev.location)}
+        ${row('Für', (ev.people || []).join(', '))}
+        ${row('Erinnern', window._cal ? _cal.remindText(ev.remind, ev.is_allday) : '')}
         ${row('Kalender', ev.calendar)}
         ${desc ? `<div class="cal-detail-desc">${_calLinkify(desc)}</div>` : ''}
         ${window._cal ? _cal.footer(ev) : ''}

@@ -75,6 +75,7 @@ def _fail() -> str:
 def create(text: str, person: str | None) -> str | None:
     """Antwort nach dem Eintragen, eine Rückfrage, oder None, wenn es kein Terminauftrag ist bzw. das Modell genauer liest."""
     from app.services import date_de, repeating, time_parse_de as T
+    from . import change, overlap
     from .service import CalendarWriteService
     text = " ".join((text or "").split())
     if len(text) > 180 or not wanted(text):
@@ -151,6 +152,7 @@ def create(text: str, person: str | None) -> str | None:
     if not begin:
         if not svc.create_all_day(entity, title, first, last):
             return _fail()
+        change.created(person, entity, title, first.isoformat())
         return f"Termin '{title}' wurde {'ganztägig für ' if first == last else 'vom '}{date_de.spoken(first, last)} eingetragen."
     start = datetime(first.year, first.month, first.day, *begin)
     if begin == (0, 0) and re.search(r"\b24\s*uhr|\bmitternacht\b", text, _I) and re.search(r"\btag\b|tag\b|mittwoch|\d\.", text, _I):
@@ -159,10 +161,12 @@ def create(text: str, person: str | None) -> str | None:
     if start <= now.replace(tzinfo=None):
         return "Dieser Zeitpunkt ist schon vorbei. Für wann soll ich den Termin eintragen?"
     stop = datetime(first.year, first.month, first.day, *end) if end else start + timedelta(seconds=length or 3600)
+    hits = overlap.find({"summary": title, "dtstart": start.isoformat(), "dtend": stop.isoformat()}, entity, [])
     if not svc.create_event(entity, title, start, stop):
         return _fail()
+    change.created(person, entity, title, start.isoformat())
     clock = f"von {start:%H:%M} bis {stop:%H:%M} Uhr" if end or length else f"um {start:%H:%M} Uhr"
-    return f"Termin '{title}' wurde für {date_de.spoken(first, first)} {clock} eingetragen."
+    return f"Termin '{title}' wurde für {date_de.spoken(first, first)} {clock} eingetragen. {overlap.sentence(hits)}".strip()
 
 
 def _ask(person: str | None, text: str, question: str) -> str:

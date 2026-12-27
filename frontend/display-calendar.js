@@ -11,7 +11,10 @@
   const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
   const REPEAT = [['', 'Nie'], ['daily', 'Täglich'], ['weekly', 'Wöchentlich'], ['biweekly', 'Alle 2 Wochen'], ['monthly', 'Monatlich'], ['yearly', 'Jährlich']];
 
-  let _cals = { list: [], standard: null, at: 0 };
+  const REMIND = [['', 'Keine'], ['0', 'Zum Beginn'], ['10', '10 Min vorher'], ['30', '30 Min vorher'], ['60', '1 Stunde vorher'], ['120', '2 Stunden vorher'], ['1440', '1 Tag vorher'], ['10080', '1 Woche vorher']];
+  const REMIND_DAY = [['', 'Keine'], ['0', 'Am Tag, 8 Uhr'], ['1440', 'Am Vortag, 18 Uhr'], ['2880', '2 Tage vorher, 18 Uhr'], ['10080', '1 Woche vorher, 18 Uhr']];
+
+  let _cals = { list: [], people: [], standard: null, at: 0 };
   let _f = null;          // offenes Formular
   let _busy = false;
   let _open = null;       // Termin im offenen Detail-Fenster (die Listen dahinter werden alle paar Minuten neu gefüllt)
@@ -33,6 +36,7 @@
     .cf-head span { flex:1; overflow-wrap:anywhere; }
     .cf-line { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 0; }
     .cf-label { flex:0 0 84px; color:var(--muted); font-size:0.82rem; }
+    .cf-set { flex:1 1 0; min-width:0; display:flex; flex-wrap:wrap; gap:8px; }
     .cf-in { flex:1 1 240px; min-width:0; box-sizing:border-box; padding:12px 14px; border-radius:10px; font:inherit;
       font-size:1rem; background:var(--surface2); color:var(--text); border:1px solid var(--border); }
     textarea.cf-in { min-height:66px; resize:none; }
@@ -75,7 +79,7 @@
     if (!fresh && _cals.at && Date.now() - _cals.at < 600000) return _cals;
     try {
       const d = await fetchJson('/calendar/writable', { cache: 'no-store' });
-      _cals = { list: d.calendars || [], standard: d.default, at: Date.now() };
+      _cals = { list: d.calendars || [], people: d.people || [], standard: d.default, at: Date.now() };
     } catch { /* alter Stand bleibt */ }
     return _cals;
   }
@@ -89,7 +93,7 @@
     let from = iso(d) === iso(now) ? (now.getHours() + 1) * 60 : 600;
     if (from > 1380) from = 1380;
     _f = { title: '', allDay: false, d1: d, d2: d, from, to: Math.min(from + 60, 1439), cal: c.standard || c.list[0].entity_id,
-      location: '', description: '', repeat: '', more: false, pick: null, ev: null };
+      location: '', description: '', repeat: '', remind: '', people: [], more: false, pick: null, ev: null };
     draw();
   }
 
@@ -103,6 +107,7 @@
     _f = { title: ev.title || '', allDay, d1: day(iso(s)), d2: day(iso(e)),
       from: allDay ? 600 : s.getHours() * 60 + s.getMinutes(), to: allDay ? 660 : e.getHours() * 60 + e.getMinutes(),
       cal: ev.entity_id, location: ev.location || '', description: ev.description || '', repeat: '',
+      remind: ev.remind == null ? '' : String(ev.remind), people: [...(ev.people || [])],
       more: !!(ev.location || ev.description), pick: null, ev };
     if (!c.list.some(x => x.entity_id === ev.entity_id)) _f.fixedCal = ev.calendar || ev.entity_id;
     draw();
@@ -143,6 +148,27 @@
       <button class="cf-btn" onclick="_cal._shift('${key}',1)" aria-label="Tag vor">›</button></div>${_f.pick === key ? grid() : ''}`;
   }
 
+  function remindText(value, allDay) {
+    if (value == null || value === '') return '';
+    const known = (allDay ? REMIND_DAY : REMIND).find(x => x[0] === String(value));
+    if (known) return known[1];
+    const n = Number(value), many = (k, one, more) => `${k} ${k === 1 ? one : more} vorher`;
+    return n % 1440 === 0 ? many(n / 1440, 'Tag', 'Tage') : n % 60 === 0 ? many(n / 60, 'Stunde', 'Stunden') : `${n} Min vorher`;
+  }
+
+  function remindRow(f) {
+    const items = f.allDay ? REMIND_DAY : REMIND;
+    const own = f.remind && !items.some(x => x[0] === f.remind) ? [[f.remind, remindText(f.remind, f.allDay)]] : [];
+    return `<div class="cf-line"><div class="cf-label">Erinnern</div><div class="cf-set">${chips([...items, ...own], f.remind, '_remind')}</div></div>`;
+  }
+
+  function peopleRow(f) {
+    return `<div class="cf-line"><div class="cf-label">Für wen</div><div class="cf-set">
+      <button class="cf-btn${f.people.length ? '' : ' on'}" onclick="_cal._person(-1)">Alle</button>
+      ${_cals.people.map((n, i) => `<button class="cf-btn${f.people.includes(n) ? ' on' : ''}" onclick="_cal._person(${i})">${escapeHTML(n)}</button>`).join('')}</div></div>
+      <div class="cf-hint">Sind Personen gewählt, erinnert Erika nur diese auf dem Handy. Wer kein Handy angemeldet hat, bekommt den Hinweis hier am Display.</div>`;
+  }
+
   function chips(items, value, fn) {
     return items.map(([v, t]) => `<button class="cf-btn${v === value ? ' on' : ''}" onclick="_cal.${fn}('${escapeAttr(v)}')">${escapeHTML(t)}</button>`).join('');
   }
@@ -160,18 +186,25 @@
       ${dateRow(several ? 'Von' : 'Tag', 'd1')}
       ${several ? dateRow('Bis', 'd2') : ''}
       ${f.allDay ? '' : timeRow('Beginn', 'from') + timeRow('Ende', 'to')}
-      <div class="cf-line"><div class="cf-label"></div>
+      <div class="cf-line"><div class="cf-label"></div><div class="cf-set">
         <button class="cf-btn${f.allDay ? ' on' : ''}" onclick="_cal._set('allDay')">Ganztägig</button>
         ${f.allDay ? '' : `<button class="cf-btn${several ? ' on' : ''}" onclick="_cal._set('span')">Mehrere Tage</button>`}
-        <button class="cf-btn${f.more ? ' on' : ''}" onclick="_cal._set('more')">Ort, Notiz${f.ev ? '' : ', Wiederholung'}</button></div>
-      <div class="cf-line"><div class="cf-label">Kalender</div>
-        ${f.fixedCal ? escapeHTML(f.fixedCal) : chips(_cals.list.map(c => [c.entity_id, c.name]), f.cal, '_calendar')}</div>
+        <button class="cf-btn${f.more ? ' on' : ''}" onclick="_cal._set('more')">Ort, Notiz${f.ev ? '' : ', Wiederholung'}</button>
+        <button class="cf-btn${f.bell ? ' on' : ''}" onclick="_cal._set('bell')">⏰ ${escapeHTML(remindText(f.remind, f.allDay) || 'Erinnern')}</button>
+        ${_cals.people.length ? `<button class="cf-btn${f.who ? ' on' : ''}" onclick="_cal._set('who')">👤 ${escapeHTML(f.people.join(', ') || 'Für alle')}</button>` : ''}</div></div>
+      ${f.bell ? remindRow(f) : ''}
+      ${f.who && _cals.people.length ? peopleRow(f) : ''}
+      <div class="cf-line"><div class="cf-label">Kalender</div><div class="cf-set">
+        ${f.fixedCal ? escapeHTML(f.fixedCal) : chips(_cals.list.map(c => [c.entity_id, c.name]), f.cal, '_calendar')}</div></div>
       ${f.more ? `${input('cf-loc', 'Ort', f.location, 200)}
         <div class="cf-line"><div class="cf-label">Notiz</div><textarea id="cf-desc" class="cf-in has-vkb" inputmode="none" maxlength="4000" aria-label="Notiz">${escapeHTML(f.description)}</textarea></div>
-        ${f.ev ? '' : `<div class="cf-line"><div class="cf-label">Wiederholen</div>${chips(REPEAT, f.repeat, '_repeat')}</div>`}` : ''}
+        ${f.ev ? '' : `<div class="cf-line"><div class="cf-label">Wiederholen</div><div class="cf-set">${chips(REPEAT, f.repeat, '_repeat')}</div></div>`}` : ''}
       ${f.ev ? '<div class="cf-hint">Einladungen an andere und eigene Erinnerungen des Termins können beim Ändern verloren gehen.</div>' : ''}
       ${message ? `<div class="cf-msg" role="alert">${escapeHTML(message)}</div>` : ''}
-      <div class="cf-foot">${f.ask
+      <div class="cf-foot">${f.clash
+        ? `<button class="cf-btn" onclick="_cal._clash()">Zurück</button>
+           <button class="cf-btn go" onclick="_cal._save('${f.clash}', true)">Trotzdem ${f.ev ? 'speichern' : 'eintragen'}</button>`
+        : f.ask
         ? `<button class="cf-btn" onclick="_cal._ask(false)">Zurück</button>
            <button class="cf-btn go" onclick="_cal._save('one')">Nur diesen</button>
            <button class="cf-btn go" onclick="_cal._save('future')">Diesen und alle folgenden</button>`
@@ -179,14 +212,14 @@
            <button class="cf-btn go" onclick="_cal._save()">${f.ev ? 'Speichern' : 'Eintragen'}</button>`}</div>`);
   }
 
-  function change(fn) { if (_f && !_busy) { keep(); fn(_f); draw(); } }
+  function change(fn) { if (_f && !_busy) { keep(); _f.clash = null; fn(_f); draw(); } }
 
   function shiftDate(f, key, d) {
     if (key === 'd1') { const len = Math.round((f.d2 - f.d1) / 86400000); f.d1 = d; f.d2 = plus(d, len); }
     else f.d2 = d < f.d1 ? f.d1 : d;
   }
 
-  async function save(scope) {
+  async function save(scope, sure) {
     if (!_f || _busy) return;
     keep();
     const f = _f;
@@ -194,10 +227,12 @@
     if (!f.allDay && at(f.d2, f.to) <= at(f.d1, f.from)) { draw('Das Ende liegt vor dem Beginn.'); return; }
     if (f.ev?.recurrence_id && !scope) { f.ask = true; draw('Das ist ein Termin aus einer Serie. Was soll ich ändern?'); return; }
     const body = { title: f.title.trim(), all_day: f.allDay, start: f.allDay ? iso(f.d1) : at(f.d1, f.from), end: f.allDay ? iso(f.d2) : at(f.d2, f.to),
-      location: f.location, description: f.description };
+      location: f.location, description: f.description, remind: f.remind, people: f.people, check: !sure };
     if (f.ev) Object.assign(body, target(f.ev), { new_entity_id: f.cal, scope: scope || 'one' });
     else Object.assign(body, { entity_id: f.cal, repeat: f.repeat });
-    if (await send(f.ev ? '/calendar/event/update' : '/calendar/event', body, m => { f.ask = false; draw(m); })) close();
+    const res = await send(f.ev ? '/calendar/event/update' : '/calendar/event', body, m => { f.ask = false; f.clash = null; draw(m); });
+    if (res && res.saved === false) { f.clash = scope || 'one'; draw(res.message); document.querySelector('.cf-msg')?.scrollIntoView({ block: 'center' }); }
+    else if (res) close();
   }
 
   const target = ev => ({ entity_id: ev.entity_id, uid: ev.uid, recurrence_id: ev.recurrence_id, old_start: ev.start });
@@ -205,10 +240,9 @@
   async function send(url, body, failed) {
     _busy = true;
     document.querySelectorAll('.cf-btn').forEach(b => { b.disabled = true; });
-    let ok = false;
+    let ok = null;
     try {
-      await fetchJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), timeout: 60000 });
-      ok = true;
+      ok = await fetchJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), timeout: 60000 }) || {};
     } catch (e) {
       failed(e.status === 400 ? e.message : 'Das hat nicht geklappt. Schau bitte im Kalender nach, ob die Änderung angekommen ist.');
     } finally {
@@ -274,7 +308,10 @@
   }
 
   window._cal = {
-    create, close, openDay, footer,
+    create, close, openDay, footer, remindText,
+    _remind: v => change(f => { f.remind = v; f.bell = false; }),
+    _person: i => change(f => { const n = _cals.people[i]; f.people = i < 0 ? [] : f.people.includes(n) ? f.people.filter(x => x !== n) : [...f.people, n]; }),
+    _clash: () => change(() => {}),
     _edit: () => { if (_open) edit(_open); },
     _noDelete: () => { const f = document.getElementById('cal-detail-foot'); if (f) f.innerHTML = BUTTONS; },
     _askDelete: askDelete, _delete: del, _save: save,
@@ -282,7 +319,7 @@
     _set: k => change(f => {
       if (k === 'span') { const on = f.span || iso(f.d1) !== iso(f.d2); f.span = !on; if (on) f.d2 = f.d1; else f.d2 = plus(f.d1, 1); }
       else f[k] = !f[k];
-      if (k === 'allDay') f.pick = null;
+      if (k === 'allDay') { f.pick = null; if (!(f.allDay ? REMIND_DAY : REMIND).some(x => x[0] === f.remind)) f.remind = ''; }
     }),
     _pick: k => change(f => { f.pick = f.pick === k ? null : k; f.view = new Date(f[k].getFullYear(), f[k].getMonth(), 1); }),
     _view: n => change(f => { f.view = new Date(f.view.getFullYear(), f.view.getMonth() + n, 1); }),

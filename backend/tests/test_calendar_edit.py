@@ -144,9 +144,9 @@ def test_app_actions_and_readable_errors(ha):
         ai.action("calendar_save", "Tobias", {"entity_id": "calendar.google"})
 
 
-def test_events_carry_what_editing_needs():
+def test_events_carry_what_editing_needs(temp_db):
     r = ce.ref(SPORT, "calendar.google", KNOWN)
-    assert r == {"entity_id": "calendar.google", "uid": "s1", "recurrence_id": "s1_20270104", "repeats": True, "editable": True}
+    assert r == {"entity_id": "calendar.google", "uid": "s1", "recurrence_id": "s1_20270104", "repeats": True, "editable": True, "remind": None, "people": []}
     assert not ce.ref(ARZT, "calendar.nur_lesen", KNOWN)["editable"]
     assert not ce.ref({**ARZT, "uid": None}, "calendar.google", KNOWN)["editable"]
 

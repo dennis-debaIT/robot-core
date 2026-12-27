@@ -61,7 +61,8 @@ def _change(fn, payload: dict[str, Any]) -> dict[str, Any]:
         result = fn(payload)
     except events.CalendarError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    threading.Thread(target=events.push_now, daemon=True).start()
+    if result.get("saved") is not False:
+        threading.Thread(target=events.push_now, daemon=True).start()
     return result
 
 

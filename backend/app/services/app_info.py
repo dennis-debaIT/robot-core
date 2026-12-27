@@ -160,7 +160,8 @@ def calendars(person: str | None) -> dict[str, Any]:
             "name": f"{names[c['entity_id']]} ({c['name']})" if c["entity_id"] in names else c["name"]}
            for c in items]
     out.sort(key=lambda c: (c["entity_id"] != default, c["name"].lower()))
-    return {"calendars": out, "default": default if any(c["entity_id"] == default for c in out) else None}
+    from app.modules.calendar.extras import people_names
+    return {"calendars": out, "default": default if any(c["entity_id"] == default for c in out) else None, "people": people_names()}
 
 
 def _camera_ids() -> set[str]:
@@ -311,6 +312,8 @@ def _calendar_change(name: str, person: str | None, args: dict[str, Any]) -> dic
         res = run(args, f"App, {person or '?'}")
     except events.CalendarError as exc:
         raise AppInfoError(str(exc))
+    if res.get("saved") is False:
+        return res
     # Möglichst vor der Antwort, damit die App danach den neuen Stand lädt; sie wartet aber nur 20 Sekunden
     push = threading.Thread(target=events.push_now, daemon=True)
     push.start()

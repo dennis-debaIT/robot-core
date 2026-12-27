@@ -246,89 +246,15 @@ def _llm_appointment_message(summary: str, local_time: str, minutes_until: float
 
 
 async def _appointment_announce_loop() -> None:
-    """Kündigt bevorstehende Kalendertermine proaktiv an (opt-in über
-    attention.appointment_reminder_enabled), mit vom LLM formulierter
-    Nachricht. Zustellung läuft über die bestehende Benachrichtigungs-
-    Glocke/TTS-Pipeline (NotificationService.create_manual_notification) —
-    keine eigene Frontend-Logik nötig. Läuft alle 2 Minuten."""
+    """Meldet sich vor Terminen (modules/calendar/reminders.py), alle 2 Minuten. HA-Kalender und LLM laufen im Thread."""
     from app.audit.service import AuditService
-    _audit = AuditService()
+    from app.modules.calendar import reminders
     await asyncio.sleep(60)
-
-    # HA-Kalender + LLM (bis 8 s) — im Thread
-    def _tick() -> None:
-        try:
-            from datetime import datetime, timezone
-            from app.database.db import get_connection, read_state, write_state
-            from app.services.integration_config_service import IntegrationConfigService
-            from app.search.providers.homeassistant import HomeAssistantProvider
-            from app.services.notification_service import NotificationService
-            from app.modules.calendar import departure
-
-            cfg = IntegrationConfigService().get_config()
-            attention = cfg.get("attention", {})
-            if attention.get("appointment_reminder_enabled"):
-                minutes_before = int(attention.get("appointment_reminder_minutes_before", 15))
-                cal_cfg = cfg.get("calendar", {})
-                selected = cal_cfg.get("selected_calendars") or []
-                events = HomeAssistantProvider().get_events_upcoming(days=1, selected_calendars=selected or None)
-                now = datetime.now(timezone.utc)
-
-                with get_connection() as conn:
-                    sent = list(read_state(conn, "appointment_announcements_sent", []) or [])
-                sent_keys = set(sent)
-                changed = False
-
-                for ev in events:
-                    start_raw = (ev.get("start") or {}).get("dateTime")
-                    if not start_raw:
-                        continue  # ganztägige Termine haben keine feste Uhrzeit — nicht ankündigbar
-                    try:
-                        start_dt = datetime.fromisoformat(start_raw)
-                    except ValueError:
-                        continue
-                    if start_dt.tzinfo is None:
-                        start_dt = start_dt.replace(tzinfo=timezone.utc)
-                    minutes_until = (start_dt - now).total_seconds() / 60
-                    if minutes_until < 0:
-                        continue
-                    summary = ev.get("summary") or "Termin"
-                    key = f"{ev.get('_calendar', '')}|{start_raw}|{summary}"
-                    if key in sent_keys:
-                        continue
-                    # Termin mit Ort: rechtzeitig zum Losfahren erinnern (Fahrzeit + Puffer)
-                    location = str(ev.get("location") or "").strip()
-                    trip = None
-                    if location and minutes_until <= departure.MAX_TRAVEL_MIN + 30:
-                        trip = departure.plan(location)
-                    lead = (departure.lead_minutes(trip["travel_min"], trip["frost"], minutes_before)
-                            if trip else minutes_before)
-                    if minutes_until > lead:
-                        continue
-
-                    local_time = start_dt.astimezone().strftime("%H:%M")
-                    if trip:
-                        text = departure.message(summary, start_dt.astimezone(), location, trip)
-                        title = "🚗 Abfahrt"
-                    else:
-                        from app.services import fixed_lines
-                        text = _llm_appointment_message(summary, local_time, minutes_until, location) \
-                            or fixed_lines.say("appointment", title=summary, time=local_time)
-                        title = "📅 Termin-Erinnerung"
-                    NotificationService().create_manual_notification(text, entity_id="calendar", title=title)
-                    _audit.log_info(source="appointment_reminder", message=f"Termin-Erinnerung ausgelöst: {summary} um {local_time}")
-                    sent.append(key)
-                    sent_keys.add(key)
-                    changed = True
-
-                if changed:
-                    with get_connection() as conn:
-                        write_state(conn, "appointment_announcements_sent", sent[-200:])
-        except Exception as exc:
-            _audit.log_error(source="appointment_announce_loop", message=str(exc))
-
     while True:
-        await asyncio.to_thread(_tick)
+        try:
+            await asyncio.to_thread(reminders.tick)
+        except Exception as exc:  # noqa: BLE001
+            AuditService().log_error(source="appointment_announce_loop", message=str(exc))
         await asyncio.sleep(120)
 
 

@@ -129,13 +129,18 @@ def tokens_for(person: str | None) -> list[str]:
     ein angemeldetes Handy (Anzeigename im App-Konto passt), nur diese —
     sonst alle, damit keine Meldung verloren geht."""
     devices = _get_device_targets()
-    every = [d["token"] for d in devices]
+    return _of(person, devices) or [d["token"] for d in devices]
+
+
+def _of(person: str | None, devices: list[dict[str, Any]]) -> list[str]:
     who = " ".join(str(person or "").split()).casefold()
-    if not who:
-        return every
-    own = [d["token"] for d in devices if d.get("name") and (
+    return [d["token"] for d in devices if who and d.get("name") and (
         " ".join(str(d["name"]).split()).casefold() == who or _first_word(str(d["name"])) == _first_word(who))]
-    return own or every
+
+
+def own_tokens(person: str | None) -> list[str]:
+    """Nur die Handys dieser Person, leer wenn sie keines angemeldet hat."""
+    return _of(person, _get_device_targets())
 
 
 def send_notification(title: str, body: str, channel: str = "reminders",

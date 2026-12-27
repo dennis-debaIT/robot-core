@@ -21,6 +21,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from . import extras, overlap
+
 logger = logging.getLogger(__name__)
 
 CREATE, DELETE, UPDATE = 1, 2, 4
@@ -61,7 +63,7 @@ def ref(ev: dict[str, Any], entity: str, known: dict[str, int]) -> dict[str, Any
     uid = str(ev.get("uid") or "")
     return {"entity_id": entity, "uid": uid, "recurrence_id": str(ev.get("recurrence_id") or ""),
             "repeats": bool(ev.get("rrule") or ev.get("recurrence_id")),
-            "editable": bool(uid and known.get(entity, 0) & DELETE)}
+            "editable": bool(uid and known.get(entity, 0) & DELETE), **extras.view(ev, entity)}
 
 
 async def _ws(url: str, token: str, message: dict[str, Any]) -> dict[str, Any]:
@@ -212,12 +214,22 @@ def create(data: dict[str, Any], who: str = "Display") -> dict[str, Any]:
     repeat = str(data.get("repeat") or "")
     if repeat and repeat not in REPEATS:
         raise CalendarError("Diese Wiederholung kenne ich nicht.")
+    given = extras.read(data)
     _need(entity, CREATE)
+    hits = overlap.find(event, entity, given.get("people") or [])
+    if hits and data.get("check"):
+        return _ask_first(hits)
     if repeat:
         event["rrule"] = REPEATS[repeat]
     _create(entity, event)
+    extras.after_change(None, entity, event, entity, given)
     _done(f"Termin angelegt ({who}): {event['summary']} {event['dtstart']}")
-    return {"ok": True}
+    return {"ok": True, "conflicts": hits}
+
+
+def _ask_first(hits: list[dict[str, str]]) -> dict[str, Any]:
+    """Noch nichts gespeichert: Display und App fragen nach und schicken dasselbe ohne ``check`` noch einmal."""
+    return {"ok": True, "saved": False, "conflicts": hits, "message": overlap.sentence(hits)}
 
 
 def update(data: dict[str, Any], who: str = "Display") -> dict[str, Any]:
@@ -225,6 +237,7 @@ def update(data: dict[str, Any], who: str = "Display") -> dict[str, Any]:
     target = str(data.get("new_entity_id") or "") or entity
     scope = _scope(data)
     event = _fields(data)
+    given = extras.read(data)
     can = _need(entity, DELETE)
     _need(target, CREATE)
     old = _find(data)
@@ -233,6 +246,11 @@ def update(data: dict[str, Any], who: str = "Display") -> dict[str, Any]:
         raise CalendarError("Eine Serie kann ich nur ab einem Termin ändern, nicht rückwirkend.")
     if series and scope == "future":
         event["rrule"] = _rule_for(old, event)
+    had = extras.lookup(old, entity)
+    moved = extras.stamp(event["dtstart"]) != extras.stamp(_start_of(old)) or extras.stamp(event["dtend"]) != extras.stamp(_start_of(old, "end"))
+    hits = overlap.find(event, target, given.get("people", had["people"] if had else []), old) if moved else []
+    if hits and data.get("check"):
+        return _ask_first(hits)
     if target == entity and can & UPDATE:
         msg = {"type": "calendar/event/update", "entity_id": entity, "uid": old["uid"], "event": event}
         if series:
@@ -249,8 +267,9 @@ def update(data: dict[str, Any], who: str = "Display") -> dict[str, Any]:
         except CalendarError:
             _done(f"Termin geändert ({who}), alter Eintrag blieb stehen: {event['summary']}")
             raise CalendarError("Der geänderte Termin steht im Kalender, der alte ließ sich aber nicht entfernen. Lösch ihn bitte noch.")
+    extras.after_change(old, entity, event, target, given, scope)
     _done(f"Termin geändert ({who}): {old.get('summary')} {_start_of(old)} → {event['summary']} {event['dtstart']}")
-    return {"ok": True}
+    return {"ok": True, "conflicts": hits}
 
 
 def delete(data: dict[str, Any], who: str = "Display") -> dict[str, Any]:
@@ -259,6 +278,7 @@ def delete(data: dict[str, Any], who: str = "Display") -> dict[str, Any]:
     _need(entity, DELETE)
     old = _find(data)
     _delete(entity, old, scope)
+    extras.drop(old, entity, scope)
     _done(f"Termin gelöscht ({who}): {old.get('summary')} {_start_of(old)}"
           + ({"future": " und alle folgenden", "all": " (ganze Serie)"}.get(scope, "") if old.get("recurrence_id") else ""))
     return {"ok": True}

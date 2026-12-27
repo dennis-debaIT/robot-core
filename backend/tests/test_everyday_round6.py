@@ -11,7 +11,6 @@ from app.brain import command_tool
 from app.brain.reply_guard import WEB, Gate, web_question
 
 world = import_module("app.skills.055_world_time")
-change = import_module("app.skills.059_calendar_change")
 radio = import_module("app.skills.035_radio")
 shopping = import_module("app.skills.145_shopping_list")
 NOON = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
@@ -25,15 +24,6 @@ def test_world_time(monkeypatch):
     assert world.answer("wie spät ist es gerade in Japan?", NOON).startswith("In Tokio ist es 21:00")
     for t in ("Wie spät ist es?", "In wie viel Minuten ist es 18 Uhr?", "wie spät ist es in 20 Minuten", "wie spät ist es in einer Stunde"):
         assert world.answer(t, NOON) is None
-
-
-@pytest.mark.parametrize("text,hit", [
-    ("Verschieb den Friseur auf Dienstag", True), ("Lösch den Termin morgen", True), ("sag den Zahnarzttermin ab", False), ("sag den Termin morgen ab", True),
-    ("kannst du den Termin verschieben?", True), ("verschieb den Wecker auf sieben", False), ("Sag mir den nächsten Termin", False),
-    ("trag einen Termin ein", False), ("lösch alle Erinnerungen", False), ("verschieb das Sofa nach links", False),
-])
-def test_calendar_change_is_honest(text, hit):
-    assert bool(change._handle(SimpleNamespace(message=text))[0]) == hit
 
 
 def test_web_question():

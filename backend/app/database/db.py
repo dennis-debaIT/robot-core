@@ -281,6 +281,18 @@ def init_db() -> None:
                 silent INTEGER NOT NULL DEFAULT 0
             );
 
+            CREATE TABLE IF NOT EXISTS calendar_extras (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                entity_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                start TEXT NOT NULL,
+                uid TEXT NOT NULL DEFAULT '',
+                repeats INTEGER NOT NULL DEFAULT 0,
+                remind INTEGER,
+                people TEXT,
+                saved_at TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS chat_feed (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 title TEXT,

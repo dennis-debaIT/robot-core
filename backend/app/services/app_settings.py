@@ -42,6 +42,11 @@ class Item:
     write: Callable[[Any], None] | None = None  # sonst Abschnitt.Schlüssel in der Konfiguration
 
 
+def _departure(cfg: dict[str, Any]) -> bool:
+    from app.modules.calendar import departure
+    return departure.enabled(cfg.get("attention") or {})
+
+
 def _from_config(cfg: dict[str, Any], path: str) -> Any:
     section, key = path.split(".", 1)
     return (cfg.get(section) or {}).get(key)
@@ -126,6 +131,8 @@ def _catalog(cfg: dict[str, Any]) -> list[tuple[str, list[Item]]]:
         Item("attention.appointment_reminder_enabled", "Termin-Erinnerung"),
         Item("attention.appointment_reminder_minutes_before", "Vorlauf", "number", lo=5, hi=120, step=5, unit="Min.",
              needs="attention.appointment_reminder_enabled"),
+        Item("attention.departure_enabled", "Rechtzeitig los", hint="Steht im Termin ein Ort, meldet sich Erika mit geschätzter Fahrzeit. Den Ort sucht sie dafür bei OpenStreetMap.",
+             read=lambda c: _departure(c)),
         Item("insights.weather_tomorrow_enabled", "Wetter für morgen", hint="Nur wenn es auffällig wird."),
         Item("insights.anomalies_enabled", "Auffälligkeiten", hint="Zum Beispiel ein Tor, das lange offen steht."),
         Item("outage_alerts.enabled", "Ausfälle", hint="Wenn ein Dienst länger nicht erreichbar ist."),
