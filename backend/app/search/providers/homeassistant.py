@@ -253,6 +253,8 @@ class HomeAssistantProvider:
                 less = max(1, now // 2)
                 return "turn_on", {"brightness_pct": less}, f"auf {less}%"
             return "turn_on", {"brightness_step_pct": s["step"]}, ("viel " if abs(s["step"]) >= 50 else "etwas ") + ("dunkler" if s["step"] < 0 else "heller")
+        if is_off:                          # Helligkeit oder Farbe zusammen mit „aus“ lehnt Home Assistant ganz ab
+            return service, data, "aus"
         if is_on and brightness_pct and domain == "light" and target.get("supports_brightness"):
             data["brightness_pct"] = brightness_pct
             action_parts.append(f"{brightness_pct}%")
@@ -275,13 +277,35 @@ class HomeAssistantProvider:
             if "color_temp_kelvin" in data:
                 low, high = target.get("min_color_temp_kelvin") or 0, target.get("max_color_temp_kelvin") or 99999
                 data["color_temp_kelvin"] = max(low, min(high, data["color_temp_kelvin"]))
-        if is_off:
-            label = "aus"
-        elif action_parts:
+        if action_parts:
             label = "auf " + ", ".join(action_parts)
         else:
             label = "an"
         return service, data, label
+
+    _WISH_END = re.compile(r"\b\d{1,3}\s*(?:%|prozent\b)|\b(?:aus|ein|an(?!\s+(?:der|dem|den)\b))(?:schalten|machen)?\b")
+
+    def _split_wishes(self, seg: str, lights: list[dict]) -> list[str]:
+        """„im Flur auf 1 % das Tresenlicht aus“ → zwei Wünsche. Gesprochen fehlt das Komma oft."""
+        out, start = [], 0
+        for m in self._WISH_END.finditer(seg):
+            head, tail = seg[start:m.end()], seg[m.end():]
+            if self._WISH_END.search(tail) and self._find_lights(head, lights) and self._find_lights(tail, lights):
+                out.append(head.strip())
+                start = m.end()
+        return out + [seg[start:].strip()]
+
+    def _send_lights(self, calls: list[tuple[str, str, dict]], lights: list[dict]) -> list[str]:
+        """Schickt die Befehle ab und nennt die Lampen, bei denen es nicht geklappt hat."""
+        names = {l["entity_id"]: " ".join(str(l["name"]).split()) for l in lights}
+        return [names.get(data["entity_id"], data["entity_id"]) for domain, service, data in calls
+                if self.call_service(domain, service, data) is False]
+
+    @staticmethod
+    def _not_reached(failed: list[str]) -> str:
+        if not failed:
+            return ""
+        return f"Bei {' und '.join(failed[:4])} hat es nicht geklappt, Home Assistant hat den Befehl nicht bestätigt."
 
     def floor_state(self, query: str, lights: list[dict]) -> str | None:
         """„Ist oben noch Licht an?“ — ``None``, wenn nicht nach einer ganzen Etage gefragt ist."""
@@ -316,11 +340,14 @@ class HomeAssistantProvider:
         if not targets:
             return f"{where} brennt gerade kein Licht."
         light_memory.remember(targets, lights, step=bool(settings.get("step")))
-        said = ""
+        said, calls = "", []
         for t in targets:
             service, data, label = self._build_svc_data(settings, t)
             said = label if len(label) > len(said) else said
-            self.call_service(t["entity_id"].split(".")[0], service, {"entity_id": t["entity_id"], **data})
+            calls.append((t["entity_id"].split(".")[0], service, {"entity_id": t["entity_id"], **data}))
+        failed = self._send_lights(calls, lights)
+        if len(failed) == len(calls):
+            return self._not_reached(failed)
         out = f"{where} alle Lichter {said}" + (", außer " + " und ".join(str(k["name"]).strip() for k in keep) if keep else "") + "."
         if settings["is_off"]:
             known = F.light_floors(lights)
@@ -329,7 +356,7 @@ class HomeAssistantProvider:
                     and l["entity_id"] not in inside and str(l.get("state")).lower() == "on"]
             if left:
                 out += f" Noch an und keiner Etage zugeordnet: {', '.join(left[:4])}."
-        return out
+        return f"{out} {self._not_reached(failed)}".strip()
 
     def execute_light_command(self, query: str) -> str | None:
         """
@@ -372,9 +399,11 @@ class HomeAssistantProvider:
                 service, data, label = self._build_svc_data(settings, others[0])
                 from app.services import light_memory
                 light_memory.remember(others, lights)
-                for t in others:
-                    self.call_service(t["entity_id"].split(".")[0], service, {"entity_id": t["entity_id"], **(data if t["entity_id"].startswith("light.") else {})})
-                return f"Alle Lichter {label}, nur {F.spoken(tail)} nicht."
+                failed = self._send_lights([(t["entity_id"].split(".")[0], service, {
+                    "entity_id": t["entity_id"], **(data if t["entity_id"].startswith("light.") else {})}) for t in others], lights)
+                if len(failed) == len(others):
+                    return self._not_reached(failed)
+                return f"Alle Lichter {label}, nur {F.spoken(tail)} nicht. {self._not_reached(failed)}".strip()
             keep = self._find_lights(F.strip(tail), lights) if tail else []
             if tail and not keep:
                 return None                           # Ausnahme nicht verstanden → lieber nichts schalten
@@ -398,17 +427,14 @@ class HomeAssistantProvider:
             service, data, label = self._build_svc_data(s, targets[0] if targets else {})
             from app.services import light_memory
             light_memory.remember(targets, lights)
-            for t in targets:
-                domain = t["entity_id"].split(".")[0]
-                sd = {"entity_id": t["entity_id"]}
-                sd.update(data)
-                self.call_service(domain, service, sd)
-            if keep:
-                return f"Alle Lichter {label}, außer " + " und ".join(k["name"] for k in keep) + "."
-            return f"Alle Lichter {label}."
+            failed = self._send_lights([(t["entity_id"].split(".")[0], service, {"entity_id": t["entity_id"], **data}) for t in targets], lights)
+            if failed and len(failed) == len(targets):
+                return self._not_reached(failed)
+            but = ", außer " + " und ".join(k["name"] for k in keep) if keep else ""
+            return f"Alle Lichter {label}{but}. {self._not_reached(failed)}".strip()
 
         # Multi-Target: Komma oder "und" zwischen Räumen
-        raw_segments = [p.strip() for p in re.split(r",\s*|\s+und\s+", q) if p.strip()]
+        raw_segments = [w for p in re.split(r",\s*|\s+und\s+", q) if p.strip() for w in self._split_wishes(p.strip(), lights)]
 
         # Globale Aktion aus dem Gesamtsatz (für Segmente ohne explizite Angabe)
         global_settings = self._extract_light_settings(q)
@@ -416,6 +442,7 @@ class HomeAssistantProvider:
         global_is_on  = global_settings["is_on"] or (not global_is_off)
 
         results: list[str] = []
+        spoken: dict[str, str] = {}
         changed: list[dict] = []
         calls: list[tuple[str, str, dict]] = []
         for seg in raw_segments:
@@ -447,14 +474,22 @@ class HomeAssistantProvider:
                 calls.append((target["entity_id"].split(".")[0], service, sd))
                 changed.append(target)
                 results.append(f"{target['name']} {label}")
+                spoken[results[-1]] = target["entity_id"]
 
         if calls:
             from app.services import light_memory
             light_memory.remember(changed, lights, step=bool(global_settings.get("step")))      # für „wieder wie vorher“
-            for call in calls:
-                self.call_service(*call)
+            bad = [c[2]["entity_id"] for c in calls if self._send_lights([c], lights)]
+            failed = [" ".join(str(l["name"]).split()) for l in lights if l["entity_id"] in bad]
+            results = [r for r in results if spoken.get(r) not in bad]
+            if failed and not results:
+                return self._not_reached(failed)
+        else:
+            failed = []
         if not results:
             return None
+        if failed:
+            return f"Lichter gesetzt: {', '.join(results)}. {self._not_reached(failed)}"
         if len(results) == 1:
             return f"Licht {' '.join(results[0].split())}." if calls or not floors else f"{results[0]}."
         return "Lichter gesetzt: " + ", ".join(results) + "."

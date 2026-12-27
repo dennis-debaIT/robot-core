@@ -2163,6 +2163,8 @@ class RobotCore:
                         self.audit.log_info(source="assistant.action", message=(
                             f"Behauptete Aktion {'nachgeholt' if tool_calls else 'weggelassen'} "
                             f"({gate.tool or 'unklar'}): '{gate.held[:140]}'"))
+                        if gate.tool == "licht_schalten" and not tool_calls and re.search(r"\b(?:aus|an|ein)(?:schalten|machen)?\W*$", captured, re.IGNORECASE):
+                            rest = ""                 # „Da bist du ja fleißig“ auf „ja ausschalten“ klang nach erledigt
                         if not rest and not tool_calls and len(spoken_text.strip()) < 40:
                             rest = self._claim_offer(gate.tool, captured, person_name)      # sonst bliebe nur „Gerne.“
                 elif not tool_calls and spoken_text.strip() and cut_off(rest):

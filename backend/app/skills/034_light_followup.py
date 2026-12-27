@@ -35,6 +35,56 @@ def _color(where: str, color: str) -> str | None:
 _TOO = re.compile(r"^\W*(?:(?:das|es|oh|ist|nein|puh|jetzt|mir)\W+)*(?:zu|viel\s+zu|etwas\s+zu)\s+(?P<x>hell|grell|dunkel)(?:\s+(?:jetzt|so))*\W*$", _I)
 
 
+_STILL = re.compile(r"^\W*(?:(?:nein|nee|aber|hey|du|erika|hm|doch)\W+)*(?P<n>(?:(?:das|die|der|im|in|licht|lampe)\s+)*[\wäöüß -]{3,40}?)\s+(?:ist|sind|brennt|brennen|leuchtet)\s+"
+                    r"(?P<how>(?:(?:aber|doch|ja|leider|immer|noch|jetzt|gar|nicht)\s+)+)(?P<x>an|aus)(?:gegangen)?\W*$", _I)
+_YES = re.compile(r"^\W*(?:ja|jo|jep|gerne?|ok|okay|klar|bitte|mach)\b(?:[\s,]+(?:ja|bitte|gerne?|mach|schalt\w*|es|das|licht|mal|doch|aus|an|ein|ausschalten|einschalten|ausmachen|anmachen|danke))*\W*$", _I)
+_OFFER = re.compile(r"Soll ich das Licht (?:(?P<n>.+) (?P<act>aus|ein)schalten|schalten)\?$")
+
+
+def _last_wish(person: str | None) -> str:
+    from datetime import datetime, timedelta, timezone
+    from app.database.db import get_connection
+    with get_connection() as conn:
+        row = conn.execute("SELECT message FROM conversation_messages WHERE role='user' AND lower(coalesce(person_name,''))=lower(?) AND created_at>=? "
+                           "ORDER BY id DESC LIMIT 1", (person or "", (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat())).fetchone()
+    return str(row["message"]) if row else ""
+
+
+def _still(ctx: SkillContext, text: str) -> str | None:
+    """„Der Flur ist aber noch an“ gleich nach „Flur aus“: noch einmal schalten statt nachzufragen, sonst fragen und das Ja verstehen."""
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    m, yes = _STILL.match(text), _YES.match(text)
+    if not m and not yes:
+        return None
+    last = import_module("app.skills.004_never_mind").last_reply(ctx.person_name).strip()
+    offer = _OFFER.search(last)
+    ha = HomeAssistantProvider()
+    if yes:
+        if not offer:
+            return None
+        name, act = offer["n"], offer["act"]
+        if not name:
+            before = _last_wish(ctx.person_name)
+            hits = ha._find_lights(before.lower(), ha.get_lights())
+            word = re.search(r"\b(aus|an|ein)(?:schalten|machen)?\b", text, _I)
+            if len(hits) != 1 or not word:
+                return None
+            name, act = " ".join(str(hits[0]["name"]).split()), "aus" if word[1].lower() == "aus" else "ein"
+        return ha.execute_light_command(f"Licht {name} {'aus' if act == 'aus' else 'an'}")
+    how = m["how"].lower().split()
+    if "nicht" not in how and "noch" not in how:
+        return None
+    hits = ha._find_lights(m["n"].lower(), ha.get_lights())
+    if len(hits) != 1:
+        return None
+    want = m["x"].lower() if "nicht" in how else "aus" if m["x"].lower() == "an" else "an"
+    name = " ".join(str(hits[0]["name"]).split())
+    if re.search(rf"\b{re.escape(name)} {want}\b|^Alle Lichter {want}\b", last, _I):
+        done = ha.execute_light_command(f"Licht {name} {want}")
+        return f"Entschuldige, ich schalte noch einmal. {done}" if done else None
+    return f"Soll ich das Licht {name} {'aus' if want == 'aus' else 'ein'}schalten?"
+
+
 def _back(ctx: SkillContext, text: str) -> str | None:
     """„und nun bitte wieder auf die Einstellung wie es vorher war“"""
     from app.services import light_memory
@@ -52,6 +102,8 @@ def _back(ctx: SkillContext, text: str) -> str | None:
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
     if said := _back(ctx, text):
+        return said, None
+    if said := _still(ctx, text):
         return said, None
     if m := _TOO.match(text):
         text = "heller" if m["x"].lower() == "dunkel" else "dunkler"
