@@ -307,3 +307,4 @@ Dafür bräuchte man:
 * Feste Muster gelten nur bei klaren Fragen. „Schönes Wetter heute“ oder „Das Auto ist dreckig“ gehen weiter ans Modell.
 * **Laden vormerken:** „Lade das Auto bis 80 Prozent“ wartet ohne Kabel und startet beim Einstecken (`modules/watches/car_charge.py`). „Welche Aufträge laufen?“ und „Lösche den Auftrag vom Auto“ gehen ohne Modell (`skills/105_tasks.py`).
 * **Verhört:** „mein Bruder das Zimmer … das letzte Mal gesaugt“ ist „wann wurde …“, das Modell hatte eine Antwort erfunden. „… im Wohnzimmer Lasso“ ist „lass so“ und schaltet nichts.
+* **Strom nach Stunden:** „in den letzten 2 Stunden weniger als davor?“ rechnet `modules/pv/hours.py`. Das Modell behauptete, es habe keinen Zugriff auf die Werte. Auch „die Daten hast du aber“ und „und in den letzten 4 Stunden?“ gehen ohne Modell.

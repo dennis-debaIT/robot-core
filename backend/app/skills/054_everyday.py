@@ -130,7 +130,7 @@ def cups(text: str, before: str) -> str | None:
 
 
 # ── Was Erika nicht messen kann ─────────────────────────────────────────────
-_NIGHT_USE = re.compile(r"^(?=.*\b(?:strom\w*|kwh|kilowattstunden|energie)\b)(?=.*(?:verbrauch\w*|brauch\w*))(?=.*\b(?:nachts|in\s+der\s+nacht|über\s+nacht|letzte\s+nacht|tagsüber|heute\s+nacht)\b).*$", _I)
+_NIGHT_USE = re.compile(r"^(?=.*\b(?:strom\w*|kwh|kilowattstunden|energie)\b)(?=.*(?:verbrauch\w*|brauch\w*))(?=.*\b(?:nachts|in\s+der\s+nacht|über\s+nacht|tagsüber)\b).*$", _I)
 _LOCKED = re.compile(r"^\W*(?:erika\W+)?(?:ist|sind)\b.*\b(?:auto|wagen|autos)\b.*\babgeschlossen\b", _I)
 _NIGHT_NOT = re.compile(r"\b(?:reicht|speicher|akku|waschmaschine|laden|günstig\w*|solar\w*|lohnt)\b", _I)
 
