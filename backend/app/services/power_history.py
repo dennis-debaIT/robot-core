@@ -167,12 +167,27 @@ def _to_kwh(unit: Any) -> float:
     return {"wh": 0.001, "mwh": 1000.0}.get(str(unit or "kWh").strip().lower(), 1.0)
 
 
+def level_at(ha: Any, entity: str, when: datetime, now: datetime) -> float | None:
+    """Zählerstand zu einem Zeitpunkt. War der Zähler da gerade nicht erreichbar, anteilig zwischen dem letzten Stand davor und dem
+    ersten danach. Vorher zählte der Verbrauch rund um einen Ausfall an Mitternacht zu keinem der beiden Tage (26.12.2026)."""
+    rows = ha.get_history(entity, when - timedelta(hours=12), min(now, when + timedelta(hours=12)), chunk_hours=24) or []
+    points = sorted((t, v) for r in rows if (t := at(r.get("last_changed") or r.get("last_updated"))) and (v := num(r.get("state"))) is not None)
+    before, after = [p for p in points if p[0] <= when], [p for p in points if p[0] > when]
+    if not before or not after:
+        return before[-1][1] if before else after[0][1] if after else None
+    (t0, a), (t1, b) = before[-1], after[0]
+    return a + (b - a) * ((when - t0) / (t1 - t0)) if b >= a else a
+
+
 def counter_today(ha: Any, entity: str, now: datetime | None = None) -> float | None:
     """Zuwachs seit Mitternacht. Ein Rücksprung (Zähler getauscht) zählt ab dem neuen Stand."""
     now = now or datetime.now(timezone.utc)
     start = datetime.combine(now.astimezone(TZ).date(), datetime.min.time(), tzinfo=TZ).astimezone(timezone.utc)
     state = ha.get_state(entity) or {}
-    values = [v for r in ha.get_history(entity, start, now, chunk_hours=24) or [] if (v := num(r.get("state"))) is not None]
+    rows = [(at(r.get("last_changed") or r.get("last_updated")), v) for r in ha.get_history(entity, start, now, chunk_hours=24) or [] if (v := num(r.get("state"))) is not None]
+    values = [v for _, v in rows]
+    if rows and rows[0][0] and rows[0][0] > start + timedelta(minutes=15) and (base := level_at(ha, entity, start, now)) is not None:
+        values.insert(0, base)
     if (live := num(state.get("state"))) is not None:
         values.append(live)
     if len(values) < 1:
@@ -206,7 +221,8 @@ async def counter_days(ha: Any, entity: str, start: datetime, end: datetime) -> 
     now = datetime.now(timezone.utc)
     today = now.astimezone(TZ).strftime("%Y-%m-%d")
     # zehn Tage früher anfangen: Begann ein Ausfall vor dem Zeitraum, fehlte sonst der Stand davor und mit ihm der ganze Zuwachs
-    rows = (await ha.get_pv_statistics([entity], start - timedelta(days=10), end, "hour", ["sum", "state"])).get(entity) or []
+    # und zehn Tage weiter lesen: Im November fehlten 10 kWh vom 30., weil der Zähler erst am 2. Dezember wieder da war
+    rows = (await ha.get_pv_statistics([entity], start - timedelta(days=10), min(end + timedelta(days=10), max(now, end)), "hour", ["sum", "state"])).get(entity) or []
     factor = _to_kwh(((ha.get_state(entity) or {}).get("attributes") or {}).get("unit_of_measurement"))
     last: tuple[datetime, float] | None = None
     for r in rows:
@@ -215,11 +231,11 @@ async def counter_days(ha: Any, entity: str, start: datetime, end: datetime) -> 
             continue
         if last:
             step, gap = (total - last[1]) * factor, max(1, round((when - last[0]).total_seconds() / 3600))
-            if 0 < step <= max(MAX_KWH_STEP, 25.0 * gap):
+            if 0 <= step <= max(MAX_KWH_STEP, 25.0 * gap):
                 # Nach einem Ausfall steht der ganze Zuwachs in einer Stunde: gleichmäßig auf die fehlenden Stunden verteilen
                 for h in range(gap):
                     hour = when - timedelta(hours=h)
-                    if hour >= start:
+                    if start <= hour < end:
                         day = hour.astimezone(TZ).strftime("%Y-%m-%d")
                         out[day] = out.get(day, 0.0) + step / gap
         last = (when, total)

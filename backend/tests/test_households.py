@@ -377,7 +377,7 @@ def test_charging_cost(home):
     assert "noch keine Ladung" in ask("Wie viel hat das Laden gekostet?")
     with get_connection() as conn:
         conn.execute("INSERT INTO vehicle_charging_daily(vehicle_id, day, min_pct, max_pct, charged_pct, updated_at) VALUES ('z','2026-12-20',40,100,60,'x')")
-    assert ask("Was hat das Laden gekostet?") == "Die letzte Ladung am 20.12. waren bei der Zoe etwa 30 Kilowattstunden. Aus dem Netz kostet das zu Hause rund 12,00 Euro."
+    assert ask("Was hat das Laden gekostet?") == "Die letzte Ladung am 20.12. waren bei der Zoe etwa 30 Kilowattstunden. Aus dem Netz kostet das zu Hause rund 12,00 Euro, dazu etwa zehn Prozent Ladeverluste."
     assert ask("Was kostet ein Ladekabel?") is None and ask("Wie viel kostet Laden unterwegs?") is None
 
 

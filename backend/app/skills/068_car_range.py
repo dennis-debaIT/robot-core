@@ -182,7 +182,7 @@ def charging_cost(text: str) -> str | None:
     day = date.fromisoformat(str(rows[0]["day"]))
     head = f"{span[2]} waren es" if span else f"Die letzte Ladung am {day.day}.{day.month}. waren"
     solar = " Mit eigenem Sonnenstrom entsprechend weniger." if equipment.solar(cfg) else ""
-    return equipment.car_grammar(f"{head} beim {label} etwa {de(kwh, 0)} Kilowattstunden. Aus dem Netz kostet das zu Hause rund {de(kwh * price / 100, 2)} Euro.{solar}", [label])
+    return equipment.car_grammar(f"{head} beim {label} etwa {de(kwh, 0)} Kilowattstunden. Aus dem Netz kostet das zu Hause rund {de(kwh * price / 100, 2)} Euro, dazu etwa zehn Prozent Ladeverluste.{solar}", [label])
 
 
 # Fragen zur Fahrt: das Ziel steht im Satz oder in der Frage davor („Wie weit ist es nach Hamburg?“)

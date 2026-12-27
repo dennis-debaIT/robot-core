@@ -49,6 +49,21 @@ def parse(text: str, today: date | None = None) -> Period | None:
         n *= 1 if m[2].lower().startswith("tag") else 7 if m[2].lower().startswith("woche") else 30
         n = max(1, min(n, 730))
         return Period(today - (n - 1) * one, today, f"In den letzten {n} Tagen")
+    if m := has(rf"\b(?:vom|zwischen\s+dem|von)\s+(\d{{1,2}})\.\s?(?:(\d{{1,2}})\.|({_MONTH}))?\s*(?:bis|und)\s+(?:(?:zum|dem)\s+)?(\d{{1,2}})\.\s?(?:(\d{{1,2}})\.?|({_MONTH}))"):
+        names = [x.lower() for x in MONTHS]
+        end_month = int(m[5]) if m[5] else names.index(m[6].lower()) + 1
+        start_month = int(m[2]) if m[2] else names.index(m[3].lower()) + 1 if m[3] else end_month
+        try:
+            last = date(today.year, end_month, int(m[4]))
+            first = date(today.year, start_month, int(m[1]))
+            if first > today:
+                first, last = first.replace(year=first.year - 1), last.replace(year=last.year - 1)
+            if last < first:                            # über den Jahreswechsel
+                first = first.replace(year=first.year - 1)
+        except ValueError:
+            return None
+        start_name = "" if start_month == end_month else f" {MONTHS[first.month - 1]}"
+        return Period(first, min(last, today), f"Vom {first.day}.{start_name} bis {last.day}. {MONTHS[last.month - 1]}")
     if m := has(r"\bam\s+(\d{1,2})\.\s?(?:(\d{1,2})\.|(" + _MONTH + r"))\s?(20\d\d)?"):
         month = int(m[2]) if m[2] else [x.lower() for x in MONTHS].index(m[3].lower()) + 1
         try:

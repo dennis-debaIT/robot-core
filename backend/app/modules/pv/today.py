@@ -102,6 +102,9 @@ def _counter_delta(ha: Any, entity_id: str, start: datetime, end: datetime, now:
     """Zuwachs eines Gesamtzählers zwischen start und end (end ≥ now → aktueller Stand)."""
     first = _first_numeric(ha.get_history(entity_id, start, min(now, start + timedelta(minutes=15)), chunk_hours=24))
     rows = None
+    from app.services import power_history
+    if first is None:
+        first = power_history.level_at(ha, entity_id, start, now)
     if first is None:
         rows = ha.get_history(entity_id, start, min(now, end), chunk_hours=24) or []
         first = _first_numeric(rows)
@@ -111,6 +114,8 @@ def _counter_delta(ha: Any, entity_id: str, start: datetime, end: datetime, now:
         last = current
     else:
         last = _first_numeric(ha.get_history(entity_id, end, min(now, end + timedelta(minutes=15)), chunk_hours=24))
+        if last is None:
+            last = power_history.level_at(ha, entity_id, end, now)
         if last is None:
             rows = rows if rows is not None else (ha.get_history(entity_id, start, end, chunk_hours=24) or [])
             nums = [v for v in (_f(r.get("state")) for r in rows) if v is not None]

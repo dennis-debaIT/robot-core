@@ -1366,6 +1366,7 @@ def push_pv() -> bool:
             _energy_sensors,
             _energy_tariffs,
             _integrate_power_daily_from_history,
+            _watts_scale,
             _energy_costs,
             _fixed_costs,
             _LOCAL_TZ,
@@ -1399,7 +1400,9 @@ def push_pv() -> bool:
         now_t = _time.time()
         if now_t - _pv_daily_cache["ts"] >= _PV_DAILY_TTL:
             sensors_cfg = _energy_sensors(cfg)
-            feed_in_ct, grid_ct, base_eur_year, extra_eur_year = _energy_tariffs(cfg)
+            from app.services import premium
+            # Kosten sind Erika Plus, auch in der App
+            feed_in_ct, grid_ct, base_eur_year, extra_eur_year = _energy_tariffs(cfg) if premium.has("energy_costs") else (0.0, 0.0, 0.0, 0.0)
             annual_fixed = base_eur_year + extra_eur_year
 
             now_loc = datetime.now(_LOCAL_TZ)
@@ -1415,11 +1418,11 @@ def push_pv() -> bool:
 
             for s in sensors_cfg:
                 eid = s.get("entity_id", "")
-                if not eid:
-                    continue
                 signed = s.get("role") == "grid"
+                if not eid or not signed:           # hier zählt nur der Netzzähler
+                    continue
                 daily = _integrate_power_daily_from_history(
-                    eid, start_utc, now_utc, ha, signed
+                    eid, start_utc, now_utc, ha, signed, _watts_scale(ha, eid)      # kW-Zähler standen 1000-fach zu niedrig in der App
                 )
                 today = dict(daily.get(today_key, {}))
                 if signed:

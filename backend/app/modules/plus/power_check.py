@@ -364,9 +364,44 @@ def wanted(text: str) -> str | None:
 _RENT = re.compile(r"\b(?:pv|solar|photovoltaik|anlagen)\w*-?\s*miete\b|\bmiete\b.*\b(?:pv|solar\w*|photovoltaik\w*|anlage)\b", _I)
 
 
+_BASE_FEE = re.compile(r"\bwie\s+hoch\b.*\bgrund(?:preis|gebühr)\b|\bwas\s+(?:kostet|ist)\b.*\bgrund(?:preis|gebühr)\b", _I)
+_FEED_RATE = re.compile(r"\bwie\s+hoch\s+ist\s+(?:(?:die|meine|unsere|eigentlich)\s+)*einspeisevergütung\W*$|\bwie\s*viel\b.*\bfür\s+(?:eine|die|jede)\s+eingespeiste\s+kilowattstunde\b", _I)
+_PER_DAY = re.compile(r"\b(?:was|wie\s*viel)\b.*\bstrom\b.*\b(?:am\s+tag|pro\s+tag|täglich)\b|\b(?:was|wie\s*viel)\b.*\b(?:am\s+tag|pro\s+tag|täglich)\b.*\bstrom\b", _I)
+
+
+def _tariff_answer(text: str, cfg: dict[str, Any]) -> str | None:
+    from app.modules.pv import past
+    from app.services import equipment
+    from app.services.situation_service import now_local
+    tariffs = (cfg.get("energy") or {}).get("tariffs") or {}
+    value = lambda k: float(tariffs.get(k) or 0)  # noqa: E731
+    if _BASE_FEE.search(text):
+        base = value("base_price_eur_year")
+        return f"Der Grundpreis beträgt {_n(base, 2)} Euro im Jahr, das sind {_n(base / 12, 2)} Euro im Monat." if base else "Der Grundpreis ist im Admin unter Energie nicht eingetragen."
+    if _FEED_RATE.search(text) and equipment.solar(cfg):
+        rate = value("feed_in_ct")
+        if not rate:
+            return "Die Einspeisevergütung ist im Admin unter Energie nicht eingetragen."
+        more = past.answer("Wie viel Geld bekomme ich dieses Jahr für die Einspeisung?", cfg) if premium.has("pv_stats") and equipment.feeds_in(cfg) else ""
+        return f"Hinterlegt sind {f'{rate:.2f}'.rstrip('0').rstrip('.').replace('.', ',')} Cent je eingespeister Kilowattstunde. {more or ''}".strip()
+    if _PER_DAY.search(text) and re.search(r"kost|zahl|bezahl", text, _I) and equipment.meter(cfg):
+        if not premium.has("energy_costs"):
+            return premium.refusal("energy_costs")
+        today = now_local().date()
+        data = past.load(cfg, today - timedelta(days=14), today) or {}
+        days = [v for d, v in (data.get("imp") or {}).items() if d < today.isoformat()]
+        if len(days) < 3 or not value("grid_price_ct"):
+            return None
+        mean = sum(days) / len(days)
+        return f"In den letzten {len(days)} Tagen im Schnitt {_n(mean * value('grid_price_ct') / 100, 2)} Euro am Tag, für {_n(mean, 1)} Kilowattstunden aus dem Netz."
+    return None
+
+
 def handle(text: str) -> tuple[str, bool] | None:
     """(Antwort, Ansicht öffnen)"""
     from app.services import equipment
+    if len(text or "") <= 100 and (said := _tariff_answer(text or "", equipment.config())):
+        return said, False
     if _RENT.search(text or "") and re.search(r"\bwie\s*viel\b|\bwie\s+hoch\b|\bwas\b", text, _I):
         rent = float(((equipment.config().get("energy") or {}).get("tariffs") or {}).get("separate_eur_month") or 0)
         return (f"Eingetragen sind {_n(rent, 2)} Euro im Monat, also {_n(rent * 12, 2)} im Jahr. Das zählt nicht zu den Stromkosten." if rent

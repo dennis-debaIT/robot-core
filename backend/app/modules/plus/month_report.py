@@ -16,7 +16,7 @@ from app.services.period import DAYS, MONTHS
 _I = re.IGNORECASE
 FEATURE = "month_report"
 KEY = "plus_month_reports"
-VERSION = 3                    # 3: Kosten ohne PV-Miete und Einspeisevergütung, Zählerwerte
+VERSION = 4                    # 4: Ausfall am Monatsende; 3: Kosten ohne PV-Miete und Einspeisevergütung, Zählerwerte
 KEEP = 24
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import random
 import re
+from datetime import timedelta
 
 from app.skills.base import Skill, SkillContext
 
@@ -99,7 +100,7 @@ def overnight(state: dict) -> str | None:
         "Ob das bis morgen früh reicht, hängt davon ab, was nachts noch läuft." if level >= 50 else "Für die ganze Nacht wird das vermutlich nicht reichen.")
 
 
-_PRICE = re.compile(r"^\W*(?:erika\W+)?was\s+(?:kostet|zahlen\s+wir\s+für)\s+(?:(?:gerade|aktuell|jetzt|bei\s+uns|uns|eigentlich|denn)\s+)*(?:der|den|die|eine?)?\s*(?:strom|kilowattstunde(?:\s+strom)?)\b[^,]{0,25}$"
+_PRICE = re.compile(r"^\W*(?:erika\W+)?(?!.*\b(?:am|pro|im)\s+(?:tag|monat|jahr|woche)\b)was\s+(?:kostet|zahlen\s+wir\s+für)\s+(?:(?:gerade|aktuell|jetzt|bei\s+uns|uns|eigentlich|denn)\s+)*(?:der|den|die|eine?)?\s*(?:strom|kilowattstunde(?:\s+strom)?)\b[^,]{0,25}$"
                     r"|\bwie\s+(?:hoch|teuer)\s+ist\s+(?:(?:gerade|aktuell|bei\s+uns|unser|der|denn)\s+)*strom(?:preis)?\b", _I)
 
 
@@ -124,7 +125,11 @@ def _de(x: float, n: int = 1) -> str:
 def saved_in(text: str, cfg: dict) -> str | None:
     """Ersparnis für gestern, Woche oder Monat aus der Strombilanz; das Modell nannte dafür die ganze Erzeugung."""
     from app.brain.compact_prompt import _power_history
+    from app.modules.pv import past
     from app.services import equipment
+    from app.services.period import parse
+    if (asked := parse(text)) and asked.label != "Heute" and (said := past.answer(f"Was haben wir {asked.label.lower()} mit der Solaranlage gespart?", cfg)):
+        return said                 # der Kurzzeitspeicher reicht nur zehn Tage zurück
     if not equipment.solar(cfg):
         return "Eine Solaranlage ist bei mir nicht eingerichtet, eine Ersparnis kann ich deshalb nicht ausrechnen."
     if not equipment.feeds_in(cfg):
@@ -183,7 +188,18 @@ def compare_weeks(cfg: dict) -> str | None:
     if not equipment.meter(cfg):
         return None
 
+    from app.modules.pv import past
+    from app.services.situation_service import now_local
+    today = now_local().date()
+    monday = today - timedelta(days=today.weekday())
+    long = past.load(cfg, monday - timedelta(days=7), today) or {}
+
     def mean(period: str) -> tuple[float, int] | None:
+        first = monday if period == "diese woche" else monday - timedelta(days=7)
+        span = [(first + timedelta(days=i)).isoformat() for i in range(7) if first + timedelta(days=i) < today]
+        used = [long["imp"][d] + max(0.0, long["pv"].get(d, 0.0) - long["exp"].get(d, 0.0)) for d in span if d in (long.get("imp") or {})]
+        if used:
+            return sum(used) / len(used), len(used)
         days = []
         for row in _power_history(period):
             if "Summe" in row or "bis jetzt" in row:
@@ -208,6 +224,9 @@ def bill(text: str, cfg: dict) -> str | None:
     if not equipment.meter(cfg):
         return None
     last = bool(re.search(r"\bletzte\w*\s+monat\b", text, _I))
+    from app.modules.pv import past
+    if last and (said := past.answer("Was hat der Strom letzten Monat gekostet?", cfg)):
+        return said                 # „keine Stromdaten“ für November, obwohl die Zählerstände seit Mai da sind
     rows = _power_history("letzten monat" if last else "diesen monat")
     line = next((r for r in rows if "Summe" in r), "")
     m = re.search(r"Netzbezug\s+([\d.,]+)\s*kWh", line) or re.search(r"Verbrauch\s+([\d.,]+)\s*kWh", line)

@@ -83,7 +83,12 @@ def answer(text: str) -> str | None:
     if fixed >= 0.01:
         out += f" Mit Grundpreis und festen Gebühren sind es {_de(cost + fixed)} Euro."
     if not yesterday and float(costs.get("einspeisung_value") or 0) >= 0.01:
-        out += f" Fürs Einspeisen gibt es {_de(float(costs['einspeisung_value']))} Euro zurück."
+        out += f" Die Einspeisevergütung von {_de(float(costs['einspeisung_value']))} Euro kommt getrennt dazu."
+    if grid.get("since") and not yesterday:
+        from datetime import date
+        from app.services.period import MONTHS
+        first = date.fromisoformat(str(grid["since"])[:10])
+        out += f" Aufgezeichnet ist es erst ab dem {first.day}. {MONTHS[first.month - 1]}."
     return out
 
 
