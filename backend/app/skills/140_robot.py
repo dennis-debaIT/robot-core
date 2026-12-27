@@ -122,8 +122,32 @@ def _quit(core, verb: str) -> str | None:
     return f"Okay, {' und '.join(r['name'] for r in busy)} {'hört auf und fährt' if len(busy) == 1 else 'hören auf und fahren'} zur Station."
 
 
+# „Willi soll weitermachen“: nur wer Pause macht, fährt weiter. Losgeschickt wird hier niemand.
+_GO_ON = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:(?:lass|der|die|den|das)\s+)*(?P<w>[\wäöüß-]+(?:\s+[\wäöüß-]+)?)\s+(?:(?:soll|kann|darf|wieder|bitte|jetzt)\s+)*weiter\s*(?:machen|fahren|saugen|wischen|mähen|putzen|arbeiten)(?:\s+(?:lassen|bitte))?\W*$"
+                    r"|^\W*(?:erika\W+)?(?P<w2>[\wäöüß-]+(?:\s+[\wäöüß-]+)?)\W+(?:mach|fahr|saug|mäh)\w*\s+(?:bitte\s+)?weiter\W*$", re.IGNORECASE)
+
+
+def _go_on(core, who: str) -> str | None:
+    from app.services import equipment
+    from app.services.robot_service import RobotService
+    cfg = equipment.config()
+    vacuums, mowers = equipment.robots(cfg), equipment.robots(cfg, "lawn_mower")
+    pick = core._robots_named(who, vacuums + mowers) or (mowers if re.search(r"\bmäh|\brasen", who, re.IGNORECASE) else vacuums if re.search(r"saug|wisch", who, re.IGNORECASE)
+                                                         else vacuums + mowers if re.search(r"\broboter\b", who, re.IGNORECASE) else [])
+    if not pick:
+        return None
+    waiting = [r for r in pick if str(r.get("base_state") or r.get("state") or "").lower() == "paused"]
+    if not waiting:
+        return f"{' und '.join(r['name'] for r in pick)} {'macht' if len(pick) == 1 else 'machen'} gerade keine Pause."
+    for r in waiting:
+        RobotService().command(r["entity_id"], "start_mowing" if r.get("domain") == "lawn_mower" else "start")
+    return f"Okay, {' und '.join(r['name'] for r in waiting)} {'macht' if len(waiting) == 1 else 'machen'} weiter."
+
+
 def _handle(ctx: SkillContext):
     if (m := _ENOUGH.match(ctx.message or "")) and (said := _enough(ctx.core, ctx.message, m["w"] or m["w2"])):
+        return said, None
+    if (m := _GO_ON.match(ctx.message or "")) and (said := _go_on(ctx.core, m["w"] or m["w2"])):
         return said, None
     if m := _QUIT.match(ctx.message or ""):
         return _quit(ctx.core, m["v"]), None

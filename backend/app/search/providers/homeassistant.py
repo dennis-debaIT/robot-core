@@ -175,7 +175,7 @@ class HomeAssistantProvider:
         "das", "die", "der", "den", "dem", "eine", "einen", "einem",
         "im", "in", "von", "zu", "bei", "mit", "auf", "uhr",
         "licht", "lichter", "lampe", "lampen", "ein", "an", "aus",
-        "prozent", "hell", "heller", "dunkler", "alle", "alles", "gesamt",
+        "prozent", "hell", "heller", "dunkler", "wärmer", "kälter", "kühler", "etwas", "bisschen", "dimmen", "alle", "alles", "gesamt",
         "und", "sowie", "außerdem",
         "ausschalten", "einschalten", "anschalten", "anmachen", "ausmachen", "abschalten",
         "eingeschaltet", "ausgeschaltet", "immer", "wieder", "gerade", "jetzt", "noch", "lass", "lasse",
@@ -218,7 +218,8 @@ class HomeAssistantProvider:
         bri = self._BRIGHTNESS_RE.search(seg)
         brightness_pct = min(100, int(bri.group(1))) if bri else None
         seg = re.sub(r"\bnicht\s+(?:mehr\s+)?(?:ganz\s+)?(?:so|zu)\s+(hell|grell|dunkel)\b", lambda m: "heller" if m[1] == "dunkel" else "dunkler", seg)
-        way = re.search(r"\b(heller|dunkler|runter\s*dimmen)\b", seg)
+        seg = re.sub(r"\b(?:(?:etwas|bisschen)\s+)?(wärmer|kälter|kühler)\w*\b", lambda m: "warm" if m[1] == "wärmer" else "kalt", seg)      # „Mach das Licht wärmer“
+        way = re.search(r"\b(heller|dunkler|runter\s*dimmen)\b", seg) or re.search(r"\b(dimm\w*)\b", seg)      # „Dimm das Licht“ schaltete nur ein
         size = 0
         if way:
             size = 50 if re.search(r"\b(?:viel|deutlich)\s+(?:heller|dunkler)\b", seg) else 15 if re.search(r"\b(?:bisschen|wenig|minimal|tick)\b", seg) else 25
@@ -282,6 +283,8 @@ class HomeAssistantProvider:
                 data["color_temp_kelvin"] = max(low, min(high, data["color_temp_kelvin"]))
         if action_parts:
             label = "auf " + ", ".join(action_parts)
+        elif color_name and not is_off:
+            label = "an, die Farbe lässt sich dort nicht ändern"
         else:
             label = "an"
         return service, data, label
@@ -523,19 +526,21 @@ class HomeAssistantProvider:
         if not self._token:
             return False, "no_token", ""
         url = f"{self._base_url}/api/services/{domain}/{service}"
+        slow = service == "reload_config_entry"         # antwortet erst, wenn das Gerät wieder da ist
         try:
             body = json.dumps(data).encode()
             status, _, _ = http_pool.request(
                 "POST", url, body,
                 {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"},
-                timeout=8,
+                timeout=40 if slow else 8,
             )
             if status in (200, 201):
                 return True, "", ""
             return False, "http", f"HTTP {status}"
         except Exception as exc:
             from app.audit.service import AuditService
-            AuditService().log_warn(source="homeassistant", message=f"HA-Service-Aufruf fehlgeschlagen ({domain}.{service}): {type(exc).__name__}: {exc}")
+            if not (slow and isinstance(exc, TimeoutError)):      # ob es half, prüft der Aufrufer
+                AuditService().log_warn(source="homeassistant", message=f"HA-Service-Aufruf fehlgeschlagen ({domain}.{service}): {type(exc).__name__}: {exc}")
             if isinstance(exc, http_pool.HTTPError):
                 text = (exc.body or b"").decode("utf-8", "replace").strip()
                 try:

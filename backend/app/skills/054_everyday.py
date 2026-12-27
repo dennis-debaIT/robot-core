@@ -38,7 +38,7 @@ def _day(text: str, today: date) -> tuple[date, str]:
 
 
 def shops(text: str, today: date, before: str = "") -> str | None:
-    if not _OPEN.search(text) or re.match(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:mach\w*|schließ\w*|öffne\w*|ich|wir)\b", text, _I):
+    if not _OPEN.search(text) or re.match(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:mach\w*|schließ\w*|öffne\w*|hör\w*|ich|wir)\b", text, _I):
         return None
     day, word = _day(text, today)
     if word == "Heute" and not re.search(r"\b(?:heute|jetzt|noch|gerade)\b", text, _I) and before:

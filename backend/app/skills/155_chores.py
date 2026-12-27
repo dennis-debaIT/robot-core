@@ -31,7 +31,8 @@ _QUESTION_START = re.compile(r"^\s*(wer|wann|wie|was|welche\w*|hat|hast|habt|ist
 _NEGATION = re.compile(r"\b(nicht|noch nicht|kein|keine|muss noch|müssen noch|sollte?|vergessen)\b")
 _CHORE_WORD = re.compile(r"hausaufgab|haushaltsaufgab|\bämtli")
 _RANKING = re.compile(r"\b(wer|stand|punkte\w*|rangliste|führt|vorne|gewinnt|liegt)\b")
-_POINTS_WEEK = re.compile(r"^\W*wer\s+(?:hat|führt)\b.*\b(?:punkte\w*)\b(?!.*\b(?:liga|tabelle|verein|spiel\w*)\b)")
+_POINTS_WEEK = re.compile(r"^\W*wer\s+(?:hat|führt)\b.*\b(?:punkte\w*)\b(?!.*\b(?:liga|tabelle|verein|spiel\w*)\b)"
+                          r"|^\W*(?:erika\W+)?wer\s+(?:führt|liegt\s+vorne?)\s+(?:(?:gerade|aktuell|momentan|denn|bei\s+uns)\s+)*diese\s+woche\W*$")
 _MOST = re.compile(r"^\W*wer\s+(?:hat|macht)\b.*\b(?:am\s+meisten|mehr)\b.*\b(?:haushalt|geholfen|zu\s*hause|aufgaben|gemacht)\b")
 _MINE = re.compile(r"^\W*(?:erika\W+)?was\s+hab(?:e)?\s+ich\b.*\bwoche\b.*\b(?:gemacht|erledigt|geschafft)\W*$")
 _TURN = re.compile(r"^\W*wer\s+(?:ist|wäre)\b.*\bmit\s+(?:dem\s+|der\s+|den\s+)?(?P<w>[\wäöüß]+)\s+(?:heute\s+|morgen\s+)?dran\b", re.I)

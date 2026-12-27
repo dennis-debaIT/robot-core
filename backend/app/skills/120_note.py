@@ -8,7 +8,25 @@ from app.skills.base import Skill, SkillContext
 _MAKE = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:(?:kannst|könntest)\s+du\s+)?(?:mach|erstell|schreib|leg)\w*\s+(?:(?:mir|bitte|mal)\s+)*(?:eine\s+)?(?:neue\s+)?notiz(?:\s+an)?\s*[:,–-]\s*(?P<x>\S.*)$", re.I)
 
 
-_FORGET = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?vergiss\s+(?:bitte\s+)?(?:das\s+(?:mit|über|von)\s+(?:dem\s+|der\s+|den\s+|die\s+)?|,?\s*dass\s+|die\s+notiz\s+(?:zu|über|mit)?\s*(?:dem\s+|der\s+|den\s+)?)(?P<x>\S.{2,80}?)(?:\s+(?:bitte|wieder))?\W*$", re.I)
+_FORGET = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?vergiss(?:\s+bitte)?\s*(?:das\s+(?:mit|über|von)\s+(?:dem\s+|der\s+|den\s+|die\s+)?|,?\s*dass\s+|die\s+notiz\s+(?:zu|über|mit)?\s*(?:dem\s+|der\s+|den\s+)?)(?P<x>\S.{2,80}?)(?:\s+(?:bitte|wieder))?\W*$", re.I)
+
+
+# „Lösche die Notiz über den Monteur“, „… zum Monteur“: gesucht wurde wörtlich nach „den Monteur“
+_DELETE = re.compile(r"^\W*(?:erika\W+)?(?:(?:bitte|kannst\s+du|könntest\s+du)\s+)*(?:(?:lösch|entfern|streich)\w*\s+(?:bitte\s+)?)?(?:die|meine)\s+notiz\s+(?:(?:zu|zum|zur|über|von|vom|mit|wegen)\s+)?(?:(?:dem|der|den|die|das|meine\w?)\s+)?(?P<x>\S.{2,80}?)(?P<v>\s+(?:löschen|entfernen|weg))?\W*$", re.I)
+
+
+def _facts(ctx: SkillContext, about: str) -> str | None:
+    """„Vergiss, dass ich Lasagne mag“: Vorlieben stehen im Profil, nicht in den Notizen. Nur die eigenen."""
+    if not ctx.person_name or not re.match(r"^(?:ich|mein\w*|mir)\b", about, re.I):
+        return None
+    me = ctx.core.profile.get_person(ctx.person_name) or {}
+    low = about.lower()
+    hits = [f for f in me.get("facts") or [] if f.get("trait_type") in ("preference", "dislike", "interest") and len(v := str(f.get("value") or "").lower().strip()) >= 3
+            and re.search(rf"\b{re.escape(v)}\b", low)]
+    if len(hits) != 1 or not hits[0].get("id"):
+        return None
+    ctx.core.profile.delete_fact(me["id"], hits[0]["id"])
+    return f"Okay, das mit „{hits[0]['value']}“ habe ich vergessen."
 
 
 def forget(ctx: SkillContext, about: str) -> str | None:
@@ -28,7 +46,11 @@ def forget(ctx: SkillContext, about: str) -> str | None:
 
 
 def _handle(ctx: SkillContext):
+    if (m := _DELETE.match(ctx.message or "")) and (m["v"] or re.search(r"\b(?:lösch|entfern|streich)", ctx.message, re.I)):
+        return forget(ctx, m["x"].strip()), None
     if m := _FORGET.match(ctx.message or ""):
+        if said := _facts(ctx, m["x"].strip()):
+            return said, None
         return forget(ctx, m["x"].strip()), None
     if m := _MAKE.match(ctx.captured or ""):
         return ctx.core._try_note_command(f"Notiere: {m['x']}", ctx.person_name), None

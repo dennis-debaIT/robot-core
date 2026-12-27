@@ -22,9 +22,24 @@ _NOT = re.compile(r"\b(?:trag\w*|erstell\w*|leg\w*|lösch\w*|entfern\w*|verschie
 _MORE = re.compile(r"^\W*(?:und\s+)?(?:mehr\s+nicht|sonst\s+(?:nichts|noch\s+(?:was|etwas))|(?:ist|war)\s+das\s+(?:schon\s+)?alles|noch\s+(?:mehr|was|etwas|weitere)|gibt\s+es\s+noch\s+mehr|(?:und\s+)?danach|und\s+dann|weiter|was\s+noch|nichts\s+weiter|und\s+sonst|mehr)(?:\s+(?:termine?|nichts|noch|so|denn))*\W*$", _I)
 _AND = re.compile(r"^\W*(?:und\s+)?(?:im|in|am|für|nächste\w*|kommende\w*|diese\w*|ende|anfang|mitte|vom|übernächste\w*)\b.{2,40}$", _I)
 _NEXT = re.compile(r"\b(?:wann\s+(?:ist|habe?\s+(?:ich|wir))|was\s+ist|welche[rs]?\s+ist|wie\s+lautet|mein|unser)\b.*\bnächste[rsn]?\s+termin\b", _I)
-_WHEN = re.compile(r"^\W*(?:erika\W+)?(?:weißt\s+du\s*,?\s*)?wann\s+(?:(?:ist|sind|hab\w*|muss|müssen|geht|gehen|haben|kommt|kommen|fahren|fahre|beginnt|startet)\s+)(?:(?:ich|wir|der|die|das|den|dem|mein\w*|unser\w*|noch\s+mal|nochmal|eigentlich|denn|wieder|zum|zur|zu|beim|bei|nächste\w*|es|los)\s+)*(?P<x>[\wäöüß-]{3,}(?:\s+[\wäöüß-]{2,}){0,3}?)(?:\s+(?:termin|an|dran|los|statt|wieder))*\W*$", _I)
+_WHEN = re.compile(r"^\W*(?:erika\W+)?(?:weißt\s+du\s*,?\s*)?wann\s+(?:(?:ist|sind|hab\w*|hat|muss|müssen|geht|gehen|haben|kommt|kommen|fahren|fahre|beginnt|startet)\s+)(?:(?:ich|wir|der|die|das|den|dem|mein\w*|unser\w*|noch\s+mal|nochmal|eigentlich|denn|wieder|zum|zur|zu|beim|bei|nächste\w*|es|los)\s+)*(?P<x>[\wäöüß-]{3,}(?:\s+[\wäöüß-]{2,}){0,3}?)(?:\s+(?:termin|an|dran|los|statt|wieder))*\W*$", _I)
 _STOP = {"termin", "termine", "urlaub", "ferien", "zeit", "essen", "feierabend", "frei", "heute", "morgen", "geburtstag", "sonne", "müll", "auto", "voll", "fertig", "schluss", "nächste", "nächster", "geladen",
          "spiel", "spielt", "wetter", "zuletzt", "dunkel", "hell", "aufstehen", "wach"}
+
+
+_PLAYS = re.compile(r"^\W*(?:erika\W+)?wann\s+(?:spielt|spielen)\s+(?:(?:der|die|das|denn|eigentlich|wieder)\s+)*(?P<x>[\wäöüß.-]{2,}(?:\s+[\wäöüß.-]{2,}){0,3}?)(?:\s+(?:wieder|das\s+nächste\s+mal|als\s+nächstes|nächstes\s+mal))?\W*$", _I)
+
+
+def _without_names(text: str) -> str:
+    """„Wann hat Jonas Musikschule?“ → „Wann hat Musikschule?“"""
+    if not (m := re.match(r"^(\W*(?:erika\W+)?wann\s+(?:hat|haben|muss|geht|ist)\s+)(?P<n>[\wäöüß-]+)\s+(?=\S)", text, _I)):
+        return text
+    try:
+        from app.modules.calendar.extras import people_names
+        known = {n.split()[0].lower() for n in people_names() if n.strip()}
+    except Exception:  # noqa: BLE001
+        return text
+    return m[1] + text[m.end():] if m["n"].lower() in known else text
 
 
 def _num(word: str) -> int:
@@ -290,7 +305,11 @@ def answer(ctx: SkillContext) -> str | None:
             return said[:1].upper() + said[1:]
         if m["t"] and not _NOT.search(text):
             return _none_there() or f"Einen {m['x'][:1].upper() + m['x'][1:]}termin finde ich nicht im Kalender."
-    if m := _WHEN.match(text):
+    if (m := _PLAYS.match(text)) and (rows := find(m["x"], today)):         # der eigene Verein steht im Kalender, nicht in der Liga
+        _card(ctx.core, rows[:6], "Termine")
+        said = spoken(rows[:3], today)
+        return said[:1].upper() + said[1:]
+    if m := _WHEN.match(_without_names(text)):
         rows = [] if _NOT.search(text) else find(m["x"], today)
         if not rows:
             return None

@@ -32,6 +32,8 @@ class HTTPError(Exception):
 # Verbindungen nach wenigen Sekunden. Ältere Verbindungen gar nicht erst
 # wiederverwenden, um nicht genau dann auf eine geschlossene zu senden.
 IDLE_MAX_SECONDS = 4.0
+# Gelegentlich bleibt ein Verbindungsaufbau hängen, der nächste klappt sofort (Dez. 2026 gemessen).
+CONNECT_FIRST_S = 3.0
 MAX_IDLE_PER_HOST = 4
 
 _lock = threading.Lock()
@@ -59,6 +61,10 @@ def _acquire(key: tuple, timeout: float, context: ssl.SSLContext | None) -> tupl
         if conn.sock is not None:
             conn.sock.settimeout(timeout)
         return conn, True
+    return _fresh(key, timeout, context)
+
+
+def _fresh(key: tuple, timeout: float, context: ssl.SSLContext | None) -> tuple[http.client.HTTPConnection, bool]:
     scheme, host, port = key[0], key[1], key[2]
     if scheme == "https":
         return http.client.HTTPSConnection(host, port, timeout=timeout, context=context), False
@@ -81,6 +87,22 @@ def close_pool() -> None:
         _idle.clear()
     for c in conns:
         c.close()
+
+
+def _connect(key: tuple, conn: http.client.HTTPConnection, timeout: float, context: ssl.SSLContext | None) -> http.client.HTTPConnection:
+    """Baut die Verbindung auf, bei Zeitüberschreitung ein zweites Mal. Gesendet ist hier noch nichts,
+    ein Befehl kann dadurch also nie doppelt ankommen."""
+    conn.timeout = min(timeout, CONNECT_FIRST_S)
+    try:
+        conn.connect()
+    except TimeoutError:
+        conn.close()
+        conn, _ = _fresh(key, timeout, context)
+        conn.connect()
+    if conn.sock is not None:
+        conn.sock.settimeout(timeout)
+    conn.timeout = timeout
+    return conn
 
 
 def request(
@@ -111,6 +133,8 @@ def request(
     for attempt in (0, 1):
         conn, reused = _acquire(key, timeout, context)
         try:
+            if not reused:
+                conn = _connect(key, conn, timeout, context)
             conn.request(method, target, body=body, headers=headers or {})
             resp = conn.getresponse()
             data = resp.read()

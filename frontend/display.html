@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/display.css?v=80">
   <!-- Darstellung „Clean" (Admin → Design). Greift nur mit html.style-clean;
        das Standard-Design bleibt davon unberührt. -->
-  <link rel="stylesheet" href="/display-clean.css?v=8">
+  <link rel="stylesheet" href="/display-clean.css?v=9">
   <script>try { const s = localStorage.getItem('display_style'); if (s === 'clean' || s === 'clean-night') document.documentElement.classList.add('style-clean'); if (s === 'clean-night') document.documentElement.classList.add('clean-night'); } catch {}</script>
   <!-- leaflet.css/flag-icons.css werden erst für Fahrzeugkarte bzw. Liga-Flaggen gebraucht,
        nie beim initialen Home-Rendering — async laden statt First Paint zu blockieren. -->
@@ -1299,9 +1299,10 @@
     const gen = _navGen;
     const wseq = ++_panelWriteSeq[side];
     const stale = () => _panelRenderSeq[side] !== seq || gen !== _navGen || wseq !== _panelWriteSeq[side];
-    const dataArr = await Promise.all(slots.map(s =>
-      _widgetEnabled(s.widget) ? _WIDGET_DEFS[s.widget].load() : Promise.resolve(null)
-    ));
+    // Einmal festhalten: Beim Start werden Module oft erst während des Ladens eingeschaltet —
+    // die Kachel hätte dann nichts geladen und meldete z.B. „Kein Fahrzeug konfiguriert".
+    const on = slots.map(s => _widgetEnabled(s.widget));
+    const dataArr = await Promise.all(slots.map((s, i) => on[i] ? _WIDGET_DEFS[s.widget].load() : Promise.resolve(null)));
     if (stale()) return;
     // Kurzer Aussetzer (Timeout, HA lädt neu): zuletzt angezeigten Stand behalten
     // statt „gerade nicht abrufbar" — höchstens 2 Stunden lang.
@@ -1329,7 +1330,7 @@
 
     const gridRows = slots.map((s, i) => {
       const def = _WIDGET_DEFS[s.widget];
-      const content = _widgetEnabled(s.widget) ? def.render(dataArr[i], s.size || 1) : '';
+      const content = on[i] ? def.render(dataArr[i], s.size || 1) : '';
       // kompakt: natürliche Höhe. flexibel: füllt Restplatz (flex-grow nach size),
       // schrumpft aber nicht unter min-height → bei Überlauf scrollt das Panel.
       const flexStyle = def.compact
@@ -4093,7 +4094,7 @@
       dd.innerHTML = items.map(p => `
         <div onclick="setActivePerson(${p.name === null ? 'null' : `'${p.name.replace(/'/g, "\\'")}'`})" style="
           padding:8px 14px;font-size:0.78rem;cursor:pointer;
-          color:${_activePersonName === p.name ? '#00c8ff' : '#e8eaf0'};
+          color:${_activePersonName === p.name ? 'var(--accent)' : 'var(--pd-text, #e8eaf0)'};
           font-weight:${_activePersonName === p.name ? 700 : 400};
           background:${_activePersonName === p.name ? 'rgba(0,200,255,0.08)' : 'transparent'};
         " onmouseover="this.style.background='rgba(255,255,255,0.05)'" onmouseout="this.style.background='${_activePersonName === p.name ? 'rgba(0,200,255,0.08)' : 'transparent'}'">
@@ -4252,6 +4253,7 @@
   function applyModuleVisibility(modules, calendarConfig) {
     const prevCal        = _enabledModules.calendar !== false;
     const prevPv         = _enabledModules.pv === true;
+    const prevEv         = _enabledModules.vehicles === true;
     const prevTournament = _enabledModules.tournament === true;
     const prevLiga       = _enabledModules.liga === true;
     _enabledModules = {
@@ -4276,9 +4278,11 @@
     for (const [id, on] of Object.entries(modules || {})) {
       if (!(id in _enabledModules)) _enabledModules[id] = on === true;
     }
+    const evChanged  = (_enabledModules.vehicles === true) !== prevEv;
+    if (evChanged && currentMode === 'idle' && _navMode === 'home') { showWeatherLeft(); showCalendarRight(); }
     const calChanged = (_enabledModules.calendar !== false) !== prevCal;
     const pvChanged  = (_enabledModules.pv === true) !== prevPv;
-    if ((calChanged || pvChanged) && currentMode === 'idle' && _navMode === 'home') {
+    if ((calChanged || pvChanged) && !evChanged && currentMode === 'idle' && _navMode === 'home') {
       showCalendarRight();
     }
     try { localStorage.setItem('erika_modules', JSON.stringify(_enabledModules)); } catch {}
@@ -8487,7 +8491,7 @@
         const text = (e.results[i][0]?.transcript || '').toLowerCase();
         if (!text.includes(word)) continue;
         // "Erika stop/halt/abbruch" → TTS abbrechen, nicht zuhören
-        if (/\b(stop|halt|abbruch|abbrechen|aufhören|aufhoeren|ruhig|leise)\b/.test(text)) {
+        if (/\b(stopp?|halt|abbruch|abbrechen|aufhören|aufhoeren|ruhig|leise)\b/.test(text)) {
           _onWakeStop(); break;
         }
         _onWakeDetected(); break;

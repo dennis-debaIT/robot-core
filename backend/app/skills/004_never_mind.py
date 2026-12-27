@@ -139,8 +139,12 @@ def change_time(text: str, said: str, person: str | None, core) -> str | None:
 def _handle(ctx: SkillContext):
     text = ctx.message or ""
     if len(text.split()) <= 10 and re.search(r"\d", text) and _NEW_TIME.search(text) and "?" not in text \
-            and re.match(r"Termin\b.*eingetragen", last_reply(ctx.person_name)):
-        return "Einen eingetragenen Termin kann ich per Sprache nicht ändern. Tippe ihn dafür auf dem Display oder in der App im Kalender an.", None
+            and (new := re.match(r"Termin '(.+?)' wurde für \w+, (\d+\.\d+)\.", last_reply(ctx.person_name))):
+        from app.modules.calendar import change          # „Doch lieber um 16 Uhr“ direkt nach dem Eintragen
+        when = " ".join(_HINT.sub(" ", re.sub(r"[.!,]+(?=\s|$)", " ", re.sub(r"^.*?(?=\b(?:auf|um|nach|am)\b)", "", text, flags=_I))).split())
+        if re.match(r"\W*(?:erika\W+)?(?:verschieb|verleg)", text, _I) or not when:
+            return None, None
+        return change.handle(f"Verschieb {new[1]} am {new[2]}. auf {re.sub(r'^(?:auf|um|nach)\s+', '', when, flags=_I)}", ctx.person_name), None
     if len(text.split()) > 12 or text.rstrip().endswith("?"):
         return None, None
     if len(text.split()) <= 7 and _HINT.search(text) and (moved := change_time(text, last_reply(ctx.person_name), ctx.person_name, ctx.core)):

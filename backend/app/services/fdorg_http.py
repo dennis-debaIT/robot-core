@@ -17,6 +17,7 @@ Beides gilt pro API-Schlüssel, damit ein neuer Schlüssel sofort wieder fragt.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from typing import Any
@@ -107,6 +108,18 @@ def _wait_for_background_slot(api_key: str) -> None:
         time.sleep(max(0.5, wait))
 
 
+_told: dict[tuple[str, str], float] = {}  # (Schlüssel, Grund) → zuletzt gemeldet
+
+
+def _reason(exc: HTTPError) -> str:
+    """Was der Dienst selbst als Grund nennt. Nicht jede Absage liegt am Tarif."""
+    try:
+        said = json.loads(exc.read().decode("utf-8", "replace")).get("message")
+    except Exception:  # noqa: BLE001
+        said = ""
+    return " ".join(str(said or "").split())[:120]
+
+
 def fetch(path: str, api_key: str, source: str, timeout: float = 8,
           background: bool = False) -> dict[str, Any] | None:
     """GET ``BASE_URL + path``; ``None`` bei Fehler, Sperre oder Pause.
@@ -135,10 +148,13 @@ def fetch(path: str, api_key: str, source: str, timeout: float = 8,
                 _forbidden[(api_key, path)] = now + FORBIDDEN_TTL
                 _forbidden_ids[(_key_id(api_key), path)] = now + FORBIDDEN_TTL
             _save_forbidden()
-            AuditService().log_warn(
-                source=source,
-                message=f"football-data.org verweigert {path} (403, nicht im Tarif) – 24 h keine weitere Anfrage",
-            )
+            said = _reason(exc)
+            # Einmal am Tag je Grund, nicht für jede Mannschaft einzeln
+            if now - _told.get((_key_id(api_key), said), 0.0) >= FORBIDDEN_TTL:
+                _told[(_key_id(api_key), said)] = now
+                what = (f"football-data.org sagt „{said}“" if said and not re.search(r"restricted|permission|subscription", said, re.IGNORECASE)
+                        else "football-data.org gibt das im gebuchten Tarif nicht heraus")
+                AuditService().log_warn(source=source, message=f"{what} (403, {path}). Ich frage gesperrte Seiten erst in 24 Stunden wieder und nehme solange OpenLigaDB.")
         elif exc.code == 429:
             wait = _retry_after(exc)
             with _lock:
@@ -170,5 +186,6 @@ def _reset_for_tests(load_from_db: bool = False) -> None:
     with _lock:
         _forbidden.clear()
         _forbidden_ids.clear()
+        _told.clear()
         _paused_until.clear()
         _recent.clear()

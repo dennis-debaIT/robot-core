@@ -18,7 +18,8 @@ _cache: dict[tuple, tuple[float, dict[str, Any]]] = {}
 CACHE_S = 300
 
 _FEED = re.compile(r"\beinspeis\w*|\beingespeist\w*|\bspeisen\b.*\bein\b|\bins\s+netz\b.*\b(?:gegeben|geschickt|verkauft|geliefert|gegangen|geflossen)\b", _I)
-_AUTARK = re.compile(r"\bautark\w*|\beigenverbrauch\w*|\bunabhängig\b", _I)
+_AUTARK = re.compile(r"\bautark\w*|\beigenverbrauch\w*|\bunabhängig\b"
+                     r"|\bprozent\b.*\bstrom\w*\b.*\b(?:vom\s+dach|von\s+der\s+(?:sonne|anlage|solaranlage)|aus\s+(?:sonne|solar\w*))", _I)
 _SAVE = re.compile(r"\b(?:ein)?gespart\b|\bersparnis\b|\bverdien\w*|\bgeld\b|\beuro\b|\bwert\b", _I)
 _BEST = re.compile(r"\b(?:beste[rnm]?|stärkste[rnm]?|sonnigste[rnm]?|ertragreichste[rnm]?)\s+(?:\w+\s+)?tag\b|\brekord\w*|\bam\s+meisten\b|\bmeiste\s+(?:strom|sonne)\b", _I)
 _USE = re.compile(r"\b(?:strom|energie|kilowattstunden|kwh)\b.*\b(?:verbraucht|gebraucht|verbrauchen)\b|\bstrom(?:verbrauch|verlauf|bilanz)\w*|\benergieverbrauch\w*|\bverbrauch\b.*\b(?:strom|haus|zuhause)\b", _I)
@@ -199,6 +200,10 @@ def answer(text: str, cfg: dict[str, Any] | None = None, today: date | None = No
         used = own + total["imp"]
         if used < 0.1:
             return f"{label} habe ich dazu keine Aufzeichnungen."
+        if own / used >= 0.995:
+            return f"{label} kam euer ganzer Strom von der eigenen Anlage, aus dem Netz kam praktisch nichts.{late}"
+        if own / used < 0.005:
+            return f"{label} kam euer Strom komplett aus dem Netz.{late}"
         return f"{label} kam {_n(own / used * 100, 0)} Prozent eures Stroms von der eigenen Anlage, der Rest aus dem Netz.{late}"
     if what == "save":
         from app.modules.energy.router import _energy_tariffs

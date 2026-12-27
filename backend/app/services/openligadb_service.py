@@ -14,7 +14,7 @@ import time
 import unicodedata
 from datetime import datetime, timezone
 from typing import Any
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 BASE_URL = "https://api.openligadb.de"
@@ -35,12 +35,20 @@ STALE_KEEP_S = 900  # bei Abruffehlern letzte gute Liste so lange weiter nutzen
 
 def _fetch_json(url: str) -> Any:
     # Verbindungsaufbau hängt gelegentlich (siehe openligadb_liga._fetch) → 1 Wiederholung
+    from app.services import openligadb_liga as shared
+    if shared.paused():
+        return None
     for timeout in (3, 6):
         try:
             with urlopen(url, timeout=timeout) as resp:
                 return json.loads(resp.read().decode())
         except json.JSONDecodeError:
             return None
+        except HTTPError as exc:
+            if exc.code == 429:
+                shared.too_many()
+            if exc.code < 500:
+                return None
         except Exception:  # noqa: BLE001
             continue
     return None

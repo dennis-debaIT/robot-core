@@ -1604,9 +1604,21 @@ class RobotCore:
         words = re.findall(r"[\wäöüß]+", message.casefold())
         return all(w in self._OWN_STATE_WORDS for w in words)
 
+    @staticmethod
+    def _names_a_device(message: str) -> bool:
+        """„Wie viel Akku hat der Zoe?“ meint das Auto, „… hat Willi?“ den Mäher, nicht Erika."""
+        from app.services import equipment
+        try:
+            cfg = equipment.config()
+            names = equipment.car_names(cfg) + [r["name"] for kind in ("vacuum", "lawn_mower") for r in equipment.robots(cfg, kind)]
+            words = {w for n in names for w in re.findall(r"[\wäöüß]{3,}", str(n).lower())}
+        except Exception:  # noqa: BLE001
+            return False
+        return bool(words & set(re.findall(r"[\wäöüß]{3,}", message.lower())))
+
     def _try_answer_runtime_question(self, message: str) -> str | None:
         status = self.get_status()
-        if self.BATTERY_QUESTION_PATTERN.search(message) and not self._VEHICLE_CONTEXT_PATTERN.search(message):
+        if self.BATTERY_QUESTION_PATTERN.search(message) and not self._VEHICLE_CONTEXT_PATTERN.search(message) and not self._names_a_device(message):
             return f"Mein Akkustand liegt gerade bei {status['battery_level']} %."
         if self.UPDATE_QUESTION_PATTERN.search(message):
             update_status = status["device"]["update_status"]
@@ -3397,6 +3409,8 @@ class RobotCore:
             all_robots = svc.list_robots_with_config(full_cfg)
 
             q = query.lower()
+            if chosen is None and re.match(r"\W*erika\W+(?:(?:bitte|jetzt)\W+)*(?:stopp?|halt|hör\s+auf)(?:\s+(?:bitte|jetzt))*\W*$", q):
+                return None               # heißt „sei still“, der Mäher fuhr davon nach Hause
             if chosen is None and self._BARE_ROBOT_STOP.match(query):
                 # „stopp“ ohne Namen meint den, der gerade fährt — nie den parkenden Mäher
                 active = [r for r in all_robots if str(r.get("state") or "").lower() in ("cleaning", "mowing", "returning", "paused")]
@@ -3485,7 +3499,7 @@ class RobotCore:
         re.IGNORECASE,
     )
     _TIMER_DISMISS_PATTERN = re.compile(
-        r"^(?:stopp?|stop|aus|ok(?:ay)?|fertig|danke|ruhe|genug|hör\s+auf)$",
+        r"^\W*(?:erika\W+)?(?:stopp?|stop|halt|aus|ok(?:ay)?|fertig|danke|ruhe|genug|hör\s+auf)\W*$",
         re.IGNORECASE,
     )
     _TIMER_LABEL_RE = re.compile(
@@ -3496,6 +3510,7 @@ class RobotCore:
     )
     _TIMER_REMAINING_PATTERN = re.compile(
         r"\bwie\s+lang[e]?\s+(?:noch|dauer(?:t|n)|brauch(?:t|en)|müssen|muss)\b"
+        r"|\bwie\s+lang[e]?\s+(?:läuft|geht)\b.*\b(?:timer|wecker)\b"
         r"|\bnoch\s+wie\s+lang[e]?\b"
         r"|\bwie\s+viel\s+zeit\b"
         r"|\bnoch\s+(?:wie\s+lang[e]?|viel\s+zeit)\b"
@@ -3753,6 +3768,7 @@ class RobotCore:
     _VEHICLE_STOP_PATTERN = re.compile(
         r"\b(?:stopp?e?|beende|unterbrich|brich)\b.{0,30}\b(?:laden|ladevorgang|ladung)\b"
         r"|\b(?:hör|höre)\s+(?:mit\s+dem\s+laden\s+)?auf\b.{0,30}\b(?:laden|zu\s+laden)\b"
+        r"|\bhör\w*\b.{0,30}\bauf\s+zu\s+laden\b"
         r"|\bhör\w*\s+auf\s+(?:das\s+)?" + _CAR_WORDS + r"\s+zu\s+laden\b"
         r"|\b(?:laden|ladevorgang)\s+(?:stoppen|beenden|abbrechen|unterbrechen)\b"
         r"|\b" + _CAR_WORDS + r"\b.{0,20}\bnicht\s+(?:mehr\s+)?(?:weiter\s+)?laden\b",
@@ -4141,6 +4157,8 @@ class RobotCore:
             return None               # „Ist der Akku vom Saugroboter voll?“ bekam den Stand vom Auto
         if not wants_odometer and not self._VEHICLE_QUERY_PATTERN.search(captured) or self._HOUSE_BATTERY.search(captured):
             return None
+        if re.search(r"\bstrom\w*\b.*\b(?:vom\s+dach|solar\w*|sonne)\b", captured, re.IGNORECASE) and not self._VEHICLE_CONTEXT_PATTERN.search(captured):
+            return None               # „Wie viel Prozent Strom kam letzte Woche vom Dach?“
         if re.search(r"\b(?:dein\w*|hast\s+du)\b", captured, re.IGNORECASE) \
                 and not self._VEHICLE_CONTEXT_PATTERN.search(captured):
             return None   # „Wie ist dein Akkustand?“ meint Erika, nicht das Auto
@@ -4595,7 +4613,7 @@ class RobotCore:
             if not notes:
                 return "Ich habe noch keine Notizen gespeichert."
             lines = [f"• {n['content']}" if str(n["content"]).startswith(str(n["title"])) else f"• {n['title']}: {n['content']}" for n in notes[:8]]
-            return "Meine Notizen: " + ". ".join(lines)
+            return "Meine Notizen: " + ". ".join(x.rstrip(" .") for x in lines) + "."
 
         return None
 
@@ -5161,6 +5179,9 @@ class RobotCore:
         place = f"{m['at'][0].upper()}{m['at'][1:].lower()} {name[0].upper()}{name[1:]}"
         return f"{place} kenne ich kein Licht. Schalten kann ich: {', '.join(groups[:8])}."
 
+    # „Dimm das Wohnzimmer“, „Mach das Wohnzimmer etwas wärmer“ (kam als Wetterbericht zurück); nur mit dem Namen einer Lampe
+    _BARE_DIM = re.compile(r"^\W*(?:(?:erika|bitte)\W+)*(?P<act>dimme?)\s+(?:bitte\s+)?(?:(?:das|den|die|im|in\s+der)\s+)?(?P<name>[\wäöüß -]+?)(?:\s+bitte)?\W*$", re.IGNORECASE)
+    _BARE_TONE = re.compile(r"^\W*(?:(?:erika|bitte)\W+)*(?:mach|stell)e?\s+(?:bitte\s+)?(?:(?:das|den|die|es|im|in\s+der)\s+)*(?P<name>[\wäöüß -]+?)\s+(?P<act>(?:(?:etwas|ein\s+bisschen|bitte)\s+)*(?:wärmer|kälter))\W*$", re.IGNORECASE)
     _BARE_LIGHT = re.compile(
         r"^\s*(?:schalte?\s+|mach\w*\s+)?(?:bitte\s+)?(?:das\s+|den\s+|die\s+|im\s+|in\s+der\s+)?(?P<name>[a-zäöüß]+(?:\s+[a-zäöüß]+)?)"
         r"\s+(?:bitte\s+)?(?P<act>aus|an|ein|ausschalten|einschalten|anschalten|ausmachen|anmachen|auf\s+\d{1,3}\s*(?:%|prozent)"
@@ -5169,7 +5190,7 @@ class RobotCore:
     def _bare_light_command(self, captured: str) -> str | None:
         """„Wohnzimmer ausschalten“, „Flur aus.“ — ohne das Wort Licht. Nur wenn der Name
         genau eine Lampe/Gruppe ist (sonst wäre „Arbeitszimmer aufräumen“ ein Lichtbefehl)."""
-        m = self._BARE_LIGHT.search(captured or "")
+        m = self._BARE_LIGHT.search(captured or "") or self._BARE_DIM.search(captured or "") or self._BARE_TONE.search(captured or "")
         if not m:
             return None
         name = m.group("name").strip().lower()
@@ -5180,7 +5201,9 @@ class RobotCore:
             return None
         if not any(str(l.get("name") or "").strip().lower() == name for l in lights):
             return None
-        return f"Licht {m.group('name')} {m.group('act')}" + (" an" if m.group("act").lower().endswith(("heller", "dunkler")) else "")
+        if m.group("act").lower().startswith("dimm"):
+            return f"Licht {m.group('name')} dunkler an"
+        return f"Licht {m.group('name')} {m.group('act')}" + (" an" if m.group("act").lower().endswith(("heller", "dunkler", "wärmer", "kälter")) else "")
 
     _LIGHT_CONDITION = re.compile(r"\b(?:wenn|sobald|falls|nachdem)\b", re.IGNORECASE)
     _ROBOT_DONE = re.compile(r"\b(?:fertig|durch|zurück|zurueck|beendet|an\s+der\s+(?:station|basis)|geladen)\b",

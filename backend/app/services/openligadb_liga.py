@@ -2,7 +2,7 @@
 
 Identische Datenquelle wie der FootballProvider (Voice-Suche), damit
 Display und Sprachanfragen immer konsistent sind.
-Kein API-Key, keine Rate-Limits.
+Kein API-Key. Bei zu vielen Anfragen antwortet der Dienst mit 429, siehe ``too_many``.
 
 Liefert Daten im gleichen Format wie LigaService (football-data.org),
 sodass das Frontend keine Änderungen braucht.
@@ -62,8 +62,25 @@ def _team_matches(a: str, b: str) -> bool:
 _pause = {"until": 0.0}          # „zu viele Anfragen“: alle Abfragen kurz ruhen lassen
 
 
+def paused() -> bool:
+    return time.time() < _pause["until"]
+
+
+def too_many() -> None:
+    """429 von OpenLigaDB: Display, Sprache und Turniere pausieren gemeinsam. Kommt gleich nach der
+    Pause wieder 429, länger warten: 2, 4, 8 … höchstens 30 Minuten."""
+    if paused():
+        return
+    again = time.time() - _pause["until"] < 600
+    _pause["wait"] = min(1800, _pause.get("wait", 60) * 2) if again else 120
+    _pause["until"] = time.time() + _pause["wait"]
+    if _pause["wait"] >= 900:           # kurze Pausen merkt niemand, solange zeigt Erika den letzten Stand
+        from app.audit.service import AuditService
+        AuditService().log_info(source="openligadb", message=f"OpenLigaDB nimmt gerade keine weiteren Anfragen an. Pause {_pause['wait'] // 60} Minuten, solange gilt der letzte Stand.")
+
+
 def _fetch(url: str) -> Any:
-    if time.time() < _pause["until"]:
+    if paused():
         return None
     # Etwa jeder 4. Verbindungsaufbau zu OpenLigaDB hängt aus dem Container
     # heraus (TCP/TLS-Handshake, Dez. 2026 gemessen), der nächste klappt sofort.
@@ -80,10 +97,8 @@ def _fetch(url: str) -> Any:
         except HTTPError as exc:         # der Dienst hat geantwortet, sofort nochmal fragen macht es nur schlimmer
             last_exc = exc
             if exc.code == 429:
-                # Kommt gleich nach der Pause wieder 429, länger warten: 2, 4, 8 … höchstens 30 Minuten
-                again = time.time() - _pause["until"] < 600
-                _pause["wait"] = min(1800, _pause.get("wait", 60) * 2) if again else 120
-                _pause["until"] = time.time() + _pause["wait"]
+                too_many()
+                return None
             if exc.code < 500:
                 break
         except Exception as exc:  # noqa: BLE001 — Timeout/Netz: einmal wiederholen

@@ -33,8 +33,14 @@ def _feed_hosts(feeds: list[dict[str, Any]]) -> str:
 def _fetch_feed(feed: dict[str, Any]) -> list[dict[str, str]]:
     try:
         req = _req.Request(feed["url"], headers={"User-Agent": "Mozilla/5.0"})
-        with _req.urlopen(req, timeout=10) as resp:
-            root = ET.fromstring(resp.read())
+        for last_try in (False, True):          # n-tv liefert ab und zu eine leere Seite, die nächste stimmt
+            try:
+                with _req.urlopen(req, timeout=10 if last_try else 6) as resp:
+                    root = ET.fromstring(resp.read())
+                break
+            except (ET.ParseError, OSError):
+                if last_try:
+                    raise
     except Exception as exc:
         from app.audit.service import AuditService
         AuditService().log_warn(source="news", message=f"News-Feed '{feed.get('id', '?')}' konnte nicht geladen werden ({feed.get('url', '')}): {type(exc).__name__}: {exc}")

@@ -924,7 +924,8 @@ class FootballProvider:
                 return saved[1]
         try:
             # Gerade erst ausgefallen: nicht je Liga erneut volle Zeit warten (gemessen: 15 s bis zur Antwort)
-            if time.monotonic() < FootballProvider._down_until:
+            from app.services import openligadb_liga as shared
+            if time.monotonic() < FootballProvider._down_until or shared.paused():
                 raise TimeoutError("Pause nach Ausfall")
             from app.services.health_service import mark_attempt, mark_success
             mark_attempt("football")
@@ -935,7 +936,9 @@ class FootballProvider:
                     with urllib.request.urlopen(req, timeout=timeout / 2) as resp:
                         data = json.loads(resp.read().decode())
                     break
-                except urllib.error.HTTPError:
+                except urllib.error.HTTPError as exc:
+                    if exc.code == 429:
+                        shared.too_many()
                     raise
                 except OSError:
                     if last_try:
@@ -953,7 +956,7 @@ class FootballProvider:
                     pass
             return data
         except Exception as exc:
-            paused = time.monotonic() < FootballProvider._down_until
+            paused = time.monotonic() < FootballProvider._down_until or shared.paused()
             if not paused and isinstance(exc, OSError) and not isinstance(exc, urllib.error.HTTPError):
                 FootballProvider._down_until = time.monotonic() + 60
             from app.audit.service import AuditService

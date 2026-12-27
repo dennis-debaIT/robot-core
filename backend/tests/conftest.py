@@ -54,6 +54,15 @@ def _reset_audit_throttle():
 
 
 @pytest.fixture(autouse=True)
+def _reset_football_pause():
+    """Die Pause nach „zu viele Anfragen“ gilt für alle Fußball-Abfragen im Prozess."""
+    from app.services import openligadb_liga
+    openligadb_liga._pause.clear()
+    openligadb_liga._pause["until"] = 0.0
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _reset_llm_limits():
     """Gemerkte Kontingent-Sperren der Sprachmodelle sind prozessweit."""
     from app.brain import llm_client

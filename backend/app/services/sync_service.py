@@ -352,6 +352,36 @@ def clear_checked() -> int:
 
 # ── Sync-Hilfsfunktionen ───────────────────────────────────────────────────
 
+# Kurze Aussetzer der Leitung holt der nächste Durchlauf nach. Ins Protokoll kommt erst, was länger
+# dauert, und dann einmal statt für jede einzelne Abfrage (2471 Warnungen in zehn Tagen, Dez. 2026).
+OUTAGE_LOG_S = 300
+_outage: dict[str, Any] = {"since": 0.0, "logged": False}
+_outage_lock = threading.Lock()
+
+
+def _net_ok() -> None:
+    with _outage_lock:
+        since, logged = _outage["since"], _outage["logged"]
+        _outage.update(since=0.0, logged=False)
+    if logged:
+        from app.audit.service import AuditService
+        AuditService().log_info(source="sync", message=f"Sync-Server wieder erreichbar, Ausfall etwa {max(1, round((time.monotonic() - since) / 60))} Minuten.")
+
+
+def _net_failed(method: str, path: str, exc: Exception) -> None:
+    from app.audit.service import AuditService
+    if not isinstance(exc, (OSError, http.client.HTTPException)) or isinstance(exc, SyncHTTPError):
+        AuditService().log_warn(source="sync", message=f"Sync-Request {method} {path} fehlgeschlagen: {type(exc).__name__}: {exc}")
+        return
+    now = time.monotonic()
+    with _outage_lock:
+        _outage["since"] = _outage["since"] or now
+        tell = not _outage["logged"] and now - _outage["since"] >= OUTAGE_LOG_S
+        _outage["logged"] = _outage["logged"] or tell
+    if tell:
+        AuditService().log_warn(source="sync", message=f"Sync-Server seit {OUTAGE_LOG_S // 60} Minuten nicht erreichbar ({method} {path.split('?')[0]}): {type(exc).__name__}: {exc}")
+
+
 def _sync_request(method: str, path: str, body: dict | None = None) -> dict | None:
     url_base, token = get_credentials()
     if not url_base or not token:
@@ -360,10 +390,10 @@ def _sync_request(method: str, path: str, body: dict | None = None) -> dict | No
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     try:
         _, _, raw = _http_request(method, f"{url_base}{path}", data, headers, timeout=8)
+        _net_ok()
         return json.loads(raw)
     except Exception as exc:
-        from app.audit.service import AuditService
-        AuditService().log_warn(source="sync", message=f"Sync-Request {method} {path} fehlgeschlagen: {type(exc).__name__}: {exc}")
+        _net_failed(method, path, exc)
         return None
 
 
@@ -378,14 +408,14 @@ def _sync_call(method: str, path: str, body: dict | None = None) -> tuple[int | 
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     try:
         status, _, raw = _http_request(method, f"{url_base}{path}", data, headers, timeout=8)
+        _net_ok()
         return status, (json.loads(raw) if raw else {})
     except SyncHTTPError as exc:
         from app.audit.service import AuditService
         AuditService().log_warn(source="sync", message=f"Sync-Request {method} {path} fehlgeschlagen: HTTPError: {exc}")
         return exc.code, None
     except Exception as exc:
-        from app.audit.service import AuditService
-        AuditService().log_warn(source="sync", message=f"Sync-Request {method} {path} fehlgeschlagen: {type(exc).__name__}: {exc}")
+        _net_failed(method, path, exc)
         return None, None
 
 
@@ -561,10 +591,10 @@ def _sync_request_bytes(
         headers["Content-Type"] = content_type
     try:
         _, resp_headers, raw = _http_request(method, f"{url_base}{path}", body, headers, timeout=8)
+        _net_ok()
         return raw, resp_headers.get("Content-Type", "image/jpeg")
     except Exception as exc:
-        from app.audit.service import AuditService
-        AuditService().log_warn(source="sync", message=f"Sync-Request (binär) {method} {path} fehlgeschlagen: {type(exc).__name__}: {exc}")
+        _net_failed(method, path, exc)
         return None
 
 

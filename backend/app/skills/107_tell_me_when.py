@@ -70,6 +70,29 @@ def car_watch(cond: str, cfg: dict, who: str | None) -> str | None:
         return str(exc)
 
 
+_FUEL = re.compile(r"\b(?P<f>diesel|super(?:\s+e\s?(?:5|10))?|e\s?(?:5|10)|benzin|sprit)\b", _I)
+_PRICE = re.compile(r"\b(?:unter|höchstens|maximal|weniger\s+als|auf)\s+(?:(?P<e>\d)[.,](?P<c>\d{2,3})|(?P<e2>\d|einen|zwei)\s+euro\s+(?P<c2>\d{2}))\b", _I)
+
+
+def fuel_watch(cond: str, cfg: dict, who: str | None) -> str | None:
+    """„… wenn Diesel unter 1,60 Euro kostet“ — die App schlägt den Satz vor, ohne Sprachmodell lief er ins Leere."""
+    f, p = _FUEL.search(cond), _PRICE.search(cond)
+    if not f or not p:
+        return None
+    from app.modules.watches import service as ws
+    limit = float(f"{p['e']}.{p['c']}") if p["e"] else {"einen": 1, "zwei": 2}.get(p["e2"].lower(), 0) + int(p["c2"]) / 100 if not p["e2"].isdigit() else int(p["e2"]) + int(p["c2"]) / 100
+    prices = ws.fuel_prices(cfg)
+    if not prices:
+        return "Spritpreise sind bei mir nicht eingerichtet, darauf kann ich nicht achten."
+    hit = ws.match_fuel(re.sub(r"\s+", " ", f["f"]), prices)
+    if not hit:
+        return f"Für {f['f']} habe ich keinen Preis eingerichtet. Ich kenne: {', '.join(x['label'] for x in prices)}."
+    if hit["price"] <= limit:
+        return f"{hit['label']} kostet schon jetzt {ws._euro(hit['price'])} Euro."
+    ws.create("fuel_below", {"fuel": hit["key"], "fuel_label": hit["label"], "max": limit}, f"{hit['label']} kostet höchstens {ws._euro(limit)} Euro", who, days=30)
+    return f"Okay, ich melde mich, sobald {hit['label']} höchstens {ws._euro(limit)} Euro kostet. Gerade sind es {ws._euro(hit['price'])}."
+
+
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
     m = _IF.search(text)
@@ -84,6 +107,11 @@ def _handle(ctx: SkillContext):
     who = ctx.person_name
     if _CAR_FULL.search(cond):
         return (None if equipment.electric_cars(cfg) else "Ein E-Auto ist bei mir nicht eingerichtet, deshalb bekomme ich nicht mit, wann es voll ist."), None
+    try:
+        if fuel := fuel_watch(cond, cfg, who):
+            return fuel, None
+    except ValueError as exc:
+        return str(exc), None
     if car := car_watch(cond, cfg, who):
         return car, None
     if _RING.search(cond):

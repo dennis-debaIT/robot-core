@@ -73,8 +73,20 @@ html.style-clean .clock-time { font-size: 4.6rem; font-weight: 200; letter-spaci
 html.style-clean .clock-date { font-size: 0.95rem; color: var(--muted); margin-top: 6px; }
 html.style-clean #left-panel { padding-top: 106px; gap: 12px; }
 
+/* Fenster mit fester dunkler Farbe: hell machen, sonst steht dunkle Schrift auf Dunkel */
+html.style-clean #person-dropdown {
+  left: auto !important; right: 0; --pd-text: var(--text);
+  background: var(--surface) !important; border-color: var(--border) !important;
+  box-shadow: 0 6px 24px rgba(60, 50, 40, 0.14) !important;
+}
+html.style-clean #notes-overlay {
+  background: var(--surface) !important; border-color: var(--border) !important;
+  box-shadow: 0 10px 40px rgba(60, 50, 40, 0.16) !important;
+}
+html.style-clean #notes-overlay [style*="border-bottom"] { border-bottom-color: var(--border) !important; }
+
 /* ── Links: Wetter in einer ruhigen Zeile ─────────────────────────────── */
-html.style-clean .weather-main { align-items: center; gap: 12px; }
+html.style-clean .weather-main { align-items: center; gap: 9px; }
 html.style-clean .weather-icon { font-size: 2.4rem; }
 html.style-clean .weather-main img[alt="Wappen"],
 html.style-clean .weather-grid { display: none; }
@@ -191,7 +203,7 @@ html.style-clean #liga-overlay:not(.live) { display: none !important; }
 
 /* ── Nächste Stunden (2×2) neben der aktuellen Temperatur ────────────── */
 html.style-clean .weather-hours-mini {
-  display: grid; grid-template-columns: repeat(2, auto); gap: 8px 18px;
+  display: grid; grid-template-columns: repeat(2, auto); gap: 8px 9px;   /* „22°“ rechts wurde abgeschnitten */
   margin-left: auto; align-self: center; flex-shrink: 0;
 }
 html.style-clean .weather-hours-mini .whm { text-align: left; }
@@ -199,7 +211,7 @@ html.style-clean .weather-hours-mini .whm-t { font-size: 0.74rem; color: var(--m
 html.style-clean .weather-hours-mini .whm-v { font-size: 1.02rem; color: var(--text); white-space: nowrap; line-height: 1.3; }
 html.style-clean .weather-hours-mini .whm-i { font-size: 0.95rem; margin-right: 3px; }
 /* Hauptzeile dafür etwas schmaler: Symbol und Zahl rücken zusammen */
-html.style-clean .weather-main > div[style*="flex:1"] { flex: 0 1 auto !important; }
+html.style-clean .weather-main > div[style*="flex:1"] { flex: 0 1 auto !important; min-width: 0; }
 
 /* ═══ Abendmodus (html.style-clean.clean-night) ══════════════════════════
    Folgt der Nachtspanne des Zeitabhängigen Designs (Admin → Design).
