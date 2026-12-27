@@ -35,6 +35,9 @@ _open: dict[str, tuple[float, str, str]] = {}
 _lock = threading.Lock()
 
 
+_EVENING = re.compile(r"abend(?!mahl|schule)|\b(?:kino|theater|konzert|stammtisch|party|disco|oper|kneipe|spieleabend|chorprobe|nachtwächter\w*)\b", _I)
+
+
 def wanted(text: str) -> bool:
     return bool(any(rx.search(text) for rx in _ORDER) and not _NOT.search(text))
 
@@ -144,6 +147,8 @@ def create(text: str, person: str | None) -> str | None:
         begin = (probe.at.hour, probe.at.minute)
         if first is None:
             first = last = probe.at.date()
+    if begin and not span and not part and 5 <= begin[0] <= 10 and _EVENING.search(title) and not re.search(r"\bfrüh\b|\bmorgens\b|\b0\d[:.]", rest, _I):
+        begin = (begin[0] + 12, begin[1])           # „Elternabend um halb acht“ ist nie morgens
     if first is None and begin:
         first = last = today if datetime(today.year, today.month, today.day, *begin, tzinfo=now.tzinfo) > now else today + timedelta(days=1)
     if rule:

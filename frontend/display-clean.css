@@ -246,6 +246,20 @@ html.style-clean.clean-night .nav-btn.active .nav-icon { filter: saturate(0.6) b
 /* Gesicht: dunkle Augenpunkte aufhellen, damit sie auf dunklem Grund sichtbar bleiben; Farben gedämpft */
 html.style-clean.clean-night #robot-face { filter: brightness(1.35) saturate(0.7); }
 
+/* ── Fenster, die sonst dunkel blieben: Eingabe, Timer, neue Nachricht, Verbindung, Karte ── */
+html.style-clean #input-overlay { background: color-mix(in srgb, var(--bg) 94%, transparent); }
+html.style-clean #input-overlay .input-btn-send { color: var(--surface); }
+html.style-clean #timer-overlay { background: color-mix(in srgb, var(--bg) 82%, transparent) !important; }
+html.style-clean #msg-incoming-overlay,
+html.style-clean #offline-banner { background: var(--surface) !important; box-shadow: 0 10px 30px -10px rgba(60,50,40,0.35) !important; }
+html.style-clean #msg-incoming-overlay { border-color: var(--border) !important; }
+html.style-clean #msg-incoming-content { color: var(--text) !important; }
+html.style-clean #msg-incoming-sender { color: var(--accent) !important; }
+html.style-clean #msg-incoming-overlay button,
+html.style-clean #offline-banner div div:last-child { color: var(--muted) !important; }
+html.style-clean #offline-banner div div:first-child { color: var(--danger) !important; }
+html.style-clean .vehicle-map-hint { background: var(--surface); border-color: var(--border); color: var(--text); }
+
 /* ── Countdown beim nächsten Termin ───────────────────────────────────── */
 html.style-clean .cal-countdown { color: var(--muted); }
 html.style-clean .cal-tools { display: flex; justify-content: space-between; margin: -6px 0 2px; }

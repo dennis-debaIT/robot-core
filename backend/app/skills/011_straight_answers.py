@@ -124,7 +124,10 @@ _ENTERED = _rx(r"\bhast\s+du\s+(?:den|einen|meinen|die|meine)\s+termine?\s+(?:sc
 _SENT = _rx(r"\bhast\s+du\s+(?:(?:meine|die)\s+nachricht|(?P<n>[\wäöüß-]+)\s+(?:die\s+|meine\s+)?nachricht)\s+(?:schon\s+)?(?:verschickt|geschickt|gesendet|abgeschickt|weitergegeben)\W*$")
 _TALKED = _rx(r"\bhast\s+du\s+(?:heute\s+)?(?:schon\s+)?(?:heute\s+)?mit\s+(?P<n>[\wäöüß-]+)\s+(?:heute\s+)?(?:schon\s+)?(?:gesprochen|geredet)\W*$")
 _ASKED = _rx(r"\bwas\s+hat\s+(?P<n>[\wäöüß-]+)\s+(?:dich|dir|mit\s+dir)\s+(?:heute\s+|gestern\s+|so\s+|alles\s+)*(?:gefragt|erzählt|gesagt|besprochen)\W*$")
-_INBOX = _rx(r"\b(?:hab\w*\s+ich|gibt\s+es|sind)\s+(?:heute\s+)?(?:neue|ungelesene)\s+nachrichten\b(?!.*\b(?:mail|whatsapp|welt)\b)|\bwas\s+hat\s+(?P<n>[\wäöüß-]+)\s+(?:mir|uns)\s+(?:geschrieben|geschickt|ausgerichtet)\W*$|^(?P<n2>[\wäöüß-]+)\s+hat\s+mir\s+(?:was|etwas)\s+(?:ausgerichtet|geschrieben)\b.*\bwas\b")
+_INBOX = _rx(r"\b(?:hab\w*\s+ich|gibt\s+es|sind)\s+(?:heute\s+)?(?:neue|ungelesene)\s+nachrichten\b(?!.*\b(?:mail|whatsapp|welt)\b)|\bwas\s+hat\s+(?P<n>[\wäöüß-]+)\s+(?:mir|uns)\s+(?:geschrieben|geschickt|ausgerichtet)\W*$|^(?P<n2>[\wäöüß-]+)\s+hat\s+mir\s+(?:was|etwas)\s+(?:ausgerichtet|geschrieben)\b.*\bwas\b"
+             r"|^\W*(?:erika\W+)?hat\s+(?P<n3>[\wäöüß-]+)\s+(?:mir\s+|uns\s+)?(?:schon\s+|noch\s+|etwas\s+)*(?:geantwortet|zurückgeschrieben|geschrieben)\W*$"
+             r"|\b(?:lies|les|lese|zeig)\w*\s+(?:(?:mir|uns|bitte|mal)\s+)*(?:(?:die|alle|neue|letzte)\s+)*nachricht(?:en)?\s+von\s+(?P<n4>[\wäöüß-]+)\b"
+             r"|\b(?:lies|les|lese|zeig)\w*\s+(?:(?:mir|uns|bitte|mal)\s+)*meine\s+(?:neuen\s+)?nachrichten\b")
 _HOW_MANY_SENT = _rx(r"\bwie\s+viele\s+(?:nachrichten|meldungen|hinweise)\s+hast\s+du\s+(?:mir|uns)\s+heute\b")
 
 
@@ -234,6 +237,15 @@ def _uses(m: re.Match[str]) -> str:
     it = {"die": "sie", "das": "es"}.get(m["art"].lower(), "sie" if m["art"].lower().endswith("e") else "er")
     if not equipment.meter(equipment.config()):
         return "Das sehe ich nicht, bei mir ist kein Stromzähler eingerichtet."
+    from app.services.homeassistant_service import HomeAssistantService
+    for d in (equipment.config().get("appliances") or {}).get("devices") or []:
+        if x.lower()[:7] in str(d.get("name") or "").lower() and d.get("power_entity"):
+            state = HomeAssistantService().get_state(str(d["power_entity"])) or {}
+            try:
+                watt = float(state.get("state")) * (1000 if str((state.get("attributes") or {}).get("unit_of_measurement") or "").lower() == "kw" else 1)
+            except (TypeError, ValueError):
+                return f"{m['art'].capitalize()} {x} meldet mir gerade keinen Verbrauch."
+            return f"{m['art'].capitalize()} {x} braucht gerade {round(watt)} Watt." if watt >= 5 else f"{m['art'].capitalize()} {x} braucht gerade praktisch nichts."
     return f"Was {m['art']} {x} verbraucht, sehe ich nicht, einzeln gemessen wird {it} nicht. Ich kenne nur den Verbrauch vom ganzen Haus."
 
 
@@ -296,7 +308,7 @@ def answer(text: str, person: str | None, core: Any = None) -> str | None:
         return said
     if (m := _ASKED.search(text)) and m["n"].lower() in {p.lower() for p in _people()}:
         return "Was andere mit mir besprechen, behalte ich für mich. Frag am besten selbst nach."
-    if (m := _INBOX.search(text)) and (said := _inbox(m["n"] or m["n2"])):
+    if (m := _INBOX.search(text)) and (said := _inbox(m["n"] or m["n2"] or m["n3"] or m["n4"])):
         return said
     if _HOW_MANY_SENT.search(text):
         return _notified()

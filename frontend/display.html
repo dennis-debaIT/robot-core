@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/display.css?v=80">
   <!-- Darstellung „Clean" (Admin → Design). Greift nur mit html.style-clean;
        das Standard-Design bleibt davon unberührt. -->
-  <link rel="stylesheet" href="/display-clean.css?v=9">
+  <link rel="stylesheet" href="/display-clean.css?v=10">
   <script>try { const s = localStorage.getItem('display_style'); if (s === 'clean' || s === 'clean-night') document.documentElement.classList.add('style-clean'); if (s === 'clean-night') document.documentElement.classList.add('clean-night'); } catch {}</script>
   <!-- leaflet.css/flag-icons.css werden erst für Fahrzeugkarte bzw. Liga-Flaggen gebraucht,
        nie beim initialen Home-Rendering — async laden statt First Paint zu blockieren. -->
@@ -3419,13 +3419,25 @@
     }
   }
 
-  let _prefetchCache = {};  // text → ArrayBuffer (Voraus-Synthese)
+  let _prefetchCache = {};  // text → Promise mit der Adresse zum Abspielen (Ton läuft an, während der Rest noch entsteht)
+  let _ttsRound = 0;        // steigt bei jedem Abbruch, damit nichts Altes mehr anläuft
+  // iPhone und iPad spielen einen laufenden Ton ohne Länge nicht zuverlässig ab → dort weiter die fertige Datei
+  const _ttsLive = !/iP(hone|ad|od)/.test(navigator.userAgent) && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let _ttsBySentence = false;   // Stimme auf dem Gerät: den ersten Satz einzeln, dann beginnt sie sofort
+  const _checkTtsVoice = () => fetch('/tts/status').then(r => r.json()).then(d => { _ttsBySentence = d.provider === 'sherpa_onnx'; }).catch(() => {});
+  _checkTtsVoice(); setInterval(_checkTtsVoice, 600_000);
 
   function resetTts() {
     _ttsQueue = [];
     _ttsPlaying = false;
     _ttsBuf = '';
     _prefetchCache = {};
+    _ttsRound++;
+    _setSpeaking(false);
+    if (_ttsAudio) {            // „Erika, stopp“ ließ den Satz sonst zu Ende laufen
+      _ttsAudio.onended = _ttsAudio.onerror = null;
+      try { _ttsAudio.pause(); } catch {}
+    }
     if (_currentSource) {
       try { _currentSource.onended = null; _currentSource.stop(); } catch {}
       _currentSource = null;
@@ -3445,6 +3457,48 @@
     return r.arrayBuffer();
   }
 
+  // Adresse zum Abspielen: sofort (laufender Ton) oder als fertige Datei
+  async function _ttsUrl(text) {
+    if (_ttsLive) {
+      try {
+        const r = await fetch('/tts/prepare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+        if (r.ok) { const d = await r.json(); return `/tts/audio/${d.id}${d.media === 'audio/mpeg' ? '?mp3' : ''}`; }
+      } catch {}
+    }
+    return _ttsFileUrl(text);
+  }
+  // <audio> allein sammelt erst rund 5 Sekunden Ton, bevor es losgeht; Stück für Stück eingespeist beginnt es sofort
+  function _ttsPieces(url) {
+    if (!url.endsWith('?mp3') || !window.MediaSource?.isTypeSupported('audio/mpeg')) return url;
+    const ms = new MediaSource(), src = URL.createObjectURL(ms);
+    ms.addEventListener('sourceopen', async () => {
+      try {
+        const sb = ms.addSourceBuffer('audio/mpeg'), r = await fetch(url);
+        if (!r.ok) throw new Error('kein Ton');
+        const reader = r.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done || ms.readyState !== 'open') break;
+          await new Promise((ok, no) => { sb.onupdateend = ok; sb.onerror = no; sb.appendBuffer(value); });
+        }
+        if (ms.readyState === 'open') ms.endOfStream();
+      } catch { try { if (ms.readyState === 'open') ms.endOfStream('network'); } catch {} }
+    }, { once: true });
+    return src;
+  }
+  async function _ttsFileUrl(text) {
+    const buf = await _synthesize(text);
+    return URL.createObjectURL(new Blob([buf], { type: _ttsFormat || 'audio/wav' }));
+  }
+  function _prefetchTts(text) {
+    if (!_prefetchCache[text]) {
+      const p = _ttsUrl(text);
+      p.catch(() => { if (_prefetchCache[text] === p) delete _prefetchCache[text]; });
+      _prefetchCache[text] = p;
+    }
+    return _prefetchCache[text];
+  }
+
   function _setSpeaking(on) {
     document.body.classList.toggle('erika-speaking', on);
   }
@@ -3454,56 +3508,60 @@
     _ttsPlaying = true;
     _setSpeaking(true);
     const text = _ttsQueue.shift();
-
-    // Nächsten Chunk parallel vorab synthetisieren
-    if (_ttsQueue.length > 0) {
-      const next = _ttsQueue[0];
-      if (!_prefetchCache[next]) {
-        _synthesize(next).then(buf => { _prefetchCache[next] = buf; }).catch(() => {});
-      }
-    }
+    const round = _ttsRound;
 
     let _doneGuard = null;
     const done = () => {
       clearTimeout(_doneGuard);
+      if (round !== _ttsRound) return;       // inzwischen abgebrochen
       _ttsPlaying = false;
       if (_ttsQueue.length === 0) _setSpeaking(false);
       _playNext();
     };
-    // Watchdog: nach 30s force-done wenn Audio steckt
+    // Watchdog: weiter, wenn der Ton steckt
     _doneGuard = setTimeout(() => {
-      if (_ttsPlaying) {
+      if (_ttsPlaying && round === _ttsRound) {
         fetchWithTimeout('/tts/watchdog', { method: 'POST' }).catch(() => {});
         done();
       }
-    }, 30_000);
+    }, 20_000 + text.length * 100);      // lange Antworten dauern länger als 30 Sekunden
 
     try {
-      const buf = _prefetchCache[text] || await _synthesize(text);
+      const pending = _prefetchTts(text);
+      if (_ttsQueue.length > 0) _prefetchTts(_ttsQueue[0]);      // nächstes Stück schon vorbereiten
+      let url = await pending;
       delete _prefetchCache[text];
-
-      // Blob-URL aus ArrayBuffer — für beide Wiedergabe-Wege nutzbar
-      const fmt  = _ttsFormat || 'audio/wav';
-      const blob = new Blob([buf], { type: fmt });
-      const url  = URL.createObjectURL(blob);
+      if (round !== _ttsRound) { clearTimeout(_doneGuard); return; }
 
       // ── Weg 1: _ttsAudio (durch silent-WAV bereits aktiviert) ──
       // Dieses Element wurde in unlockAudio() einmal mit play() aktiviert,
       // sodass Edge/Chrome kein User-Gesture mehr für spätere plays verlangt.
       if (_ttsAudio && _audioUnlocked) {
+        let tried = false;
         _ttsAudio.onended = null;
         _ttsAudio.onerror = null;
+        const live = url.startsWith('/tts/audio/');
+        url = _ttsPieces(url);
         _ttsAudio.src = url;
         _ttsAudio.onended = () => { URL.revokeObjectURL(url); done(); };
-        _ttsAudio.onerror = (e) => {
+        _ttsAudio.onerror = async (e) => {
           console.warn('[TTS] _ttsAudio error:', e);
           URL.revokeObjectURL(url);
-          done();
+          if (!live || tried || _ttsAudio.currentTime > 0) { done(); return; }
+          tried = true;
+          try {                              // laufender Ton ging nicht → einmal die fertige Datei
+            url = await _ttsFileUrl(text);
+            if (round !== _ttsRound) return;
+            _ttsAudio.src = url;
+            await _ttsAudio.play();
+          } catch { done(); }
         };
         try {
           await _ttsAudio.play();
           return;
         } catch (e) {
+          if (round !== _ttsRound) { clearTimeout(_doneGuard); return; }
+          if (e.name !== 'NotAllowedError') return;       // Ladefehler: onerror kümmert sich
           console.warn('[TTS] _ttsAudio.play() blocked:', e.name, '— versuche AudioContext');
           URL.revokeObjectURL(url);
           _ttsAudio.onended = _ttsAudio.onerror = null;
@@ -3534,8 +3592,7 @@
       done();
     } catch (e) {
       console.warn('[TTS] _playNext Fehler:', e);
-      _ttsPlaying = false;
-      _playNext();
+      done();
     }
   }
 
@@ -3544,12 +3601,8 @@
     if (t.length < 2) return;
     _ttsQueue.push(t);
     _playNext();
-    // Alle Chunks in der Queue gleichzeitig vorab synthetisieren → keine Lücken
-    _ttsQueue.forEach(chunk => {
-      if (!_prefetchCache[chunk]) {
-        _synthesize(chunk).then(buf => { _prefetchCache[chunk] = buf; }).catch(() => {});
-      }
-    });
+    // Vorab vorbereiten → keine Lücken. Jedes Stück nur einmal, vorher liefen dieselben Sätze mehrfach durch.
+    _ttsQueue.slice(0, 3).forEach(_prefetchTts);
   }
 
   // Chunking: größere Stücke = weniger Anfragen = flüssigere Wiedergabe
@@ -3558,7 +3611,9 @@
 
     // Flush mit komplettem Text unter 600 Zeichen → als ein einziger TTS-Request
     if (flush && _ttsBuf.trim().length > 1 && _ttsBuf.trim().length <= 600) {
-      enqueueTts(_ttsBuf.trim());
+      const whole = _ttsBuf.trim();
+      const cut = _ttsBySentence && whole.length > 80 ? /^(.{12,}?[a-zäöüß]{3}[.!?])\s+(?=[A-ZÄÖÜ])(.+)$/s.exec(whole) : null;
+      if (cut) { enqueueTts(cut[1]); enqueueTts(cut[2]); } else enqueueTts(whole);
       _ttsBuf = '';
       return;
     }
@@ -3678,11 +3733,25 @@
     let _silenceTimer = null;
     const SILENCE_MS  = _attentionConfig.silence_timeout_ms || 2000;
 
-    const resetSilenceTimer = () => {
+    const resetSilenceTimer = (ms = SILENCE_MS) => {
       clearTimeout(_silenceTimer);
-      _silenceTimer = setTimeout(() => { if (_listening) stopSpeech(); }, SILENCE_MS);
+      _silenceTimer = setTimeout(() => { if (_listening) stopSpeech(); }, Math.min(ms, SILENCE_MS));
     };
     resetSilenceTimer();
+    // Unvollständig: einzelne Wörter („Erika“) und alles, was auf ein Füllwort endet („… im Flur und“)
+    const _soundsDone = t => t.split(/\s+/).length >= 3
+      && !/(?:^|\s)(?:und|oder|aber|dass|weil|wenn|ob|der|die|das|den|dem|eine|einen|einem|einer|im|in|am|um|für|mit|von|vom|zum|zur|bei|nach|bis|mein|meine|meinen|noch|also|äh|ähm)$/i.test(t);
+    // Satz abschicken; zwischen zwei Aufnahmen kann auch die Pause selbst das Ende sein
+    let _sent = false;
+    const _finalize = () => {
+      if (_sent) return;
+      _sent = true;
+      clearTimeout(_silenceTimer);
+      finishListening();
+      const text = _interimText.trim();
+      if (text) sendToDisplay(text);
+      else openTextOverlay('Nichts erkannt — bitte Text eingeben.');
+    };
 
     // Erstellt eine neue Recognition-Instanz und startet sie.
     // continuous: false → eine Äußerung = ein sauberes Ergebnis, wie native Android STT.
@@ -3707,7 +3776,8 @@
         }
         const display = (_interimText + (interim ? ' ' + interim : '')).trim();
         if (display) showReplyText('🎤 ' + display, false);
-        resetSilenceTimer();
+        // Der Browser meldet den Satz erst als fertig, wenn schon eine Pause war. Klingt er vollständig, reicht ein kurzer Rest.
+        resetSilenceTimer(!interim && _soundsDone(display) ? 700 : SILENCE_MS);
       };
 
       r.onend = () => {
@@ -3715,7 +3785,7 @@
           // Session natürlich beendet (Pause) → kurz warten dann neue Session
           // Das erlaubt dem Nutzer eine natürliche Sprechpause ohne sofort zu senden
           setTimeout(() => {
-            if (!_listening) return;  // stopSpeech() wurde inzwischen aufgerufen
+            if (!_listening) { _finalize(); return; }  // stopSpeech() wurde inzwischen aufgerufen
             try {
               const next = _makeRec();
               _recognition = next;
@@ -3723,20 +3793,14 @@
             } catch {}
           }, 100);
         } else {
-          // stopSpeech() wurde aufgerufen → finalisieren und senden
-          clearTimeout(_silenceTimer);
-          finishListening();
-          const text = _interimText.trim();
-          if (text) {
-            sendToDisplay(text);
-          } else {
-            openTextOverlay('Nichts erkannt — bitte Text eingeben.');
-          }
+          _finalize();              // stopSpeech() wurde aufgerufen
         }
       };
 
       r.onerror = (e) => {
         if (e.error === 'no-speech') return;  // normal, onend startet neu
+        if (_sent) return;
+        if (e.error !== 'aborted') _sent = true;      // hier wird schon abgeschickt, onend darf es nicht noch einmal tun
         if (e.error === 'not-allowed') {
           _listening = false;
           finishListening();

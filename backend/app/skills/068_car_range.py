@@ -52,7 +52,11 @@ def reach(text: str) -> str | None:
     cars = [v for v in _cars(text) if _num(v.get("range")) is not None]
     trip = drive_time.trip(text, _get_device_location()) if cars else None
     if not trip:
-        return None
+        m = re.search(r"\b(?:bis|nach)\s+(?:nach\s+)?(?P<x>[A-ZÄÖÜ][\wäöüß-]{2,})", text)
+        if not cars or not m or re.fullmatch(r"(?:\w*tag|mittwoch|morgen|heute|abend|sommer|winter|januar|februar|märz|april|mai|ju[nl]i|august|\w+ber|hause|ende)", m["x"], _I):
+            return None
+        far = " ".join(f"Der {v.get('label') or 'Auto'} kommt noch rund {round(_num(v['range']))} Kilometer weit." for v in cars[:2])
+        return equipment.car_grammar(f"Wie weit es bis {m['x']} ist, kann ich gerade nicht nachsehen. {far}", [str(v.get("label") or "") for v in cars[:2]])
     both = bool(re.search(r"\b(?:zurück|hin\s+und)\b", text, _I))
     need, out = trip[1] * (2 if both else 1), []
     way = f"Hin und zurück nach {trip[0]}" if both else f"Bis {trip[0]}"
@@ -123,6 +127,47 @@ def charging_log(text: str) -> str | None:
             out.append(f"Zuletzt geladen hat der {label} {when}, etwa {round(float(rows[0]['charged_pct']))} Prozent.")
         else:
             out.append(f"Beim {label} habe ich noch keine Ladung aufgezeichnet.")
+    return equipment.car_grammar(" ".join(out), [str(v.get("label") or "") for v in _cars(text)]) if out else None
+
+
+_DID = re.compile(r"^\W*(?:erika\W+)?(?:hat|haben|wurde|ist)\b.*\b(?:geladen|aufgeladen)(?:\s+worden)?\W*$", _I)
+
+
+def charged(text: str) -> str | None:
+    """„Hat das Auto in den letzten 2 Stunden geladen?“ kam mit dem Akkustand von jetzt zurück."""
+    from datetime import datetime, timezone
+    from app.database.db import get_connection
+    from app.modules.pv import hours
+    from app.services import equipment, premium
+    from app.services.situation_service import now_local
+    if not _DID.match(text):
+        return None
+    names = "".join(f"|{re.escape(n)}" for n in equipment.car_names(equipment.config()))
+    if not names or not re.search(rf"\b(?:auto|wagen|e-?auto{names})\b", text, _I):
+        return None
+    now = now_local()
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if w := hours.window(text, now):
+        first, last, name = w.first, w.last, w.label
+    elif (p := _span(text)) and (now.date() - p[0]).days <= 7:
+        from datetime import timedelta
+        first, last, name = midnight - timedelta(days=(now.date() - p[0]).days), min(now, midnight - timedelta(days=(now.date() - p[1]).days - 1)), p[2]
+    else:
+        return None
+    if first < midnight and not w and not premium.has("vehicle_history"):
+        return premium.refusal("vehicle_history")
+    out = []
+    for car in [v for v in _cars(text) if v.get("battery")][:2]:
+        with get_connection() as conn:
+            rows = conn.execute("SELECT battery_pct FROM vehicle_charging_history WHERE vehicle_id=? AND is_charging=1 AND recorded_at>=? AND recorded_at<=? ORDER BY recorded_at",
+                                (car["id"], first.astimezone(timezone.utc).isoformat(), last.astimezone(timezone.utc).isoformat())).fetchall()
+        label = car.get("label") or "Auto"
+        low = name[:1].lower() + name[1:]
+        if not rows:
+            out.append(f"Nein, {low} hat der {label} nicht geladen, soweit ich es aufgezeichnet habe.")
+            continue
+        a, b = round(float(rows[0]["battery_pct"])), round(float(rows[-1]["battery_pct"]))
+        out.append(f"Ja, {low} hat der {label} geladen" + (f", von {a} auf {b} Prozent." if b > a else "."))
     return equipment.car_grammar(" ".join(out), [str(v.get("label") or "") for v in _cars(text)]) if out else None
 
 
@@ -269,6 +314,8 @@ def _handle(ctx: SkillContext):
             pass
     try:
         if len(text) < 110 and (said := solar_share(ctx, text)):
+            return said, None
+        if len(text) < 110 and (said := charged(text)):
             return said, None
         if len(text) < 110 and (_OFTEN.search(text) or _LAST.search(text) or _much(text)) and not re.search(r"\b(?:handy|telefon|roller|fahrrad|e-?bike|speicher|batterie|muss|soll\w*)\b", text, _I) and (said := charging_log(text)):
             return said, None

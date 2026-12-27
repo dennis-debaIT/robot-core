@@ -304,7 +304,7 @@ def cause(ctx: SkillContext, cfg: dict) -> str | None:
     from app.services.homeassistant_service import HomeAssistantService
     if not equipment.meter(cfg):
         return None
-    if not re.search(r"strom|verbrauch", ctx.message, _I) and not re.search(r"braucht das Haus|Kilowattstunden", import_module("app.skills.004_never_mind").last_reply(ctx.person_name)):
+    if not re.search(r"strom|verbrauch|\bgerät", ctx.message, _I) and not re.search(r"braucht das Haus|Kilowattstunden", import_module("app.skills.004_never_mind").last_reply(ctx.person_name)):
         return None
     rows = []
     for s in (cfg.get("energy") or {}).get("sensors") or []:

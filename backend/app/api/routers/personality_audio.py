@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from app.api.admin_auth import require_admin
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 
 from app.api.deps import get_core
 from app.api.schemas import PersonalityPatchRequest, TtsSynthesisRequest
@@ -149,15 +149,38 @@ def save_tts_config(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "provider": provider, "edge_voice": voice, "edge_rate": rate}
 
 
-@router.post("/tts/synthesize")
-def synthesize_tts(payload: TtsSynthesisRequest) -> Response:
+@router.post("/tts/prepare")
+def prepare_tts(payload: TtsSynthesisRequest) -> dict[str, Any]:
+    """Beginnt sofort mit der Stimme; abgespielt wird über ``/tts/audio/{id}``, auch wenn noch nicht alles fertig ist."""
+    from app.voice import live
+    tts = get_core().tts
+    if tts.settings.get_effective().tts_provider == "disabled":
+        raise HTTPException(status_code=503, detail="TTS ist aktuell deaktiviert.")
+    _remember_spoken(payload.text)
+    return {"id": live.start(tts, payload.text), "media": tts.media_type()}
+
+
+@router.get("/tts/audio/{job_id}")
+def tts_audio(job_id: str) -> StreamingResponse:
+    from app.voice import live
+    job = live.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Kein Ton zu dieser Nummer.")
+    return StreamingResponse(live.read(job), media_type=job.media, headers={"Cache-Control": "no-store"})
+
+
+def _remember_spoken(text: str) -> None:
     expires = (datetime.now(timezone.utc) + timedelta(seconds=40)).isoformat()
     try:
         with get_connection() as conn:
-            write_state(conn, "last_speech_text", {"text": payload.text, "expires_at": expires})
+            write_state(conn, "last_speech_text", {"text": text, "expires_at": expires})
     except Exception:
         pass
 
+
+@router.post("/tts/synthesize")
+def synthesize_tts(payload: TtsSynthesisRequest) -> Response:
+    _remember_spoken(payload.text)
     try:
         result = get_core().tts.synthesize(payload.text)
     except RuntimeError as exc:

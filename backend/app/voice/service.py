@@ -6,6 +6,7 @@ import json
 import math
 import os
 import re
+import threading
 import wave
 from dataclasses import dataclass
 from typing import Any
@@ -25,6 +26,7 @@ class SynthesisResult:
 class TtsService:
     def __init__(self, settings: SettingsService | None = None) -> None:
         self.settings = settings or SettingsService()
+        self._one_at_a_time = threading.Lock()      # zwei Sätze gleichzeitig bremsen sich auf kleinen Geräten gegenseitig aus
         self._engine: Any = None
         self._engine_signature: tuple[Any, ...] | None = None
 
@@ -365,22 +367,57 @@ class TtsService:
             raise RuntimeError(f"Unbekannter TTS-Provider: {provider}")
         return self._synthesize_sherpa(normalized)
 
+    @staticmethod
+    def _edge_voice() -> tuple[str, str]:
+        try:
+            from app.database.db import get_connection, read_state
+            with get_connection() as conn:
+                tts_cfg = read_state(conn, "tts_runtime_config", {})
+            return tts_cfg.get("edge_voice") or os.getenv("ROBOT_TTS_EDGE_VOICE", "de-DE-KatjaNeural"), tts_cfg.get("edge_rate") or "+0%"
+        except Exception:  # noqa: BLE001
+            return os.getenv("ROBOT_TTS_EDGE_VOICE", "de-DE-KatjaNeural"), "+0%"
+
+    def voice_key(self) -> tuple:
+        """Alles, was den Klang bestimmt: Nur bei gleicher Stimme darf ein gespeicherter Satz wieder abgespielt werden."""
+        c = self.settings.get_effective()
+        extra = self._edge_voice() if c.tts_provider == "edge_tts" else (c.tts_vits_model, c.tts_supertonic_dir, c.tts_speaker_id, c.tts_speed, c.tts_num_steps)
+        return (c.tts_provider, *extra)
+
+    def media_type(self) -> str:
+        return "audio/mpeg" if self.settings.get_effective().tts_provider == "edge_tts" else "audio/wav"
+
+    def pieces(self, text: str) -> Any:
+        """Tonstücke, sobald sie da sind. Nur die Online-Stimme liefert mehrere, die anderen das Ganze auf einmal."""
+        if self.settings.get_effective().tts_provider != "edge_tts":
+            yield self.synthesize(text).audio_bytes
+            return
+        import asyncio
+        import edge_tts
+        voice, rate = self._edge_voice()
+        stream = edge_tts.Communicate(self.normalize_text(text), voice, rate=rate).stream()
+        loop = asyncio.new_event_loop()
+        try:
+            while True:
+                try:
+                    chunk = loop.run_until_complete(asyncio.wait_for(stream.__anext__(), 15))
+                except StopAsyncIteration:
+                    return
+                if chunk["type"] == "audio" and chunk["data"]:
+                    yield chunk["data"]
+        finally:
+            try:
+                loop.run_until_complete(stream.aclose())
+            finally:
+                loop.close()
+
     def _synthesize_edge(self, text: str) -> SynthesisResult:
-        import asyncio, io, os, struct
+        import asyncio
         try:
             import edge_tts
         except ImportError as exc:
             raise RuntimeError("edge-tts nicht installiert. Bitte 'pip install edge-tts' ausführen.") from exc
 
-        try:
-            from app.database.db import get_connection, read_state
-            with get_connection() as conn:
-                tts_cfg = read_state(conn, "tts_runtime_config", {})
-            voice = tts_cfg.get("edge_voice") or os.getenv("ROBOT_TTS_EDGE_VOICE", "de-DE-KatjaNeural")
-            rate = tts_cfg.get("edge_rate") or "+0%"
-        except Exception:
-            voice = os.getenv("ROBOT_TTS_EDGE_VOICE", "de-DE-KatjaNeural")
-            rate = "+0%"
+        voice, rate = self._edge_voice()
 
         async def _run() -> bytes:
             communicate = edge_tts.Communicate(text, voice, rate=rate)
@@ -439,7 +476,8 @@ class TtsService:
         if config.tts_supertonic_dir:
             generation.num_steps = config.tts_num_steps
             generation.extra["lang"] = config.tts_lang or "de"
-        audio = engine.generate(text, generation)
+        with self._one_at_a_time:
+            audio = engine.generate(text, generation)
         samples = list(audio.samples)
         if not samples:
             raise RuntimeError("Sherpa-ONNX hat kein Audio erzeugt.")
@@ -536,10 +574,10 @@ class TtsService:
             wav_file.setnchannels(1)
             wav_file.setsampwidth(2)
             wav_file.setframerate(sample_rate)
-            pcm = bytearray()
-            for sample in samples:
-                clamped = max(-1.0, min(1.0, float(sample)))
-                value = int(clamped * 32767.0)
-                pcm.extend(int(value).to_bytes(2, byteorder="little", signed=True))
-            wav_file.writeframes(bytes(pcm))
+            try:
+                import numpy as np                  # Einzeln gewandelt kosteten lange Antworten auf kleinen Geräten eine halbe Sekunde
+                pcm = (np.clip(np.asarray(samples, dtype=np.float32), -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+            except ImportError:
+                pcm = b"".join(int(max(-1.0, min(1.0, float(s))) * 32767.0).to_bytes(2, "little", signed=True) for s in samples)
+            wav_file.writeframes(pcm)
         return buffer.getvalue()

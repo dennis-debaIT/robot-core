@@ -117,9 +117,25 @@ def _add(text: str, person: str | None, core) -> str | None:
     return said
 
 
+_ALL_OF_US = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?erinner\w*\s+(?:bitte\s+)?(?:uns\s+(?:alle|beide)|alle)\b", _I)
+_THEIRS = re.compile(r"\b(?:welche|was\s+für|zeig\w*|hat|gibt\s+es)\b.*\berinnerungen\b|\bworan\b.*\berinner\w*", _I)
+
+
+def _for_all(text: str, core) -> str | None:
+    """„Erinnere uns alle um 18 Uhr ans Essen“: ohne Namen gilt sie für jeden im Haus."""
+    if not (m := _ALL_OF_US.match(text)):
+        return None
+    said = _add(f"Erinnere mich{text[m.end():]}", None, core)
+    return re.sub(r"(?<=rinnere )dich\b", "euch", said) if said else None
+
+
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
     person, core = ctx.person_name, ctx.core
+    if said := _for_all(text, core):
+        return said, None
+    if _THEIRS.search(text) and (other := next((n for n in core._person_names() if re.search(rf"\b{re.escape(n)}s?\b", text, _I) and not (person and W.same_person(n, person))), None)):
+        return f"Die Erinnerungen von {other} nenne ich nur {other} selbst.", None
     with _lock:
         since, asked, who, week = _open.pop((person or "").lower(), (0.0, "", None, ""))
     if asked and time.monotonic() - since < 120 and len(text.split()) <= 8 and "?" not in text:

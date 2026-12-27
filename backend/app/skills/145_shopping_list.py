@@ -49,7 +49,12 @@ def _short_remove(ctx: SkillContext) -> list[str]:
     m = _SHORT.match(ctx.message or "")
     if not m or _OTHER.search(ctx.message) or re.search(r"\b(?:timer|wecker|erinnerung\w*|termin\w*|licht\w*|auftrag)\b", m["x"], _I):
         return []
-    return items_to_remove(f"streich {m['x']} von der Liste") if _about_list(ctx) else []
+    found = items_to_remove(f"streich {m['x']} von der Liste")
+    if _about_list(ctx) or not found or not re.match(r"^\W*(?:(?:und|bitte|dann|ok|okay)\W+)*streich", ctx.message, _I):
+        return found if _about_list(ctx) else []
+    from app.services.sync_service import list_items      # „Streich die Nudeln“ ohne Zusammenhang nur, wenn sie wirklich draufstehen
+    there = [str(i.get("text") or "").casefold() for i in list_items() or [] if not i.get("checked")]
+    return found if all(any(re.search(rf"\b{re.escape(x.casefold())}\b", t) for t in there) for x in found) else []
 
 
 # „Eier hab ich schon“ — nur, wenn sie noch offen auf der Liste stehen
@@ -69,7 +74,9 @@ _AWAY = re.compile(r"^\W*(?:(?:und|ach|nein|doch)\W+)*(?:die|der|das|den)?\s*(?P
 _IS_ON = re.compile(rf"^\W*(?:erika\W+)?(?:ist|sind|steht|stehen|haben\s+wir)\s+(?:schon\s+|noch\s+|die\s+|der\s+|das\s+)*(?P<x>[\wäöüß -]{{2,40}}?)\s+(?:(?:schon|noch|auch)\s+)*auf\s+(?:der|unserer|meiner)\s+{_LIST}\b", _I)
 _CLEAR = re.compile(rf"^\W*(?:erika\W+)?(?:bitte\s+)?(?:leer\w*|lösch\w*)\s+(?:bitte\s+)?(?:die|den|meine|unsere)\s+(?:ganze\s+|komplette\s+)?{_LIST}\W*$|\b(?:alles|alle\s+(?:sachen|artikel|einträge))\s+(?:von|aus)\s+der\s+{_LIST}\b.*\b(?:lösch\w*|streich\w*|runter|weg|entfern\w*)\b"
                     rf"|^\W*(?:lösch|streich|entfern)\w*\s+(?:bitte\s+)?alles\s+(?:von|aus)\s+der\s+{_LIST}\W*$", _I)
-_NEED = re.compile(r"^\W*was\s+(?:brauchen|fehlt)\s+(?:wir|uns)\s+(?:noch|alles|noch\s+alles)(?:\s+(?:ein|zu\s+hause))?\W*$", _I)
+# „Mach aus drei Paprika fünf“
+_AMOUNT = re.compile(r"^\W*(?:erika\W+)?mach\w*\s+(?:bitte\s+)?aus\s+(?:den\s+)?(?P<old>\d+|[a-zäöüß]+)\s+(?P<x>[\wäöüß -]{3,30}?)\s+(?:bitte\s+)?(?P<new>\d+|ein\w*|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|zwölf)\W*$", _I)
+_NEED = re.compile(r"^\W*was\s+fehlt\s+(?:(?:uns|noch|alles)\s+)*(?:zum|beim|für\s+den|für\s+das)\s+(?:ein)?kauf\w*\W*$|^\W*was\s+(?:brauchen|fehlt)\s+(?:wir|uns)\s+(?:noch|alles|noch\s+alles)(?:\s+(?:ein|zu\s+hause))?\W*$", _I)
 _SEND = re.compile(rf"^\W*(?:erika\W+)?(?:bitte\s+)?(?:schick|send|gib)\w*\s+(?:bitte\s+)?(?:(?:die|unsere)\s+)?(?:einkaufsliste|einkaufszettel)\s+an\s+(?P<n>[\wäöüß-]+)\W*$|^\W*(?:erika\W+)?(?:schick|send)\w*\s+(?P<n2>[\wäöüß-]+)\s+(?:bitte\s+)?(?:die|unsere)\s+(?:einkaufsliste|einkaufszettel)\W*$", _I)
 _ONLY = re.compile(r"^\W*(?:nein\W+|ach\W+)?(?:doch\s+)?(?:lieber\s+)?nur\s+(?P<n>\d+|ein\w*|zwei|drei|vier|fünf|sechs)\s+(?:(?:packung|flasche|liter|kilo|dose|tüte|stück)\w*\s+)?(?P<x>[\wäöüß-]{3,30})\W*$", _I)
 SURE = "Soll ich wirklich alles von der Einkaufsliste löschen?"
@@ -96,6 +103,16 @@ def _more(ctx: SkillContext, text: str) -> str | None:
     if _CLEAR.search(text) and not text.endswith("?"):
         rows = names()
         return f"Darauf {'steht 1 Eintrag' if len(rows) == 1 else f'stehen {len(rows)} Einträge'}. {SURE}" if rows else "Die Einkaufsliste ist schon leer."
+    if m := _AMOUNT.match(text):
+        hit = [i for i in names() if re.search(rf"\b{re.escape(m['x'].casefold())}\b", str(i["text"]).casefold())]
+        if len(hit) == 1:
+            from app.services.sync_service import create_item
+            delete_item(hit[0]["id"])
+            new = f"{m['new'][:1].upper()}{m['new'][1:]} {m['x'][:1].upper()}{m['x'][1:]}"
+            create_item(new)
+            ctx.core._set_shopping_display_intent()
+            return f"Okay, auf der Einkaufsliste steht jetzt: {new}."
+        return f"{m['x'][:1].upper()}{m['x'][1:]} steht nicht auf der Einkaufsliste." if not hit else None
     if (m := _ONLY.match(text)) and (said.startswith("Auf die Einkaufsliste gesetzt") or re.search(r"einkaufsliste", said, _I)):
         key = m["x"].casefold()
         hit = [i for i in names() if re.search(rf"\b{re.escape(key)}\b", str(i["text"]).casefold())]

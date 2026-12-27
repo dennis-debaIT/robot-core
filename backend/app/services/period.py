@@ -83,6 +83,9 @@ def parse(text: str, today: date | None = None) -> Period | None:
             if m[0].lower().startswith("seit"):
                 return Period(first, today, f"Seit {MONTHS[month - 1]}")
             return Period(first, min(last, today), f"Im {MONTHS[month - 1]}{f' {year}' if year != today.year else ''}", "als im Monat davor" if last < today else "")
+    if m := has(rf"\bseit\s+(?:{_OLD}\s+)?({'|'.join(DAYS)})\b"):
+        day = today - ((today.weekday() - [d.lower() for d in DAYS].index(m[1].lower())) % 7 or 7) * one
+        return Period(day, today, f"Seit {DAYS[day.weekday()]}")
     if m := has(rf"\b(?:am|{_OLD}|vom)\s+(?:{_OLD}\s+)?({'|'.join(DAYS)})\b"):
         back = (today.weekday() - [d.lower() for d in DAYS].index(m[1].lower())) % 7 or 7
         day = today - back * one

@@ -308,3 +308,11 @@ Dafür bräuchte man:
 * **Laden vormerken:** „Lade das Auto bis 80 Prozent“ wartet ohne Kabel und startet beim Einstecken (`modules/watches/car_charge.py`). „Welche Aufträge laufen?“ und „Lösche den Auftrag vom Auto“ gehen ohne Modell (`skills/105_tasks.py`).
 * **Verhört:** „mein Bruder das Zimmer … das letzte Mal gesaugt“ ist „wann wurde …“, das Modell hatte eine Antwort erfunden. „… im Wohnzimmer Lasso“ ist „lass so“ und schaltet nichts.
 * **Strom nach Stunden:** „in den letzten 2 Stunden weniger als davor?“ rechnet `modules/pv/hours.py`. Das Modell behauptete, es habe keinen Zugriff auf die Werte. Auch „die Daten hast du aber“ und „und in den letzten 4 Stunden?“ gehen ohne Modell.
+
+## Fristen, Roboterwünsche und schnellere Stimme (27.12.2026)
+
+* **Feuerwerk:** „Ab wann kann ich Feuerwerk kaufen?“ hatte das Modell erfunden. Jetzt antwortet `skills/012_new_year.py` fest: Verkauf 29. bis 31. Dezember (ab 28., wenn einer der Tage ein Sonntag ist), Zünden an Silvester und Neujahr.
+* **Fristen und Regeln:** „ab wann darf …“, „bis wann muss …“ und „darf man …“ lösen eine Websuche aus, statt dass das Modell rät.
+* **Roboter ohne Modell:** Kein leeres „Alles klar“ mehr auf Aufträge, die nicht ausgeführt wurden. „Nur den Teppich“ und „nach dem Saugen wischen“ beantwortet `skills/139_robot_wishes.py` ehrlich.
+* **Stimme:** Das Display spielt, während der Rest noch entsteht (`voice/live.py`, `/tts/prepare`, `/tts/audio/{id}`). `<audio>` allein sammelte rund 5 Sekunden Ton, deshalb MediaSource. Häufige Sätze bleiben im Arbeitsspeicher. iPhone und iPad nutzen weiter die fertige Datei.
+* **Zuhören:** Nach einem vollständig klingenden Satz wartet das Display 0,7 Sekunden statt der eingestellten Pause. Einzelne Wörter und Sätze, die auf „und“, „im“ oder Ähnliches enden, behalten die volle Pause.

@@ -70,7 +70,8 @@ class HomeAssistantProvider:
                 {"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"},
                 timeout=15,
             )
-            return json.loads(raw.decode())
+            text = raw.decode()
+            return json.loads(text) if text.strip() else None      # /template ohne Treffer liefert nichts
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="homeassistant", message=f"HA-API POST fehlgeschlagen ({path}): {type(exc).__name__}: {exc}")

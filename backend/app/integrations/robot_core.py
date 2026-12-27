@@ -3200,7 +3200,8 @@ class RobotCore:
             out = [r for r in vacuums if str(r.get("base_state") or r.get("state") or "").lower() not in ("docked", "unavailable")]
             if not out:
                 return "Gerade ist kein Saugroboter unterwegs."
-            named = list(vacuums) if re.search(r"\b(?:alle|beide)\b", q) else out
+            home = robot_speech.steer(q) == "return_to_base"      # wer an der Station steht, braucht kein „stopp“
+            named = list(vacuums) if home and re.search(r"\b(?:alle|beide)\b", q) else out
         if resumed is None and not named and re.search(r"\bbeide\b(?!\s+\w*(?:zimmer|räume|bäder|flure|etagen|male?)\b)", q) and len(vacuums) == 2:
             named = list(vacuums)                 # „Schick beide los“
         if resumed is None and named and (cmd := robot_speech.steer(q)):
@@ -3269,7 +3270,8 @@ class RobotCore:
                 return "In welchem Raum? Dann schicke ich einen Saugroboter los." if len(vacuums) > 1 else f"In welchem Raum? Dann schicke ich {vacuums[0]['name']} los."
             if alle and not named and len(vacuums) > 1:
                 self._remember_robot_choice(person_name, said)
-                return "Welcher Roboter soll alle Räume reinigen: " + " oder ".join(r["name"] for r in vacuums) + (" oder beide?" if len(vacuums) == 2 else " oder alle?")
+                but = " außer " + " und ".join(skip) if skip else ""
+                return f"Welcher Roboter soll alle Räume{but} reinigen: " + " oder ".join(r["name"] for r in vacuums) + (" oder beide?" if len(vacuums) == 2 else " oder alle?")
             return None
         if not named and len(plans) > 1:
             # Derselbe Raumname bei mehreren Robotern (z.B. "Flur" oben und unten) → nachfragen
@@ -3383,6 +3385,26 @@ class RobotCore:
             replies.append("Du findest das unter Aufträge.")
         return " ".join(replies)
 
+    @staticmethod
+    def _steer_all(q: str, robots: list[dict[str, Any]], svc: Any) -> str | None:
+        """„Stoppe alle Roboter“ meint auch den Mäher, aber nur die, die gerade fahren."""
+        from app.services import robot_speech
+        if not re.search(r"\b(?:alle|sämtliche|beide)\s+(?:unsere\s+)?roboter\b", q) or q.rstrip().endswith("?") or not (cmd := robot_speech.steer(q)):
+            return None
+        state = lambda r: str(r.get("base_state") or r.get("state") or "").lower()  # noqa: E731
+        out = [r for r in robots if state(r) not in ("docked", "charging", "unavailable", "unknown", "")]
+        if cmd != "return_to_base":
+            out = [r for r in out if state(r) not in ("paused", "idle")]
+        if not out:
+            return "Gerade ist kein Roboter unterwegs."
+        for r in out:
+            mower = r.get("domain") == "lawn_mower"
+            svc.command(r["entity_id"], ("dock" if cmd == "return_to_base" else "pause") if mower else cmd)
+        names = [str(r["name"]) for r in out]
+        who, many = ", ".join(names[:-1]) + f" und {names[-1]}" if len(names) > 1 else names[0], len(names) > 1
+        return {"return_to_base": f"{who} {'fahren' if many else 'fährt'} zurück zur Station.",
+                "pause": f"{who} {'machen' if many else 'macht'} Pause.", "stop": f"{who} {'halten' if many else 'hält'} an."}[cmd]
+
     def _try_robot_command(self, query: str, person_name: str | None = None) -> str | None:
         """Erkennt Roboter-Befehle und führt sie direkt aus."""
         try:
@@ -3421,6 +3443,9 @@ class RobotCore:
                     return f"Welchen meinst du: {names}? Sag zum Beispiel: {active[0]['name']} stopp."
                 query = f"{active[0]['name']} {query}"
                 q = query.lower()
+
+            if chosen is None and (told := self._steer_all(q, all_robots, svc)):
+                return told
 
             # ── Mähroboter-Pfad ─────────────────────────────────────────────
             _MOWER_INTENT = re.compile(
@@ -5131,6 +5156,10 @@ class RobotCore:
         if re.search(r"\balle\s+(?:aus|an|ein)\s+(?:dem|der|den|die|das|einem?r?|unserem)\b|\b(?:wir|sie|ihr)\s+(?:gehen|fahren|sind|kommen|geht|seid)\b.*\balle\s+(?:aus|an)\b", captured, re.IGNORECASE) \
                 and not re.search(r"\b(?:licht\w*|lampe\w*|mach|schalt\w*)\b", captured, re.IGNORECASE):
             return None                     # „Wir gehen jetzt alle aus dem Haus“ schaltete alle Lichter aus
+        if re.search(r"\b(?:hälfte|50\s*prozent)\s+(?:der|aller|von\s+den)\s+(?:lichter|lampen)\b.*\b(?:an|aus|ausschalten|ausmachen|anmachen|einschalten)\W*$", captured, re.IGNORECASE):
+            from app.search.providers.homeassistant import HomeAssistantProvider
+            on = [" ".join(str(l["name"]).split()) for l in HomeAssistantProvider().get_lights() or [] if str(l.get("state")).lower() == "on"]
+            return "Welche Hälfte, das kann ich nicht wissen. Sag mir die Lampen." + (f" An sind gerade: {', '.join(on[:8])}." if on else "")
         if not self.LIGHT_COMMAND_PATTERN.search(captured):
             from app.modules.floors import service as F
             bare = self._bare_light_command(captured) or (
@@ -5186,10 +5215,34 @@ class RobotCore:
         r"^\s*(?:schalte?\s+|mach\w*\s+)?(?:bitte\s+)?(?:das\s+|den\s+|die\s+|im\s+|in\s+der\s+)?(?P<name>[a-zäöüß]+(?:\s+[a-zäöüß]+)?)"
         r"\s+(?:bitte\s+)?(?P<act>aus|an|ein|ausschalten|einschalten|anschalten|ausmachen|anmachen|auf\s+\d{1,3}\s*(?:%|prozent)"
         r"|(?:(?:etwas|ein\s+bisschen|bisschen|viel)\s+)?(?:heller|dunkler)|\d{1,3}\s*(?:%|prozent))\s*(?:bitte)?\s*[.!]?\s*$", re.IGNORECASE)
+    # „Dimm den Flur auf 10 Prozent“, „Mach Wohnzimmer auf 20 Prozent und die Küche auf 50“
+    _LEVEL_ORDER = re.compile(r"^\W*(?:(?:erika|bitte)\W+)*(?:(?:mach|stell|dimm|setz|schalt)\w*\s+)?(?:bitte\s+)?(?P<x>.*\bauf\s+\d{1,3}\s*(?:%|prozent).*)$", re.IGNORECASE)
+    _LEVEL_PART = re.compile(r"^(?:(?:das|den|die|im|in\s+der|licht|lampe)\s+)*(?P<name>[\wäöüß -]+?)\s+auf\s+(?P<n>\d{1,3})\s*(?:%|prozent)?(?:\s+(?:dimmen|stellen|bitte))*$", re.IGNORECASE)
+
+    @staticmethod
+    def _lamp_key(name: Any) -> str:
+        """„Licht Flur“ und „Flur Lampe“ heißen im Alltag „Flur“."""
+        low = " ".join(str(name or "").lower().split())
+        return " ".join(w for w in low.split() if w not in ("licht", "lichter", "lampe", "lampen")) or low
+
+    def _light_levels(self, captured: str) -> str | None:
+        m = self._LEVEL_ORDER.match(captured or "")
+        if not m:
+            return None
+        parts = [self._LEVEL_PART.match(p.strip(" .!")) for p in re.split(r",\s*|\s+und\s+", m["x"]) if p.strip(" .!")]
+        if not parts or not all(parts):
+            return None
+        from app.search.providers.homeassistant import HomeAssistantProvider
+        known = {self._lamp_key(l.get("name")) for l in HomeAssistantProvider().get_lights() or []}
+        if not all(self._lamp_key(p["name"]) in known for p in parts):
+            return None
+        return "Licht " + " und ".join(f"{p['name']} auf {p['n']} Prozent" for p in parts)
 
     def _bare_light_command(self, captured: str) -> str | None:
         """„Wohnzimmer ausschalten“, „Flur aus.“ — ohne das Wort Licht. Nur wenn der Name
         genau eine Lampe/Gruppe ist (sonst wäre „Arbeitszimmer aufräumen“ ein Lichtbefehl)."""
+        if levels := self._light_levels(captured):
+            return levels
         m = self._BARE_LIGHT.search(captured or "") or self._BARE_DIM.search(captured or "") or self._BARE_TONE.search(captured or "")
         if not m:
             return None
@@ -5199,7 +5252,7 @@ class RobotCore:
             lights = HomeAssistantProvider().get_lights()
         except Exception:  # noqa: BLE001
             return None
-        if not any(str(l.get("name") or "").strip().lower() == name for l in lights):
+        if not any(self._lamp_key(l.get("name")) == self._lamp_key(name) for l in lights):
             return None
         if m.group("act").lower().startswith("dimm"):
             return f"Licht {m.group('name')} dunkler an"

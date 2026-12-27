@@ -172,6 +172,16 @@ _SELF: tuple[tuple[str, tuple[str, ...]], ...] = (
     (r"\bwas\s+(?:hältst|denkst)\s+du\s+(?:von|über)\s+(?:alexa|siri|google\w*)\b", ("Eine nette Kollegin, aber hier im Haus bin ich zuständig.",)),
 )
 _WAS_AT_DOCTOR = re.compile(r"\b(?:ich|wir|er|sie|\w+)\s+(?:war|waren|komme|kommt|muss|musste)\b.*\b(?:arzt|ärztin|zahnarzt|hausarzt|kinderarzt)\b", _I)
+def _robot_told(text: str) -> bool:
+    """„Willi soll nur den Teppich saugen“ bekam ein „Alles klar“, obwohl nichts passierte."""
+    if not re.search(r"\bsoll(?:en)?\b", text, _I) or text.rstrip().endswith("?"):
+        return False
+    from app.services import equipment
+    cfg = equipment.config()
+    names = [str(r.get("name") or "") for d in ("vacuum", "lawn_mower") for r in equipment.robots(cfg, d)]
+    return bool(re.search(r"\b(?:\w*roboter|\w*mäher|\w*sauger)\b", text, _I)) or any(n and re.search(rf"\b{re.escape(n)}\b", text, _I) for n in names)
+
+
 _IMPERATIVE = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:gib|nenn\w*|druck\w*|lüg\w*|zeig\w*|sag\s+mir|such\w*|find\w*|lies|schreib\w*|berechne\w*|spiel\w*|sing\w*|erzähl\w*)\s+(?:mir|uns|mich|mal|bitte|ein\w*|das|die|den)\b", _I)
 
 
@@ -348,7 +358,7 @@ def reply(text: str, person: str | None = None, answering: bool = False, core: A
     from app.brain import tool_select as ts
     if ts._BUY.search(t) and not ts._NOT_BUY.search(t):
         return "Soll das auf die Einkaufsliste? Dann sag zum Beispiel: Setz Brötchen auf die Einkaufsliste."
-    if _ORDER.search(t) or _IMPERATIVE.search(t):
+    if _ORDER.search(t) or _IMPERATIVE.search(t) or _robot_told(t):
         command_tool.note_unknown(t, person)
         return pick(f"{who}:auftrag", ["Das kann ich nicht ausführen.", "Diesen Auftrag kenne ich leider nicht, es ist nichts passiert.", "Dafür habe ich hier keine Möglichkeit.",
                                        "Das habe ich nicht verstanden und deshalb nichts gemacht."]) + _hint(who)

@@ -382,6 +382,8 @@ class FootballProvider:
                 return last
             if re.search(r"\b(?:heute|gerade|live|steht\s+es)\b", query, re.IGNORECASE) and (plan := self._schedule("heute")):
                 return plan             # sonst kam die Tabelle
+            if re.search(r"\bwer\s+hat\b.*\bgewonnen\b", query, re.IGNORECASE):
+                return {"snippet": "Ergebnisse habe ich dazu gerade keine.", "title": "Ergebnisse", "url": "https://www.openligadb.de/", "is_stable": False}
 
         season_year = self._resolve_season_year()
         team_words = self._extract_team_words(query)

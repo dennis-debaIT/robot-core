@@ -45,7 +45,10 @@ def parse(text: str, names: list[str], speaker: str | None = None) -> tuple[str,
             continue
         body = m["text"].strip().rstrip("?")
         if m["dass"]:
-            return name, main_clause(body)
+            said = main_clause(body)
+            if re.match(r"(?:er|sie)\s+soll\b", said, _I):       # „Sag Lina, dass sie den Tisch decken soll“ hieß bei ihr „Sie soll …“
+                said = re.sub(r"\b(?:sein|ihr)(e[nmrs]?)?\b", r"dein\1", re.sub(r"^(?:er|sie)\s+soll\b", "Du sollst", said, flags=_I))
+            return name, said
         body = body.strip("„“\"' ")
         if re.match(r"(?:er|sie)\s+soll\b", body, _I):                                 # „Sag Max, er soll sein Zimmer aufräumen“
             body = re.sub(r"\b(?:sein|ihr)(e[nmrs]?)?\b", r"dein\1", re.sub(r"^(?:er|sie)\s+soll\b", "Du sollst", body, flags=_I))

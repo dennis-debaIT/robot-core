@@ -228,7 +228,7 @@ def answer(ctx: SkillContext) -> str | None:
             return ctx.core._try_vehicle_query(text)
     if not _CAR.search(text):
         if _CABLE.search(text) and not re.search(r"\b(?:netzwerk|hdmi|usb|antennen|strom)\w*", text, _I) and equipment.electric_cars(cfg) or \
-                _DRIVEN.search(text) and re.search(r"\b(?:wir|ich)\b", text, _I) and re.match(r"\W*(?:erika\W+)?wie\b", text, _I) and len(labels) == 1 or \
+                _DRIVEN.search(text) and re.search(r"\b(?:wir|ich)\b", text, _I) and re.match(r"\W*(?:erika\W+)?wie\b", text, _I) and not re.search(r"\b(?:rad|fahrrad|e-?bike|zug|bus|bahn)\b", text, _I) and labels or \
                 _NEED.search(text) and re.search(r"\bladen\b.*\b(?:nach|bis)\s+[A-ZÄÖÜ]|\b(?:nach|bis)\s+[A-ZÄÖÜ].*\bladen\b", text) and equipment.electric_cars(cfg):
             pass
         else:

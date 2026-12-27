@@ -155,6 +155,19 @@ _RUNS = re.compile(r"^\W*(?:erika\W+)?(?:und\s+)?(?:läuft|ist|wäscht|wann\s+(?
 _RUNS_NOT = re.compile(r"\b(?:laut|kaputt|defekt|voll|leer|undicht|warum|teuer|gut|alt|neu|sonne|solar\w*|strom|lohnt|soll|beste\w*|programm)\b", _I)
 
 
+def _watts(device: str) -> float | None:
+    from app.services import equipment
+    from app.services.homeassistant_service import HomeAssistantService
+    dev = next((x for x in (equipment.config().get("appliances") or {}).get("devices") or [] if x.get("id") == device), {})
+    if not dev.get("power_entity"):
+        return None
+    state = HomeAssistantService().get_state(str(dev["power_entity"])) or {}
+    try:
+        return float(state.get("state")) * (1000 if str((state.get("attributes") or {}).get("unit_of_measurement") or "").lower() == "kw" else 1)
+    except (TypeError, ValueError):
+        return None
+
+
 def machine(text: str) -> str | None:
     m = _MACHINE.search(text)
     if not m or not _RUNS.match(text) or _RUNS_NOT.search(text) or len(text.split()) > 9:
@@ -169,6 +182,12 @@ def machine(text: str) -> str | None:
     if not hits:
         return f"Das sehe ich nicht, {der.lower()} {said} ist bei mir nicht eingerichtet. Mit einer messenden Steckdose könnte ich Bescheid sagen, wenn {'sie' if der == 'Die' else 'er'} fertig ist."
     d = hits[0]
+    watts = _watts(d["id"]) if str(d["phase"]) not in ("running", "ending") else None
+    if watts is not None and watts >= 50:         # gerade erst angelaufen, die Erkennung wartet noch ab
+        it = "sie" if der == "Die" else "er"
+        if re.search(r"\b(?:wie\s+lange|wann)\b", text, _I):
+            return f"{der} {said} läuft noch. Wie lange {it} braucht, sehe ich nicht, gerade zieht {it} {round(watts)} Watt."
+        return f"Ja, {der.lower()} {said} läuft, {it} zieht gerade {round(watts)} Watt."
     if str(d["phase"]) not in ("running", "ending"):
         return f"{der} {said} läuft gerade nicht."
     return f"{der} {said} läuft noch. Wie lange sie braucht, sehe ich nicht, ich melde mich, wenn sie fertig ist." if der == "Die" else f"{der} {said} läuft noch. Wie lange er braucht, sehe ich nicht, ich melde mich, wenn er fertig ist."

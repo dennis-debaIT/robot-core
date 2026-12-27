@@ -45,7 +45,33 @@ def forget(ctx: SkillContext, about: str) -> str | None:
     return f"Okay, vergessen: {hits[0]['content'] or hits[0]['title']}"
 
 
+# „Was habe ich über den Klempner notiert?“, „Welche Notizen habe ich zum Garten?“ (las alle vor)
+_ABOUT = re.compile(r"^\W*(?:erika\W+)?was\s+(?:hab\w*|haben)\s+(?:ich|wir)\s+(?:mir\s+|uns\s+)?(?:über|zu|zum|zur|wegen|von|vom)\s+(?P<x>.+?)\s+(?:notiert|aufgeschrieben|gemerkt)\W*$"
+                    r"|\bnotiz(?:en)?\b.*?\b(?:über|zum|zur|zu|wegen)\s+(?P<y>[^?.!]{3,50})\W*$", re.I)
+
+
+def about(ctx: SkillContext) -> str | None:
+    text = " ".join((ctx.message or "").split())
+    m = _ABOUT.search(text)
+    if not m or not re.match(r"^\W*(?:erika\W+)?(?:was|welche|hab\w*|gibt|zeig|lies|sag)\b", text, re.I):
+        return None
+    from app.services.note_service import NoteService
+    term = re.sub(r"^(?:den|die|das|dem|der|meine\w*|unsere\w*)\s+|\s+(?:notiert|aufgeschrieben|gemerkt|habe\s+ich|hab\s+ich|vor|an)$", "", (m["x"] or m["y"]).strip(), flags=re.I)
+    words = [w.lower() for w in re.findall(r"[\wäöüß]{3,}", term)]
+    if not words:
+        return None
+    p = ctx.core.profile.get_person(ctx.person_name) if ctx.person_name else None
+    stem = lambda w: w[:max(4, len(w) - 2)]  # noqa: E731
+    hits = [n for n in NoteService().list_notes(person_id=p["id"] if p else None) or [] if all(stem(w) in f"{n.get('title')} {n.get('content')}".lower() for w in words)]
+    if not hits:
+        return f"Zu „{term}“ habe ich keine Notiz."
+    ctx.core._set_notes_display_intent()
+    return " ".join((str(n["content"]) if str(n["content"]).startswith(str(n["title"])) else f"{n['title']}: {n['content']}").rstrip(" .") + "." for n in hits[:4])
+
+
 def _handle(ctx: SkillContext):
+    if said := about(ctx):
+        return said, None
     if (m := _DELETE.match(ctx.message or "")) and (m["v"] or re.search(r"\b(?:lösch|entfern|streich)", ctx.message, re.I)):
         return forget(ctx, m["x"].strip()), None
     if m := _FORGET.match(ctx.message or ""):

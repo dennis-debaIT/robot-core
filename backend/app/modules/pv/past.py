@@ -96,7 +96,15 @@ def load(cfg: dict[str, Any], first: date, last: date) -> dict[str, dict[str, fl
     return dict(box)
 
 
+_DEAR = re.compile(r"\bteuerste[rnm]?\s+(?:strom)?tag\b|\btag\b.*\b(?:am\s+meisten\s+strom|(?:höchste|größte|meiste)\w*\s+(?:strom)?verbrauch)\b|\bstrom\b.*\bam\s+teuersten\b", _I)
+_SUNNY = re.compile(r"\b(?:war|gab|hatten)\b.*\bsonnigste[rnm]?\s+tag\b|\bsonnigste[rnm]?\s+tag\b.*\bwar\b", _I)
+
+
 def kind(text: str) -> str | None:
+    if _DEAR.search(text):
+        return "dear" if re.search(r"teuer", text, _I) else "peak"
+    if _SUNNY.search(text):
+        return "best"
     if _COST.search(text):
         return "cost"
     if _FEED.search(text):
@@ -144,14 +152,19 @@ def answer(text: str, cfg: dict[str, Any] | None = None, today: date | None = No
         from app.services.situation_service import now_local
         today = now_local().date()
     period = parse(t, today)
-    if what in ("use", "cost"):
+    if what in ("dear", "peak"):
+        if not E.meter(cfg):
+            return "Euren Stromverbrauch kenne ich nicht, dafür ist kein Stromzähler eingerichtet."
+        if period and period.days < 2:
+            return None
+    elif what in ("use", "cost"):
         if not period or period.first >= today - timedelta(days=1):
             return None                         # heute und gestern beantworten Display-Rechnung und Tagesbilanz genauer
         if not E.meter(cfg):
             return f"{'Eure Stromkosten' if what == 'cost' else 'Euren Stromverbrauch'} kenne ich nicht, dafür ist kein Stromzähler eingerichtet."
     elif not E.solar(cfg):
         return None
-    need = {"use": None, "cost": "energy_costs"}.get(what, "pv_stats")
+    need = {"use": None, "peak": None, "cost": "energy_costs", "dear": "energy_costs"}.get(what, "pv_stats")
     if need and not premium.has(need):
         return premium.refusal(need)
     if what in ("feed", "autark", "save") and not E.feeds_in(cfg):
@@ -165,7 +178,7 @@ def answer(text: str, cfg: dict[str, Any] | None = None, today: date | None = No
     if not data:
         return "An die Aufzeichnungen komme ich gerade nicht heran, versuch es bitte gleich noch einmal."
     now = {k: _pick(v, period.first, period.last) for k, v in data.items()}
-    main = now["imp"] if what in ("use", "cost") else now["pv"] if what != "feed" else now["exp"] or now["imp"]
+    main = now["imp"] if what in ("use", "cost", "dear", "peak") else now["pv"] if what != "feed" else now["exp"] or now["imp"]
     if not main:
         return f"{period.label} habe ich dazu keine Aufzeichnungen."
     begin = date.fromisoformat(min(main))
@@ -175,6 +188,18 @@ def answer(text: str, cfg: dict[str, Any] | None = None, today: date | None = No
     so_far = " bisher" if period.last == today and period.label != "Bisher" else ""
     label = f"{period.label}{so_far}"
 
+    if what in ("dear", "peak"):
+        house = {d: v + (max(0.0, now["pv"].get(d, 0.0) - now["exp"].get(d, 0.0)) if what == "peak" else 0.0) for d, v in main.items()}
+        top = max(house, key=lambda d: house[d])
+        day = date.fromisoformat(top)
+        name = f"{DAYS[day.weekday()]}, der {day.day}. {MONTHS[day.month - 1]}"
+        if house[top] < 0.05:
+            return f"{label} kam praktisch kein Strom aus dem Netz, da gibt es keinen teuersten Tag.{late}"
+        if what == "peak":
+            return f"{label} war es am meisten am {name.replace(', der', ', dem')}, mit etwa {_kwh(house[top])}.{late}"
+        from app.modules.energy.router import _energy_tariffs
+        price = _energy_tariffs(cfg)[1]
+        return f"{label} war der teuerste Tag {name}: {_kwh(house[top])} aus dem Netz" + (f", das kostet {_n(house[top] * price / 100, 2)} Euro ohne Grundpreis." if price else ".") + late
     if what == "yield":
         out = f"{label} hat die Solaranlage {_kwh(total['pv'])} geliefert"
         if period.days > 2 and total["pv"] > 0.5:

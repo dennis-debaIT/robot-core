@@ -158,6 +158,9 @@ def answer(text: str, cfg: dict[str, Any], now: datetime, ha: Any = None) -> str
     if span is None and _DAYS.search(t) and not (cost or sun):
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
         span = Window(midnight, now, "Heute bisher", "gestern bis zur gleichen Uhrzeit")
+    if span is None and re.search(r"\bgestern\b.*\b(?:als|wie)\s+vorgestern\b", t, _I) and not (cost or sun):
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        span = Window(midnight - timedelta(days=1), midnight, "Gestern", "vorgestern")
     if span is None and not peak:
         return None
     if sun and not equipment.solar(cfg):
@@ -179,7 +182,7 @@ def answer(text: str, cfg: dict[str, Any], now: datetime, ha: Any = None) -> str
     price = float(((cfg.get("energy") or {}).get("tariffs") or {}).get("grid_price_ct") or 0)
     # Vergleich: mit der Zeit davor oder mit derselben Zeit gestern
     yesterday = bool(re.search(r"\b(?:als|wie)\s+gestern\b", t, _I))
-    if yesterday or re.search(r"\b(?:davor|vorher|zuvor|gestiegen|gesunken|gefallen|als\s+vor)\b", t, _I):
+    if yesterday or re.search(r"\b(?:davor|vorher|zuvor|gestiegen|gesunken|gefallen|als\s+vor|(?:als|wie)\s+vorgestern)\b", t, _I):
         length = span.last - span.first
         a, b = (span.first - timedelta(days=1), span.last - timedelta(days=1)) if yesterday else (span.first - length, span.first)
         if sun and a < today and not premium.has("pv_stats"):
@@ -191,7 +194,7 @@ def answer(text: str, cfg: dict[str, Any], now: datetime, ha: Any = None) -> str
         words = "gestern bis zur gleichen Uhrzeit" if yesterday and span.first == today else "gestern um die gleiche Zeit" if yesterday else span.before
         diff = value - base
         same = abs(diff) < max(0.1, base * 0.05)
-        asked = re.search(r"\b(mehr|weniger)\b", re.sub(r"\bgestiegen\b", "mehr", re.sub(r"\bgesunken\b|\bgefallen\b", "weniger", t, flags=_I), flags=_I), _I)
+        asked = re.search(r"\b(mehr|weniger)\b", re.sub(r"\bgestiegen\b|\bhöher\b", "mehr", re.sub(r"\bgesunken\b|\bgefallen\b|\bniedriger\b", "weniger", t, flags=_I), flags=_I), _I)
         lead = "Ungefähr gleich viel: " if same else ("Ja, " if (asked[1].lower() == "mehr") == (diff > 0) else "Nein, ") if asked else ""
         label = span.label[0].lower() + span.label[1:] if lead.endswith(", ") else span.label
         more = "" if same else f" Das sind {round(abs(diff) / base * 100)} Prozent {'mehr' if diff > 0 else 'weniger'}." if base >= 0.3 and abs(diff) / base < 3 else f" Das sind {_n(abs(diff))} {'mehr' if diff > 0 else 'weniger'}."

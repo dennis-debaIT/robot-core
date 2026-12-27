@@ -117,7 +117,7 @@ def test_short_remove_after_the_list(temp_db, monkeypatch):
     core = SimpleNamespace(_set_shopping_display_intent=lambda: None)
     say = lambda t: shopping._handle(SimpleNamespace(message=t, person_name="Tobias", core=core))[0]
     monkeypatch.setattr(never, "last_reply", lambda p: "Alles klar.")
-    assert say("streich die Milch") is None and len(items) == 2
+    assert say("streich die Butter") is None and say("nimm die Milch") is None and len(items) == 2
     monkeypatch.setattr(never, "last_reply", lambda p: "Auf der Einkaufsliste stehen: Milch und Brot.")
     assert "gestrichen: Milch" in say("streich die Milch") and len(items) == 1
     assert "gar nicht" in say("nimm die Eier runter") and say("lösch den Timer") is None

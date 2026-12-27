@@ -83,6 +83,11 @@ class SearchService:
             re.IGNORECASE,
         ),
         re.compile(r"\bwann\s+(?:öffnet|schließt)\s+(?!.*\b(?:tür\w*|tor|fenster|garage\w*)\b).{3,60}|\bwie\s*viele\s+(?:einwohner|menschen|leute)\b.*\b(?:hat|haben|wohnen|leben)\b", re.IGNORECASE),
+        # „Ab wann kann ich Feuerwerk kaufen?“: Fristen und Regeln erfand das Modell
+        re.compile(
+            r"\b(?:ab|bis)\s+wann\s+(?:kann|können|darf|dürfen|muss|müssen|gilt|gelten|gibt\s+es)\b"
+            r"(?!.*\b(?:\w*auto|wagen|akku|laden|licht\w*|roboter|saug\w*|wisch\w*|mäh\w*|wäsche|waschmaschine|trockner|müll|tonne\w*|solar\w*|strom|speicher|termin\w*|besuch)\b).{6,80}"
+            r"|\bdarf\s+man\b.{8,80}", re.IGNORECASE),
         # Faktenfragen: Wer/Was ist X, Wie alt/groß/hoch, Wann wurde X gegründet/geboren
         re.compile(
             # „wer sind denn wir?“ meint die Leute im Haus, nicht Wikipedia

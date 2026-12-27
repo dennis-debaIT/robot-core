@@ -266,6 +266,43 @@ def free(text: str, now: datetime) -> str | None:
     return f"{'Da steht schon etwas im Kalender' if timed else 'Mit Uhrzeit steht nichts drin, nur ganztägig'}: {spoken(rows, now.date(), one_day=True)}"
 
 
+_LASTS = re.compile(r"^\W*(?:erika\W+)?(?:und\s+)?wie\s+lange\s+(?:dauert|geht)\s+(?:denn\s+)?(?:der|die|das|mein\w*|unser\w*)\s+(?P<x>[\wäöüß -]{4,40}?)(?:\s+(?:heute|morgen|noch|eigentlich))*\W*$", _I)
+_WHO_HAS = re.compile(r"^\W*(?:erika\W+)?wer\s+hat\s+(?P<d>.+?)\s+(?:(?:einen|irgendwelche|alles)\s+)*(?:termine?|etwas\s+vor|was\s+vor)\W*$", _I)
+
+
+def lasts(term: str, today: date) -> str | None:
+    rows = find(term, today)
+    if not rows:
+        return None
+    r = rows[0]
+    said = spoken([r], today).rstrip(".")
+    if not r["time"]:
+        return f"{said[:1].upper()}{said[1:]}. Das ist ganztägig eingetragen."
+    if not r["until"] or r["until"] == r["time"]:
+        return f"{said[:1].upper()}{said[1:]}. Ein Ende ist nicht eingetragen."
+    a, b = (int(x[:2]) * 60 + int(x[3:]) for x in (r["time"], r["until"]))
+    hours, minutes = divmod(b - a, 60)
+    span = " und ".join(x for x in (f"{hours} Stunde{'n' if hours != 1 else ''}" if hours else "", f"{minutes} Minuten" if minutes else "") if x)
+    return f"{span}: {said} bis {r['until']} Uhr."
+
+
+def who_has(when: str, now: datetime) -> str | None:
+    """„Wer hat am Freitag Termine?“ Wem ein Termin gehört, steht nur manchmal im Titel, deshalb wird alles genannt."""
+    from app.services import time_parse_de as T
+    day = T.parse_when(when)
+    if day.unsupported or day.day_offset is None:
+        return None
+    if said := _none_there():
+        return said
+    d = now.date() + timedelta(days=day.day_offset)
+    rows = fetch(d, d)
+    name = _day(d, now.date())
+    name = name if day.day_offset in (0, 1, 2) else f"am {_DAYS[d.weekday()]}"
+    if rows is None:
+        return "Der Kalender antwortet gerade nicht vollständig. Versuch es gleich noch einmal."
+    return f"{name[:1].upper()}{name[1:]}: {spoken(rows, now.date(), one_day=True)}" if rows else f"{name[:1].upper()}{name[1:]} steht nichts im Kalender."
+
+
 def answer(ctx: SkillContext) -> str | None:
     from app.services.time_parse_de import now_local
     text, now = " ".join((ctx.message or "").split()), now_local()
@@ -297,6 +334,10 @@ def answer(ctx: SkillContext) -> str | None:
         _card(ctx.core, pick, "Nächster Termin")
         return f"Dein nächster Termin: {spoken(pick, today)}"
     if said := free(text, now):
+        return said
+    if m := _LASTS.match(text):
+        return lasts(m["x"], today)
+    if (m := _WHO_HAS.match(text)) and (said := who_has(m["d"], now)):
         return said
     if m := re.match(r"^\W*(?:erika\W+)?wann\s+(?:ist|hab\w*\s+(?:ich|wir))\s+(?:der|die|das|den|mein\w*|unser\w*)\s+nächste[rsn]?\s+(?P<x>[\wäöüß-]{4,40}?)(?P<t>termin)?\W*$", text, _I):
         if (rows := [] if _NOT.search(text) or m["x"].lower() in _STOP else find(m["x"], today)):
