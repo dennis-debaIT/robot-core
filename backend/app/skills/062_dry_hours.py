@@ -3,10 +3,8 @@
 Der Tageswert sagt darüber nichts; das Modell nannte einmal 9 Uhr und einmal 14 Uhr. Hier zählen die Stundenwerte."""
 from __future__ import annotations
 
-import json
 import re
 import urllib.parse
-import urllib.request
 from datetime import datetime, timedelta, timezone
 
 from app.skills.base import Skill, SkillContext
@@ -86,9 +84,8 @@ def fetch(day: datetime, now: datetime, hours: tuple[int, int] = DAY, until: dat
     params = urllib.parse.urlencode({"latitude": coords[0], "longitude": coords[1], "timezone": "Europe/Berlin",
                                      "hourly": "temperature_2m,precipitation_probability,precipitation",
                                      "start_date": f"{day:%Y-%m-%d}", "end_date": f"{until or day:%Y-%m-%d}"})
-    req = urllib.request.Request(f"{provider.WEATHER_URL}?{params}", headers={"User-Agent": "robot-core/0.2"})
-    with urllib.request.urlopen(req, timeout=5) as resp:  # noqa: S310
-        h = json.loads(resp.read())["hourly"]
+    from app.services.web_json import get_json
+    h = get_json(f"{provider.WEATHER_URL}?{params}", tries=(1.2, 1.5, 3.0))["hourly"]
     out = []
     for t, temp, chance, mm in zip(h["time"], h["temperature_2m"], h["precipitation_probability"], h["precipitation"]):
         at = datetime.fromisoformat(t).replace(tzinfo=now.tzinfo)

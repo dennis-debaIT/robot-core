@@ -326,6 +326,8 @@ def _data(temp):
 def test_slow_weather_uses_last_state(weather, monkeypatch):
     from app.services import last_good
     last_good.remember("weather:", _data(4))
+    assert "Stand von" not in weather.WeatherProvider().search("wie ist das Wetter?")["snippet"]    # eben erst fürs Display geholt
+    monkeypatch.setattr(weather, "_shown", lambda: None)                  # und jetzt so, als wäre er älter
     calls = []
     monkeypatch.setattr(weather, "get_weather_display_data", lambda s, l: calls.append(s.get("provider")) or time.sleep(1))
     t = time.monotonic()

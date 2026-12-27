@@ -7,7 +7,6 @@ Alles fester Code, ohne Sprachmodell. Unsichere Aussagen sagen das dazu, und „
 Spritpreise: ``app/modules/fuel/history.py``."""
 from __future__ import annotations
 
-import json
 import math
 import re
 import threading
@@ -73,11 +72,10 @@ def radiation() -> dict[datetime, float] | None:
     if time.monotonic() - _tried["rad"] < 300:          # gerade erst gescheitert: nicht jede Minute anklopfen
         return old
     import urllib.parse
-    from app.services import http_pool
+    from app.services.web_json import get_json
     query = urllib.parse.urlencode({"latitude": key[0], "longitude": key[1], "hourly": "shortwave_radiation", "past_days": LEARN_DAYS + 1, "forecast_days": AHEAD + 2, "timezone": "UTC"})
     try:
-        _, _, raw = http_pool.request("GET", f"{URL}?{query}", None, {"User-Agent": "erika"}, timeout=10)
-        hourly = json.loads(raw.decode())["hourly"]
+        hourly = get_json(f"{URL}?{query}", {"User-Agent": "erika"})["hourly"]
         data = {datetime.fromisoformat(t).replace(tzinfo=timezone.utc): float(v) for t, v in zip(hourly["time"], hourly["shortwave_radiation"]) if v is not None}
     except Exception as exc:  # noqa: BLE001
         from app.audit.service import AuditService

@@ -218,7 +218,7 @@ ROWS = [
 
     # ── Sonstiges / Fragen → Sprachmodell ──
     ("Was ist die Hauptstadt von Frankreich?", None),
-    ("Wie wird das Wetter morgen um 8?", None),
+    ("Wie wird das Wetter morgen um 8?", ("weather", "wo ihr wohnt")),
     ("Um wie viel Uhr fährt der Zug morgen?", None),
     ("Ich muss morgen um halb acht zum Arzt.", None),
     ("Die Lampe im Flur ist kaputt.", None),

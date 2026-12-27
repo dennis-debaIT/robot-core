@@ -298,3 +298,10 @@ Dafür bräuchte man:
 * `reasoning_effort: none` ist nötig: Sonst überlegt das Modell 5 Sekunden und braucht 300 Wörter, mit kleinem Limit kommt gar keine Antwort. So sind es 0,3 Sekunden.
 * Die Bilder gehen nie an Groq oder das geteilte Modell. Ohne eigenen PC zählt nur, was die Kamera selbst meldet.
 * „Hat die Kamera jemanden gesehen?“ und „War jemand im Garten?“ antworten aus dem Kameraprotokoll, ohne Modell.
+
+## Auto und Wetter ohne Modell (27.12.2026)
+
+* **Wetter:** „Regnet es heute Abend?“, „Brauche ich morgen einen Schirm?“, „Wo ist es wärmer?“ beantwortet `skills/166_weather.py` aus den Stundenwerten. Vorher kam das Wetter von jetzt oder das Modell riet.
+* **Auto:** „Seit wann steht das Auto da?“, „Wie viele Kilometer diesen Monat?“, „Steckt das Kabel?“, „Wie lange bis 80 Prozent?“ beantwortet `skills/067_car_details.py`. Vorher kam jedes Mal der Akkustand.
+* **Winter:** Weniger Reichweite bei Kälte ist normal. Erika erklärt sie von November bis März so und meldet sie nicht als Fehler.
+* Feste Muster gelten nur bei klaren Fragen. „Schönes Wetter heute“ oder „Das Auto ist dreckig“ gehen weiter ans Modell.

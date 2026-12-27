@@ -16,6 +16,50 @@ _RING = re.compile(r"\b(?:klingelt|geklingelt|klingel)\b|\bjemand\s+(?:an|vor)\s
 _CAR_FULL = re.compile(r"\b(?:auto|wagen)\b.*\b(?:voll|geladen|aufgeladen)\b", _I)
 
 
+_CAR_PCT = re.compile(r"\b(\d{1,3})\s*(?:%|prozent)", _I)
+_CAR_HOME = re.compile(r"\b(?:nach\s+hause|heim|zu\s*hause|zurück|da)\b", _I)
+_CAR_GONE = re.compile(r"\b(?:los|weg|ab)\s*(?:fährt|gefahren|ist)?\b", _I)
+
+
+def car_watch(cond: str, cfg: dict, who: str | None) -> str | None:
+    """„… wenn das Auto bei 80 Prozent ist / nach Hause kommt / losfährt“"""
+    from app.modules.vehicles.service import VehicleService
+    from app.modules.watches import service as ws
+    from app.services import equipment
+    if not equipment.vehicles(cfg):
+        return None
+    svc = VehicleService()
+    items = [v for v in svc._vehicle_configs(cfg) if v.get("enabled", True)]
+    named = [v for v in items if re.search(rf"\b{re.escape(str(v['label']))}\b", cond, _I)]
+    if not named and not re.search(r"\b(?:auto|wagen)\b", cond, _I) or len(named or items) != 1:
+        return None
+    v = (named or items)[0]
+    label = v["label"]
+    try:
+        if m := _CAR_PCT.search(cond):
+            pct = int(m[1])
+            if not v.get("battery_entity") or not 1 <= pct <= 100:
+                return None
+            below = bool(re.search(r"\bunter\b|weniger|fällt|sinkt", cond, _I))
+            now = svc._read_entity(v["battery_entity"])
+            level = float(now["state"]) if now else None
+            if level is not None and (level < pct if below else level >= pct):
+                return equipment.car_grammar(f"Der {label} steht schon bei {round(level)} Prozent.", [label])
+            ws.create("entity", {"entity_id": v["battery_entity"], "name": f"Akku vom {label}", "op": "le" if below else "ge", "value": pct, "value_label": f"{pct} %"},
+                      f"{label} ist bei {pct} Prozent", who, days=7)
+            return equipment.car_grammar(f"Okay, ich melde mich, sobald der {label} {'unter' if below else 'bei'} {pct} Prozent ist{f', gerade sind es {round(level)}' if level is not None else ''}.", [label])
+        gone = bool(_CAR_GONE.search(cond))
+        if not v.get("location_entity") or not (gone or _CAR_HOME.search(cond)):
+            return None
+        home = str((svc.ha.get_state(v["location_entity"]) or {}).get("state") or "") == "home"
+        ws.create("entity", {"entity_id": v["location_entity"], "states": ["not_home"] if gone else ["home"], "name": label, "op": "is", "value": "unterwegs" if gone else "zu Hause",
+                             "value_label": "unterwegs" if gone else "zu Hause", "busy_first": True}, f"{label} ist {'losgefahren' if gone else 'wieder zu Hause'}", who, days=2)
+        then = " Gerade steht er da, ich melde mich nach der nächsten Fahrt." if home and not gone else ""
+        return equipment.car_grammar(f"Okay, ich sage Bescheid, sobald der {label} {'losfährt' if gone else 'nach Hause kommt'}.{then}", [label])
+    except ValueError as exc:
+        return str(exc)
+
+
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
     m = _IF.search(text)
@@ -30,6 +74,8 @@ def _handle(ctx: SkillContext):
     who = ctx.person_name
     if _CAR_FULL.search(cond):
         return (None if equipment.electric_cars(cfg) else "Ein E-Auto ist bei mir nicht eingerichtet, deshalb bekomme ich nicht mit, wann es voll ist."), None
+    if car := car_watch(cond, cfg, who):
+        return car, None
     if _RING.search(cond):
         from app.services import door_events
         bells = [s for s in door_events.states() if door_events.is_bell(s) and s["entity_id"].startswith("binary_sensor.")]

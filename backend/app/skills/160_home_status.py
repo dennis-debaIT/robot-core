@@ -319,6 +319,10 @@ def vehicle_answer(text: str, core: Any) -> str | None:
             return f"Der {label} ist gerade bei {loc['state']}."
         speed = loc.get("speed")
         moving = " und fährt gerade" if speed and speed > 3 else ""
+        if loc.get("latitude") is not None:
+            from app.modules.vehicles import logbook
+            if spot := logbook.place(loc):
+                return f"Der {label} ist nicht zu Hause{moving}. Zuletzt geortet: {spot}."
         return f"Der {label} ist nicht zu Hause{moving}. Den genauen Ort siehst du in der App unter Fahrzeuge."
     v = next((x for x in (svc.list_vehicles(config).get("vehicles") or []) if x.get("id") == cfg.get("id")), None)
     return core._format_vehicle_reply(v) if v else None

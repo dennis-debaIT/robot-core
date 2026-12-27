@@ -342,6 +342,14 @@ def init_db() -> None:
                 PRIMARY KEY (vehicle_id, day)
             );
 
+            CREATE TABLE IF NOT EXISTS vehicle_odometer_daily (
+                vehicle_id TEXT NOT NULL,
+                day TEXT NOT NULL,
+                first_km REAL NOT NULL,
+                last_km REAL NOT NULL,
+                PRIMARY KEY (vehicle_id, day)
+            );
+
             CREATE TABLE IF NOT EXISTS person_notes (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 person_id INTEGER,

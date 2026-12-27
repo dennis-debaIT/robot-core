@@ -3939,13 +3939,24 @@ class RobotCore:
             entity = str(v.get(key)).strip()
             cond = self._parse_vehicle_condition(q, action)
             state = None
-            if action == "start" or cond:
+            if action != "climate" or cond:
                 from app.modules.vehicles.service import VehicleService
                 for cur in (VehicleService().list_vehicles(cfg).get("vehicles") or []):
                     if cur.get("id") == v.get("id"):
                         state = cur
                         break
+            from app.modules.vehicles.service import VehicleService, is_unplugged
+            unplugged = is_unplugged(((state or {}).get("plug") or {}).get("state"))
+            loading = VehicleService._is_charging_state(((state or {}).get("charging") or {}).get("state") or "")
+            if action == "stop" and not cond and unplugged and not loading:
+                return f"Der {label} lädt gerade gar nicht, er ist nicht angesteckt."
+            if cond and action == "start" and "pct" in cond and unplugged and not loading:
+                # „bis 80 Prozent“ drückte die Taste auch ohne Kabel
+                return (f"Der {label} ist laut Home Assistant nicht angesteckt, deshalb starte ich nichts. "
+                        "Hast du das Kabel gerade erst eingesteckt, sag es in ein paar Minuten noch einmal.")
             if cond:
+                if "at" in cond and action == "start" and unplugged:
+                    return self._vehicle_conditional(cond, action, v, label, entity, state, person_name) + " Denk ans Kabel, gerade ist er nicht angesteckt."
                 return self._vehicle_conditional(cond, action, v, label, entity, state, person_name)
 
             if action == "start":
@@ -3959,8 +3970,7 @@ class RobotCore:
                         battery = None
                     if battery is not None and battery >= 100:
                         return f"Der {label} ist schon voll geladen."
-                    from app.modules.vehicles.service import is_unplugged
-                    if is_unplugged((state.get("plug") or {}).get("state")):
+                    if unplugged:
                         return (f"Der {label} ist laut Home Assistant nicht angesteckt, deshalb starte ich nichts. "
                                 "Hast du das Kabel gerade erst eingesteckt, sag es in ein paar Minuten noch einmal.")
 
@@ -4073,9 +4083,9 @@ class RobotCore:
         try:
             from app.modules.vehicles.service import VehicleService
             from app.services.integration_config_service import IntegrationConfigService
-            svc = VehicleService()
             cfg = IntegrationConfigService().get_config()
-            data = svc.list_vehicles(cfg)
+            from app.modules.vehicles.router import current_vehicles
+            data = current_vehicles(cfg)          # Cloud weg: letzter Stand mit Uhrzeit statt „keine Daten“
             vehicles = data.get("vehicles") or []
             if not vehicles:
                 return "Ich habe keine Fahrzeuge konfiguriert."
@@ -4307,7 +4317,8 @@ class RobotCore:
                 km = self._km(rng.get("state"), rng.get("unit", "km"))
                 parts.append(f"Damit kommst du noch etwa {km} weit.")
 
-        return " ".join(parts) if parts else f"Ich habe keine aktuellen Daten für {label}."
+        from importlib import import_module
+        return " ".join(parts) + import_module("app.skills.068_car_range").stale_note(v) if parts else f"Ich habe keine aktuellen Daten für {label}."
 
     def _format_vehicles_reply(self, vehicles: list) -> str:
         if len(vehicles) == 1:

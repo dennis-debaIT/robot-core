@@ -179,6 +179,20 @@ def _cars(cfg: dict[str, Any], month: str, last: date, out: dict[str, Any]) -> N
         out["sections"].append({"title": "Auto", "lines": lines})
 
 
+def refresh_cars(cfg: dict[str, Any]) -> None:
+    """Nur den Abschnitt „Auto“ in den gespeicherten Berichten neu rechnen, alles andere bleibt, wie es war."""
+    state = _state()
+    for month, report in (state.get("done") or {}).items():
+        old = [s for s in report.get("sections") or [] if s.get("title") == "Auto"]
+        if not old:
+            continue
+        fresh: dict[str, Any] = {"sections": []}
+        _cars(cfg, month, _bounds(month)[1], fresh)
+        at = report["sections"].index(old[0])
+        report["sections"][at:at + 1] = fresh["sections"]
+    _save(state)
+
+
 def _home(cfg: dict[str, Any], first: date, last: date, tz: Any, out: dict[str, Any]) -> None:
     from . import week_review as W
     lines = W.collect((W._robots, W._machines, W._chores, W._talks), cfg, first, last, tz)

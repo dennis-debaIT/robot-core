@@ -12,11 +12,14 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 import urllib.request
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+
+from app.services.web_json import get_json
 
 
 def _get_device_location() -> str:
@@ -144,6 +147,9 @@ class WeatherProvider:
             return False   # gemeint ist drinnen
         if re.search(r"\b(?:nicht|kein)\w*\s+(?:das|nach\s+dem|übers?)\s+wetter", query, re.IGNORECASE):
             return False   # „nicht das Wetter, einfach so“
+        if "?" not in query and re.search(r"^\W*(?:(?:so\s+ein|was\s+für\s+ein|ein)?\s*(?:schön|toll|mies|schlecht|blöd|scheiß|herrlich|super)\w*\s+wetter\b"
+                                         r"|(?:es|das)\s+ist\s+(?:heute\s+|gerade\s+|ja\s+|echt\s+)*(?:so|ganz\s+schön|echt|wirklich|total|viel\s+zu|sehr)\b)", query, re.IGNORECASE):
+            return False   # „Schönes Wetter heute“ ist eine Bemerkung
         return bool(self._PATTERN.search(query))
 
     def get_display_data(self, location: str | None = None) -> dict[str, Any] | None:
@@ -178,9 +184,7 @@ class WeatherProvider:
         try:
             from app.services.health_service import mark_attempt, mark_success
             mark_attempt("weather")
-            req = urllib.request.Request(url, headers={"User-Agent": "robot-core/0.2"})
-            with urllib.request.urlopen(req, timeout=6) as resp:
-                data = json.loads(resp.read().decode())
+            data = get_json(url, {"User-Agent": "robot-core/0.2"})
             mark_success("weather")
         except Exception as exc:
             from app.audit.service import AuditService
@@ -349,7 +353,7 @@ class WeatherProvider:
 
     def search(self, query: str) -> dict[str, Any] | None:
         settings = _get_weather_settings()
-        location = self._extract_location(query) or _get_device_location()
+        location = self.place_in(query) or _get_device_location()
         if not settings.get("enabled", True):
             return None
         if not location and not _get_device_coords():
@@ -474,6 +478,11 @@ class WeatherProvider:
         key = city.lower().strip()
         if key in self._coat_cache:
             return self._coat_cache[key]
+        self._coat_cache[key] = None       # Beiwerk: im Hintergrund laden, beim nächsten Abruf ist es da
+        threading.Thread(target=self._load_coat, args=(city, key), daemon=True, name="wappen").start()
+        return None
+
+    def _load_coat(self, city: str, key: str) -> str | None:
         url = None
         try:
             # 1. Wikidata-Entity für Stadt suchen
@@ -512,6 +521,8 @@ class WeatherProvider:
             filename_encoded = urllib.parse.quote(filename.replace(" ", "_"))
             url = f"https://commons.wikimedia.org/wiki/Special:FilePath/{filename_encoded}?width=120"
         except Exception as exc:
+            if getattr(exc, "code", 0) == 429:
+                return None                # zu viele Anfragen, kein Fehler
             from app.audit.service import AuditService
             AuditService().log_warn(source="weather", message=f"Stadtwappen-Abruf von Wikidata fehlgeschlagen ({city}): {type(exc).__name__}: {exc}")
             url = None
@@ -545,6 +556,7 @@ class WeatherProvider:
         "weihnachten", "weihnachtstag", "weihnachtsfeiertag", "heiligabend", "feiertag", "feiertage", "silvester", "sylvester",
         "neujahr", "ostern", "ostersonntag", "ostermontag", "pfingsten",
         "kann", "können", "darf", "muss", "müssen", "sollen", "könnte", "würde", "wäre", "lohnt", "geht", "hat", "scheint", "friert", "ob", "reicht",
+        "uhr", "woher", "schönes", "schöner", "tolles", "stark", "wetterbericht", "wettervorhersage", "unwetter", "sturm", "glatt", "index",
         "mäher", "rasen", "wäsche", "garten", "auto", "fenster", "eigentlich", "ungefähr", "etwa", "denn", "was", "wann", "welches", "welche",
     ])
 
@@ -563,6 +575,20 @@ class WeatherProvider:
         # Kein dritter Versuch mit beliebigen kleingeschriebenen Wörtern mehr: der hat
         # aus Verben Orte gemacht. Ohne erkennbaren Ort gilt der eigene Standort.
         return None
+
+    def place_in(self, query: str) -> str | None:
+        """Ort aus der Frage. Ohne „in …“ zählt ein Wort nur, wenn ein Ort genau so heißt:
+        „Woher kommt der Wind?“ nannte das Wetter in Woherahi, „um 8 Uhr“ das in Uhry."""
+        if (m := re.search(r"\b(?:in|für|auf|bei)\s+((?:(?:Bad|Sankt|St\.|Den|New|Los|San|Gran|Groß|Klein)\s+)?[A-ZÄÖÜ][\wäöüß-]{2,}(?:\s+(?:am|an\s+der|im)\s+[A-ZÄÖÜ][\wäöüß-]+)?)", query)) \
+                and m[1].lower() not in self._LOCATION_STOPWORDS:
+            return m[1]                    # „in Bad Segeberg“ suchte nach „Bad“
+        place = self._extract_location(query)
+        if not place or re.search(rf"\b(?:in|für|auf|bei)\s+{re.escape(place)}", query, re.IGNORECASE):
+            return place
+        if re.search(rf"\b(?:der|die|das|dem|den|des|ein\w*|mein\w*|unser\w*|zu[rm]|beim|vom|am|im|ins|viel|kein\w*)\s+{re.escape(place)}\b", query, re.IGNORECASE):
+            return None                    # „mit dem Hund“, „zur Arbeit“: Hund und Arbeit gibt es auch als Orte
+        hit = self._geocode(place)
+        return place if hit and hit[2].lower().split(" ")[0].split("(")[0] == place.lower() else None
 
     def _geocode(self, location: str) -> tuple[float, float, str] | None:
         if hit := _geo_cache.get(location.lower()):
@@ -596,9 +622,7 @@ class WeatherProvider:
         })
         url = f"{self.GEO_URL}?{params}"
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "robot-core/0.2"})
-            with urllib.request.urlopen(req, timeout=6) as resp:
-                data = json.loads(resp.read().decode())
+            data = get_json(url, {"User-Agent": "robot-core/0.2"})
             results = data.get("results", [])
             if not results:
                 return None
@@ -618,9 +642,7 @@ class WeatherProvider:
         })
         url = f"{self.WEATHER_URL}?{params}"
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "robot-core/0.2"})
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                return json.loads(resp.read().decode())
+            return get_json(url)
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="weather", message=f"Wetter-Vorhersage-Abruf fehlgeschlagen (lat={lat}, lon={lon}): {type(exc).__name__}: {exc}")
@@ -634,9 +656,7 @@ class WeatherProvider:
         })
         url = f"{self.WEATHER_URL}?{params}"
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "robot-core/0.2"})
-            with urllib.request.urlopen(req, timeout=6) as resp:
-                return json.loads(resp.read().decode())
+            return get_json(url)
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="weather", message=f"Wetter-Tagesabruf fehlgeschlagen (lat={lat}, lon={lon}): {type(exc).__name__}: {exc}")
@@ -659,9 +679,7 @@ class WeatherProvider:
         })
         url = f"{self.WEATHER_URL}?{params}"
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "robot-core/0.2"})
-            with urllib.request.urlopen(req, timeout=6) as resp:
-                return json.loads(resp.read().decode())
+            return get_json(url)
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="weather", message=f"Wetterabruf fehlgeschlagen (lat={lat}, lon={lon}): {type(exc).__name__}: {exc}")
@@ -711,9 +729,7 @@ class YrNoWeatherProvider:
 
         url = f"{self.API_URL}?lat={lat:.4f}&lon={lon:.4f}"
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": self.USER_AGENT})
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                data = json.loads(resp.read().decode())
+            data = get_json(url, {"User-Agent": self.USER_AGENT})
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="weather", message=f"MET Norway (Yr.no) Wetterabfrage fehlgeschlagen ({name}): {type(exc).__name__}: {exc}")
@@ -855,18 +871,14 @@ class OpenWeatherMapProvider:
 
         params = urllib.parse.urlencode({"lat": lat, "lon": lon, "appid": api_key, "units": "metric", "lang": "de"})
         try:
-            req = urllib.request.Request(f"{self.CURRENT_URL}?{params}", headers={"User-Agent": "robot-core/0.2"})
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                cur = json.loads(resp.read().decode())
+            cur = get_json(f"{self.CURRENT_URL}?{params}", {"User-Agent": "robot-core/0.2"})
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="weather", message=f"OpenWeatherMap Wetterabfrage fehlgeschlagen ({name}): {type(exc).__name__}: {exc}")
             return None
 
         try:
-            req2 = urllib.request.Request(f"{self.FORECAST_URL}?{params}", headers={"User-Agent": "robot-core/0.2"})
-            with urllib.request.urlopen(req2, timeout=8) as resp:
-                fcast = json.loads(resp.read().decode())
+            fcast = get_json(f"{self.FORECAST_URL}?{params}")
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="weather", message=f"OpenWeatherMap Vorhersage-Abruf fehlgeschlagen ({name}): {type(exc).__name__}: {exc}")
@@ -981,7 +993,7 @@ def get_weather_display_data(settings: dict | None = None, location: str | None 
 
 # ── Im Gespräch: nie lange auf den Wetterdienst warten ───────────────────────
 
-FAST_WAIT_S = 2.5
+FAST_WAIT_S = 3.0                  # reicht für zwei kurze Versuche
 SECOND_WAIT_S = 3.0
 DOWN_S = 120                       # nach einem Ausfall so lange gleich den Ersatz nehmen
 FRESH_S = 60
@@ -1023,6 +1035,25 @@ def _stored(key: str, own: bool, max_age_s: float) -> dict | None:
     return data if data and day in (None, date.today().isoformat()) else None
 
 
+SHOWN_S = 600
+
+
+def _shown() -> dict | None:
+    """Der Stand, den Display oder App in den letzten Minuten geholt haben."""
+    from app.services import last_good
+    data = last_good.recall("weather:", SHOWN_S)
+    if not data or not data.get("current") or (data.get("today") or {}).get("iso_date") != _today():
+        return None
+    if (coords := _get_device_coords()) and coords[2] and data.get("location") != coords[2]:
+        return None                        # Ort gerade erst geändert
+    return {k: v for k, v in data.items() if k not in ("stale", "as_of")}
+
+
+def _today() -> str:
+    from app.services.situation_service import now_local
+    return now_local().date().isoformat()
+
+
 def get_weather_fast(settings: dict, location: str) -> tuple[dict | None, bool]:
     """Wetter mit kurzer Wartezeit: Dienst → letzter Stand (3 h) → zweiter Dienst → letzter Stand
     (heute). Rückgabe (Daten, alles gestört?)."""
@@ -1033,6 +1064,8 @@ def get_weather_fast(settings: dict, location: str) -> tuple[dict | None, bool]:
     hit = _recent.get(key)
     if hit and time.monotonic() - hit[0] < FRESH_S:
         return hit[2], False
+    if own and (shown := _shown()):
+        return shown, False               # das Display hat gerade erst abgefragt
 
     def keep(data: dict) -> dict:
         if len(_recent) > 30:
@@ -1051,7 +1084,8 @@ def get_weather_fast(settings: dict, location: str) -> tuple[dict | None, bool]:
     if data := _stored(key, own, 3 * 3600):
         return data, True
     other = {**settings, "provider": "open_meteo" if settings.get("provider") == "yrno" else "yrno"}
-    data, _ = _timed(lambda: get_weather_display_data(other, location), SECOND_WAIT_S)
+    data, failed = _timed(lambda: get_weather_display_data(other, location), SECOND_WAIT_S)
     if data:
         return keep(data), False
-    return _stored(key, own, 24 * 3600), True
+    old = _stored(key, own, 24 * 3600)
+    return old, bool(old) or failed       # der zweite Dienst antwortet und kennt den Ort nicht: Ort unbekannt

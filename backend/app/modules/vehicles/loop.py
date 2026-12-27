@@ -10,6 +10,7 @@ async def vehicle_location_history_loop(interval_seconds: int = 30) -> None:
     _audit = AuditService()
     from app.services.integration_config_service import IntegrationConfigService
 
+    from .logbook import record_odometer, repair_charging
     from .service import VehicleService
     config_service = IntegrationConfigService()
     vehicle_service = VehicleService()
@@ -17,6 +18,8 @@ async def vehicle_location_history_loop(interval_seconds: int = 30) -> None:
         config = config_service.get_config()
         vehicle_service.record_locations(config)
         vehicle_service.record_charging(config)
+        record_odometer(config, vehicle_service)
+        repair_charging(config)
         return int((config.get("vehicles") or {}).get("poll_seconds", interval_seconds))
 
     while True:

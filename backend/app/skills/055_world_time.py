@@ -1,10 +1,8 @@
 """„Wie spät ist es in New York?“ — bekam bisher die Uhrzeit von zu Hause."""
 from __future__ import annotations
 
-import json
 import re
 import urllib.parse
-import urllib.request
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -23,8 +21,8 @@ def _zone(place: str) -> tuple[str, str] | None:
     key = place.lower()
     if key not in _zones:
         url = "https://geocoding-api.open-meteo.com/v1/search?" + urllib.parse.urlencode({"name": place, "count": 1, "language": "de", "format": "json"})
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "robot-core/0.2"}), timeout=5) as resp:  # noqa: S310
-            hits = json.loads(resp.read().decode()).get("results") or []
+        from app.services.web_json import get_json
+        hits = get_json(url, {"User-Agent": "robot-core/0.2"}, tries=(1.2, 1.5, 3.0)).get("results") or []
         if len(_zones) > 200:
             _zones.pop(next(iter(_zones)))
         _zones[key] = (hits[0]["timezone"], hits[0].get("name") or place) if hits and hits[0].get("timezone") else None

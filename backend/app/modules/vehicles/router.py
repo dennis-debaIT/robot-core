@@ -26,7 +26,12 @@ def get_ev_status() -> dict[str, Any]:
 
 @router.get("/vehicles")
 def get_vehicles() -> dict[str, Any]:
-    result = VehicleService().list_vehicles(IntegrationConfigService().get_config())
+    return current_vehicles(IntegrationConfigService().get_config())
+
+
+def current_vehicles(config: dict[str, Any]) -> dict[str, Any]:
+    """Alle Autos; was Home Assistant gerade nicht liefert, aus dem letzten Stand (``stale``/``as_of`` bei einem Ausfall)."""
+    result = VehicleService().list_vehicles(config)
     result["vehicles"] = [_vehicle_with_last_good(v) for v in result.get("vehicles") or []]
     return result
 

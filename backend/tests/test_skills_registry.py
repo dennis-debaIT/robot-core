@@ -3,7 +3,7 @@ from app.skills.base import Skill, SkillContext
 
 EXPECTED_ORDER = [
     "emergency", "presence_rules", "two_commands", "never_mind", "confirm_command", "repeat", "setup_help", "upgrade", "not_set_up", "robot_followup", "runtime_question", "straight_answers", "capabilities", "privacy", "places", "presence", "tell_person", "birthday", "household_person", "person_knowledge", "character", "wishes", "moderation", "day_briefing", "stories", "week_review", "forecast", "later_and_regular", "light_schedule", "light_followup", "radio", "voice_volume", "fragments", "light_facts", "which_light", "light_command",
-    "scene", "everyday", "world_time", "countdown", "power_check", "convert", "power_cost", "plans", "calendar_change", "calendar", "calendar_ask", "dry_hours", "power_advice", "robot_battery", "vehicle_command", "car_range", "car_questions", "vehicle", "solar_past", "pv", "conversation_summary", "summary",
+    "scene", "everyday", "world_time", "countdown", "power_check", "convert", "power_cost", "plans", "calendar_change", "calendar", "calendar_ask", "dry_hours", "power_advice", "robot_battery", "vehicle_command", "car_details", "car_range", "car_questions", "vehicle", "solar_past", "pv", "conversation_summary", "summary",
     "reminders", "tell_me_when", "wake_up", "every", "reminder", "note", "timer", "robot_now", "robot_faults", "robot_history", "robot_care", "robot_facts", "robot_condition", "robot", "shopping_list", "shopping", "waste_done",
 ]
 
@@ -12,7 +12,7 @@ try:  # Plus-Skill — fehlt im Community-Build (backend/Dockerfile)
     EXPECTED_ORDER.append("chores")
 except ImportError:
     pass
-EXPECTED_ORDER += ["home_check", "home_status", "door_and_cameras", "house_sensors", "outing", "news", "quick_action", "joke", "say_it", "cannot"]
+EXPECTED_ORDER += ["home_check", "home_status", "door_and_cameras", "house_sensors", "outing", "news", "quick_action", "weather", "joke", "say_it", "cannot"]
 
 
 def test_get_skills_finds_all_migrated_skills_in_order():

@@ -20,13 +20,27 @@ def _num(entry: Any) -> float | None:
         return None
 
 
+def stale_note(v: dict[str, Any]) -> str:
+    """Hinweis, wenn die Hersteller-Cloud gerade nichts liefert und der letzte Stand genannt wird."""
+    if not v.get("stale"):
+        return ""
+    from datetime import datetime
+    from app.services.situation_service import local_tz, now_local, relative_day
+    try:
+        at = datetime.fromisoformat(str(v.get("as_of"))).astimezone(local_tz())
+    except ValueError:
+        return " Das ist der letzte bekannte Stand, das Auto meldet sich gerade nicht."
+    day = "" if at.date() == now_local().date() else f"{relative_day(at.date())} "
+    return f" Das ist der Stand von {day}{at:%H:%M} Uhr, das Auto meldet sich gerade nicht."
+
+
 def _cars(text: str) -> list[dict[str, Any]]:
-    from app.modules.vehicles.service import VehicleService
+    from app.modules.vehicles.router import current_vehicles
     from app.services import equipment
     cfg = equipment.config()
     if not equipment.vehicles(cfg):
         return []
-    cars = VehicleService().list_vehicles(cfg).get("vehicles") or []
+    cars = current_vehicles(cfg).get("vehicles") or []
     low = text.lower()
     named = [v for v in cars if any(len(w) > 2 and re.search(rf"\b{re.escape(w)}\b", low) for w in str(v.get("label") or "").lower().split())]
     return named or cars
@@ -118,7 +132,10 @@ def _much(text: str) -> bool:
         return False
     from app.services import equipment
     names = "".join(f"|{re.escape(n)}" for n in equipment.car_names(equipment.config()))
-    return bool(re.search(rf"\b(?:auto|wagen|e-?auto{names})\b", text, _I))
+    if re.search(rf"\b(?:auto|wagen|e-?auto{names})\b", text, _I):
+        return True
+    # „Wie viel haben wir gestern geladen?“ meint das Auto; nach dem Speicher wird mit Namen gefragt
+    return bool(names) and bool(re.search(r"\b(?:wir|ich)\b.*\b(?:auf|nach)?geladen\b", text, _I))
 
 
 def solar_share(ctx: SkillContext, text: str) -> str | None:

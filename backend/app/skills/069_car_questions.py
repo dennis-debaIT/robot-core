@@ -15,7 +15,7 @@ _HOME = re.compile(rf"\b(?:ist|steht)\s+(?:das|mein|unser|der|die)\s+{_CAR}\b.*\
 _PLUG = re.compile(rf"\b{_CAR}\b.*\b(?:angeschlossen|angesteckt|eingesteckt|eingestöpselt|am\s+(?:kabel|strom|stecker))\b|\b(?:warum|wieso)\s+(?:lädt|wird)\b.*\b{_CAR}\b", _I)
 _FULL = re.compile(rf"\bwann\b.*\b{_CAR}\b.*\b(?:voll|geladen|aufgeladen|fertig)\b|\bwie\s+lange\b.*\b{_CAR}\b.*\b(?:lädt|laden|lade)\b|\bwann\b.*\bvolle\w*\s+{_CAR}\b|\bwie\s+lange\s+lädt\b.*\b{_CAR}\b", _I)
 _MORE = re.compile(r"\b(?:welches|welcher|welche)\s+(?:auto|wagen|von\s+den\s+autos)\b.*\b(?:weiter|weitesten|mehr|meisten?|größte\w*|voller|nehmen)\b", _I)
-_PRICE = re.compile(r"\b(?:was|wie\s*viel)\s+kostet\b.*\b(?:volle\w*\s+(?:akku)?ladung|einmal\s+(?:voll\s*)?(?:laden|aufladen)|voll\s*laden|akkuladung)\b", _I)
+_PRICE = re.compile(r"\b(?:was|wie\s*viel)\s+kostet\b.*\b(?:volle\w*\s+(?:akku)?ladung|einmal\s+(?:voll\s*)?(?:laden|aufladen)|voll\s*(?:zu\s*)?laden|vollzuladen|akkuladung)\b", _I)
 _STATION = re.compile(r"\b(?:wo|welche)\b.*\b(?:ladesäulen?|ladestation(?:en)?|schnelllader|ladepunkte?)\b|\bwo\s+kann\s+(?:ich|man)\b.*\b(?:laden|aufladen)\b", _I)
 _BATTERY = re.compile(r"^\W*(?:erika\W+)?wie\s+(?:voll|leer|viel\s+prozent)\s+(?:ist|hat)\s+(?:gerade\s+|noch\s+)?(?:die|der|unser\w*)\s+(?:batterie|akku|speicher)(?:\s+(?:gerade|noch|jetzt))?\W*$|^\W*(?:warum|wieso)\s+ist\s+(?:die|der|unser\w*)\s+(?:batterie|akku|speicher)\s+(?:so\s+|schon\s+|wieder\s+)*leer\W*$", _I)
 _NOT = re.compile(r"\b(?:gestern|letzte\w*|damals|wenn|sobald|erinner\w*|bescheid|lkw|handy|roller|fahrrad|e-?bike)\b", _I)
@@ -40,7 +40,8 @@ def _where(core: Any, cars: list[dict[str, Any]]) -> list[str]:
     return [status.vehicle_answer(f"Wo ist {v.get('label')}?", core) or f"Wo der {v.get('label')} gerade ist, weiß ich nicht." for v in cars]
 
 
-def plugged(v: dict[str, Any]) -> str:
+def plugged(v: dict[str, Any], loads: bool = False) -> str:
+    """``loads``: gefragt ist nach dem Laden, nicht nach dem Kabel."""
     from app.modules.vehicles.service import VehicleService
     label, level = v.get("label"), _num(v.get("battery"))
     at = f" Der Akku steht bei {round(level)} Prozent." if level is not None else ""
@@ -49,7 +50,9 @@ def plugged(v: dict[str, Any]) -> str:
     plug = str((v.get("plug") or {}).get("state") or "").lower()
     if plug in ("", "unknown", "unavailable"):
         return f"Der {label} lädt gerade nicht. Ob er angesteckt ist, bekomme ich nicht gemeldet.{at}"
-    return f"Der {label} ist angesteckt, lädt aber nicht.{at}" if VehicleService._is_plug_connected_state(plug) else f"Nein, der {label} ist nicht angesteckt.{at}"
+    if VehicleService._is_plug_connected_state(plug):
+        return f"{'Nein, der' if loads else 'Der'} {label} ist angesteckt, lädt aber nicht.{at}"
+    return f"Nein, der {label} {'lädt gerade nicht, er ' if loads else ''}ist nicht angesteckt.{at}"
 
 
 def full(v: dict[str, Any], core: Any) -> str:
@@ -132,7 +135,7 @@ def answer(text: str, core: Any) -> str | None:
         return None
     said = [plugged(v) if kind == "plug" else full(v, core) for v in electric[:3]]
     if re.match(r"\W*(?:warum|wieso)\b", t, _I):
-        said = [x.replace("Ja, der", "Doch, der", 1) for x in said]
+        said = [re.sub(r"^Nein, der (.+?) ist nicht angesteckt", r"Weil der \1 nicht angesteckt ist", x.replace("Ja, der", "Doch, der", 1)) for x in said]
     return _join(said, labels)
 
 
