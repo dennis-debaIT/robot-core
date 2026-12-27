@@ -289,3 +289,12 @@ Dafür bräuchte man:
 - **Anlass:** „Kannst du das Spielzimmer bitte ausschalten“ ging ans Modell, weil das Wort Licht fehlte. Es antwortete „das mache ich sofort für dich“ und rief kein Werkzeug auf.
 - **Ohne Modell:** Heißt eine Lampe genau so, wird direkt geschaltet, auch nach „nee sorry, ich meinte …“. „Du hast es noch nicht ausgeschaltet“ schaltet nach (`skills/034_light_followup.py`).
 - **Versprechen:** „Das mache ich sofort“, „wird erledigt“ und „ich kümmere mich darum“ ohne Werkzeugaufruf hält `reply_guard` zurück. Bei Licht fragt Erika stattdessen „Soll ich das Licht schalten?“.
+
+## Kamerabilder nur mit dem Modell auf dem eigenen PC (27.12.2026)
+
+* Bei Bewegung vergleicht das Modell das Bild davor mit dem ersten danach: Mensch, Fahrzeug, Tier (`modules/cameras/vision.py`). Mit einem
+  einzelnen Bild war jede Bewegung ein „Fahrzeug“, weil geparkte Autos immer im Bild stehen. Der Vergleich sagt dazu richtig „nichts“, ein neu
+  dazugekommenes Auto erkennt er. Für „weggefahren“ wird andersherum noch einmal gefragt.
+* `reasoning_effort: none` ist nötig: Sonst überlegt das Modell 5 Sekunden und braucht 300 Wörter, mit kleinem Limit kommt gar keine Antwort. So sind es 0,3 Sekunden.
+* Die Bilder gehen nie an Groq oder das geteilte Modell. Ohne eigenen PC zählt nur, was die Kamera selbst meldet.
+* „Hat die Kamera jemanden gesehen?“ und „War jemand im Garten?“ antworten aus dem Kameraprotokoll, ohne Modell.

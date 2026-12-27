@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import subprocess
 import threading
@@ -75,6 +76,10 @@ class CameraStreamService:
             print(f"[CAMERA] switch {switch_eid} failed: {exc}")
 
     @classmethod
+    def _clear(cls, entity_id: str) -> None:
+        shutil.rmtree(cls._HLS_DIR / entity_id.replace(".", "_"), ignore_errors=True)
+
+    @classmethod
     def kill_ffmpeg(cls, entity_id: str) -> None:
         proc = cls._ffmpeg_procs.pop(entity_id, None)
         cls._ffmpeg_last.pop(entity_id, None)
@@ -83,11 +88,17 @@ class CameraStreamService:
                 os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
             except Exception:
                 proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        cls._clear(entity_id)           # keine Aufnahmen liegen lassen
         print(f"[CAMERA] stopped {entity_id}")
 
     @classmethod
     def start_ffmpeg(cls, entity_id: str) -> None:
         out_dir = cls._HLS_DIR / entity_id.replace(".", "_")
+        cls._clear(entity_id)           # sonst beginnt das Live-Bild mit den letzten Sekunden von vorhin
         out_dir.mkdir(exist_ok=True)
         m3u8 = out_dir / "stream.m3u8"
         cmd = [

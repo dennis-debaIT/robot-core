@@ -1,0 +1,71 @@
+"""Kameraprotokoll und Push-Wünsche für die Companion-App, zu Hause und unterwegs (nur Text, nie Bilder)."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from . import events as E, push, vision
+
+
+class CameraError(ValueError):
+    pass
+
+
+def _need(person: str | None) -> str:
+    if not person:
+        from app.services.app_settings import NO_PERSON
+        raise CameraError(NO_PERSON)
+    return person
+
+
+def view(person: str | None, camera: str = "", days: Any = 7) -> dict[str, Any]:
+    from app.brain.tools import local_tz
+    from app.modules.presence import service as presence
+    from app.services import door_events, premium
+    from app.services.integration_config_service import IntegrationConfigService
+    who = _need(person)
+    cfg = IntegrationConfigService().get_config()
+    states = door_events.states()
+    cams = E.cameras(cfg, states)
+    if camera and not any(c["entity_id"] == camera for c in cams):
+        raise CameraError("Diese Kamera gibt es nicht mehr.")
+    if not premium.has(E.FEATURE):
+        return {"locked": True, "message": "Das Protokoll und Meldungen aufs Handy gehören zu Erika Plus.",
+                "cameras": [{"entity_id": c["entity_id"], "name": c["name"]} for c in cams], "events": []}
+    tz = local_tz()
+    now = datetime.now(timezone.utc)
+    today = now.astimezone(tz).date()
+    wish, see = push.wishes(who), vision.wanted(cfg)
+    out = []
+    for c in cams:
+        if camera and c["entity_id"] != camera:
+            continue
+        got = E.rows(c["entity_id"], limit=1)
+        can = E.possible(c, states, see)
+        out.append({"entity_id": c["entity_id"], "name": c["name"], "last": E.shown(got[0], tz, today) if got else None,
+                    "push": [{"kind": k, "label": {"ring": "Klingeln", "motion": "Jede Bewegung"}.get(k) or E.LABEL[k],
+                              "on": k in (wish["cameras"].get(c["entity_id"]) or [])} for k in can]})
+    try:
+        span = max(1, min(E.KEEP_DAYS, int(days or 7)))
+    except (TypeError, ValueError):
+        span = 7
+    found = E.rows(camera, now - timedelta(days=span)) if camera else []
+    return {"locked": False, "cameras": out, "events": [E.shown(r, tz, today) for r in found], "keep_days": E.KEEP_DAYS,
+            "away": wish["away"] if presence.available() and presence.consented(who) else None}
+
+
+def change(person: str | None, args: dict[str, Any]) -> dict[str, Any]:
+    from app.services import door_events, premium
+    from app.services.integration_config_service import IntegrationConfigService
+    who = _need(person)
+    if not premium.has(E.FEATURE):
+        raise CameraError("Meldungen der Kameras aufs Handy gehören zu Erika Plus.")
+    camera, kind = str(args.get("entity_id") or ""), str(args.get("kind") or "")
+    if isinstance(args.get("away"), bool):
+        push.change(who, away=args["away"])
+    else:
+        cam = next((c for c in E.cameras(IntegrationConfigService().get_config(), door_events.states()) if c["entity_id"] == camera), None)
+        if not cam or kind not in E.KINDS or not isinstance(args.get("on"), bool):
+            raise CameraError("Die Angaben passen nicht.")
+        push.change(who, camera, kind, args["on"])
+    return view(who, camera)

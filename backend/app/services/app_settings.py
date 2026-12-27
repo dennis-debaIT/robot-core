@@ -97,6 +97,11 @@ def _set_rule(rule_id: int) -> Callable[[Any], None]:
     return write
 
 
+def _own_pc() -> bool:
+    from app.brain import home_llm
+    return bool(home_llm.load().get("enabled"))
+
+
 # ── Katalog ─────────────────────────────────────────────────────────────────
 
 def _catalog(cfg: dict[str, Any]) -> list[tuple[str, list[Item]]]:
@@ -151,6 +156,9 @@ def _catalog(cfg: dict[str, Any]) -> list[tuple[str, list[Item]]]:
             news.append(Item("insights.vehicle_battery_low_threshold_pct", "Akku niedrig unter", "number", lo=5, hi=80, step=5, unit="%",
                              needs="insights.vehicle_status_enabled"))
     news.append(Item("insights.robot_status_enabled", "Probleme bei Robotern"))
+    if equipment.camera_entities(cfg) and _own_pc():
+        news.append(Item("cameras.vision", "Fahrzeuge auf Kamerabildern erkennen", feature="camera_events",
+                         hint="Bei Bewegung vergleicht das Modell auf dem eigenen PC zwei Bilder. Die Bilder bleiben im Haus und werden nicht gespeichert."))
     if equipment.waste(cfg):
         news += [Item("house_events.waste_evening", "Tonne am Vorabend"),
                  Item("house_events.waste_time", "Uhrzeit für die Tonne", "time", needs="house_events.waste_evening")]

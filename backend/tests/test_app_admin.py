@@ -37,8 +37,8 @@ def act(name, **args):
 
 
 def test_everything_closed_for_others(home):
-    views = [v for v in ai.VERIFIED if v in ai.VIEWS and v != "settings"]
-    acts = [a for a in ai.VERIFIED if a in ai.ACTIONS]
+    views = [v for v in ai.VERIFIED if v in ai.VIEWS and v not in ("settings", "camera_log")]        # Kameraprotokoll: für jede angemeldete Person
+    acts = [a for a in ai.VERIFIED if a in ai.ACTIONS and a != "camera_push"]
     assert len(views) == 6 and len(acts) == 7
     for who in ("Kim", None):
         for v in views:

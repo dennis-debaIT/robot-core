@@ -17,14 +17,14 @@ from datetime import datetime
 from typing import Any
 
 VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "cameras", "vehicle_details", "settings", "report", "forecast", "power_check",
-         "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search")
+         "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search", "camera_log")
 CLOUD_VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "vehicle_details", "settings", "report", "forecast", "power_check",
-               "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search")
+               "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search", "camera_log")
 ACTIONS = ("timer_set", "timer_cancel", "calendar_create", "calendar_save", "calendar_update", "calendar_delete", "setting_set",
-           "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do")
+           "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do", "camera_push")
 # Ansichten und Aktionen, für die im Heimnetz nur der Geräteschlüssel zählt
 VERIFIED = ("settings", "setting_set", "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search",
-            "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do")
+            "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do", "camera_log", "camera_push")
 _SKIP_CALENDARS = ("feiertag", "holiday", "germany", "deutschland", "waste", "abfall", "müll", "mull")
 _SKIP_DETAIL_DOMAINS = ("button.", "device_tracker.", "camera.", "image.", "update.")
 
@@ -239,6 +239,12 @@ def view(name: str, person: str | None = None, args: dict[str, Any] | None = Non
     if name == "report":
         from app.modules.plus import month_report
         return month_report.report(args.get("month"))
+    if name == "camera_log":
+        from app.modules.cameras import app_view
+        try:
+            return app_view.view(person, str(args.get("entity_id") or ""), args.get("days"))
+        except app_view.CameraError as exc:
+            raise AppInfoError(str(exc))
     if name in VERIFIED and name != "settings":
         from app.services import app_admin
         from app.services.app_settings import SettingsError
@@ -289,6 +295,12 @@ def action(name: str, person: str | None, args: dict[str, Any]) -> dict[str, Any
         return _calendar_create(person, args)
     if name in ("calendar_save", "calendar_update", "calendar_delete"):
         return _calendar_change(name, person, args)
+    if name == "camera_push":
+        from app.modules.cameras import app_view
+        try:
+            return app_view.change(person, args)
+        except app_view.CameraError as exc:
+            raise AppInfoError(str(exc))
     if name in VERIFIED and name != "setting_set":
         from app.services import app_admin
         from app.services.app_settings import SettingsError

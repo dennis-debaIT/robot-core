@@ -6023,11 +6023,14 @@
   function _camEventIcon(type) {
     if (type === 'ding')   return '🔔';
     if (type === 'person') return '🧍';
+    if (type === 'vehicle') return '🚗';
+    if (type === 'animal') return '🐾';
     if (type === 'motion') return '🚶';
     return '📷';
   }
 
   function _camEventLabel(e) {
+    if (e.label)             return e.label;
     if (e.type === 'ding')   return 'Klingel';
     if (e.type === 'person') return 'Person erkannt';
     if (e.type === 'motion') return e.state === 'on' ? 'Bewegung erkannt' : 'Bewegung beendet';

@@ -1202,93 +1202,20 @@ class HomeAssistantProvider:
         cameras.sort(key=lambda x: x["name"].lower())
         return cameras
 
-    # Kamera-Namen → Device-ID Mapping (für Event-Erkennung)
-    _CAM_NAMES = {
-        "haustur": "Haustür",
-        "garten":  "Garten",
-        "terrasse": "Terrasse",
-    }
-
-    # ring-mqtt: _ding / _motion / _person  |  native Ring (DE): _klingeln / _bewegung
-    _DING_WORDS   = ("ding", "klingeln", "klingel")
-    _PERSON_WORDS = ("person",)
-    _MOTION_WORDS = ("motion", "bewegung")
-
-    # Kameranamen normalisiert (Umlaute → ASCII) für Entity-Matching
-    _CAM_NAMES_NORM = {
-        "haustur":  "Haustür",   # ring-mqtt
-        "haustür":  "Haustür",   # native Ring (Umlaut)
-        "garten":   "Garten",
-        "terrasse": "Terrasse",
-    }
-
-    def get_camera_events(self, limit: int = 50) -> list[dict]:
-        """
-        Letzte Ring-Events via HA Logbook (24h).
-        Unterstützt ring-mqtt (motion/ding) und native Ring Integration (bewegung/klingeln).
-        """
-        since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
-        data  = self._get(f"/logbook/{since}")
-        if not isinstance(data, list):
-            return []
-
-        events = []
-        for e in data:
-            eid   = (e.get("entity_id") or "").lower()
-            state = e.get("state", "")
-            if not eid.startswith("binary_sensor.") or state != "on":
-                continue
-            cam_name = next(
-                (label for key, label in self._CAM_NAMES_NORM.items() if key in eid),
-                None,
-            )
-            if not cam_name:
-                continue
-            if any(w in eid for w in self._DING_WORDS):
-                event_type = "ding"
-            elif any(w in eid for w in self._PERSON_WORDS):
-                event_type = "person"
-            elif any(w in eid for w in self._MOTION_WORDS):
-                event_type = "motion"
-            else:
-                continue
-            events.append({
-                "entity_id": eid,
-                "name":      cam_name,
-                "state":     state,
-                "when":      e.get("when", ""),
-                "type":      event_type,
-            })
-
-        events.sort(key=lambda x: x["when"], reverse=True)
-
-        # Für das neueste Motion-Ereignis pro Kamera: personDetected-Attribut prüfen
-        seen: set[str] = set()
-        for ev in events:
-            if ev["type"] == "motion" and ev["entity_id"] not in seen:
-                seen.add(ev["entity_id"])
-                try:
-                    raw = self._get(f"/states/{ev['entity_id']}")
-                    if raw and (raw.get("attributes") or {}).get("personDetected"):
-                        ev["type"] = "person"
-                except Exception:
-                    pass
-
-        return events[:limit]
-
     def get_doorbell_sensors(self) -> list[dict]:
         """Ring Klingel-Sensoren für Echtzeit-Erkennung (ring-mqtt + native Ring Integration)."""
+        from app.services.door_events import is_bell
+        from app.services.integration_config_service import IntegrationConfigService
         states = self._get("/states")
         if not isinstance(states, list):
             return []
+        configs = ((IntegrationConfigService().get_config().get("cameras") or {}).get("camera_configs") or {}).values()
+        chosen = {str(c.get("doorbell_sensor") or "") for c in configs}
         result = []
         for s in states:
             eid = s.get("entity_id", "")
-            is_ding = (
-                any(w in eid.lower() for w in self._DING_WORDS)
-                and eid.startswith("binary_sensor.")
-            )
-            if not is_ding:
+            # ganze Wörter: „ding“ steckt auch in „loading“, und dann klingelte es auf dem Display
+            if not eid.startswith("binary_sensor.") or eid not in chosen and not is_bell(s):
                 continue
             attrs = s.get("attributes", {})
             result.append({

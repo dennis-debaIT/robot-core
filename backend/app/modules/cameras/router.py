@@ -6,7 +6,7 @@ import secrets
 import urllib.request as _req
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
 from .stream import CameraStreamService
@@ -15,7 +15,14 @@ from app.services import premium
 from app.services.homeassistant_runtime_config_service import HomeAssistantRuntimeConfigService
 
 
-router = APIRouter()
+def _only_cameras(request: Request) -> None:
+    """Kennung und Dateiname landen in Adressen und Pfaden: nur zulassen, was so aussehen kann."""
+    eid, name = request.path_params.get("entity_id"), request.path_params.get("filename")
+    if eid is not None and not re.fullmatch(r"camera\.[a-z0-9_]+", eid) or name is not None and not re.fullmatch(r"seg\d+\.ts|stream\.m3u8", name):
+        raise HTTPException(status_code=404, detail="Kamera unbekannt")
+
+
+router = APIRouter(dependencies=[Depends(_only_cameras)])
 CameraStreamService.ensure_started()
 
 
@@ -219,9 +226,11 @@ def stop_all_camera_streams() -> dict[str, Any]:
 def get_ha_camera_events() -> dict[str, Any]:
     if not premium.has("camera_events"):
         return {"events": []}
-    from app.search.providers.homeassistant import HomeAssistantProvider
+    from app.services import door_events
+    from app.services.integration_config_service import IntegrationConfigService
+    from . import events
 
-    return {"events": HomeAssistantProvider().get_camera_events()}
+    return {"events": events.for_display(IntegrationConfigService().get_config(), door_events.states())}
 
 
 _RING_SALT = secrets.token_hex(8)

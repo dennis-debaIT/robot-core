@@ -144,14 +144,15 @@ def own_tokens(person: str | None) -> list[str]:
 
 
 def send_notification(title: str, body: str, channel: str = "reminders",
-                      data: dict[str, str] | None = None, person: str | None = None) -> int:
+                      data: dict[str, str] | None = None, person: str | None = None,
+                      only_own: bool = False) -> int:
     """Sendet Push-Notification an alle registrierten Geräte — mit ``person``
-    nur an die Handys dieser Person (falls bekannt, sonst an alle).
+    nur an die Handys dieser Person (falls bekannt, sonst an alle; mit ``only_own`` dann an niemanden).
     Gibt die Anzahl der erfolgreich gesendeten Nachrichten zurück."""
     try:
         _get_firebase_app()
         from firebase_admin import messaging
-        tokens = tokens_for(person)
+        tokens = own_tokens(person) if only_own else tokens_for(person)
         if not tokens:
             return 0
         sent = 0

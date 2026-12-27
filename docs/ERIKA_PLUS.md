@@ -11,7 +11,7 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Solaranlage | gerade und heute | jeder Zeitraum, Ersparnis, Autarkie, Statistik |
 | Strom | Verbrauch und Netzbezug in kWh | dazu Kosten |
 | Auto | aktueller Stand, Befehle | Lade- und Standortverlauf, Ladekosten |
-| Klingel und Bewegung | nur, was gerade ist | Rückblick, Ereignisliste |
+| Klingel, Kameras und Bewegung | Bilder und was gerade ist | Protokoll je Kamera (Bewegung, Person, Fahrzeug, 14 Tage), Push aufs Handy |
 | Müll | feste Erinnerung zu einer Uhrzeit | Abfuhrkalender, Fragen, Push |
 | Hausaufgaben mit Punkten | nein | ja |
 | Fußball | Spielplan, Ergebnisse, Kader | Marktwerte, Transfers, Profile |
