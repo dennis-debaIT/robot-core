@@ -48,13 +48,13 @@ def clean_actions(actions: Any) -> list[dict[str, str]]:
 
 
 def add(conn: Any, message: str, *, title: str = "", kind: str = "notice",
-        notification_id: int | None = None, actions: Any = None) -> int:
-    """Im Aufrufer-Transaktionskontext speichern (NotificationService)."""
+        notification_id: int | None = None, actions: Any = None, person: str | None = None) -> int:
+    """Im Aufrufer-Transaktionskontext speichern (NotificationService). Mit ``person`` sieht nur diese Person die Meldung."""
     acts = clean_actions(actions)
     cur = conn.execute(
-        "INSERT INTO chat_feed(title, message, kind, actions, notification_id, created_at) VALUES (?,?,?,?,?,?)",
+        "INSERT INTO chat_feed(title, message, kind, actions, notification_id, created_at, person_name) VALUES (?,?,?,?,?,?,?)",
         (title or "", message, kind, json.dumps(acts, ensure_ascii=False) if acts else None,
-         notification_id, _now().isoformat()),
+         notification_id, _now().isoformat(), (person or "").strip() or None),
     )
     # Aufräumen: nicht ewig wachsen lassen
     cutoff = (_now() - timedelta(days=KEEP_DAYS)).isoformat()
@@ -86,6 +86,7 @@ def history(person_name: str | None, limit: int = 60, before: str | None = None)
     limit = max(1, min(int(limit or 60), 200))
     params: list[Any] = []
     where = []
+    names: list[str] = []
     if person_name:
         # App-Konto „Tobias Baum“ und Erika-Person „Tobias“: beide Schreibweisen zeigen
         from app.services.person_resolve import resolve_person_name
@@ -104,9 +105,10 @@ def history(person_name: str | None, limit: int = 60, before: str | None = None)
             (*params, limit),
         ).fetchall()
         fparams: list[Any] = []
-        fwhere = "1=1"
+        fwhere = _for_whom(names)
+        fparams.extend(names)
         if before:
-            fwhere = "created_at < ?"
+            fwhere += " AND created_at < ?"
             fparams.append(before)
         feed = conn.execute(
             f"SELECT * FROM chat_feed WHERE {fwhere} ORDER BY id DESC LIMIT ?", (*fparams, limit),
@@ -121,13 +123,20 @@ def history(person_name: str | None, limit: int = 60, before: str | None = None)
     return {"items": items, "has_more": len(conv) >= limit or len(feed) >= limit}
 
 
-def recent_for_prompt(minutes: int = 120, max_items: int = 2) -> list[dict[str, str]]:
+def _for_whom(names: list[str]) -> str:
+    """Meldungen für alle und die eigenen. Eine persönliche Erinnerung geht die anderen nichts an."""
+    own = f" OR lower(person_name) IN ({','.join('?' * len(names))})" if names else ""
+    return f"(coalesce(person_name, '') = ''{own})"
+
+
+def recent_for_prompt(minutes: int = 120, max_items: int = 2, person: str | None = None) -> list[dict[str, str]]:
     """Frische Meldungen (für den Gesprächskontext), älteste zuerst."""
     cutoff = (_now() - timedelta(minutes=minutes)).isoformat()
+    names = [person.strip().lower()] if person and person.strip() else []
     with get_connection() as conn:
         rows = conn.execute(
-            "SELECT title, message, created_at FROM chat_feed WHERE created_at >= ? ORDER BY id DESC LIMIT ?",
-            (cutoff, max_items),
+            f"SELECT title, message, created_at FROM chat_feed WHERE created_at >= ? AND {_for_whom(names)} ORDER BY id DESC LIMIT ?",
+            (cutoff, *names, max_items),
         ).fetchall()
     return [
         {"created_at": r["created_at"],

@@ -264,3 +264,11 @@ Dafür bräuchte man:
 - **Ohne Modell:** Fragen an Erika selbst haben feste Antworten, Aufforderungen gelten nicht mehr als Neuigkeit.
 - **Standort:** „Wann war ich gestern zu Hause?“ wird aus dem Standortverlauf der fragenden Person gelesen, das Modell nannte jedes Mal andere Zeiten.
 - **Grenze:** Allgemeinwissen kann falsch bleiben, vor allem bei Fangfragen („dritte Frau von Napoleon“).
+
+## 27.12.2026: Kalender, Erinnerungen und Timer ohne Modell
+
+- **Anlass:** Rund 150 Alltagssätze durchgespielt. „Gestern um 8“ wurde heute Abend, „am letzten Freitag im Monat“ einmalig, „von 14 bis 16 Uhr“ begann um 16 Uhr, „Trag morgen Urlaub ein“ stand um 12 Uhr im Kalender. Viele Formulierungen gingen nur mit Modell.
+- **Jetzt:** `services/reminder_words.py` und Skill 106 bringen die Sätze auf eine Form, `modules/calendar/speech.py` liest Termine selbst. Das Modell liest einen Termin nur noch, wenn die feste Auswertung ihn nicht versteht.
+- **Nicht raten:** Fehlt Tag oder Uhrzeit, fragt Erika nach. Als Antwort gilt nur eine reine Zeitangabe, andere Sätze laufen normal weiter.
+- **Privat:** Die Erinnerung einer Person erscheint nur in ihrem eigenen Verlauf und nur in ihrem eigenen Gesprächskontext.
+- **Grenze:** Termine ändern, löschen und wiederkehrend anlegen geht weiterhin nicht, Erika sagt das.

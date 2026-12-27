@@ -453,6 +453,9 @@ def init_db() -> None:
                 [(stem_topic(row["topic"]), row["id"]) for row in rows],
             )
 
+        if "person_name" not in {row["name"] for row in conn.execute("PRAGMA table_info(chat_feed)").fetchall()}:
+            conn.execute("ALTER TABLE chat_feed ADD COLUMN person_name TEXT")      # gesetzt = nur für diese Person
+
         reminder_columns = {row["name"] for row in conn.execute("PRAGMA table_info(reminders)").fetchall()}
         if "light_command" not in reminder_columns:
             conn.execute("ALTER TABLE reminders ADD COLUMN light_command TEXT")

@@ -271,7 +271,7 @@ class ConversationService:
         selected = [item for item in reversed(items) if item["id"] in selected_ids and item["role"] in {"user", "assistant"}]
         selected = self._sanitize_prompt_messages(selected)[-limit:]
         prompt_messages = [{"role": item["role"], "content": item["message"]} for item in selected]
-        prompt_messages = self._with_recent_notices(prompt_messages, items)
+        prompt_messages = self._with_recent_notices(prompt_messages, items, person_name)
         return (
             prompt_messages,
             {
@@ -282,13 +282,13 @@ class ConversationService:
         )
 
     @staticmethod
-    def _with_recent_notices(messages: list[dict[str, str]], items: list[dict[str, Any]]) -> list[dict[str, str]]:
+    def _with_recent_notices(messages: list[dict[str, str]], items: list[dict[str, Any]], person: str | None = None) -> list[dict[str, str]]:
         """Hat Erika sich gerade von selbst gemeldet (Push/Glocke) und kommt
         danach eine Frage, gehört die Meldung in den Kontext — sonst versteht
         sie „Ja, mach das“ nicht. Nur Meldungen nach der letzten Erika-Antwort."""
         try:
             from app.services.chat_feed_service import recent_for_prompt
-            notices = recent_for_prompt()
+            notices = recent_for_prompt(person=person)
         except Exception:  # noqa: BLE001
             return messages
         last_answer = next((i.get("created_at") or "" for i in items if i.get("role") == "assistant"), "")

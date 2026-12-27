@@ -1,0 +1,196 @@
+"""Termine aus einem Satz eintragen, ohne Sprachmodell.
+
+27.12.2026: „von 14 bis 16 Uhr“ begann um 16 Uhr und hieß „Von 14 Besprechung“, „für zwei Stunden“ wurde eine,
+„gestern um 9“ heute 21 Uhr, „jeden Montag“ stillschweigend einmalig, und ohne Uhrzeit riet das Modell 12 Uhr."""
+from __future__ import annotations
+
+import re
+import threading
+import time
+from datetime import datetime, timedelta
+from typing import Any
+
+_I = re.IGNORECASE
+_LEAD = r"^\W*(?:erika\W+)?(?:(?:bitte|hey|ok(?:ay)?|und|dann|also|kannst\s+du|könntest\s+du|würdest\s+du|mir|uns|mal)\b[\s,]*)*"
+_CAL = r"\b(?:in|im|auf)\s+(?:den\s+|meinen\s+|meinem\s+|unseren\s+|unserem\s+|die\s+)?(?:familien|termin)?kalender\b"
+_VERB = re.compile(_LEAD + r"(?:trage?|schreibe?|setze?|packe?|erstelle?|lege?|mache?|notiere?|füge?|speichere?|merke?|plane?)\b", _I)
+_ORDER = (
+    re.compile(_LEAD + r"trage?\s+(?:(?:bitte|mir|uns|mal)\s+)*ein\b\s*:?\s*\S", _I),
+    re.compile(_LEAD + r"trage?\b.*\bein\W*$", _I),
+    re.compile(_LEAD + r"(?:trage?|schreibe?|setze?|packe?|füge?|notiere?|speichere?|erstelle?|lege?|merke?)\b.*(?:" + _CAL + r")", _I),
+    re.compile(_LEAD + r"(?:erstelle?|lege?|mache?|trage?|setze?|notiere?|speichere?|plane?|merke?)\b.*\b(?:termin|kalendereintrag|eintrag|besprechung|verabredung)\b", _I),
+    re.compile(r"^\W*(?:erika\W+)?(?:neuer\s+)?(?:termin|kalendereintrag)\b\s*:?\s*(?!(?:ist|war|wann|wo|absagen|löschen|verschieben)\b)(?=.*(?:\d|\bhalb\b)).+[^?]$", _I),
+    re.compile(_LEAD + r".*\b(?:eintragen|in\s+den\s+kalender\s+(?:schreiben|setzen|tun))\W*$", _I),
+)
+_NOT = re.compile(r"\b(?:erinner\w*|einkaufs\w*|liste|notiz\w*|timer|wecker|aufgabe\w*|punkte?|kilometer\w*|zähler\w*|geputzt|gesaugt|erledigt)\b|^\W*(?:ich|wir|er|sie|wer|was|wann|wo|wie|warum|hast|habe)\b", _I)
+_N = r"(?:\d{1,2}|ein|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf)"
+_T = rf"(?:halb\s+{_N}|(?:viertel|dreiviertel)\s+(?:vor\s+|nach\s+)?{_N}|{_N}(?:[:.]\d{{2}})?)(?:\s*uhr(?:\s+\d{{2}})?)?"
+_SPAN = re.compile(rf"\b(?:von|ab|zwischen)\s+(?P<a>{_T})\s*(?:bis|und|-|–)\s*(?:um\s+)?(?P<b>{_T})(?!\s*\.)(?=\W|$)|\b(?P<c>\d{{1,2}}(?:[:.]\d{{2}})?)\s*(?:bis|-|–)\s*(?P<d>\d{{1,2}}(?:[:.]\d{{2}})?\s*uhr)\b", _I)
+_FOR = re.compile(r"\b(?:(?:für|über|dauer:?|dauert)\s+(?P<a>(?:etwa\s+|ca\.?\s+)?[\wäöüß,.]+(?:\s+[\wäöüß]+)?\s*(?:minuten?|min|stunden?|std))|(?P<b>[\wäöüß,.]+\s*(?:minuten?|stunden?))\s+lang|(?<!in )(?<!alle )(?P<e>(?:eine|zwei|drei|vier|fünf|\d{1,3}|anderthalb|eineinhalb)\s+(?:halbe\s+)?(?:minuten|stunden?))|(?P<c>(?:\d{1,3}|halb|ein|zwei|drei|vier)stündig\w*|\d{1,3}-?minütig\w*))\b", _I)
+_ALL_DAY = re.compile(r"\b(?:ganztägig\w*|ganztags|den\s+ganzen\s+tag|ganzen\s+tag)\b", _I)
+_TITLE = re.compile(r"\b(?:mit\s+(?:dem\s+)?(?:namen|titel|text|betreff)|namens|titel)\s*:?\s+[„\"']?(?P<t>.+?)[“\"']?\s*(?:\bein)?\s*[.!?]*$", _I)
+_SMALL = r"(?:den|die|das|dem|der|einen|eine|einem|einer|ein|für|am|um|im|ab|beim|bei|zum|zur|zu|mir|uns|bitte|mal|noch|auch|neuen|neuer|neue)"
+ASK_TIME, ASK_DAY = "Um wie viel Uhr?", "Für welchen Tag?"
+_open: dict[str, tuple[float, str, str]] = {}
+_lock = threading.Lock()
+
+
+def wanted(text: str) -> bool:
+    return bool(any(rx.search(text) for rx in _ORDER) and not _NOT.search(text))
+
+
+def title_of(rest: str) -> str:
+    """„Trag morgen um 9 beim Zahnarzt in Neustadt ein“ → „Zahnarzt in Neustadt“"""
+    from app.services import time_parse_de as T
+    if m := _TITLE.search(rest):
+        t = T.strip_time_expressions(m["t"])
+    else:
+        t = _VERB.sub(" ", rest, count=1)
+        t = re.sub(_LEAD, "", t, flags=_I) if t == rest else t
+        t = re.sub(r"^\W*(?:ein|an)\b\s*:?", " ", t, flags=_I)
+        t = T.strip_time_expressions(t)
+        t = re.sub(_CAL + r"(?:\s+ein\b\s*:?)?", " ", t, flags=_I)
+        t = re.sub(r"\b(?:an|ein)\s*:", " : ", t, flags=_I)
+        if m := re.fullmatch(r"\W*(?:ein\W+)?dass\s+(?:ich|wir)\s+(?P<x>.+?)\s+(?:bin|sind|habe|haben|muss|müssen)\W*", " ".join(t.split()), _I):
+            return m["x"][:1].upper() + m["x"][1:]
+        t = re.sub(r"\b(?:ein|an|hinzu|vor|rein)?(?:tragen|schreiben|setzen|fügen|legen)\W*$|\s+(?:ein|an|hinzu|vor|rein)\W*$", " ", " ".join(t.split()), flags=_I)
+        t = re.sub(rf"\b(?:{_SMALL}\s+)*(?:termin|kalendereintrag|eintrag)\b(?!\s+mit\b)\s*:?", " ", t, flags=_I)
+        t = re.sub(rf"^(?:\W*{_SMALL}\b)+(?!\s+mit\b)", " ", " ".join(t.split()), flags=_I)
+        t = re.sub(rf"(?:\s+{_SMALL})+\W*$", "", " ".join(t.split()), flags=_I)
+    t = re.sub(r"\s+([,.])", r"\1", " ".join(t.split())).strip(" ,.!?:;-–„“\"'")
+    return t[:1].upper() + t[1:]
+
+
+def _clock(text: str, daypart: str = "") -> tuple[int, int] | None:
+    from app.services import time_parse_de as T
+    said = text if re.search(r"\buhr\b|halb|viertel|:", text, _I) else f"um {text}"
+    w = T.parse_when(f"übermorgen {daypart} {said}")
+    return (w.at.hour, w.at.minute) if w.at is not None and not w.unsupported else None
+
+
+def _fail() -> str:
+    return "Home Assistant hat den Termin nicht angenommen."
+
+
+def create(text: str, person: str | None) -> str | None:
+    """Antwort nach dem Eintragen, eine Rückfrage, oder None, wenn es kein Terminauftrag ist bzw. das Modell genauer liest."""
+    from app.services import date_de, repeating, time_parse_de as T
+    from .service import CalendarWriteService
+    text = " ".join((text or "").split())
+    if len(text) > 180 or not wanted(text):
+        return None
+    now = T.now_local()
+    today = now.date()
+    svc = CalendarWriteService()
+    entity = svc.resolve_entity(person)
+    if not entity:
+        return None
+    if date_de.past(text):
+        return "Dieser Tag ist schon vorbei. Für welches Datum soll ich den Termin eintragen?"
+    if repeating.parse(text):
+        return "Wiederkehrende Termine kann ich nicht eintragen, nur einzelne. Eine Serie legst du am besten direkt im Kalender an. An feste Zeiten erinnern kann ich dich aber: Sag zum Beispiel, erinnere mich jeden Montag um 18 Uhr an den Sport."
+    if (m := date_de._ONE.search(text)) and (month := date_de._month(m, "a")) and not date_de.find(text, today):
+        return f"Den {int(m['ad'])}. {date_de.MONTHS[month - 1].capitalize()} gibt es nicht. Welchen Tag meinst du?"
+    rest = date_de.plain(text, today)
+    first = last = None
+    if hit := date_de.find(rest, today):
+        first, last, (a, b) = hit
+        rest = f"{rest[:a]} {rest[b:]}"
+    all_day = bool(_ALL_DAY.search(rest))
+    rest = _ALL_DAY.sub(" ", rest)
+    span = _SPAN.search(rest)
+    length = None
+    if span:
+        rest = f"{rest[:span.start()]} {rest[span.end():]}"
+    elif m := _FOR.search(rest):
+        word = m["a"] or m["b"] or m["e"]
+        if word:
+            length = T.parse_duration_seconds(word)
+        else:
+            n = re.match(r"\d+|[a-zäöüß]+?(?=stündig|minütig)", m["c"], _I)
+            amount = 0.5 if n[0].lower() == "halb" else T.number_from_word(n[0]) or 0
+            length = int(amount * (60 if "minütig" in m["c"].lower() else 3600))
+        if not length:
+            return None
+        rest = f"{rest[:m.start()]} {rest[m.end():]}"
+    when = T.parse_when(rest)
+    if when.unsupported and when.reason == "Uhrzeit heute schon vorbei":
+        return "Diese Uhrzeit ist heute schon vorbei. Für wann soll ich den Termin eintragen?"
+    probe = T.parse_when(f"übermorgen {rest}") if first else when      # das Datum steht schon fest, hier zählt nur die Uhrzeit
+    if when.unsupported or probe.unsupported:
+        return None
+    title = title_of(rest)
+    if not title or len(title.split()) > 10 or not re.search(r"[a-zäöüß]", title, _I):
+        return None
+    if first is None and when.day_offset is not None:
+        first = last = today + timedelta(days=when.day_offset)
+        if when.at is None and when.day_offset == 0 and re.search(rf"\b(?:am\s+)?{T._WEEKDAYS[today.weekday()]}\b", rest, _I) and now.hour >= 18:
+            first = last = today + timedelta(days=7)
+    part = when.daypart or ""
+    begin = end = None
+    if span:
+        begin, end = _clock(span["a"] or span["c"], part), _clock(span["b"] or span["d"], part)
+        if not begin or not end:
+            return None
+        if end <= begin and end[0] < 12:
+            end = (end[0] + 12, end[1])             # „von 10 bis 2“
+        if end <= begin:
+            return None
+    elif probe.at is not None and not all_day:
+        begin = (probe.at.hour, probe.at.minute)
+        if first is None:
+            first = last = probe.at.date()
+    if first is None and begin:
+        first = last = today if datetime(today.year, today.month, today.day, *begin, tzinfo=now.tzinfo) > now else today + timedelta(days=1)
+    if first is None:
+        return _ask(person, text, ASK_DAY)
+    if first < last and begin:
+        return None
+    if not begin and (part or length) and not all_day:
+        return _ask(person, text, ASK_TIME)
+    if not begin:
+        if not svc.create_all_day(entity, title, first, last):
+            return _fail()
+        return f"Termin '{title}' wurde {'ganztägig für ' if first == last else 'vom '}{date_de.spoken(first, last)} eingetragen."
+    start = datetime(first.year, first.month, first.day, *begin)
+    if begin == (0, 0) and re.search(r"\b24\s*uhr|\bmitternacht\b", text, _I) and re.search(r"\btag\b|tag\b|mittwoch|\d\.", text, _I):
+        first += timedelta(days=1)                  # „Freitag um 24 Uhr“ ist die Nacht auf Samstag
+        start += timedelta(days=1)
+    if start <= now.replace(tzinfo=None):
+        return "Dieser Zeitpunkt ist schon vorbei. Für wann soll ich den Termin eintragen?"
+    stop = datetime(first.year, first.month, first.day, *end) if end else start + timedelta(seconds=length or 3600)
+    if not svc.create_event(entity, title, start, stop):
+        return _fail()
+    clock = f"von {start:%H:%M} bis {stop:%H:%M} Uhr" if end or length else f"um {start:%H:%M} Uhr"
+    return f"Termin '{title}' wurde für {date_de.spoken(first, first)} {clock} eingetragen."
+
+
+def _ask(person: str | None, text: str, question: str) -> str:
+    with _lock:
+        _open[(person or "").lower()] = (time.monotonic(), text, question)
+    return question
+
+
+def answer(text: str, person: str | None) -> str | None:
+    """„um 8“ auf „Um wie viel Uhr?“, „am Freitag um 9“ auf „Für welchen Tag?“."""
+    from app.services import date_de, time_parse_de as T
+    with _lock:
+        at, asked, question = _open.pop((person or "").lower(), (0.0, "", ""))
+    said = " ".join((text or "").split()).strip(" .!")
+    if not asked or time.monotonic() - at > 120 or not said or len(said.split()) > 7 or said.endswith("?"):
+        return None
+    if re.search(r"\b(?:nein|nicht|egal|vergiss|abbrechen|doch)\b", said, _I):
+        return "Okay, dann trage ich nichts ein."
+    if question == ASK_TIME and re.search(r"\bganztägig|ganzen\s+tag\b", said, _I):
+        said = "ganztägig"
+    elif question == ASK_TIME and not re.search(r"\bum\b|\buhr\b|\bvon\b|\d\s*(?:bis|-)", said, _I):
+        said = f"um {said}"
+    from app.services.reminder_words import only_time
+    if not only_time(said):
+        return None
+    found = T.parse_when(said)
+    if said != "ganztägig" and not (found.found or date_de.find(date_de.plain(said, T.now_local().date()), T.now_local().date()) or _SPAN.search(said)):
+        return None
+    m = _VERB.match(asked)
+    joined = f"{asked[:m.end()]} {said} {asked[m.end():]}" if m else f"{asked.rstrip(' .!')} {said}"
+    return create(joined, person)

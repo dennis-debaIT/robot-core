@@ -177,10 +177,10 @@ ROWS = [
     ("Erinnere mich jeden Tag um 8 an die Tabletten", ("every", "jeden Tag um 08:00 Uhr an: Tabletten")),
     ("Erinnere mich am 24.12. um 9 Uhr an die Geschenke", ("every", "24.12. um 09:00 Uhr an: Geschenke")),
     ("Erinnere mich kurz nach acht an den Anruf", None),
-    ("Erinnere mich am Wochenende an den Rasen.", None),
-    ("Erinnere mich heute um 9 Uhr morgens an den Bäcker", None),
+    ("Erinnere mich am Wochenende an den Rasen.", ("reminders", "Am Samstag oder am Sonntag")),
+    ("Erinnere mich heute um 9 Uhr morgens an den Bäcker", ("reminders", "heute schon vorbei")),
     ("Erinnere mich um 25:10 Uhr an den Müll", ("straight_answers", "gibt es nicht")),
-    ("Erinnere mich nächste Woche an den Reifenwechsel", None),
+    ("Erinnere mich nächste Woche an den Reifenwechsel", ("reminders", "An welchem Tag nächste Woche")),
     ("Erinnerst du dich an unseren Urlaub?", None),
     ("Kannst du dich an gestern erinnern?", None),
 

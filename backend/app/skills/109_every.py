@@ -40,6 +40,14 @@ def every(text: str, person: str | None) -> str | None:
     topic = re.sub(r"^(?:den|die|das|der|dem|meine[nm]?|unsere?[nm]?)\s+", "", (what["x"] if what else "").strip(" ,.!?"), flags=_I)
     if not topic:
         return "Woran soll ich dich erinnern?"
+    topic = import_module("app.services.reminder_words").tidy(topic)
+    if rule.startswith("h"):
+        now = T.now_local()
+        at, topic = repeating.next_hourly(int(rule[1:-1]), now, now), topic[:1].upper() + topic[1:]
+        with get_connection() as conn:
+            conn.execute("INSERT INTO reminders(text, fire_at, person_name, repeat_rule, notified, dismissed, created_at) VALUES (?,?,?,?,0,0,?)",
+                         (topic, at.astimezone(timezone.utc).isoformat(), person, rule, datetime.now(timezone.utc).isoformat()))
+        return f"Okay, ich erinnere dich {repeating.spoken(rule)} an: {topic}. Das erste Mal {T.describe_when(at)}."
     at_clock = clock(rest)
     if not at_clock:
         with _lock:
@@ -62,7 +70,11 @@ def before(text: str, person: str | None) -> str | None:
     seconds = T.parse_duration_seconds(m["d"]) or (86400 * (T._int_from_word(m["d"].split()[0]) or 0) if re.search(r"tage?$", m["d"], _I) else 0)
     ask = import_module("app.skills.061_calendar_ask")
     now = T.now_local()
-    hit = next((r for r in ask.find(m["x"], now.date()) if r["time"]), None)
+    if re.fullmatch(r"(?:nächsten?\s+)?termin", m["x"].strip(), _I):
+        soon = f"{now + timedelta(seconds=seconds):%H:%M}"
+        hit = next((r for r in ask.fetch(now.date(), now.date() + timedelta(days=60)) or [] if r["time"] and (r["day"], r["time"]) > (now.date(), soon)), None)
+    else:
+        hit = next((r for r in ask.find(m["x"], now.date()) if r["time"]), None)
     name = m["x"].strip()
     if not hit or not seconds:
         return f"Einen Termin mit Uhrzeit zu „{name}“ finde ich nicht im Kalender. Sag mir einfach, um wie viel Uhr ich dich erinnern soll."
@@ -102,6 +114,7 @@ def dated(text: str, person: str | None) -> str | None:
     at = datetime(day.year, day.month, day.day, hour, minute, tzinfo=now.tzinfo)
     if not topic or at <= now:
         return None
+    topic = import_module("app.services.reminder_words").tidy(topic)
     topic = topic[:1].upper() + topic[1:]
     with get_connection() as conn:
         conn.execute("INSERT INTO reminders(text, fire_at, person_name, notified, dismissed, created_at) VALUES (?,?,?,0,0,?)", (topic, at.astimezone(timezone.utc).isoformat(), person, datetime.now(timezone.utc).isoformat()))

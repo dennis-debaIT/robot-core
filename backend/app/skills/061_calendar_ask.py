@@ -207,6 +207,50 @@ def find(term: str, today: date) -> list[dict[str, Any]]:
     return [r for r in fetch(today, today + timedelta(days=365)) or [] if all(any(_same(w, t) for t in re.findall(r"[\wäöüß]+", r["title"].lower())) for w in words)]
 
 
+_FREE = re.compile(r"^\W*(?:erika\W+)?(?:hab\w*|haben|bin|sind|ist)\s+(?:ich|wir)?\b.*\b(?:zeit|frei|was\s+vor|etwas\s+vor|schon\s+was)\W*$", _I)
+_PARTS = {"morgens": ("05:00", "11:00"), "vormittags": ("08:00", "12:00"), "mittags": ("11:30", "14:30"), "nachmittags": ("12:00", "18:00"), "abends": ("17:00", "23:59"), "nachts": ("22:00", "23:59")}
+
+
+def free(text: str, now: datetime) -> str | None:
+    """„Habe ich am Dienstag um 15 Uhr Zeit?“, „Sind wir am Freitagabend frei?“"""
+    from app.services import time_parse_de as T
+    if not _FREE.match(text) or re.search(r"\b(?:schul|arbeits|urlaub)\w*\b", text, _I):
+        return None
+    plain = date_de.plain(text, now.date())
+    if hit := date_de.find(plain, now.date()):
+        day, plain = hit[0], f"{plain[:hit[2][0]]} {plain[hit[2][1]:]}"
+        when = T.parse_when(f"übermorgen {plain}")
+        if hit[0] != hit[1]:
+            return None
+    else:
+        when = T.parse_when(plain)
+        if when.unsupported or when.day_offset is None:
+            return None
+        day = now.date() + timedelta(days=when.day_offset)
+    if when.unsupported:
+        return None
+    if said := _none_there():
+        return said
+    rows = fetch(day, day)
+    if rows is None:
+        return "Der Kalender antwortet gerade nicht vollständig. Versuch es gleich noch einmal."
+    name = _day(day, now.date())
+    name = name if name in ("heute", "morgen", "übermorgen") else f"am {name.rstrip('.')}."
+    span = None
+    if when.at is not None:
+        start = datetime.combine(day, when.at.time().replace(tzinfo=None))
+        span = (f"{start:%H:%M}", f"{start + timedelta(hours=1):%H:%M}" if start.hour < 23 else "23:59")
+        name += f" um {start:%H:%M} Uhr"
+    elif when.daypart:
+        span = _PARTS[when.daypart]
+        name += {"morgens": " früh", "vormittags": " vormittag", "mittags": " mittag", "nachmittags": " nachmittag", "abends": " abend", "nachts": " nacht"}[when.daypart]
+    rows = [r for r in rows if not span or not r["time"] or r["time"] < span[1] and (r["until"] or f"{min(23, int(r['time'][:2]) + 1):02d}{r['time'][2:]}") > span[0]]
+    if not rows:
+        return f"Ja, {name} steht nichts im Kalender."
+    timed = [r for r in rows if r["time"]]
+    return f"{'Da steht schon etwas im Kalender' if timed else 'Mit Uhrzeit steht nichts drin, nur ganztägig'}: {spoken(rows, now.date(), one_day=True)}"
+
+
 def answer(ctx: SkillContext) -> str | None:
     from app.services.time_parse_de import now_local
     text, now = " ".join((ctx.message or "").split()), now_local()
@@ -237,6 +281,15 @@ def answer(ctx: SkillContext) -> str | None:
             return "In den nächsten Monaten ist kein Termin eingetragen."
         _card(ctx.core, pick, "Nächster Termin")
         return f"Dein nächster Termin: {spoken(pick, today)}"
+    if said := free(text, now):
+        return said
+    if m := re.match(r"^\W*(?:erika\W+)?wann\s+(?:ist|hab\w*\s+(?:ich|wir))\s+(?:der|die|das|den|mein\w*|unser\w*)\s+nächste[rsn]?\s+(?P<x>[\wäöüß-]{4,40}?)(?P<t>termin)?\W*$", text, _I):
+        if (rows := [] if _NOT.search(text) or m["x"].lower() in _STOP else find(m["x"], today)):
+            _card(ctx.core, rows[:6], "Termine")
+            said = spoken(rows[:1], today)
+            return said[:1].upper() + said[1:]
+        if m["t"] and not _NOT.search(text):
+            return _none_there() or f"Einen {m['x'][:1].upper() + m['x'][1:]}termin finde ich nicht im Kalender."
     if m := _WHEN.match(text):
         rows = [] if _NOT.search(text) else find(m["x"], today)
         if not rows:

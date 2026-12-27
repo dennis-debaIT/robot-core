@@ -13,7 +13,7 @@ ASK = "Um wie viel Uhr soll ich dich wecken?"
 _OFFER = re.compile(r"^Soll ich dich morgen um (\d\d:\d\d) Uhr wecken\?$")
 
 
-_ALARM = re.compile(r"^\W*(?:erika\W+)?(?:wann\s+(?:muss|müssen|soll)\s+(?:ich|wir)\s+(?:morgen\s+)?aufstehen|wann\s+(?:klingelt|geht)\s+(?:morgen\s+)?(?:der|mein)\s+wecker(?:\s+(?:morgen|los))*|(?:ist|hab\w*\s+ich)\s+(?:(?:morgen|schon|noch|ein|einen|der|mein)\s+)*wecker\s+(?:gestellt|an|aktiv))\W*$", _I)
+_ALARM = re.compile(r"^\W*(?:erika\W+)?(?:wann\s+(?:muss|müssen|soll)\s+(?:ich|wir)\s+(?:morgen\s+)?aufstehen|wann\s+(?:klingelt|geht)\s+(?:morgen\s+)?(?:der|mein)\s+wecker(?:\s+(?:morgen|los))*|welche[r]?\s+wecker\s+(?:ist|sind)\s+(?:gerade\s+)?(?:gestellt|an|aktiv)|(?:auf\s+)?(?:wann|wie\s+viel\s+uhr)\s+(?:ist|steht)\s+(?:der|mein)\s+wecker(?:\s+gestellt)?|(?:ist|hab\w*\s+ich)\s+(?:(?:morgen|schon|noch|ein|einen|der|mein)\s+)*wecker\s+(?:gestellt|an|aktiv))\W*$", _I)
 
 
 def alarms() -> str:
@@ -31,6 +31,8 @@ def _handle(ctx: SkillContext):
         return alarms(), None
     from app.services import robot_speech, time_parse_de
     text = ctx.message or ""
+    if m := re.match(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:vergiss\s+nicht|denk\s+(?:bitte\s+)?daran)\W+(?:mich|uns)\s+(.+?)\s+zu\s+wecken\W*$", text, _I):
+        return ctx.core._try_timer_command(f"Weck mich {m[1]}"), None
     if _EARLY.search(text) and _TOMORROW.search(text) and not re.search(r"\b(?:nicht|kein\w*|müll|hund)\b|\?", text, _I):
         when = time_parse_de.parse_when(text if re.search(r"\bmorgen\b", text, _I) else f"morgen {text}")
         if when.at is not None and when.has_time and not when.unsupported:

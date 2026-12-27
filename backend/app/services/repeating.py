@@ -1,7 +1,8 @@
 """Wiederholungen: „jeden Montag um 19 Uhr“, „täglich um 8“, „alle zwei Wochen“, „am 1. jedes Monats“.
 
 Regel als kurzer Text in ``reminders.repeat_rule``: ``d<n>`` alle n Tage, ``w<n>:<Wochentage>`` alle n Wochen
-(0 = Montag), ``m1:<Tag>`` monatlich. Fällig wird immer nur der nächste Termin; ist er durch, legt ``advance``
+(0 = Montag), ``m<n>:<Tag>`` alle n Monate, ``o<k>:<Wochentag>`` am k-ten Wochentag im Monat (5 = letzter),
+``y1:<Monat>-<Tag>`` jährlich, ``h<n>:`` alle n Stunden am Tag. Fällig wird immer nur der nächste Termin; ist er durch, legt ``advance``
 den folgenden an. So bleiben App, Display und Sync unverändert."""
 from __future__ import annotations
 
@@ -23,6 +24,16 @@ _WEEKS = re.compile(r"\b(?:wöchentlich|jede\s+(?P<o>zweite|dritte|vierte|[234]\
 _MONTH = re.compile(r"\b(?:(?:immer\s+)?am\s+(?P<a>\d{1,2}|ersten|fünfzehnten|letzten)\.?\s+(?:(?:tag\s+)?(?:jede[ns]|im|des)\s+monats?|eines\s+jeden\s+monats)|(?:monatlich|jeden\s+monat)(?:\s+(?:immer\s+)?am\s+(?P<b>\d{1,2}|ersten|fünfzehnten|letzten)\.?)?)", _I)
 
 
+_ORDS = {"ersten": 1, "erste": 1, "1.": 1, "zweiten": 2, "2.": 2, "dritten": 3, "3.": 3, "vierten": 4, "4.": 4, "letzten": 5}
+_ORD_SAID = {1: "ersten", 2: "zweiten", 3: "dritten", 4: "vierten", 5: "letzten"}
+_NTH = re.compile(rf"\b(?:(?:immer|jeweils)\s+)?(?:jede[nms]?|am|an\s+jedem)\s+(?P<o>{'|'.join(re.escape(o) for o in _ORDS)})\s+(?P<d>{_D})\s+(?:im|des|jede[ns]|eines\s+jeden|in\s+jedem)\s+monats?\b", _I)
+_YEAR = re.compile(r"\b(?:jedes\s+jahr|jährlich|alle\s+jahre)\b", _I)
+_MONTHS_N = re.compile(r"\b(?:alle\s+(?P<n>zwei|drei|vier|fünf|sechs|\d{1,2})\s+monate|(?P<q>vierteljährlich)|(?P<h>halbjährlich))\b", _I)
+_HOURS = re.compile(r"\b(?:stündlich|jede\s+(?:volle\s+)?stunde|alle\s+(?P<n>zwei|drei|vier|fünf|sechs|\d{1,2})\s+stunden)\b", _I)
+_WEEKEND = re.compile(r"\b(?:jedes\s+wochenende|an\s+(?:den\s+)?wochenenden|immer\s+am\s+wochenende|am\s+wochenende\s+immer)\b", _I)
+HOURS_FROM, HOURS_TO = 8, 21            # stündliche Erinnerungen ruhen nachts
+
+
 def _count(word: str | None) -> int:
     return 1 if not word else int(word) if word.isdigit() else _N.get(word.lower(), 1)
 
@@ -38,6 +49,21 @@ def parse(text: str) -> tuple[str, str] | None:
     def rest(m: re.Match[str], part: str | None = None) -> str:
         word = {"morgen": "morgens", "vormittag": "vormittags", "mittag": "mittags", "nachmittag": "nachmittags", "abend": "abends", "nacht": "nachts"}.get((part or "").lower(), part or "")
         return " ".join(f"{t[:m.start()]} {word} {t[m.end():]}".split())
+    if m := _HOURS.search(t):
+        return f"h{_count(m['n'])}:", rest(m)
+    if m := _YEAR.search(t):
+        from app.services import date_de
+        plain = rest(m)
+        hit = date_de.find(plain, datetime.now().date())
+        if hit and hit[0] == hit[1]:
+            return f"y1:{hit[0].month:02d}-{hit[0].day:02d}", " ".join(f"{plain[:hit[2][0]]} {plain[hit[2][1]:]}".split())
+        return None
+    if m := _NTH.search(t):
+        return f"o{_ORDS[m['o'].lower()]}:{_day_numbers(m['d'])[0]}", rest(m)
+    if m := _MONTHS_N.search(t):
+        return f"m{3 if m['q'] else 6 if m['h'] else _count(m['n'])}:0", rest(m)
+    if m := _WEEKEND.search(t):
+        return "w1:5,6", rest(m)
     if m := _WORK.search(t):
         return "w1:0,1,2,3,4", rest(m)
     if m := _WEEKLY.search(t):
@@ -59,8 +85,12 @@ def first(rule: str, hour: int, minute: int, now: datetime) -> tuple[str, dateti
     """(vollständige Regel, erster Zeitpunkt nach jetzt). Fehlende Angaben („jede Woche“) gelten ab heute."""
     if rule.endswith(":"):
         rule += str(now.weekday())
-    if rule == "m1:0":
-        rule = f"m1:{now.day}"
+    if rule.startswith("m") and rule.endswith(":0"):
+        rule = f"{rule[:-1]}{now.day}"
+        if int(rule[1:rule.index(":")]) > 1:            # „alle drei Monate“ fängt nicht schon nächsten Monat an
+            from app.services.date_de import add_months
+            d = add_months(now.date(), int(rule[1:rule.index(":")]))
+            return rule, datetime(d.year, d.month, d.day, hour, minute, tzinfo=now.tzinfo)
     for ahead in range(0, 400):
         d = now.date() + timedelta(days=ahead)
         at = datetime(d.year, d.month, d.day, hour, minute, tzinfo=now.tzinfo)
@@ -73,6 +103,11 @@ def _fits(rule: str, d: Any) -> bool:
     kind, _, arg = rule.partition(":")
     if kind.startswith("w"):
         return d.weekday() in {int(x) for x in arg.split(",")}
+    if kind.startswith("o"):
+        from app.services.date_de import nth_weekday
+        return d == nth_weekday(d.year, d.month, int(kind[1:]), int(arg))
+    if kind.startswith("y"):
+        return f"{d:%m-%d}" == arg or arg == "02-29" and f"{d:%m-%d}" == "02-28" and (d + timedelta(days=1)).month == 3
     if kind.startswith("m"):
         last = ((d.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)).day
         return d.day == min(int(arg), last)
@@ -83,11 +118,14 @@ def following(rule: str, last: datetime, now: datetime) -> datetime:
     """Nächster Zeitpunkt nach ``last``, der noch in der Zukunft liegt (Ortszeit, die Uhrzeit bleibt bei der Zeitumstellung)."""
     kind, _, _ = rule.partition(":")
     step = int(kind[1:] or 1)
+    if kind.startswith("h"):
+        return next_hourly(step, last, now)
     base, d = last.date(), last.date()
     monday = base - timedelta(days=base.weekday())
     for _ in range(20000):
         d += timedelta(days=1)
-        if kind.startswith("d") and (d - base).days % step or kind.startswith("w") and ((d - monday).days // 7) % step or not _fits(rule, d):
+        if kind.startswith("d") and (d - base).days % step or kind.startswith("w") and ((d - monday).days // 7) % step \
+                or kind.startswith("m") and ((d.year - base.year) * 12 + d.month - base.month) % step or not _fits(rule, d):
             continue
         at = datetime(d.year, d.month, d.day, last.hour, last.minute, tzinfo=last.tzinfo)
         if at > now:
@@ -95,11 +133,30 @@ def following(rule: str, last: datetime, now: datetime) -> datetime:
     raise ValueError(rule)
 
 
+def next_hourly(step: int, last: datetime, now: datetime) -> datetime:
+    """Alle ``step`` Stunden, aber nur am Tag; nach der letzten geht es am nächsten Morgen weiter."""
+    at = last + timedelta(hours=step)
+    if at <= now:
+        at = now + timedelta(hours=step)
+    if HOURS_FROM <= at.hour < HOURS_TO or at.hour == HOURS_TO and at.minute == 0:
+        return at
+    day = at.date() if at.hour < HOURS_FROM else at.date() + timedelta(days=1)
+    return datetime(day.year, day.month, day.day, HOURS_FROM, 0, tzinfo=at.tzinfo)
+
+
 def spoken(rule: str) -> str:
     kind, _, arg = rule.partition(":")
     step = int(kind[1:] or 1)
+    if kind.startswith("h"):
+        return f"{'jede Stunde' if step == 1 else f'alle {step} Stunden'} zwischen {HOURS_FROM} und {HOURS_TO} Uhr"
+    if kind.startswith("o"):
+        return f"jeden Monat am {_ORD_SAID[step]} {_NAMES[int(arg)]}"
+    if kind.startswith("y"):
+        from app.services.date_de import MONTHS
+        return f"jedes Jahr am {int(arg[3:])}. {MONTHS[int(arg[:2]) - 1].capitalize()}"
     if kind.startswith("m"):
-        return "jeden Monat am letzten Tag" if arg == "31" else f"jeden Monat am {arg}."
+        often = "jeden Monat" if step == 1 else f"alle {step} Monate"
+        return f"{often} am letzten Tag" if arg == "31" else f"{often} am {arg}."
     if kind.startswith("d"):
         return "jeden Tag" if step == 1 else f"alle {step} Tage"
     if arg == "0,1,2,3,4" and step == 1:

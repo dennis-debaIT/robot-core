@@ -4538,15 +4538,11 @@ class RobotCore:
         from app.database.db import get_connection
         # Erinnerungen löschen — VOR dem Auflisten ("Lösche alle Erinnerungen")
         if self._REMINDER_CANCEL_PATTERN.search(captured):
-            return self._cancel_reminders(captured)
+            return self._cancel_reminders(captured, person_name)
         # Erinnerungen auflisten
         if self._REMINDER_LIST_PATTERN.search(captured):
-            with get_connection() as conn:
-                rows = conn.execute(
-                    "SELECT text, fire_at, repeat_rule FROM reminders WHERE dismissed=0 AND notified=0 "
-                    "AND (? IS NULL OR person_name IS NULL OR person_name = '' OR person_name = ? COLLATE NOCASE) ORDER BY fire_at ASC",
-                    (person_name, person_name),
-                ).fetchall()
+            from app.services import reminder_words
+            rows = reminder_words.open_rows(person_name, lights=True)
             if not rows:
                 return "Du hast keine aktiven Erinnerungen."
             from datetime import datetime, timezone
@@ -4557,9 +4553,10 @@ class RobotCore:
                     if r["repeat_rule"]:
                         from app.services import repeating
                         often = repeating.spoken(r["repeat_rule"])
-                        parts.append(f"{r['text']}{'' if often in r['text'] else ' ' + often} um {fire:%H:%M} Uhr")
+                        parts.append(f"{r['text']}{'' if often in r['text'] else ' ' + often}" + ("" if r["repeat_rule"].startswith("h") else f" um {fire:%H:%M} Uhr"))
                     else:
-                        parts.append(f"{r['text']} {time_parse_de.describe_when(fire)}")
+                        name = re.sub(r"\s+um \d\d:\d\d Uhr$", "", r["text"]) if r["light_command"] else r["text"]
+                        parts.append(f"{name} {time_parse_de.describe_when(fire)}")
                 except Exception:
                     parts.append(r["text"])
             return "Deine Erinnerungen: " + ", ".join(parts) + "."
@@ -4576,7 +4573,8 @@ class RobotCore:
             reminder_text = text_match.group(1).strip() if text_match else ""
             # Zeitangaben aus dem Text entfernen ("den Zahnarzt morgen um halb acht" → "den Zahnarzt")
             reminder_text = time_parse_de.strip_time_expressions(reminder_text)
-            reminder_text = re.sub(r"\s{2,}", " ", reminder_text).strip(" ,.!?")
+            from app.services import reminder_words
+            reminder_text = reminder_words.tidy(reminder_text)
             if not reminder_text:
                 reminder_text = "Erinnerung"
 
@@ -4599,8 +4597,8 @@ class RobotCore:
                 # Fallback: relative Dauer ("in 30 Minuten")
                 if seconds is None:
                     return None
-                if seconds <= 0 or seconds > 86400:
-                    return "Ungültige Dauer für die Erinnerung."
+                if seconds <= 0 or seconds > 366 * 86400:
+                    return "So weit im Voraus kann ich nicht erinnern, höchstens ein Jahr."
                 fire_at = (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat()
                 confirm = f"in {self._format_duration(seconds)}"
 
@@ -4612,22 +4610,26 @@ class RobotCore:
                 )
             if re.search(r"\b(?:zu\s+[a-zäöüß]{2,}n|[a-zäöüß]+zu[a-zäöüß]{3,}n)$", reminder_text):      # „die Kinder anzuziehen“
                 return f"Ich erinnere dich {confirm} daran, {reminder_text}."
+            if reminder_text == "Erinnerung":
+                return f"Ich erinnere dich {confirm}."
             return f"Ich erinnere dich {confirm} an: {reminder_text}."
         except Exception:
             return None
 
-    def _cancel_reminders(self, captured: str) -> str:
-        """Löscht gezielt: "alle" → alle, sonst nur passende (Text enthält Suchbegriff)."""
+    def _cancel_reminders(self, captured: str, person_name: str | None = None) -> str:
+        """Löscht gezielt: "alle" → alle eigenen, sonst nur passende (Text enthält Suchbegriff). Die der anderen bleiben."""
         from app.database.db import get_connection
-        with get_connection() as conn:
-            rows = conn.execute(
-                "SELECT id, text FROM reminders WHERE dismissed=0 ORDER BY fire_at ASC"
-            ).fetchall()
+        from app.services import reminder_words
+        rows = reminder_words.open_rows(person_name, lights=True, fired=True)
         if not rows:
             return "Du hast keine aktiven Erinnerungen."
         if re.search(r"\balle\b", captured, re.IGNORECASE):
-            ids = [r["id"] for r in rows]
-            reply = "Alle Erinnerungen gelöscht."
+            others = [] if person_name else [r for r in rows if (r["person_name"] or "").strip()]
+            plans = [r for r in rows if r["light_command"] is not None and r not in others]
+            ids = [r["id"] for r in rows if r not in others and r not in plans]
+            left = (f" Die von {', '.join(sorted({r['person_name'] for r in others}))} lasse ich stehen, das muss jeder selbst sagen." if others else "") \
+                + (" Geplante Schaltungen bleiben: " + ", ".join(r["text"] for r in plans[:4]) + "." if plans else "")
+            reply = ("Alle Erinnerungen gelöscht." if ids else "Gelöscht habe ich nichts.") + left
         else:
             term_m = re.search(
                 r"\berinnerung(?:en)?\b\s*(?:(?:an|für|zu|zum|zur|wegen|mit|über)\b)?\s*(?:(?:den|die|das|dem|der|meine[nm]?)\b)?\s*(.+)",
@@ -4638,7 +4640,7 @@ class RobotCore:
             term = re.sub(r"\s{2,}", " ", term).strip(" ,.!?")
             if term:
                 t = term.casefold()
-                hits = [r for r in rows if t in (r["text"] or "").casefold()]
+                hits = [r for r in rows if t in (r["text"] or "").casefold()] or reminder_words.matching(rows, term)
                 if not hits:
                     return f"Ich habe keine Erinnerung zu „{term}“ gefunden."
                 ids = [r["id"] for r in hits]

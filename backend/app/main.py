@@ -115,6 +115,11 @@ async def _auto_update_loop() -> None:
         await asyncio.sleep(900)
 
 
+def _who(name: str | None) -> str | None:
+    from app.services.person_resolve import resolve_person_name
+    return resolve_person_name(name)
+
+
 async def _reminder_watcher_loop() -> None:
     from app.database.db import get_connection
     from app.audit.service import AuditService
@@ -170,7 +175,7 @@ async def _reminder_watcher_loop() -> None:
             # Normale Erinnerungen (ohne light_command): FCM senden + notified markieren
             with get_connection() as conn:
                 pending_rows = conn.execute(
-                    "SELECT id, text, person_name FROM reminders "
+                    "SELECT id, text, person_name, fire_at FROM reminders "
                     "WHERE notified=0 AND dismissed=0 AND fire_at <= ? AND light_command IS NULL",
                     (now_iso,),
                 ).fetchall()
@@ -179,11 +184,12 @@ async def _reminder_watcher_loop() -> None:
                 try:
                     from app.services.push_service import send_notification
                     title = "Erinnerung"
-                    body  = str(row["text"] or "")
+                    from app.services import reminder_words
+                    body  = str(row["text"] or "") + reminder_words.late_note(row["fire_at"])
                     try:  # auch als Erika-Nachricht in den Gesprächsverlauf der App
                         from app.services import chat_feed_service
                         with get_connection() as conn:
-                            chat_feed_service.add(conn, body, title="⏰ Erinnerung", kind="reminder")
+                            chat_feed_service.add(conn, body, title="⏰ Erinnerung", kind="reminder", person=_who(row["person_name"]))
                     except Exception:
                         pass
                     # persönliche Erinnerung: nur an die Handys dieser Person (falls zugeordnet)

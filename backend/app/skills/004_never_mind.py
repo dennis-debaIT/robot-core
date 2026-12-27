@@ -130,7 +130,8 @@ def change_time(text: str, said: str, person: str | None, core) -> str | None:
                 at = tp.parse_when(text, old.replace(hour=0, minute=0, second=0, microsecond=0)).at or at.replace(year=old.year, month=old.month, day=old.day)
         if at <= now:
             return None
-        conn.execute("UPDATE reminders SET fire_at=? WHERE id=?", (at.astimezone(timezone.utc).isoformat(), row["id"]))
+        from app.services import reminder_words
+        reminder_words.move(conn, dict(row), at.astimezone(timezone.utc).isoformat())
     return f"Okay, ich erinnere dich {tp.describe_when(at)} an: {row['text']}."
 
 
