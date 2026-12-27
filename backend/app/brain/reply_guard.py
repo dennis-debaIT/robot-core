@@ -51,6 +51,8 @@ _WATCH = re.compile(r"\bich\s+(?:meld\w*\s+mich|sag\w*\s+dir\s+(?:dann\s+)?besch
 _PRESENT = re.compile(r"\b(?:ich\s+(?:\w+\s+)?(?:stell|setz|speicher|trag|schalt|dimm|notier|erinner|schreib|leg|füg|merk|mach)(?:e|ere|re)?"
                       r"|(?:stell|setz|speicher|trag|schalt|dimm|notier|erinner|schreib|leg|füg|merk|mach)(?:e|ere)?\s+ich"
                       r"|ich\s+werde\b.*\b(?:erinnern|stellen|setzen|speichern|eintragen|erstellen|notieren|einschalten|ausschalten|dimmen))\b")
+# „Kein Problem, das mache ich sofort für dich.“ — passiert ist nichts (Licht im Spielzimmer, 27.12.2026)
+_PROMISE = re.compile(r"^\W*(?:das\s+)?(?:mach\w*|erledig\w*|kümmer\w*)\s+ich\b(?=.*\b(?:sofort|gleich|jetzt|direkt|für\s+dich|umgehend)\b)|^\W*ich\s+(?:mach\w*|erledig\w*)\s+(?:das|es)\b(?=.*\b(?:sofort|gleich|jetzt|direkt|für\s+dich|umgehend)\b)|\bich\s+kümmer\w*\s+mich\s+(?:\w+\s+)?darum\b|^\W*wird\s+(?:sofort\s+|gleich\s+)?(?:erledigt|gemacht)\W*$")
 _LOOKING = re.compile(r"\bich\s+(?:schau\w*|seh\w*|guck\w*|prüf\w*|ruf\w*|schlag\w*)\b.*\b(?:nach|ab|kalender|daten|kurz|mal)\b"
                       r"|\b(?:schaue?|sehe?|gucke?)\s+ich\s+(?:\w+\s+){0,3}nach\b"
                       r"|\bich\s+(?:muss|werde)\b.*\b(?:nachschauen|nachsehen|nachschlagen|prüfen|abrufen)\b"
@@ -80,7 +82,7 @@ def claim(sentence: str) -> str | None:
         return "nachschlagen"
     if _WATCH.search(low):
         return "erinnern_wenn"
-    if _REMOVE.search(low) or _CHANGED.search(low) or _CLIPPED.search(low) and not _PASSIVE.search(low):
+    if _PROMISE.search(low) or _REMOVE.search(low) or _CHANGED.search(low) or _CLIPPED.search(low) and not _PASSIVE.search(low):
         return UNKNOWN
     if _ROBOT.search(low):
         return "saugroboter"

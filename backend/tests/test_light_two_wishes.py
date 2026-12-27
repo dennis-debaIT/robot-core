@@ -87,6 +87,38 @@ def test_yes_to_the_vague_question(ha):
     assert ask("ja ausschalten") == "Licht Flur aus."
 
 
+@pytest.mark.parametrize("text, done", [
+    ("kannst du das Wohnzimmer bitte ausschalten", ["light.wohnzimmer"]),
+    ("nee sorry ich meinte kannst du das Wohnzimmer bitte ausschalten", ["light.wohnzimmer"]),
+    ("lichtwohnzimmer aus", ["light.wohnzimmer"]),
+    ("kannst du Flur und Küche ausmachen", ["light.flur", "light.küche"]),
+    ("du hast es nicht im Wohnzimmer aber noch nicht ausgeschaltet", ["light.wohnzimmer"]),
+])
+def test_light_by_its_name(ha, text, done):
+    assert "aus." in ask(text)
+    assert [(s, d["entity_id"]) for s, d in ha.calls] == [("turn_off", e) for e in done]
+
+
+def test_not_done_means_the_wish_before(ha):
+    said("user", "kannst du das Wohnzimmer bitte ausschalten"); said("assistant", "Mache ich.")
+    assert ask("du hast es noch nicht ausgeschaltet") == "Stimmt, entschuldige. Licht Wohnzimmer aus."
+
+
+@pytest.mark.parametrize("text", ["mach den Fernseher aus", "kannst du das Wohnzimmer in 10 Minuten ausschalten", "du hast gestern das Wohnzimmer nicht ausgeschaltet",
+                                  "du hast das Radio nicht ausgeschaltet", "Wohnzimmer und Fernseher ausschalten", "kannst du später ausschalten"])
+def test_only_exact_light_names(ha, text):
+    assert ask(text) is None and not ha.calls
+
+
+@pytest.mark.parametrize("text, held", [
+    ("Kein Problem, das mache ich sofort für dich.", True), ("Klar, ich kümmere mich gleich darum.", True), ("Wird erledigt.", True),
+    ("Das mache ich gern.", False), ("Das mache ich nicht.", False), ("Soll ich das sofort machen?", False), ("Ich mache mir Sorgen um dich.", False),
+])
+def test_empty_promise_is_held_back(text, held):
+    from app.brain.reply_guard import claim
+    assert (claim(text) is not None) == held
+
+
 @pytest.mark.parametrize("text", ["Der Herd ist noch an", "Der Film ist noch nicht aus", "ja", "ja bitte ausschalten", "Das Licht im Flur ist an"])
 def test_other_sentences_switch_nothing(ha, text):
     assert ask(text) is None and not ha.calls

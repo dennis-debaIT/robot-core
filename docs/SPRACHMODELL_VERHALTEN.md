@@ -283,3 +283,9 @@ Dafür bräuchte man:
 - **Termine:** `modules/calendar/change.py` verschiebt, löscht und erinnert ohne Modell. Gelöscht wird nur nach einem Ja. Bei mehreren Treffern und unverstandenen Zeitangaben fragt Erika. „Doch nicht“ macht die letzte Änderung rückgängig.
 - **Erinnern:** Der eigene Vorlauf am Termin hat feste Texte. Das Modell formuliert nur noch die allgemeine Termin-Erinnerung.
 - **Grenze:** Ganze Serien ändern und löschen geht nur auf dem Display und in der App.
+
+## 27.12.2026: Licht beim Namen, leere Versprechen
+
+- **Anlass:** „Kannst du das Spielzimmer bitte ausschalten“ ging ans Modell, weil das Wort Licht fehlte. Es antwortete „das mache ich sofort für dich“ und rief kein Werkzeug auf.
+- **Ohne Modell:** Heißt eine Lampe genau so, wird direkt geschaltet, auch nach „nee sorry, ich meinte …“. „Du hast es noch nicht ausgeschaltet“ schaltet nach (`skills/034_light_followup.py`).
+- **Versprechen:** „Das mache ich sofort“, „wird erledigt“ und „ich kümmere mich darum“ ohne Werkzeugaufruf hält `reply_guard` zurück. Bei Licht fragt Erika stattdessen „Soll ich das Licht schalten?“.

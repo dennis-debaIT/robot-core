@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 from importlib import import_module
+from typing import Any
 
 from app.skills.base import Skill, SkillContext
 
@@ -38,6 +39,13 @@ _TOO = re.compile(r"^\W*(?:(?:das|es|oh|ist|nein|puh|jetzt|mir)\W+)*(?:zu|viel\s
 _STILL = re.compile(r"^\W*(?:(?:nein|nee|aber|hey|du|erika|hm|doch)\W+)*(?P<n>(?:(?:das|die|der|im|in|licht|lampe)\s+)*[\wäöüß -]{3,40}?)\s+(?:ist|sind|brennt|brennen|leuchtet)\s+"
                     r"(?P<how>(?:(?:aber|doch|ja|leider|immer|noch|jetzt|gar|nicht)\s+)+)(?P<x>an|aus|hell|dunkel)(?:gegangen)?\W*$", _I)
 _STUCK = re.compile(r"^\W*(?:(?:nein|nee|aber|erika)\W+)*(?P<n>[\wäöüß -]{3,40}?)\s+(?:geht|ging)\s+(?:(?:aber|immer|noch|leider|gar|doch)\s+)*nicht\s+(?P<x>an|aus)\W*$", _I)
+_MAL = r"(?:(?:mir|uns|mal|bitte|jetzt|doch|auch|noch|wieder|gleich|sofort|endlich|nun|schnell)\s+)*"
+_SORRY = r"(?:(?:nein|nee|ne|sorry|entschuldigung|entschuldige|quatsch|ach|oh|also|hey|erika|doch|moment|äh|ich\s+(?:meinte|meine|wollte\s+sagen))\W+)*"
+# „kannst du das Spielzimmer bitte ausschalten“: ohne das Wort Licht, aber eine Lampe heißt genau so
+_BY_NAME = re.compile(rf"^\W*{_SORRY}(?:(?:kannst|könntest|würdest)\s+du\s+|(?:mach|schalt|knips)\w*\s+)?{_MAL}(?:(?:das|den|die|im|in\s+der|in\s+dem)\s+)?(?P<n>[\wäöüß -]{{3,60}}?)\s+{_MAL}(?P<x>aus|an|ein)(?:schalten|machen|knipsen)?(?:\s+bitte)?\W*$", _I)
+# „du hast es im Spielzimmer aber noch nicht ausgeschaltet“
+_NOT_DONE = re.compile(r"^\W*(?:(?:nein|nee|aber|erika|hey|hm)\W+)*(?:du\s+hast|hast\s+du)\b(?P<r>.*\bnicht\s+(?:\w+\s+)?)(?P<x>aus|an|ein)ge(?:schaltet|macht|knipst)\W*$", _I)
+_PAST = re.compile(r"\b(?:gestern|vorgestern|letzte\w*|heute\s+(?:nacht|früh|morgen)|damals|immer|wieso|warum|wenn)\b", _I)
 _YES = re.compile(r"^\W*(?:ja|jo|jep|gerne?|ok|okay|klar|bitte|mach)\b(?:[\s,]+(?:ja|bitte|gerne?|mach|schalt\w*|es|das|licht|mal|doch|aus|an|ein|ausschalten|einschalten|ausmachen|anmachen|danke))*\W*$", _I)
 _OFFER = re.compile(r"Soll ich das Licht (?:(?P<n>.+) (?P<act>aus|ein)schalten|schalten)\?$")
 
@@ -87,6 +95,36 @@ def _still(ctx: SkillContext, text: str) -> str | None:
     return f"Soll ich das Licht {name} {'aus' if want == 'aus' else 'ein'}schalten?"
 
 
+def _names(ha: Any) -> dict[str, str]:
+    return {" ".join(str(l["name"]).lower().split()): " ".join(str(l["name"]).split()) for l in ha.get_lights()}
+
+
+def _by_name(ctx: SkillContext, text: str) -> str | None:
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    if m := _BY_NAME.match(text):
+        ha = HomeAssistantProvider()
+        known, found = _names(ha), []
+        for part in re.split(r"\s*,\s*|\s+und\s+", " ".join(m["n"].lower().split())):
+            part = re.sub(r"^(?:(?:das|den|die|im|in\s+der|auch)\s+)+", "", part)
+            name = known.get(part) or known.get(re.sub(r"^licht\s*(?:(?:im|in\s+der)\s+)?", "", part))
+            if not name:
+                return None
+            found.append(name)
+        return ha.execute_light_command(f"Licht {' und '.join(found)} {'aus' if m['x'].lower() == 'aus' else 'an'}")
+    m = _NOT_DONE.match(text)
+    if not m or text.endswith("?") or _PAST.search(text):
+        return None
+    ha, want = HomeAssistantProvider(), "aus" if m["x"].lower() == "aus" else "an"
+    known = _names(ha)
+    found = [n for low, n in known.items() if re.search(rf"\b{re.escape(low)}\b", m["r"].lower())]
+    if not found and not re.search(r"\b(?:im|in|am|bei)\b", m["r"], _I):      # „du hast es nicht ausgeschaltet“ meint den Wunsch davor
+        before = _last_wish(ctx.person_name)
+        if re.search(rf"\b{want}(?:schalten|machen)?\W*$", before, _I):
+            found = [n for low, n in known.items() if re.search(rf"\b{re.escape(low)}\b", before.lower())]
+    done = ha.execute_light_command(f"Licht {found[0]} {want}") if len(found) == 1 else None
+    return f"Stimmt, entschuldige. {done}" if done else None
+
+
 def _back(ctx: SkillContext, text: str) -> str | None:
     """„und nun bitte wieder auf die Einstellung wie es vorher war“"""
     from app.services import light_memory
@@ -105,7 +143,7 @@ def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
     if said := _back(ctx, text):
         return said, None
-    if said := _still(ctx, text):
+    if said := _still(ctx, text) or _by_name(ctx, text):
         return said, None
     if m := _TOO.match(text):
         text = "heller" if m["x"].lower() == "dunkel" else "dunkler"
