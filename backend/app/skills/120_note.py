@@ -69,8 +69,22 @@ def about(ctx: SkillContext) -> str | None:
     return " ".join((str(n["content"]) if str(n["content"]).startswith(str(n["title"])) else f"{n['title']}: {n['content']}").rstrip(" .") + "." for n in hits[:4])
 
 
+# „Welche Schuhgröße hat Jonas?“, wenn genau das notiert ist
+_WHICH = re.compile(r"^\W*(?:erika\W+)?welche[nrs]?\s+(?P<x>[\wäöüß-]{4,})\s+(?:hat|haben|trägt|braucht)\s+(?P<y>[\wäöüß-]{3,})\W*$", re.I)
+
+
+def which(ctx: SkillContext) -> str | None:
+    m = _WHICH.match(" ".join((ctx.message or "").split()))
+    if not m or m["y"].lower() in ("ich", "wir", "du", "der", "die", "das"):
+        return None
+    from app.services.note_service import NoteService
+    p = ctx.core.profile.get_person(ctx.person_name) if ctx.person_name else None
+    hits = [n for n in NoteService().list_notes(person_id=p["id"] if p else None) or [] if all(w.lower() in f"{n.get('title')} {n.get('content')}".lower() for w in (m["x"], m["y"]))]
+    return f"Notiert ist: {hits[0]['title']}: {hits[0]['content']}." if len(hits) == 1 and hits[0]["title"] != hits[0]["content"] else f"Notiert ist: {hits[0]['content']}." if len(hits) == 1 else None
+
+
 def _handle(ctx: SkillContext):
-    if said := about(ctx):
+    if said := about(ctx) or which(ctx):
         return said, None
     if (m := _DELETE.match(ctx.message or "")) and (m["v"] or re.search(r"\b(?:lösch|entfern|streich)", ctx.message, re.I)):
         return forget(ctx, m["x"].strip()), None

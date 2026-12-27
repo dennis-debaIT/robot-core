@@ -139,8 +139,36 @@ def _back(ctx: SkillContext, text: str) -> str | None:
     return light_memory.restore(text) or "Wie das Licht vorher war, weiß ich leider nicht mehr. Sag mir einfach, wie hell es sein soll."
 
 
+_TIMES = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:mach|stell|dreh|dimm)\w*\b(?P<r>.*?)\b(?P<x>doppelt|halb)\s+so\s+(?P<h>hell|dunkel)(?:\s+bitte)?\W*$", _I)
+
+
+def _times(ctx: SkillContext, text: str) -> str | None:
+    """„Mach das Licht im Wohnzimmer doppelt so hell“ schaltete nur ein."""
+    m = _TIMES.match(text)
+    if not m:
+        return None
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    ha = HomeAssistantProvider()
+    said = _SAID.match(import_module("app.skills.004_never_mind").last_reply(ctx.person_name).strip())
+    lights = ha.get_lights()
+    hits = ha._find_lights(m["r"].lower(), lights) or (ha._find_lights(said["n"].lower(), lights) if said else [])
+    if len(hits) != 1:
+        return "Welches Licht meinst du? Sag mir bitte den Raum dazu."
+    x, name = hits[0], " ".join(str(hits[0]["name"]).split())
+    if str(x.get("state")).lower() != "on":
+        return f"Das Licht {name} ist aus."
+    if not x.get("supports_brightness"):
+        return f"Das Licht {name} lässt sich nicht dimmen."
+    now, up = int(x.get("brightness_pct") or 1), (m["x"].lower() == "doppelt") == (m["h"].lower() == "hell")
+    if up and now >= 100:
+        return f"Heller geht es nicht, das Licht {name} steht schon auf 100 Prozent."
+    return ha.execute_light_command(f"Licht {name} auf {min(100, now * 2) if up else max(1, round(now / 2))}%")
+
+
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
+    if said := _times(ctx, text):
+        return said, None
     if said := _back(ctx, text):
         return said, None
     if said := _still(ctx, text) or _by_name(ctx, text):

@@ -206,6 +206,8 @@ def _short(t: str, person: str | None) -> str | None:
     """Nachfragen, die das Modell falsch bezog: Auf „15 Prozent von 240“ und „und 20 Prozent?“ fragte Erika, welches Licht gemeint ist."""
     if said := _named(t, person):
         return said
+    if re.match(r"^\W*(?:(?:doch|ok|okay|und)\W+)*(?:lad|mach)\w*\s+(?:(?:bitte|doch|wieder)\s+)*weiter\W*$", t, _I) and any("das Laden gestoppt" in r for r in _earlier(person)[1][:1]):
+        return "Lade das Auto weiter"
     pct = re.match(r"^\W*(?:und\s+)?(?:was\s+(?:sind|ist)\s+)?(?:mit\s+|bei\s+)?(?P<p>\d+(?:,\d+)?)\s*(?:%|prozent)\W*$", t, _I)
     rank, far, there, price, left, regular, ready = _RANK.match(t), _HOW_LONG.match(t), _THERE.match(t), _PRICE.match(t), _LEFT.match(t), len(t.split()) <= 7 and _REGULAR.search(t), _DONE_YET.match(t)
     if not any((pct, rank, far, there, price, left, regular, ready)):

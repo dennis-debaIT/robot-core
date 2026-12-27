@@ -98,6 +98,8 @@ def _more(ctx: SkillContext, text: str) -> str | None:
             delete_item(i["id"])
         ctx.core._set_shopping_display_intent()
         return "Okay, die Einkaufsliste ist jetzt leer."
+    if said.endswith(SURE) and re.match(r"^\W*(?:nein|nee|ne|nö|lieber\s+nicht|doch\s+nicht|auf\s+keinen\s+fall|bloß\s+nicht|stopp?|abbrechen)\b", text, _I):
+        return "Okay, die Einkaufsliste bleibt, wie sie ist."      # „Nein“ stand sonst selbst auf der Liste
     if _OTHER.search(text):
         return None
     if _CLEAR.search(text) and not text.endswith("?"):

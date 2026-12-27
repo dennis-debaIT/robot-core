@@ -38,10 +38,36 @@ def places(text: str) -> str:
     return _DAYS.sub(lambda m: _cap(m.group(0)), _AFTER.sub(up, text))
 
 
+def _ask(pattern: str) -> re.Pattern[str]:
+    return re.compile(rf"^\W*(?:erika\W+)?(?:bitte\s+)?(?:{pattern})(?:\s+(?:bitte|eigentlich|denn))?\W*$", _I)
+
+
 _SAME = (
     (re.compile(r"^\W*(?:erika\W+)?in\s+wie\s*vielen\s+(?P<u>tagen|wochen)\s+(?:ist|haben\s+wir|beginnt)\s+(?P<x>[\wäöüß. ]{4,40}?)\W*$", _I), lambda m: f"Wie viele {'Wochen' if m['u'].lower() == 'wochen' else 'Tage'} sind es noch bis {m['x']}?"),
     (re.compile(r"^\W*(?:erika\W+)?(?:haben\s+wir|gibt\s+es|ist|sind|steht|stehen)\s+(?:(?:hier|noch|gerade|irgendwo|irgendwelche|ein|zu\s*hause)\s+)*(?P<x>fenster|türen?)\s+(?:(?:noch|gerade|irgendwo)\s+)*(?:offen|auf|geöffnet)\W*$", _I),
      lambda m: "Welche Türen sind offen?" if m["x"].lower().startswith("tür") else "Welche Fenster sind offen?"),
+    # Probelauf 28.12.2026: gleiche Bedeutung, andere Worte
+    (_ask(r"wie\s*viel\s+strom\s+(?:machen|produzieren|erzeugen)\s+wir(?:\s+(?:gerade|jetzt|aktuell|im\s+moment))*"), lambda m: "Wie viel Strom erzeugt die Solaranlage gerade?"),
+    (_ask(r"(?:haben|hab)\s+(?:wir|ich)\s+heute\s+(?P<w>mehr|weniger)\s+(?:strom\s+)?(?:erzeugt|produziert|geerntet)\s+als\s+gestern"), lambda m: f"Hat die Solaranlage heute {m['w']} geliefert als gestern?"),
+    (_ask(r"wie\s*viel\s+(?:strom\s+)?(?:verbrauchen|brauchen)\s+wir\s+(?:(?:so|denn|etwa|ungefähr|im\s+(?:schnitt|durchschnitt)|durchschnittlich|normalerweise|am|pro)\s+)*tag(?:\s+(?:im\s+(?:schnitt|durchschnitt)|durchschnittlich))?"
+          r"|wie\s+hoch\s+ist\s+(?:unser|der)\s+(?:(?:durchschnittliche|tägliche)\s+)*(?:tagesverbrauch|stromverbrauch\s+(?:am|pro)\s+tag)(?:\s+im\s+(?:schnitt|durchschnitt))?"), lambda m: "Wie viel Strom haben wir in den letzten 30 Tagen verbraucht?"),
+    (_ask(r"was\s+(?:zahlen|bezahlen)\s+wir\s+(?:dieses\s+jahr|im\s+jahr|in\s+diesem\s+jahr)\s+(?:insgesamt\s+)?für\s+(?:den\s+)?strom"), lambda m: "Muss ich Strom nachzahlen?"),
+    (_ask(r"wie\s*viel\s+(?:sprit|benzin|diesel)\s+(?:ist|hat)\s+(?:(?:denn|noch)\s+)*(?:(?:in|im)\s+)?(?:(?:dem|der|den)\s+)?(?P<x>[\wäöüß-]+)(?:\s+(?:noch|drin|im\s+tank))*"), lambda m: f"Wie voll ist der Tank vom {m['x']}?"),
+    (_ask(r"wie\s+wird\s+es\s+(?:denn\s+)?(?P<w>(?:nächste|kommende|diese)\s+woche|(?:am|nächstes)\s+wochenende)"), lambda m: f"Wie wird das Wetter {m['w']}?"),
+    (_ask(r"(?:wird|ist)\s+es\s+(?P<w>(?:nächste|kommende|diese)\s+woche|am\s+wochenende|am\s+\w+tag|morgen|heute)\s+(?:schön|gut|gutes\s+wetter|schönes\s+wetter)"), lambda m: f"Wie wird das Wetter {m['w']}?"),
+    (_ask(r"wie\s+hell\s+ist\s+(?:es\s+)?(?:(?:das|im|in\s+der|die|der)\s+)(?P<x>\w*zimmer|bad|flur|büro|küche|keller)"), lambda m: f"Wie hell ist das Licht {'in der' if m['x'].lower() == 'küche' else 'im'} {_cap(m['x'])}?"),
+    (_ask(r"wie\s+weit\s+ist\s+(?:der|mein)\s+(?:3d-?\s?)?(?:druck|drucker)|wann\s+ist\s+(?:der|mein)\s+(?:3d-?\s?)?druck\s+fertig|wie\s+lange\s+(?:dauert|braucht)\s+der\s+(?:3d-?\s?)?druck(?:er)?\s+noch"), lambda m: "Wann ist der Drucker fertig?"),
+    (_ask(r"was\s+(?:soll|darf|muss)\s+ich\s+(?:heute\s+)?nicht\s+vergessen|woran\s+(?:soll|muss)\s+ich\s+(?:noch\s+|heute\s+)*denken"), lambda m: "Welche Erinnerungen habe ich?"),
+    (_ask(r"was\s+(?:brauchen|müssen)\s+wir\s+(?:noch\s+|alles\s+)*(?:vom|beim|zum|für\s+den)\s+(?:einkaufen|einkauf|supermarkt)(?:\s+(?:holen|kaufen|mitnehmen|mitbringen))?"), lambda m: "Was steht auf der Einkaufsliste?"),
+    (_ask(r"hat\s+(?P<x>[A-ZÄÖÜ][\wäöüß-]+)\s+(?P<d>heute|morgen|übermorgen|am\s+\w+)\s+(?:frei|zeit|was\s+vor|etwas\s+vor)"), lambda m: f"Welche Termine hat {m['x']} {m['d']}?"),
+    (_ask(r"(?:soll|muss)\s+ich\s+(?:lieber\s+)?(?:heute\s+oder\s+(?:erst\s+)?morgen|jetzt\s+oder\s+(?:später|morgen|heute\s+abend))\s+tanken"), lambda m: "Wann soll ich tanken?"),
+    (_ask(r"kann\s+ich\s+(?:morgen\s+|heute\s+)?mit\s+(?:dem|der)\s+(?P<x>[\wäöüß-]+)\s+(?:morgen\s+|heute\s+)?(?P<y>(?:nach|bis)\s+[\wäöüß-]+(?:\s+und\s+(?:wieder\s+)?zurück)?)\s+(?:fahren|kommen)"), lambda m: f"Reicht der Akku vom {m['x']} {re.sub(r'^nach', 'bis', m['y'], flags=_I)}?" if m["x"].lower() not in ("bus", "bahn", "zug", "rad", "fahrrad") else m[0]),
+    (_ask(r"lies\s+(?:mir\s+)?(?:bitte\s+)?die\s+(?P<n>erste|zweite|dritte|letzte)\s+(?:meldung|nachricht|schlagzeile)(?:\s+vor)?"), lambda m: f"Was steht in der {m['n']}n Meldung?"),
+    (_ask(r"(?:eine\s+)?neue\s+notiz\s*[:,–-]?\s+(?P<x>\S.{3,})"), lambda m: f"Notiere: {m['x']}"),
+    (_ask(r"(?:einen\s+)?wecker\s+(?P<x>(?:morgen\s+(?:früh\s+)?|heute\s+)?(?:um|auf|für)\s+\S.*)"), lambda m: f"Stell einen Wecker {m['x']}"),
+    (_ask(r"(?:setz|pack|schreib|tu)\w*\s+(?:(?:mir|uns|bitte|noch)\s+)*(?:für\s+(?:die|den|das|unsere)\s+[\wäöüß-]+\s+)(?P<x>.+?)\s+(?:drauf|dazu|auf\s+die\s+(?:einkaufs)?liste)"), lambda m: f"Setz {m['x']} auf die Einkaufsliste"),
+    (re.compile(r"^\W*(?P<a>(?=.*\b(?:saug|wisch|putz|reinig|mach)\w*\b)(?!.*\b(?:um|erinner\w*|timer)\b).*?)\s+nach\s+dem\s+(?:mittag|abend)?(?:essen|frühstück|kochen|brot)\b(?P<b>.*\b(?:sauber|sauger|saugen|wischen|putzen)\b.*|)\W*$", _I),
+     lambda m: f"{m['a']}{m['b']} heute Abend" if re.search(r"\b(?:saug|wisch|putz|reinig|sauber)", m[0], _I) and not re.search(r"licht|radio|\?", m[0], _I) else m[0]),
 )
 
 

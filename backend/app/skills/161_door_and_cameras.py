@@ -114,31 +114,37 @@ def motion(place: str) -> str:
 _SEEN = re.compile(r"\bkameras?\b.*\b(?:gesehen|aufgenommen|aufgezeichnet|erkannt|bemerkt|entdeckt|gefilmt)\b", _I)
 
 
-def _today(cams: list[str]) -> str:
+def _today(cams: list[str], text: str = "") -> str:
     """Zusammenfassung aus dem Kameraprotokoll: wie oft heute, was zuletzt."""
     from app.modules.cameras import events as E
     from app.services import door_events as D, equipment
     from app.services.situation_service import now_local
     names = {c["entity_id"]: c["name"] for c in E.cameras(equipment.config(), D.states())}
+    where = ""
+    if m := re.search(r"\b(garten|terrasse|einfahrt|hof|carport|garage|haustür|eingang)\b", text, _I):       # „Was hat die Kamera im Garten gesehen?“ nannte die Haustür
+        own = {e: n for e, n in names.items() if _norm(m[1]) in _norm(f"{e} {n}")}
+        if not own:
+            return f"Eine Kamera „{m[1][:1].upper()}{m[1][1:]}“ kenne ich nicht. Es gibt: {', '.join(names.values())}." if names else ""
+        names, where = own, f" bei der Kamera {next(iter(own.values()))}"
     rows = [r for r in E.rows(since=now_local().replace(hour=0, minute=0, second=0, microsecond=0)) if r["camera"] in names and r["kinds"] != ["ring"]]
     if not rows:
-        return ""
+        return f"Heute gab es{where} noch keine Bewegung." if where else ""
     people = [r for r in rows if "person" in r["kinds"]]
     top = (people or rows)[0]
-    count = f"Heute gab es {'eine Bewegung' if len(rows) == 1 else f'{len(rows)} Bewegungen'}"
+    count = f"Heute gab es{where} {'eine Bewegung' if len(rows) == 1 else f'{len(rows)} Bewegungen'}"
     if people:
         count += ", dabei wurde eine Person erkannt" if len(rows) == 1 else f", {'einmal' if len(people) == 1 else f'{len(people)}-mal'} mit einer Person"
     return f"{count}. Zuletzt {D.when(top['last_at'])}: {names[top['camera']]}, {E.title(top['kinds'])}. Wer es war, kann ich nicht erkennen."
 
 
-def seen() -> str:
+def seen(text: str = "") -> str:
     """„Hat die Kamera heute jemanden gesehen?“ — die letzte Bewegung je Ort, ohne zu raten, wer es war."""
     from app.services import door_events as D, equipment
     cams = equipment.camera_entities(equipment.config())
     if not cams:
         return "Eine Kamera ist bei mir nicht eingerichtet."
     # nur die Melder der Kameras, nicht der im Badezimmer
-    if (said := _today(cams)):
+    if (said := _today(cams, text)):
         return said
     places = {_norm(e.partition(".")[2]).split("_")[0] for e in cams}
     own = [s for s in D.states() if D.is_motion(s) and _norm(s["entity_id"].partition(".")[2]).split("_")[0] in places]
@@ -186,7 +192,7 @@ def _handle(ctx: SkillContext):
         if m := _PLACE.search(text):
             return motion(m["p"]), None
         if _SEEN.search(text):
-            return seen(), None
+            return seen(text), None
         if _COUNT.search(text) or _ONLINE.search(text) and not re.search(r"\b(?:foto\w*|handy\w*)\b", text, _I):
             return cameras(text, bool(_COUNT.search(text))), None
         if _HIDE.search(text):

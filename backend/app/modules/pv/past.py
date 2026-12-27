@@ -185,7 +185,7 @@ def answer(text: str, cfg: dict[str, Any] | None = None, today: date | None = No
     late = f" Aufgezeichnet ist es erst ab dem {begin.day}. {MONTHS[begin.month - 1]}." if (begin - period.first).days >= 2 and period.label != "Bisher" else ""
     total = {k: sum(v.values()) for k, v in now.items()}
     old = {k: sum(_pick(v, *prev).values()) if prev and len(_pick(v, *prev)) >= (prev[1] - prev[0]).days * 0.9 else 0.0 for k, v in data.items()}
-    so_far = " bisher" if period.last == today and period.label != "Bisher" else ""
+    so_far = " bisher" if period.last == today and period.label != "Bisher" and not period.label.startswith(("In den letzten", "Seit")) else ""
     label = f"{period.label}{so_far}"
 
     if what in ("dear", "peak"):

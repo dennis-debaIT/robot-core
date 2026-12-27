@@ -43,12 +43,14 @@ def answer(hours: list[tuple[datetime, float, float, float]], day: str) -> str |
         return f"Es bleibt {day} trocken. Am wärmsten ist es gegen {warm[0].hour} Uhr mit etwa {round(warm[1])} Grad."
     if b - a == timedelta(hours=1):
         return f"Lange trocken bleibt es {day} nicht. Am ehesten passt es gegen {a.hour} Uhr, bei etwa {round(temp)} Grad."
+    if day == "heute" and a.date() == hours[0][0].date() and a <= hours[0][0] + timedelta(minutes=1):
+        return f"Ja, am besten gleich: Bis {b.hour} Uhr soll es trocken bleiben, bei bis zu {round(temp)} Grad."
     return f"Am besten {day} zwischen {a.hour} und {b.hour} Uhr, da soll es trocken bleiben, bei bis zu {round(temp)} Grad."
 
 
 _STOP = re.compile(r"\bauf\W*$|\bwie\s+lange\s+regnet\b", _I)
 _NIGHT = re.compile(r"\bwie\s+(?:kalt|warm|frostig)\b.*\b(?:heute\s+nacht|in\s+der\s+nacht|nachts|über\s+nacht)\b|\b(?:gibt|wird)\s+es\b.*\b(?:heute\s+nacht|über\s+nacht)\b.*\b(?:frost|frieren|glatt)\b|\bfriert\s+es\b.*\bnacht\b", _I)
-_SCRAPE = re.compile(r"\b(?:muss|müssen|musst)\s+(?:ich|wir|man)\b.*\bkratzen\b|\b(?:scheiben?|auto)\b.*\b(?:zugefroren|vereist|kratzen)\b.*\?", _I)
+_SCRAPE = re.compile(r"\b(?:muss|müssen|musst)\s+(?:ich|wir|man)\b.*\b(?:frei)?kratzen\b|\b(?:scheiben?|auto)\b.*\b(?:zugefroren|vereist|(?:frei)?kratzen)\b.*\?", _I)
 
 
 def rain_end(hours: list[tuple[datetime, float, float, float]]) -> str | None:

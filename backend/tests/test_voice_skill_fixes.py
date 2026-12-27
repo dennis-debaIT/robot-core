@@ -311,8 +311,8 @@ def test_chunks_keep_spaces():
 
 def test_ordinal_not_at_sentence_end():
     assert _tts("Bayern steht auf Platz 1. Dortmund folgt.") == "Bayern steht auf Platz 1, Dortmund folgt"
-    assert _tts("Der 1. FC Köln spielt in der 2. Bundesliga") == "Der erste FC Köln spielt in der zweite Bundesliga"
-    assert _tts("Am 3. Mai") == "Am dritter Mai"
+    assert _tts("Der 1. FC Köln spielt in der 2. Bundesliga") == "Der erste FC Köln spielt in der zweiten Bundesliga"
+    assert _tts("Am 3. Mai") == "Am dritten Mai"
 
 
 # ── 15 Kleinere ─────────────────────────────────────────────────────────────

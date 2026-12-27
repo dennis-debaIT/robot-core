@@ -155,7 +155,7 @@ def answer(text: str, cfg: dict[str, Any], now: datetime, ha: Any = None) -> str
     from app.services import equipment, premium
     peak = bool(_PEAK.search(t)) and not (cost or sun)
     span = window(t, now)
-    if span is None and _DAYS.search(t) and not (cost or sun):
+    if span is None and _DAYS.search(t) and not cost:
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
         span = Window(midnight, now, "Heute bisher", "gestern bis zur gleichen Uhrzeit")
     if span is None and re.search(r"\bgestern\b.*\b(?:als|wie)\s+vorgestern\b", t, _I) and not (cost or sun):

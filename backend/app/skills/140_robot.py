@@ -158,6 +158,8 @@ def _handle(ctx: SkillContext):
     except Exception:  # noqa: BLE001 — dann normale Roboter-Antwort
         eta = None
     reply = eta or ctx.core._try_robot_query(ctx.captured) or ctx.core._try_robot_command(ctx.captured, ctx.person_name)
+    if reply and re.search(r"\bmach(?:t|en) Pause\b|\bpausiert\b", reply) and re.search(r"\bfür\s+(?:\d+|ein\w*|zwei|drei|zehn|zwanzig|dreißig)\b.*\b(?:minuten?|stunden?)\b", ctx.message or "", re.I):
+        reply += " Von allein geht es danach nicht weiter, sag mir dann Bescheid."
     return reply, None
 
 

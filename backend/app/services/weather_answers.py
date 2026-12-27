@@ -343,7 +343,7 @@ class Ask:
             return f"Nein, {self.w.label} bleibt es{self.at} bewölkt." if not re.match(r"\W*wie\b", self.q) else f"{_up(self.w.label)} zeigt sich die Sonne{self.at} wohl gar nicht."
         spells = self.spells(rows, lambda h: h.code <= 2 and h.mm < 0.1)
         full = sum(1 if h.code <= 1 else 0.5 for h in bright) >= len(rows) * 0.7
-        return f"{'Ja, ' + self.w.label if not re.match(r'\W*wie\b', self.q) else _up(self.w.label)} scheint{self.at} {'viel Sonne' if full else 'zeitweise die Sonne'}, {self.times(spells, rows)}.".replace(", die ganze Zeit", "")
+        return f"{'Ja, ' + self.w.label if not re.match(r'\W*(?:wie|wann)\b', self.q) else _up(self.w.label)} scheint{self.at} {'viel Sonne' if full else 'zeitweise die Sonne'}, {self.times(spells, rows)}.".replace(", die ganze Zeit", "")
 
     @staticmethod
     def _light(d: date) -> tuple[int, int]:

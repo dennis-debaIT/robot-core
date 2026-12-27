@@ -3479,7 +3479,8 @@ class RobotCore:
                 if not mower and len(mowers) == 1:
                     mower = mowers[0]
                 if mower:
-                    about = bool(re.search(r"mäh|rasen|robot", q) or self._robots_named(query, [mower])) or len(query.split()) <= 4
+                    # „Stopp den Tee Timer“ schickte den Mäher heim: ohne Namen nur, wenn sonst nichts genannt ist
+                    about = bool(re.search(r"mäh|rasen|robot", q) or self._robots_named(query, [mower])) or not self._STEER_WORDS.sub("", q).strip(" .,!?")
                     if not about:
                         pass                    # „Fahr das Auto vor“ startete hier den Mäher
                     elif _MOWER_DOCK.search(query):
@@ -4973,6 +4974,8 @@ class RobotCore:
             return f"Timer für {subject} auf {duration_label} gestellt. Ich melde mich wenn die Zeit um ist."
         return f"Timer auf {duration_label} gestellt. Ich melde mich wenn die Zeit um ist."
 
+    _STEER_WORDS = re.compile(r"\b(?:erika|bitte|jetzt|sofort|mal|doch|wieder|und|er|ihn|den|das|der|die|soll\w*|kann\w*|du|fahr\w*|geh\w*|komm\w*|schick\w*|lass|nach|hause|heim|zur|zu|in|basis|\w*station|zurück|dock\w*"
+                              r"|aufhören|hör\w*|auf|abbrechen|brich|ab|stopp\w*|stop|halt\w*|an|anhalten|pausier\w*|pause|mach\w*|weiter|los|start\w*)\b", re.IGNORECASE)
     _TIMER_MOVE = re.compile(r"\b(?:verschieb\w*|verleg\w*|änder\w*|verlänger\w*|verkürz\w*|stell\w*)\b.*\b(?:den|meinen)\s+\w*(?:wecker|timer|alarm)\b"
                              r"|\b(?:wecker|timer|alarm)\b.*\b(?:verschieb\w*|verleg\w*|verlänger\w*|umstell\w*|später|früher)\b", re.IGNORECASE)
 
@@ -4985,7 +4988,11 @@ class RobotCore:
         if not timers:
             return "Es läuft gerade kein Wecker und kein Timer." if not re.search(r"\bstell", q) else None
         alarm = "wecker" in q or "alarm" in q
-        fit = [t for t in timers if ("wecker" in str(t.get("label") or "").lower()) == alarm] or timers
+        fit = [t for t in timers if ("wecker" in str(t.get("label") or "").lower()) == alarm]
+        if not fit:                            # „Stell den Wecker auf sieben“ überschrieb sonst den Pizza-Timer
+            if alarm and re.search(r"\bstell", q):
+                return self._set_alarm_at_clock(re.sub(r"\bauf\s+", "um ", captured, flags=re.IGNORECASE)) or "Es ist kein Wecker gestellt."
+            return "Es ist kein Wecker gestellt." if alarm else None if re.search(r"\bstell", q) else "Es läuft gerade kein Timer."
         if len(fit) > 1:
             fit = [t for t in fit if str(t.get("label") or "").lower() in q] or fit
         if len(fit) != 1:

@@ -142,6 +142,7 @@ def _handle(ctx: SkillContext):
             and (new := re.match(r"Termin '(.+?)' wurde für \w+, (\d+\.\d+)\.", last_reply(ctx.person_name))):
         from app.modules.calendar import change          # „Doch lieber um 16 Uhr“ direkt nach dem Eintragen
         when = " ".join(_HINT.sub(" ", re.sub(r"[.!,]+(?=\s|$)", " ", re.sub(r"^.*?(?=\b(?:auf|um|nach|am)\b)", "", text, flags=_I))).split())
+        when = re.sub(r"^\W*(?:mach|stell|änder)\w*\s+", "", when, flags=_I)      # „Mach daraus 15 Uhr“
         if re.match(r"\W*(?:erika\W+)?(?:verschieb|verleg)", text, _I) or not when:
             return None, None
         return change.handle(f"Verschieb {new[1]} am {new[2]}. auf {re.sub(r'^(?:auf|um|nach)\s+', '', when, flags=_I)}", ctx.person_name), None
@@ -153,9 +154,10 @@ def _handle(ctx: SkillContext):
     if not is_undo and not _OTHER.match(text):
         return None, None
     said = last_reply(ctx.person_name)
-    if not said:
-        return None, None
-    return (undo(said, ctx.person_name) if is_undo else change_timer(text, said, ctx.core)), None
+    done = (undo(said, ctx.person_name) if is_undo else change_timer(text, said, ctx.core)) if said else None
+    if not done and re.match(r"^\W*(?:(?:ach|egal|nein|erika)\W+)*vergiss\s+(?:es|das)(?:\s+(?:wieder|einfach))?\W*$", text, _I):
+        return "Okay, schon vergessen.", None
+    return done, None
 
 
 SKILL = Skill(name="never_mind", reason="core_direct_answer", can_handle=lambda ctx: True, handle=_handle)

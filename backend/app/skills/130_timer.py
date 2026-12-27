@@ -89,16 +89,28 @@ def _handle(ctx: SkillContext):
     if _PAUSE.search(text or ""):
         return "Anhalten kann ich einen Timer nicht, nur stoppen oder verlängern.", None
     # „und noch einen auf 5“
-    if (m := re.match(r"^\W*(?:und\s+)?(?:stell\w*\s+)?noch\s+einen?\s+(?:timer\s+)?(?:auf|für|von|über)\s+(?P<d>[\wäöüß]+)(?P<u>\s+(?:sekunden?|minuten?|stunden?|min))?\W*$", text or "", re.IGNORECASE)) \
+    if (m := re.match(r"^\W*(?:und\s+)?(?:stell\w*\s+)?noch\s+einen?\s+(?:timer\s+)?(?:auf|für|von|über)\s+(?P<d>[\wäöüß]+)(?P<u>\s+(?:sekunden?|minuten?|stunden?|min))?(?P<l>\s+für\s+(?:(?:den|die|das)\s+)?[\wäöüß-]{3,})?\W*$", text or "", re.IGNORECASE)) \
             and re.search(r"timer|minute|stunde", import_module("app.skills.004_never_mind").last_reply(ctx.person_name), re.IGNORECASE):
-        return ctx.core._try_timer_command(f"Stell einen Timer auf {m['d']}{m['u'] or ' Minuten'}"), None
+        return ctx.core._try_timer_command(f"Stell einen Timer auf {m['d']}{m['u'] or ' Minuten'}{m['l'] or ''}"), None
     parts = _TWO.split(text or "")
     if 2 <= len(parts) <= 4 and all(ctx.core._parse_duration_seconds(p.lower()) for p in parts):
         said = [ctx.core._try_timer_command(p if re.search(r"timer", p, re.IGNORECASE) else f"Timer {p}") for p in parts]
         return " ".join(re.sub(r"\s*Ich melde mich.*$", "", s) for s in said if s) or None, None
     if _BARE.match(text or "") and re.search(r"\btimer\b|^Okay, noch \d", import_module("app.skills.004_never_mind").last_reply(ctx.person_name), re.IGNORECASE):
         text = "Timer Status"
-    return ctx.core._try_timer_command(text), None
+    if said := ctx.core._try_timer_command(text):
+        return said, None
+    if re.match(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:stopp?|beende|lösch|brich)\w*\b", text or "", re.IGNORECASE) and re.search(r"\b[\wäöüß-]*timer\b", text, re.IGNORECASE):
+        from app.api.routers.timer import get_timer_status
+        words = [w for w in re.findall(r"[\wäöüß]{3,}", text.lower()) if w not in ("stopp", "stop", "stoppe", "beende", "lösche", "lösch", "brich", "den", "die", "das", "für", "timer", "bitte", "erika")]
+        rows = [t for t in get_timer_status().get("timers") or [] if not t.get("finished")]
+        hit = [t for t in rows if any(w in str(t.get("label") or "").lower() for w in words)]
+        if len(hit) == 1:                      # „Stopp den Tee Timer“, getrennt geschrieben
+            from app.api.routers.timer import cancel_timer_by_id
+            cancel_timer_by_id(hit[0]["id"])
+            return f"Timer „{hit[0].get('label')}“ gestoppt.", None
+        return ("Den Timer finde ich nicht. Es laufen: " + ", ".join(str(t.get("label")) for t in rows[:5]) + "." if rows else "Es läuft gerade kein Timer."), None
+    return None, None
 
 
 SKILL = Skill(name="timer", reason="core_direct_answer", can_handle=lambda ctx: True, handle=_handle)

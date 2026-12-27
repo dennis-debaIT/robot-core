@@ -35,7 +35,7 @@ _POINTS_WEEK = re.compile(r"^\W*wer\s+(?:hat|führt)\b.*\b(?:punkte\w*)\b(?!.*\b
                           r"|^\W*(?:erika\W+)?wer\s+(?:führt|liegt\s+vorne?)\s+(?:(?:gerade|aktuell|momentan|denn|bei\s+uns)\s+)*diese\s+woche\W*$")
 _MOST = re.compile(r"^\W*wer\s+(?:hat|macht)\b.*\b(?:am\s+meisten|mehr)\b.*\b(?:haushalt|geholfen|zu\s*hause|aufgaben|gemacht)\b")
 _MINE = re.compile(r"^\W*(?:erika\W+)?was\s+hab(?:e)?\s+ich\b.*\bwoche\b.*\b(?:gemacht|erledigt|geschafft)\W*$")
-_TURN = re.compile(r"^\W*wer\s+(?:ist|wäre)\b.*\bmit\s+(?:dem\s+|der\s+|den\s+)?(?P<w>[\wäöüß]+)\s+(?:heute\s+|morgen\s+)?dran\b", re.I)
+_TURN = re.compile(r"^\W*wer\s+(?:ist|wäre)\b.*\bmit\s+(?:dem\s+|der\s+|den\s+)?(?P<w>[\wäöüß]+)(?:\s+(?!heute|morgen|dran)[\wäöüß]+)?\s+(?:heute\s+|morgen\s+)?dran\b", re.I)
 # Hausarbeit ohne passende Aufgabe: Das Modell sagte „Ich trage das ein“, eingetragen war nichts
 _HOUSEWORK = re.compile(r"^\W*(?:erika\W+)?(?:ich|wir)\s+hab(?:e|en)?\b.*\b(?:geschirrspüler|spülmaschine|geschirr|wäsche|waschmaschine|treppe|küche|bad|badezimmer|toilette|klo|wohnzimmer|flur|keller|garage|boden|fenster|betten?|zimmer|tisch|müll|schnee|rasen|garten)\b.*\b(?:ausgeräumt|eingeräumt|geputzt|gesaugt|gewischt|aufgeräumt|aufgehängt|abgehängt|gemacht|gewaschen|gebügelt|abgewaschen|bezogen|gefegt|geschippt|gemäht|gedeckt|abgeräumt|zusammengelegt)\W*$", re.I)
 _LIST = re.compile(r"\b(welche|was für|liste|zeig|nenn)\w*\b")

@@ -3576,6 +3576,7 @@
           // Blob nochmal holen (URL war revoked) — neu synthetisieren
           const buf2 = await _synthesize(text);
           const audioBuf = await ctx.decodeAudioData(buf2);
+          if (round !== _ttsRound) { clearTimeout(_doneGuard); return; }     // inzwischen „Stopp“ gesagt
           const source = ctx.createBufferSource();
           _currentSource = source;
           source.buffer = audioBuf;
@@ -3605,6 +3606,17 @@
     _ttsQueue.slice(0, 3).forEach(_prefetchTts);
   }
 
+  // Erster ganzer Satz. „am 3. Juni“ und Abkürzungen sind kein Satzende, sonst reißt das Datum auseinander
+  function _sentenceEnd(s) {
+    const rx = /[.!?]\s/g;
+    for (let m; (m = rx.exec(s));) {
+      const before = s.slice(0, m.index + 1);
+      if (m[0][0] === '.' && /(?:^|[^\wäöüß])(?:\d{1,2}|[a-zäöü]|ca|bzw|bzgl|inkl|exkl|max|min|nr|str|dr|prof|usw|etc|mo|di|mi|do|fr|sa|so)\.$/i.test(before)) continue;
+      return [s.slice(0, m.index + 2), before];
+    }
+    return null;
+  }
+
   // Chunking: größere Stücke = weniger Anfragen = flüssigere Wiedergabe
   function feedTts(chunk, flush = false) {
     _ttsBuf += chunk;
@@ -3624,15 +3636,14 @@
     const minLen  = isFirst ? 20 : 60;
 
     const patterns = [
-      /^(.+?[.!?])\s/,                    // Satzende — immer sofort
       new RegExp(`^(.{${minLen},}?[,;:])\\ `), // Pause bei min. Zeichen
     ];
 
     let changed = true;
     while (changed && _ttsBuf.length >= minLen) {
       changed = false;
-      for (const p of patterns) {
-        const m = p.exec(_ttsBuf);
+      for (const p of [null, ...patterns]) {
+        const m = p ? p.exec(_ttsBuf) : _sentenceEnd(_ttsBuf);
         if (m) {
           enqueueTts(m[1]);
           _ttsBuf = _ttsBuf.slice(m[0].length);
@@ -3642,7 +3653,8 @@
       }
       // Kein Muster → Wortgrenze-Schnitt wenn Buffer zu lang
       if (!changed && _ttsBuf.length >= 100) {
-        const cut = _ttsBuf.lastIndexOf(' ', 100);
+        let cut = _ttsBuf.lastIndexOf(' ', 100);
+        while (cut > minLen && /\d\.?$/.test(_ttsBuf.slice(0, cut))) cut = _ttsBuf.lastIndexOf(' ', cut - 1);   // nicht hinter einer Zahl
         if (cut > minLen) {
           enqueueTts(_ttsBuf.slice(0, cut));
           _ttsBuf = _ttsBuf.slice(cut + 1);

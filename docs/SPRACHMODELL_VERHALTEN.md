@@ -316,3 +316,11 @@ Dafür bräuchte man:
 * **Roboter ohne Modell:** Kein leeres „Alles klar“ mehr auf Aufträge, die nicht ausgeführt wurden. „Nur den Teppich“ und „nach dem Saugen wischen“ beantwortet `skills/139_robot_wishes.py` ehrlich.
 * **Stimme:** Das Display spielt, während der Rest noch entsteht (`voice/live.py`, `/tts/prepare`, `/tts/audio/{id}`). `<audio>` allein sammelte rund 5 Sekunden Ton, deshalb MediaSource. Häufige Sätze bleiben im Arbeitsspeicher. iPhone und iPad nutzen weiter die fertige Datei.
 * **Zuhören:** Nach einem vollständig klingenden Satz wartet das Display 0,7 Sekunden statt der eingestellten Pause. Einzelne Wörter und Sätze, die auf „und“, „im“ oder Ähnliches enden, behalten die volle Pause.
+
+## Datum aussprechen und Verwechslungen (28.12.2026)
+
+* **Datum:** „24.12.“ wurde „vierundzwanzigster zwölf“ gelesen, „am 18. November“ „am achtzehnter November“. `voice/dates.py` bildet Tag und Monat mit der passenden Endung, auch bei „in der 2. Bundesliga“ und „15:00–15:30“.
+* **Gestreamte Antworten:** Das Display trennte nach jedem Punkt, also auch mitten in „am 3. Juni“. Jetzt zählen Zahlen und Abkürzungen nicht als Satzende.
+* **Timer und Wecker:** „Stopp den Tee Timer“ schickte den Mähroboter heim, „Stell den Wecker auf sieben“ ersetzte einen laufenden Timer. Ohne Namen steuert ein Satz den Mäher nur, wenn sonst nichts genannt ist.
+* **„Nein“** auf die Frage, ob die Einkaufsliste geleert werden soll, landete selbst auf der Liste.
+* **Andere Worte, gleiche Bedeutung** gehören in `services/rephrase.py` und gehen damit ohne Modell, zum Beispiel „Wie viel Strom machen wir gerade?“ und „Neue Notiz: …“.
