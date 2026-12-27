@@ -84,13 +84,13 @@ def test_football_waits_only_once(temp_db, monkeypatch):
     calls = []
 
     def fail(*a, **k):
-        calls.append(1)
+        calls.append(k["timeout"])
         raise TimeoutError
     monkeypatch.setattr(urllib.request, "urlopen", fail)
     monkeypatch.setattr(F, "_down_until", 0.0)
     for _ in range(4):
         assert F()._get_list("getbltable/bl2/2026", timeout=6) is None
-    assert len(calls) == 1
+    assert sum(calls) == 6
 
 
 def test_month_uses_the_sum(monkeypatch):

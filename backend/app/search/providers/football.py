@@ -17,6 +17,8 @@ import urllib.request
 from datetime import datetime, timezone, timedelta
 from typing import Any
 
+from app.search.providers import football_facts
+
 
 _TEAMS_CACHE_KEY = "football_teams_cache"
 # Letzter erfolgreicher OpenLigaDB-Abruf je Endpunkt — Fallback bei Ausfall/Timeout
@@ -70,6 +72,7 @@ class FootballProvider:
     # vermeidet einen zusätzlichen Sondierungs-Request bei jeder Anfrage.
     _season_cache: dict[str, tuple[float, int]] = {}
     _SEASON_CACHE_TTL = 3600  # 1h
+    FRESH_S = 60              # so lange gilt ein Abruf als aktuell: Folgefragen brauchen keinen neuen
     _down_until = 0.0         # Dienst nicht erreichbar → so lange gleich den letzten Stand nehmen
 
     # Erkennungsmuster für Fußball-Anfragen
@@ -148,7 +151,7 @@ class FootballProvider:
             league = self._detect_league(query)
             rows = sorted(self._get_list(f"getgoalgetters/{league[0]}/{year}", timeout=6) or [], key=lambda r: -int(r.get("goalCount") or 0))[:3]
             if not rows:
-                return None
+                return {**source, "snippet": f"Die Torjägerliste der {league[1]} ist gerade nicht abrufbar."}
             return {**source, "snippet": f"In der {league[1]} führt {rows[0]['goalGetterName']} mit {rows[0]['goalCount']} Toren"
                     + (", dahinter " + " und ".join(f"{r['goalGetterName']} mit {r['goalCount']}" for r in rows[1:]) if rows[1:] else "") + "."}
         words = name.lower().split()
@@ -237,15 +240,22 @@ class FootballProvider:
         if not rows:
             return None
         day = rows[-1][0].date()
+        if re.search(r"\bletzte\w*|\bvergangene\w*", query, re.IGNORECASE):       # der ganze Spieltag, meist Freitag bis Sonntag
+            rows = [(at, m) for at, m in rows if at.date() > day - timedelta(days=4)]
+            whole = True
+        else:
+            rows, whole = [r for r in rows if r[0].date() == day], False
         today = datetime.now(rows[-1][0].tzinfo).date()
         out = []
-        for _, m in (r for r in rows if r[0].date() == day):
+        for _, m in rows:
             res = m.get("matchResults") or []
             final = next((r for r in res if r.get("resultTypeID") == 2), res[0] if res else None)
             if final:
                 out.append(f"{(m.get('team1') or {}).get('shortName')} gegen {(m.get('team2') or {}).get('shortName')} {final.get('pointsTeam1')}:{final.get('pointsTeam2')}")
         if not out:
             return None
+        if whole:
+            return {"snippet": f"Der letzte Spieltag der {league[1]}: {', '.join(out[:10])}.", "title": f"Ergebnisse {league[1]}", "url": "https://www.openligadb.de/", "is_stable": False}
         asked = "Gestern" if "gestern" in query.lower() else "Heute"
         head = "" if day == (today - timedelta(days=1) if asked == "Gestern" else today) else f"{asked} gab es in der {league[1]} keine Spiele. "
         return {"snippet": f"{head}{'Zuletzt, am ' + f'{day.day}.{day.month}.' if head else asked}: {', '.join(out[:6])}.", "title": f"Ergebnisse {league[1]}", "url": "https://www.openligadb.de/", "is_stable": False}
@@ -292,11 +302,11 @@ class FootballProvider:
             return False
         if re.search(r"\bwie\s*viel\b.*\b(?:ich|wir)\b.*\b(?:gewonnen|verloren)\b", query, re.IGNORECASE):
             return False                     # Lotto, Kilo, Geld
-        if (self._CITY.search(query) or self._OWN_LUCK.search(query)) and not re.search(r"\b(?:tabelle|bundesliga|fu(?:ß|ss)ball|spieltag|verein|tore)\b", query, re.IGNORECASE):
+        if (self._CITY.search(query) or self._OWN_LUCK.search(query)) and not re.search(r"\b(?:tabelle|bundesliga|fu(?:ß|ss)ball|spieltag|verein|tore|abstieg\w*|aufstieg\w*)\b", query, re.IGNORECASE):
             return False
         if re.search(r"\bmein\w*\s+(?:punkte\w*|platz|ergebnis)\b", query, re.IGNORECASE):
             return False                     # „Was ist mein Punktestand?“ im Quiz
-        if self._WHO_SCORED.search(query):
+        if self._WHO_SCORED.search(query) or football_facts.wanted(query):
             return True
         if (self._ANY_TODAY.search(query) or self._BREAK.search(query)) and not self._NOT_SCHEDULE.search(query):
             return not re.search(r"\b(?:ich|wir)\b.*\b(?:spielen|gespielt|training)\b", query, re.IGNORECASE)
@@ -314,6 +324,8 @@ class FootballProvider:
                 re.search(r"\b(?i:wann|gegen\s+wen)\s+(?i:spielt|spielen)\s+(?:(?i:der|die|das)\s+)?(?-i:[A-ZÄÖÜ1])", query))
         # Auch handeln wenn ein bekannter Vereinsname im Query vorkommt
         team = self.detect_team_in_query(query)
+        if team is not None and football_facts.about_team(query):
+            return True
         if team is not None and re.search(r"\b(?:in|nach|bis|aus|bei|von)\s+[\wäöüß-]+\W*$", query, re.IGNORECASE):
             return False                     # „und nach Kiel?“, „der Fernsehturm in Berlin“ meinen die Stadt
         return team is not None
@@ -328,7 +340,7 @@ class FootballProvider:
         """
         self._stale_at = None
         result = self._search(query)
-        if result and self._stale_at:
+        if result and self._stale_at and football_facts.played_since(self, self._stale_at):
             note = stale_note(self._stale_at)
             snippet = (result.get("snippet") or "").rstrip()
             result["snippet"] = f"{snippet} ({note}, die Fußball-Daten sind gerade nicht abrufbar.)"
@@ -343,6 +355,10 @@ class FootballProvider:
             return self._scorers(query)
         if self._WHO_SCORED.search(query):
             return self._goals(query)
+        if fact := football_facts.answer(self, query):
+            return fact
+        if football_facts.wanted(query) and re.search(r"\bwann\b", query, re.IGNORECASE):
+            return self._schedule(f"nächstes Spiel {self._detect_league(query)[1]}")
         if self._BREAK.search(query):
             hit = self._schedule("nächstes Bundesligaspiel" if "bundesliga" in query.lower() else "nächstes Spiel")
             return hit and {**hit, "snippet": "Gespielt wird wieder nach der Pause. " + hit["snippet"]}
@@ -352,6 +368,8 @@ class FootballProvider:
             if re.search(r"\bhat\b|\bgab\b|\blief\b|\bwar\b", query, re.IGNORECASE) and (day := self._day_results(query)):
                 return day
             return self._schedule(query)
+        if re.search(r"\b(?:letzte\w*|vergangene\w*)\s+(?:spieltag|wochenende)\b", query, re.IGNORECASE) and self.detect_team_in_query(query) is None and (last := self._last_day(query)):
+            return last
         if self._SCHEDULE.search(query) or self._NEXT_ANY.search(query) and self.detect_team_in_query(query) is None:
             return self._schedule(query)
         # Spieltag allgemein → dieselben Daten wie die Liga-Seite des Displays
@@ -421,7 +439,7 @@ class FootballProvider:
             # Die Tabelle wird angezeigt (App-Karte, Display-Liga-Ansicht), nicht
             # vorgelesen: gesprochen wird nur, wer vorne liegt.
             top = table[0]
-            asked = re.search(r"\bplatz\s+(\d{1,2})\b|\b(?P<l>letzte[nrms]?\s+platz|letzter|schlusslicht|tabellenletzter?)\b", query, re.IGNORECASE)
+            asked = re.search(r"\bplatz\s+(\d{1,2})\b|\b(?P<l>letzte[nrms]?\s+platz|letzter|tabellenende|tabellenletzte[nr]?|schlusslicht|tabellenletzter?)\b", query, re.IGNORECASE)
             rank = len(table) if asked and asked["l"] else int(asked[1]) if asked and asked[1] else 0
             if 1 < rank <= len(table) and not re.search(r"\bmal\b", query):
                 e = table[rank - 1]
@@ -620,12 +638,11 @@ class FootballProvider:
     def _detect_league(self, query: str) -> tuple[str, str]:
         """Erkennt welche Liga angefragt wird, sonst die eigene (Lieblingsverein) oder die 1. Bundesliga."""
         q = query.lower()
-        if "1. bundesliga" in q or "erste bundesliga" in q or ("bundesliga" in q and "2." not in q and "3." not in q):
-            return "bl1", "1. Bundesliga"
-        if "3. liga" in q or "dritte liga" in q:
-            return "bl3", "3. Liga"
-        if "2. bundesliga" in q or "zweite bundesliga" in q or "zweiten bundesliga" in q or "2. liga" in q or "zweite liga" in q:
-            return "bl2", "2. Bundesliga"
+        for i, number in enumerate((r"(?<!\d)1\.|erste[nr]?", r"(?<!\d)2\.|zweite[nr]?", r"(?<!\d)3\.|dritte[nr]?")):
+            if re.search(rf"(?:{number})\s*(?:fußball\s*-?)?(?:bundes)?liga\b", q):
+                return self.LEAGUES[i]
+        if "bundesliga" in q:
+            return self.LEAGUES[0]
         return self._own_league()
 
     def _next_match(self, team_words: list[str], league_id: str, season_year: int,
@@ -885,11 +902,26 @@ class FootballProvider:
     def _fetch_matchdata(self, league_id: str, season_year: int) -> list[dict] | None:
         return self._get_list(f"getmatchdata/{league_id}/{season_year}", timeout=6, slim=_slim_match)
 
+    @staticmethod
+    def _saved(key: str) -> tuple[datetime, list[dict]] | None:
+        try:
+            from app.database.db import get_connection, read_state
+            with get_connection() as conn:
+                raw = read_state(conn, key)
+            return (datetime.fromisoformat(raw["at"]), raw["data"]) if isinstance(raw, dict) and isinstance(raw.get("data"), list) and raw["data"] else None
+        except Exception:  # noqa: BLE001
+            return None
+
     def _get_list(self, path: str, timeout: float, slim=None) -> list[dict] | None:
         """Holt eine Liste von OpenLigaDB. Erfolg → als „letzter guter Stand"
         merken; Ausfall/Timeout → diesen Stand liefern und ``self._stale_at``
         setzen, damit die Antwort sagt, von wann die Daten sind."""
         key = _LASTGOOD_PREFIX + path
+        if self.FRESH_S and (saved := self._saved(key)):
+            age, parts = (datetime.now(timezone.utc) - saved[0]).total_seconds(), path.split("/")
+            # Ohne Spiel seit dem Abruf stimmt der Stand noch. Neu holen hieße bei jeder ersten Frage bis zu 10 s warten
+            if 0 <= age < self.FRESH_S or 0 <= age < 6 * 3600 and len(parts) == 3 and not football_facts.played_since(self, saved[0], parts[1], parts[2]):
+                return saved[1]
         try:
             # Gerade erst ausgefallen: nicht je Liga erneut volle Zeit warten (gemessen: 15 s bis zur Antwort)
             if time.monotonic() < FootballProvider._down_until:
@@ -897,8 +929,17 @@ class FootballProvider:
             from app.services.health_service import mark_attempt, mark_success
             mark_attempt("football")
             req = urllib.request.Request(f"{self.BASE}/{path}", headers={"User-Agent": "robot-core/0.2"})
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = json.loads(resp.read().decode())
+            # Etwa jeder vierte Verbindungsaufbau hängt, der nächste klappt sofort (siehe openligadb_liga._fetch)
+            for last_try in (False, True):          # zusammen nicht länger als bisher
+                try:
+                    with urllib.request.urlopen(req, timeout=timeout / 2) as resp:
+                        data = json.loads(resp.read().decode())
+                    break
+                except urllib.error.HTTPError:
+                    raise
+                except OSError:
+                    if last_try:
+                        raise
             if not isinstance(data, list):
                 return None
             mark_success("football")

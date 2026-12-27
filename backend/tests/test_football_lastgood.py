@@ -22,6 +22,7 @@ TABLE = [
 @pytest.fixture(autouse=True)
 def _no_pause(monkeypatch):
     monkeypatch.setattr(FootballProvider, "_down_until", 0.0)
+    monkeypatch.setattr(FootballProvider, "FRESH_S", 0)
 
 
 def _ok(payload):
