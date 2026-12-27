@@ -182,11 +182,14 @@ def money(cfg: dict[str, Any], data: dict[str, dict[str, float]], today: date) -
     """Monat, Jahr und Abschlag. Ohne Preis nur Kilowattstunden."""
     from app.modules.energy.router import _energy_tariffs
     feed_ct, price_ct, base, extra = _energy_tariffs(cfg)
-    fixed_day = (base + extra) / 365
     tariffs = (cfg.get("energy") or {}).get("tariffs") or {}
+    # Die PV-Miete steht bei den festen Gebühren, wird aber getrennt bezahlt: Mit ihr kamen 1.998 € Nachzahlung heraus (27.12.2026)
+    apart = min(extra, float(tariffs.get("separate_eur_month") or 0) * 12)
+    extra -= apart
+    fixed_day = (base + extra) / 365
     done = {k: {d: v for d, v in data.get(k, {}).items() if d < today.isoformat()} for k in ("imp", "exp", "pv")}
     imp, exp = done["imp"], done["exp"]
-    out: dict[str, Any] = {"price_ct": price_ct, "days": len(imp), "month": None, "year": None}
+    out: dict[str, Any] = {"separate": round(apart / 12, 2) or None, "price_ct": price_ct, "days": len(imp), "month": None, "year": None}
     if len(imp) < 7:
         return out
     cost = lambda kwh, days, fed=0.0: kwh * price_ct / 100 + fixed_day * days - fed * feed_ct / 100  # noqa: E731
@@ -230,6 +233,8 @@ def money(cfg: dict[str, Any], data: dict[str, dict[str, float]], today: date) -
             year["text"] = (f"{about} Mit {_n(advance)} € Abschlag " + (f"bekommst du etwa {_n(diff)} € zurück." if diff >= 0 and sure else f"musst du etwa {_n(-diff)} € nachzahlen. Passend wären rund {_n(total / 12)} € im Monat." if sure else "kommst du ungefähr hin."))
         else:
             year["text"] = f"{about} Das sind rund {_n(total / 12)} € im Monat. Trag deinen Abschlag im Admin unter Energie ein, dann sage ich dir, ob er reicht."
+        if apart >= 1:
+            year["text"] += f" Nicht mitgerechnet sind {f'{apart / 12:.2f}'.replace('.', ',')} € im Monat, die du getrennt zahlst."
     else:
         year["text"] = f"Voraussichtlich {_n(kwh)} kWh im Jahr. Für die Kosten fehlt der Strompreis im Admin unter Energie."
     out["year"] = year

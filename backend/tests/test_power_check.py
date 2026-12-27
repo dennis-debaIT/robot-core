@@ -165,3 +165,18 @@ def test_settings_are_checked():
     from app.modules.energy import normalize_config
     t = normalize_config({"tariffs": {"advance_eur_month": "120", "billing_start": "1.3."}})["tariffs"]
     assert t["advance_eur_month"] == 120.0 and t["billing_start"] == "01.03." and normalize_config({"tariffs": {"billing_start": "40.99"}})["tariffs"]["billing_start"] == ""
+
+
+def test_separate_rent_is_not_part_of_the_bill(house):
+    """PV-Miete steht bei den festen Gebühren, wird aber getrennt bezahlt: keine Nachzahlung dafür."""
+    house["cfg"] = _cfg(advance=104)
+    plain = P.report()
+    house["cfg"] = _cfg(advance=104)
+    house["cfg"]["energy"]["tariffs"].update(extra_fees_eur_year=2252.4, separate_eur_month=187.7)
+    P._cache.update(at=-1e9, key=None)
+    r = P.report()
+    assert r["year"]["balance"] == plain["year"]["balance"] and r["year"]["cost"] == plain["year"]["cost"] and r["month"]["cost"] == plain["month"]["cost"]
+    assert "187,70 € im Monat, die du getrennt zahlst" in r["year"]["text"] and "getrennt" not in plain["year"]["text"]
+    house["cfg"]["energy"]["tariffs"].update(separate_eur_month=0)
+    P._cache.update(at=-1e9, key=None)
+    assert P.report()["year"]["balance"] < plain["year"]["balance"] - 2000
