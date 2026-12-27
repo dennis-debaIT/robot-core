@@ -49,10 +49,11 @@ class Cal:
 @pytest.fixture()
 def cal(temp_db, monkeypatch):
     from app.database.db import get_connection
-    from app.services import situation_service
+    from app.services import situation_service, time_parse_de
     c = Cal()
     monkeypatch.setattr(situation_service, "local_tz", lambda: TZ)
     monkeypatch.setattr(change, "_now", lambda: NOW)
+    monkeypatch.setattr(time_parse_de, "now_local", lambda *a: NOW)      # „Mittwoch“ hing sonst am echten Wochentag
     monkeypatch.setattr(overlap, "between", c.between)
     monkeypatch.setattr(ce, "features", lambda: {"calendar.google": 3, "calendar.lesen": 0})
     monkeypatch.setattr(ce, "_send", c.send)

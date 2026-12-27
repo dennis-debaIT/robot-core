@@ -71,6 +71,29 @@ _SAME = (
 )
 
 
+_WHOLE = r"(?:schick|send|lass)\w*\s+(?:bitte\s+)?alle\s+(?:saug)?roboter\s+(?:los|saugen|putzen|fahren)|starte?\s+alle\s+(?:saug)?roboter|saug\w*\s+(?:bitte\s+)?(?:alles|überall|das\s+(?:ganze|komplette)\s+haus|die\s+ganze\s+wohnung)"
+_SAME += (
+    # Probelauf 28.12.2026, zweite Runde
+    (_ask(_WHOLE), lambda m: "Saug alle Räume"),
+    (_ask(r"(?:läuft|fährt|saugt|putzt|arbeitet)\s+(?:(?:gerade|jetzt|noch)\s+)*(?:ein|irgendein)\s+(?:saug)?roboter(?:\s+gerade)?|was\s+(?:machen|tun)\s+(?:(?:gerade|denn)\s+)*(?:die|unsere)\s+(?:saug)?roboter(?:\s+(?:gerade|jetzt|so))*"), lambda m: "Wo sind die Roboter?"),
+    (_ask(r"wo\s+hat\s+(?P<x>[\wäöüß-]+)\s+(?P<d>heute|gestern)\s+(?:schon\s+)?(?P<v>gesaugt|gewischt|geputzt)"), lambda m: f"Welche Räume hat {m['x']} {m['d']} {m['v']}?"),
+    (_ask(r"wie\s*viel\s+strom\s+(?:kaufen|ziehen|beziehen|holen|brauchen)\s+wir\s+(?:(?:gerade|jetzt|aktuell|im\s+moment)\s+)+(?:ein|dazu|zu|aus\s+dem\s+netz|vom\s+netz)"
+          r"|wie\s*viel\s+strom\s+kommt\s+(?:gerade|jetzt|aktuell)\s+(?:aus\s+dem|vom)\s+netz|wie\s+hoch\s+ist\s+(?:gerade\s+|aktuell\s+)?(?:der|unser)\s+(?:aktuelle\s+)?netzbezug(?:\s+(?:gerade|jetzt|aktuell))?"
+          r"|kommt\s+(?:der|unser)\s+strom\s+(?:gerade|jetzt|aktuell)\s+(?:von\s+der\s+sonne|vom\s+dach|aus\s+dem\s+netz|von\s+der\s+solaranlage)|reicht\s+die\s+sonne\s+(?:gerade|jetzt)\s+für\s+(?:das\s+(?:ganze\s+)?haus|alles)"), lambda m: "Wie viel Strom verbrauchen wir gerade?"),
+    (_ask(r"was\s+(?:ist|haben\s+wir|steht)\s+im\s+(?P<x>januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)(?:\s+(?:so|los|alles|an))*"), lambda m: f"Welche Termine haben wir im {_cap(m['x'])}?"),
+    (_ask(r"wann\s+(?:bin\s+ich|habe?\s+ich)\s+(?P<d>heute|morgen)\s+(?:fertig|feierabend|schluss|frei)"), lambda m: f"Welche Termine habe ich {m['d']}?"),
+    (_ask(r"wie\s*viele?\s+(?:sachen|artikel|dinge|einträge|teile)\s+(?:stehen|sind)\s+(?:(?:noch|gerade)\s+)*auf\s+der\s+(?:einkaufs)?(?:liste|zettel)"), lambda m: "Was steht auf der Einkaufsliste?"),
+    (_ask(r"(?:(?:wir|ich)\s+(?:haben|habe|hab)\s+)?alles\s+(?:eingekauft|gekauft|besorgt)"), lambda m: "Leere die Einkaufsliste"),
+    (_ask(r"(?:schreib|setz|pack)\w*\s+(?:bitte\s+)?auf\s+(?:die|den|unsere)\s+(?:einkaufs)?(?:liste|zettel)\s*[:,–-]?\s+(?P<x>[^?]{2,60})"), lambda m: f"Setz {m['x']} auf die Einkaufsliste"),
+    (_ask(r"(?:setz|pack|schreib)\w*\s+(?P<x>[^?]{2,60}?),?\s+(?:aber|und)\s+keine?n?\s+[\wäöüß-]+\s+auf\s+(?:die|den|unsere)\s+(?:einkaufs)?(?:liste|zettel)"), lambda m: f"Setz {m['x']} auf die Einkaufsliste"),
+    (_ask(r"(?:setz|schreib|pack)\w*\s+(?:(?:bitte|noch)\s+)*(?P<x>(?!das\b|es\b|sie\b|die\s+sachen\b|noch\b)[^?:]{2,60}?)\s+(?:mit\s+)?drauf"), lambda m: f"Setz {'noch ' if re.search(r'\bnoch\b', m[0], _I) else ''}{m['x']} auf die Einkaufsliste"),
+    (_ask(r"(?:hat|ist)\s+(?P<n>[\wäöüß-]+)\s+(?:(?:mit\s+)?(?P<a>das|die|den|dem|der)\s+|im\s+)(?P<y>[\wäöüß-]*zimmer|bad|flur|büro|küche|diele)\s+(?:(?:heute|schon)\s+)*fertig"), lambda m: f"Wann hat {_cap(m['n'])} zuletzt {'die' if m['y'].lower() in ('küche', 'diele') else 'den' if m['y'].lower() == 'flur' else 'das'} {_cap(m['y'])} gesaugt?"),
+    (_ask(r"(?P<x>im|in\s+der)\s+(?P<y>[\wäöüß-]*zimmer|bad|flur|büro|küche|keller|diele)\s+ist\s+es\s+(?:mir\s+)?(?:viel\s+)?zu\s+hell"), lambda m: f"Mach das Licht {m['x'].lower()} {_cap(m['y'])} dunkler"),
+    # ohne Richtung heißt „um eine Stunde verschieben“ später
+    (re.compile(r"^\W*(?P<a>(?:erika\W+)?(?:bitte\s+)?(?:verschieb|verleg)\w*\s+(?!.*\b(?:timer|wecker|alarm|erinnerung)\b).+?\s+um\s+(?:\d{1,3}|ein\w*(?:\s+halbe)?|zwei|drei|vier|fünf|zehn|fünfzehn|zwanzig|dreißig)\s+(?:minuten?|stunden?|viertelstunde|tage?|wochen?))\W*$", _I), lambda m: f"{m['a']} später"),
+)
+
+
 def smooth(text: str) -> str:
     t = " ".join((text or "").split())
     if not t or len(t) > 200:

@@ -533,6 +533,7 @@ class WeatherProvider:
 
     # Wörter die nie als Ortsname gelten
     _LOCATION_STOPWORDS = frozenset([
+        "kommt", "fällt", "regnet", "schneit", "scheint", "bleibt", "brauche", "brauchen",
         "wetter", "temperatur", "regen", "wind", "schnee", "frost", "nebel",
         "morgen", "heute", "gestern", "übermorgen", "wochenende",
         "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag",
@@ -579,7 +580,7 @@ class WeatherProvider:
     def place_in(self, query: str) -> str | None:
         """Ort aus der Frage. Ohne „in …“ zählt ein Wort nur, wenn ein Ort genau so heißt:
         „Woher kommt der Wind?“ nannte das Wetter in Woherahi, „um 8 Uhr“ das in Uhry."""
-        if (m := re.search(r"\b(?:in|für|auf|bei)\s+((?:(?:Bad|Sankt|St\.|Den|New|Los|San|Gran|Groß|Klein)\s+)?[A-ZÄÖÜ][\wäöüß-]{2,}(?:\s+(?:am|an\s+der|im)\s+[A-ZÄÖÜ][\wäöüß-]+)?)", query)) \
+        if (m := re.search(r"\b(?:in|für|auf|bei)\s+((?:(?:Bad|Sankt|St\.|Den|New|Los|San|Gran|Groß|Klein)\s+)?[A-ZÄÖÜ][\wäöüß-]{2,}(?:\s+(?:am|an\s+der|im)\s+(?!Wochenende|Vormittag|Nachmittag|Abend|Morgen|Mittag|Mittwoch|\w+tag\b|Januar|Februar|März|April|Mai\b|Ju[nl]i|August|\w+ber\b)[A-ZÄÖÜ][\wäöüß-]+)?)", query)) \
                 and m[1].lower() not in self._LOCATION_STOPWORDS:
             return m[1]                    # „in Bad Segeberg“ suchte nach „Bad“
         place = self._extract_location(query)

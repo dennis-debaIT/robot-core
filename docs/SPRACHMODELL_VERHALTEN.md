@@ -324,3 +324,11 @@ Dafür bräuchte man:
 * **Timer und Wecker:** „Stopp den Tee Timer“ schickte den Mähroboter heim, „Stell den Wecker auf sieben“ ersetzte einen laufenden Timer. Ohne Namen steuert ein Satz den Mäher nur, wenn sonst nichts genannt ist.
 * **„Nein“** auf die Frage, ob die Einkaufsliste geleert werden soll, landete selbst auf der Liste.
 * **Andere Worte, gleiche Bedeutung** gehören in `services/rephrase.py` und gehen damit ohne Modell, zum Beispiel „Wie viel Strom machen wir gerade?“ und „Neue Notiz: …“.
+
+## Falsches Gerät, falsche Liste (28.12.2026)
+
+* **Aufträge werden nicht abgenickt:** „Saug …“, „Halt …“, „Pausiere …“ zählen in `brain/no_llm.py` als Auftrag. Versteht ihn niemand, sagt Erika das, statt „Alles klar“ zu antworten.
+* **Mähroboter:** „Halt den Rasenmäher an“ pausiert ihn. „Mäh, wenn es trocken ist“ lehnt sie ab, weil sie ihn nur sofort losschicken kann.
+* **Einkaufsliste:** Was schon draufsteht, kommt nicht doppelt drauf, außer mit „noch“. „Schreib auf die Liste: Senf“ landet nicht mehr bei den Notizen.
+* **Wetter:** „Kommt heute noch Regen?“ suchte einen Ort namens „Kommt“.
+* **Einzelne Geräte:** „Wie viel Strom hat der Trockner gebraucht?“ nannte den Verbrauch vom ganzen Haus. Jetzt sagt sie, dass sie Geräte nicht einzeln misst.

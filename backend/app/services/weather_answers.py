@@ -218,7 +218,11 @@ class Ask:
 
     # ── Antworten ──
     def fall(self, codes: set[int], noun: str, verb: str) -> str | None:
-        """Regen oder Schnee: ja/nein, wann, wie viel."""
+        """Regen oder Schnee: ja/nein, wann, wie viel. „Wie viel Regen?“ ist keine Ja-Nein-Frage."""
+        said = self._fall(codes, noun, verb)
+        return _up(re.sub(r"^(?:Ja|Nein), ", "", said)) if said and re.search(r"\bwie\s*viel\b", self.q) else said
+
+    def _fall(self, codes: set[int], noun: str, verb: str) -> str | None:
         snow = codes is SNOW
         hit = (lambda h: h.code in SNOW) if snow else (lambda h: h.mm >= 0.1 and h.code not in SNOW)
         wants_time = bool(re.search(r"\bwann\b|\bab\s+wann\b", self.q))

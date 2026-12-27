@@ -2904,7 +2904,7 @@ class RobotCore:
         # entscheidet robot_speech.intent()
         r"|(?:staub|auf|durch|ab|aus)(?:saug|wisch)\w*|(?:staub|auf|durch|ab|aus)?ge(?:saugt|wischt|putzt|säubert|fegt)|gereinigt"
         r"|sauber\w*|unsauber|(?:ver)?dreck\w*|schmutz\w*|staub\w*|krümel\w*|haare|doppelt|zweimal|dreimal"
-        r"|nach\s+hause|(?:zur|in\s+die)\s+(?:basis|station|ladestation)|soll|stopp\w*|pausier\w*|pause|anhalten)\b",
+        r"|nach\s+hause|(?:zur|in\s+die)\s+(?:basis|station|ladestation)|soll|stopp\w*|pausier\w*|pause|anhalten|halte?\b.{1,30}\ban|komm\w*\b.{0,20}\bzurück)\b",
         re.IGNORECASE,
     )
 
@@ -3027,6 +3027,9 @@ class RobotCore:
         if not pend or _time.monotonic() - pend["at"] > self.ROBOT_CHOICE_TTL_S:
             return None
         kind = pend.get("kind", "choice")
+        if kind != "offer" and re.match(r"^\W*(?:(?:nein|nee|ne|nö)\b\W*(?:danke|lieber\s+nicht|doch\s+nicht|lass\s+(?:es|mal))?|keiner(?:\s+von\s+(?:beiden|denen))?|abbrechen|vergiss\s+es)\W*$", query, re.IGNORECASE):
+            self._robot_choice.pop(key, None)
+            return "-", []
         if robot_speech._UNCLEAN.search(query) or re.search(r"\bmäh|\brasen", query, re.IGNORECASE):   # neues Thema
             self._robot_choice.pop(key, None)
             return None
@@ -3412,6 +3415,8 @@ class RobotCore:
         except Exception:  # noqa: BLE001
             resumed = None
         chosen: list[str] | None = None
+        if resumed and resumed[0] == "-":
+            return "Okay, dann fährt keiner los."
         if resumed and resumed[0] == "?":
             from app.services import equipment
             names = [r["name"] for r in equipment.robots(equipment.config())]
@@ -3483,6 +3488,8 @@ class RobotCore:
                     about = bool(re.search(r"mäh|rasen|robot", q) or self._robots_named(query, [mower])) or not self._STEER_WORDS.sub("", q).strip(" .,!?")
                     if not about:
                         pass                    # „Fahr das Auto vor“ startete hier den Mäher
+                    elif re.search(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:mäh|fahr|schick|lass|starte?)\w*\b.*\b(?:wenn|sobald|falls)\b", q) and not q.endswith("?"):
+                        return f"{mower['name']} kann ich nur sofort losschicken. Sag mir einfach Bescheid, wenn er fahren soll."
                     elif _MOWER_DOCK.search(query):
                         svc.command(mower["entity_id"], "dock")
                         return f"Okay, {mower['name']} fährt jetzt nach Hause."
@@ -4758,7 +4765,7 @@ class RobotCore:
             reply = ("Alle Erinnerungen gelöscht." if ids else "Gelöscht habe ich nichts.") + left
         else:
             term_m = re.search(
-                r"\berinnerung(?:en)?\b\s*(?:(?:an|für|zu|zum|zur|wegen|mit|über)\b)?\s*(?:(?:den|die|das|dem|der|meine[nm]?)\b)?\s*(.+)",
+                r"\berinnerung(?:en)?\b\s*(?:(?:ans?|am|für|fürs|zu|zum|zur|wegen|mit|über)\b)?\s*(?:(?:den|die|das|dem|der|meine[nm]?)\b)?\s*(.+)",
                 captured, re.IGNORECASE,
             )
             term = term_m.group(1) if term_m else ""
@@ -5400,12 +5407,19 @@ class RobotCore:
         action, item = result
         from app.services.sync_service import create_item, list_items, delete_item
         if action == "add":
+            # „Setz Tomaten auf die Einkaufsliste“ schrieb sie ein zweites Mal auf; „noch eine Milch“ ist dagegen gewollt
+            have = set() if re.search(r"\bnoch\b", text, re.IGNORECASE) else {str(i.get("text") or "").strip().casefold() for i in list_items() or [] if not i.get("checked")}
             parts = [x.strip() for x in re.split(r"\s*,\s*|\s+und\s+", item) if x.strip()]
             if len(parts) > 1 and all(len(x.split()) <= 4 for x in parts) and not re.search(r"\b(?:salz\s+und\s+pfeffer|für|mit)\b", item, re.IGNORECASE):
-                for x in parts:
-                    create_item(x[:1].upper() + x[1:])
+                new = [x[:1].upper() + x[1:] for x in parts if x.casefold() not in have]
+                there = [x[:1].upper() + x[1:] for x in parts if x.casefold() in have]
+                for x in new:
+                    create_item(x)
                 self._set_shopping_display_intent()
-                return f"Auf die Einkaufsliste gesetzt: {', '.join(x[:1].upper() + x[1:] for x in parts)}."
+                return " ".join(x for x in (f"Auf die Einkaufsliste gesetzt: {', '.join(new)}." if new else "", f"Stand schon drauf: {', '.join(there)}." if there else "") if x)
+            if item.casefold() in have:
+                self._set_shopping_display_intent()
+                return f"Stand schon drauf: {item[:1].upper() + item[1:]}."
             create_item(item)
             self._set_shopping_display_intent()
             return f'"{item}" wurde zur Einkaufsliste hinzugefügt.'

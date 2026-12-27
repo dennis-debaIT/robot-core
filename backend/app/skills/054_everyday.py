@@ -204,7 +204,20 @@ def _asked_before(ctx: SkillContext) -> str:
     return said[0] if said else ""
 
 
+_USES = re.compile(r"^\W*(?:erika\W+)?(?:wie\s*viel|was)\b(?=.*\b(?:strom|kilowattstunden|kwh|kostet|verbraucht|braucht)\b).*\b(?P<m>waschmaschine|(?:wäsche)?trockner|geschirrspüler|spülmaschine|kühlschrank|gefrierschrank|gefriertruhe|fernseher|backofen|herd|computer)\b", _I)
+
+
+def device_use(text: str) -> str | None:
+    """„Wie viel Strom hat der Trockner gestern gebraucht?“ nannte den Verbrauch vom ganzen Haus."""
+    if not (m := _USES.search(text)) or not re.search(r"\b(?:gestern|heute|woche|monat|jahr|letzte\w*)\b", text, _I) or re.search(r"\bkaufen|angebot|\bneue\w?\b", text, _I):
+        return None
+    word = m["m"][:1].upper() + m["m"][1:].lower()
+    return f"{'Der' if re.search('(?:er|schrank|ofen|herd)$', word) else 'Die'} {word} wird bei mir nicht einzeln gemessen. Ich kenne nur den Verbrauch vom ganzen Haus."
+
+
 def _handle(ctx: SkillContext):
+    if said := device_use(" ".join((ctx.message or "").split())):
+        return said, None
     text = " ".join((ctx.message or "").split())
     if not text or len(text) > 140 or _NOT.search(text):
         return None, None

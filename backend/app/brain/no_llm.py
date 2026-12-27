@@ -76,7 +76,7 @@ _TALK: tuple[tuple[str, str, list[str]], ...] = (
     ("fest", r"\b(?:frohe\s+(?:weihnachten|ostern)|frohes\s+(?:fest|neues)|guten\s+rutsch|schönes\s+wochenende|guten\s+appetit)\b", ["Danke, dir auch!", "Das wünsche ich dir auch!"]),
 )
 _HEALTH = re.compile(r"\b(?:schmerz\w*|\w*schmerzen|fieber|krank|übel|schwindel\w*|tablette\w*|ibuprofen|paracetamol|aspirin|medikament\w*|husten|ausschlag|verletzt|geschnitten|blut\w*|verbrannt|allergi\w*|arzt|symptom\w*|entzünd\w*|erbrech\w*|durchfall)\b|\b(?:noch\s+)?(?:eine|zwei|mehr)\s+(?:davon\s+)?nehmen\b", _I)
-_ORDER = re.compile(r"^\W*(?:erika\W+)?(?:(?:dann|und|ja|gut|ok|okay)\W+)*(?:bitte\s+)?(?!erinnerst\b)(?:(?:kannst|könntest|würdest)\s+du\s+)?(?:bitte\s+|mal\s+|mir\s+)*(?:mach|schalt|stell|schick|start|stopp|spiel|dreh|lass|ruf|bestell|öffne|schließ|fahr|park|dimm|leg|bring|hol|setz|trag|notier|erinner|lösch|zeig|such|buch|kauf|koch|back|sing|starte|aktivier|deaktivier|verbind|weck|sag|lies|schreib|mal|rechne|nimm|pack|tu|verschieb|änder|lad|buchstabier|heiz|kühl)\w*\b"
+_ORDER = re.compile(r"^\W*(?:erika\W+)?(?:(?:dann|und|ja|gut|ok|okay)\W+)*(?:bitte\s+)?(?!erinnerst\b)(?:(?:kannst|könntest|würdest)\s+du\s+)?(?:bitte\s+|mal\s+|mir\s+)*(?:mach|schalt|stell|schick|start|stopp|spiel|dreh|lass|ruf|bestell|öffne|schließ|fahr|park|dimm|leg|bring|hol|setz|trag|notier|erinner|lösch|zeig|such|buch|kauf|koch|back|sing|starte|aktivier|deaktivier|verbind|weck|sag|lies|schreib|mal|rechne|nimm|pack|tu|verschieb|änder|lad|buchstabier|heiz|kühl|(?:saug|wisch|putz|reinig|mäh|halt|pausier|tausch)(?=e?\b))\w*\b"
                     r"|^\W*(?:erika\W+)?(?:kannst|könntest|würdest)\s+du\b.*\b(?:machen|schalten|stellen|schicken|starten|spielen|anrufen|rufen|bestellen|öffnen|schließen|bringen|holen|setzen|zeigen|kaufen|kochen|buchen|anmachen|ausmachen|einschalten|ausschalten|anschalten)\b", _I)
 _QUESTION = re.compile(r"\?\s*$|^\W*(?:erika\W+)?(?:und\s+)?(?:was|wie|wer|wen|wem|wo|wohin|woher|wann|warum|wieso|weshalb|welche\w*|ist|sind|hat|hast|haben|kann|kannst|darf|muss|soll|gibt|erklär\w*|erzähl\w*|weißt|kennst|übersetz\w*|what|how|who|where|when)\b", _I)
 _ENGLISH = re.compile(r"^\W*(?:what|how|who|where|when|is|are|can|could|please|turn|tell|do|does)\b(?=.*\b(?:the|is|are|you|in|on|to|a)\b)", _I)
@@ -294,7 +294,7 @@ def from_data(text: str, person: str | None, core: Any) -> str | None:
         return import_module("app.skills.160_home_status").lights_answer("Welche Lichter sind an?")
     if re.search(r"\bstrom\b.*\b(?:produzier\w*|erzeug\w*|vom\s+dach|solar\w*|sonne)\b|\bsolaranlage\b.*\b(?:gerade|jetzt|läuft)\b", t, _I) and E.solar(cfg):
         return core._try_pv_query("Was macht die Solaranlage gerade?") or core._try_pv_query("Wie viel Strom produziert meine PV heute?")
-    if re.search(r"\b(?:drucker|3d-?\s?druck)\b", t, _I) and E.printer(cfg):
+    if re.search(r"\b(?:drucker|3d-?\s?druck)\b", t, _I) and not _ORDER.search(t) and E.printer(cfg):
         from app.modules.printer.context import situation_line
         return situation_line(cfg)
     if re.search(r"\bmuss\s+(?:ich|wir)\b.*\bladen\b", t, _I) and E.electric_cars(cfg):

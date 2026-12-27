@@ -41,8 +41,29 @@ def at_sun(text: str, state: dict | None, now: datetime) -> str | None:
     return f"{'morgen' if at.date() != now.date() else 'heute'} um {at:%H:%M} Uhr {rest}"
 
 
+_PLANNED = re.compile(r"^\W*(?:erika\W+)?welche\s+(?:lichter|lampen|lichtbefehle|schaltungen)\s+(?:schalten\s+sich|gehen|sind|werden)(?:\s+(?:heute|noch|morgen|später|automatisch))*(?:\s+(?:geplant|geschaltet|(?:von\s+(?:allein|selbst)\s+)?(?:an|aus|ein)))?\W*$", _I)
+
+
+def planned(text: str, person: str | None) -> str | None:
+    """„Welche Lichter schalten sich heute noch?“ nannte die, die gerade an sind."""
+    if not _PLANNED.match(text) or not re.search(r"schalt\w*\s+sich|geplant|geschaltet|\bgehen\b|später|automatisch|von\s+(?:allein|selbst)", text, _I):
+        return None
+    from app.services import reminder_words
+    from app.services.time_parse_de import now_local
+    now, out = now_local(), []
+    for r in reminder_words.open_rows(person, lights=True):
+        if r["light_command"] is None:
+            continue
+        at = datetime.fromisoformat(r["fire_at"].replace("Z", "+00:00")).astimezone(now.tzinfo)
+        day = "" if at.date() == now.date() else "morgen " if (at.date() - now.date()).days == 1 else f"am {at.day}.{at.month}. "
+        out.append(f"{day}um {at:%H:%M} Uhr: {r['light_command']}")
+    return f"Geplant ist {'; '.join(out[:5])}." if out else "Es ist keine Lichtschaltung geplant."
+
+
 def _handle(ctx: SkillContext):
     text = ctx.message or ""
+    if said := planned(text, ctx.person_name):
+        return said, None
     if _SUN.search(text) and _LAMP.search(text):
         from app.search.providers.homeassistant import HomeAssistantProvider
         from app.services.time_parse_de import now_local

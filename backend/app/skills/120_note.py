@@ -83,8 +83,22 @@ def which(ctx: SkillContext) -> str | None:
     return f"Notiert ist: {hits[0]['title']}: {hits[0]['content']}." if len(hits) == 1 and hits[0]["title"] != hits[0]["content"] else f"Notiert ist: {hits[0]['content']}." if len(hits) == 1 else None
 
 
+_WHEN = re.compile(r"^\W*(?:[Ee]rika\W+)?[Ww]ann\s+(?:kommt|kommen|ist|war|sind|muss)\s+(?:(?:der|die|das|denn|noch\s+mal|nochmal)\s+)*(?P<x>[A-ZÄÖÜ][\wäöüß-]{3,})\W*$")
+
+
+def when(ctx: SkillContext) -> str | None:
+    """„Wann kommt der Klempner?“ stand in einer Notiz. Nur, wenn genau eine passt und eine Zeit nennt."""
+    m = _WHEN.match(" ".join((ctx.message or "").split()))
+    if not m:
+        return None
+    from app.services.note_service import NoteService
+    p = ctx.core.profile.get_person(ctx.person_name) if ctx.person_name else None
+    hits = [n for n in NoteService().list_notes(person_id=p["id"] if p else None) or [] if m["x"].lower() in str(n.get("content")).lower() and re.search(r"\d|\b\w+tag\b|\bmittwoch\b", str(n.get("content")), re.I)]
+    return f"Notiert ist: {hits[0]['content']}." if len(hits) == 1 else None
+
+
 def _handle(ctx: SkillContext):
-    if said := about(ctx) or which(ctx):
+    if said := about(ctx) or which(ctx) or when(ctx):
         return said, None
     if (m := _DELETE.match(ctx.message or "")) and (m["v"] or re.search(r"\b(?:lösch|entfern|streich)", ctx.message, re.I)):
         return forget(ctx, m["x"].strip()), None

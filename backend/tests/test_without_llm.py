@@ -102,8 +102,11 @@ def test_weather_from_the_forecast(home, monkeypatch):
 
 def test_reminder_with_a_date_needs_no_model(bare):
     every = __import__("importlib").import_module("app.skills.109_every")
-    out = every._handle(_ctx("Erinnere mich am 3. Januar an die Versicherung", bare))[0]
-    assert "03.01. um 09:00 Uhr an: Versicherung" in out
+    from datetime import date, timedelta
+    day = date.today() + timedelta(days=40)                # in den nächsten sieben Tagen nennt sie den Wochentag
+    month = "Januar Februar März April Mai Juni Juli August September Oktober November Dezember".split()[day.month - 1]
+    out = every._handle(_ctx(f"Erinnere mich am {day.day}. {month} an die Versicherung", bare))[0]
+    assert f"{day:%d.%m.} um 09:00 Uhr an: Versicherung" in out
     assert "um 10:00 Uhr an: Anruf" in every._handle(_ctx("Erinnere mich nächste Woche Mittwoch um 10 an den Anruf", bare))[0]
 
 

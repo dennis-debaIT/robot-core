@@ -51,6 +51,14 @@ def _move(term: str, new: str, person: str | None) -> str | None:
         return "Welche meinst du: " + " oder ".join(f"{r['text']} {_often(r)}" for r in hits[:4]) + "?"
     row, now = hits[0], T.now_local()
     old = datetime.fromisoformat(row["fire_at"].replace("Z", "+00:00")).astimezone(now.tzinfo)
+    if (m := _SHIFT.match(new.strip())) and not row["repeat_rule"]:
+        n = float(m["n"]) if m["n"].isdigit() else 0.5 if "halbe" in m["n"].lower() else T.number_from_word(m["n"].lower())
+        if n:
+            u = m["u"].lower()
+            at = old + timedelta(minutes=n * (15 if u.startswith("viertel") else 1 if u.startswith("min") else 60 if u.startswith("st") else 1440 if u.startswith("tag") else 10080))
+            with get_connection() as conn:
+                W.move(conn, row, at.astimezone(timezone.utc).isoformat())
+            return f"Okay, ich erinnere dich {_often({**dict(row), 'fire_at': at.isoformat()})} an: {row['text']}."
     said = date_de.plain(re.sub(r"^(?:auf|nach|zu)\s+", "", new, flags=_I), now.date())
     if date_de.past(said):
         return "Das liegt schon in der Vergangenheit. Auf wann soll ich sie verschieben?"
@@ -129,8 +137,31 @@ def _for_all(text: str, core) -> str | None:
     return re.sub(r"(?<=rinnere )dich\b", "euch", said) if said else None
 
 
+_WHAT_FOR = re.compile(r"^\W*(?:und\s+)?(?:ans?|daran,?\s+dass|zum|zur)\s+(?P<x>[^?]{2,60}?)\W*$", _I)
+_SHIFT = re.compile(r"^um\s+(?P<n>\d{1,3}|[a-zäöüß]+(?:\s+halbe)?)\s+(?P<u>minuten?|stunden?|tage?|wochen?|viertelstunde)(?:\s+(?:später|nach\s+hinten))?$", _I)
+
+
+def _name_it(text: str, person: str | None) -> str | None:
+    """„Erinnere mich in 10 Minuten.“ – „An den Kuchen.“ trägt den Grund nach."""
+    m = _WHAT_FOR.match(text)
+    if not m or not re.match(r"^Ich erinnere dich (?:in|um|morgen|heute)\b[^:]*\.$", import_module("app.skills.004_never_mind").last_reply(person).strip()):
+        return None
+    from app.database.db import get_connection
+    bare = [r for r in W.open_rows(person) if re.fullmatch(r"\W*erinnerung\W*", r["text"] or "", _I)]
+    if not bare:
+        return None
+    row = max(bare, key=lambda r: r["id"])
+    what = re.sub(r"^(?:den|die|das|der|dem)\s+", "", m["x"], flags=_I)
+    what = what[:1].upper() + what[1:]
+    with get_connection() as conn:
+        conn.execute("UPDATE reminders SET text = ? WHERE id = ?", (what, row["id"]))
+    return f"Okay, ich erinnere dich {_often(row)} an: {what}."
+
+
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
+    if said := _name_it(text, ctx.person_name):
+        return said, None
     person, core = ctx.person_name, ctx.core
     if said := _for_all(text, core):
         return said, None
