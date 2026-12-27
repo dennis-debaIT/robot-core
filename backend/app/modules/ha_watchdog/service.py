@@ -22,9 +22,9 @@ stundenlang nichts — "lange still" allein ist kein Hänger):
    Sensoren sind seit WAIT_PARTIAL_S "nicht verfügbar", andere derselben
    Integration melden aber weiter (Huawei am 20.12.: Wechselrichter und
    Akku ab 12:16 Uhr weg, der SDongle über dieselbe Verbindung lieferte
-   weiter; erst Neuladen half). Kurze Aussetzer sind dort normal (6 Tage
-   lang mehrmals täglich, die längsten 38 und 44 Minuten, danach von
-   selbst zurück). Nur für ausgewählte Integrationen: bei Zigbee & Co.
+   weiter; erst Neuladen half). Kurze Aussetzer sind dort normal: Vom
+   17. bis 27.12. gab es 74, davon endeten 48 binnen 20 Minuten von selbst,
+   21 erst durch das Neuladen, das damals eine Stunde wartete. Nur für ausgewählte Integrationen: bei Zigbee & Co.
    sind einzelne tote Geräte neben lebenden normal. Bricht sie nach einem
    erfolgreichen Neuladen erneut weg, darf sie wieder neu geladen werden.
 
@@ -49,7 +49,7 @@ WAIT_SILENT_S = 15 * 60
 TASK_WORKING = {"cleaning", "room_cleaning", "segment_cleaning", "zone_cleaning", "spot_cleaning",
                 "mopping", "sweeping"}
 PARTIAL_DOMAINS = ("huawei_solar",)
-WAIT_PARTIAL_S = 60 * 60
+WAIT_PARTIAL_S = 20 * 60
 PARTIAL_MIN_DEAD = 3
 PARTIAL_ALIVE_S = 15 * 60
 COOLDOWN_S = 6 * 3600

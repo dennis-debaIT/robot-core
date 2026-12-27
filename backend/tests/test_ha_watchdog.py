@@ -121,15 +121,15 @@ def _huawei_map(states):
 
 
 def test_partly_dead_integration_is_detected():
-    st = _huawei_states()
+    st = _huawei_states(dead_minutes=25)
     problems, _ = W.find_problems([HUAWEI], st, {}, NOW, _huawei_map(st))
     assert [p["service_data"] for p in problems] == [{"entry_id": "hw"}]
     assert problems[0]["renew"] and "4 Werte" in problems[0]["reason"]
 
 
 def test_partly_dead_rule_ignores_normal_gaps_and_full_outage():
-    # kurze Aussetzer (bis ~45 Min) kommen von selbst zurück
-    st = _huawei_states(dead_minutes=45)
+    # kurze Aussetzer (meist unter 20 Min) kommen von selbst zurück
+    st = _huawei_states(dead_minutes=15)
     assert W.find_problems([HUAWEI], st, {}, NOW, _huawei_map(st))[0] == []
     # alles still (Gerät/Netz weg) → kein Hänger dieser Art
     st = _huawei_states(dongle_minutes=60)
