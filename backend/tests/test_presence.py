@@ -264,3 +264,37 @@ def test_yesterday_comes_from_the_phone(house):
     for home, at in ((True, day - timedelta(hours=5)), (False, day + timedelta(hours=9)), (True, day + timedelta(hours=17))):
         P._set(P._load(), "Tobias", home, at.astimezone(timezone.utc))
     assert K._my_day("gestern", "Tobias") == "Gestern warst du bis 09:00 Uhr und ab 17:00 Uhr zu Hause."
+
+
+def test_the_app_proves_who_is_talking(temp_db, monkeypatch):
+    """Zustimmen darf nur das eigene Handy: Der Schlüssel muss bis in den laufenden Gesprächsstrom reichen."""
+    import secrets
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.api.routers import chat
+    from app.modules.sync import erika_relay
+    from app.services import app_keys, person_resolve, sync_service
+
+    class Core:
+        def stream_chat(self, _message, *_a, **_k):
+            yield f'event: done\ndata: {{"reply": "{app_keys.verified_person()}"}}\n\n'
+
+    monkeypatch.setattr(chat, "get_core", lambda: Core())
+    app = FastAPI()
+    app.add_middleware(app_keys.AppKeyMiddleware)
+    app.include_router(chat.router)
+    key = secrets.token_urlsafe(32)
+    app_keys.register(app_keys.hash_key(key), "Tobias", "Handy")
+    c, body = TestClient(app), {"message": "Hallo", "person_name": "Tobias"}
+    assert '"Tobias"' in c.post("/chat/stream", json=body, headers={"X-Erika-Key": key}).text
+    assert '"None"' in c.post("/chat/stream", json=body).text, "ein Name allein beweist nichts"
+
+    sent = []
+    import app.api.deps as deps
+    monkeypatch.setattr(deps, "get_core", lambda: Core())
+    monkeypatch.setattr(person_resolve, "person_for_sync_user", lambda _u: "Tobias")
+    monkeypatch.setattr(sync_service, "_sync_request", lambda _m, _p, b=None: sent.append(b))
+    erika_relay.run_chat({"id": 1, "user_id": 5, "message": "Hallo"})
+    assert "Tobias" in str(sent) and app_keys.verified_person() is None
