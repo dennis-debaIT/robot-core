@@ -25,7 +25,7 @@ _MOVE = re.compile(rf"^{_MOVE_V}\s+(?P<a>.+)$|^(?:leg|setz)\w*\s+(?P<c>.+\btermi
 _DROP = re.compile(r"^(?:lösch|streich|entfern|storni)\w*\s+(?P<a>.+)$|^(?P<b>.+?)\s+(?:löschen|streichen|entfernen|absagen|stornieren)$|^sag\w*\s+(?P<c>.+?)\s+ab$|^nimm\s+(?P<d>.+\bkalender\b.*)$", _I)
 _OFF = re.compile(r"^\W*(?:erika\W+)?(?:(?:der|die|das|mein\w*|unser\w*)\s+)?(?P<x>.+?)\s+(?:fällt\s+(?:leider\s+)?aus|(?:ist|wurde)\s+(?:leider\s+)?(?:abgesagt|gestrichen))\W*$", _I)
 _LATER = re.compile(r"\b(?:um\s+)?(?P<n>\d{1,3}|[a-zäöüß]+(?:\s+halbe)?)\s*(?P<u>minuten?|stunden?|tage?n?|wochen?|viertelstunde)\s+(?P<w>später|früher|nach\s+hinten|nach\s+vorne?|eher|vor)\b", _I)
-_REMIND = re.compile(r"^erinner\w*\s+(?:(?:mich|uns|bitte|mal)\s+)*(?:(?P<n>.+?)\s+)?(?:vor|vorher\s+an)\s+(?P<x>(?!an\b|um\b).+)$", _I)
+_REMIND = re.compile(r"^erinner\w*\s+(?:(?:bitte|mal)\s+)*(?P<who>\w+)\s+(?:(?:bitte|mal)\s+)*(?:(?P<n>.+?)\s+)?(?:vor|vorher\s+an)\s+(?P<x>(?!an\b|um\b).+)$", _I)
 _CAL = re.compile(r"\b(?:aus|in|im)\s+(?:dem\s+|meinem\s+|unserem\s+)?(?:\w*kalender)\b", _I)
 _SMALL = {"den", "die", "das", "der", "dem", "des", "mein", "meine", "meinen", "meinem", "meiner", "unser", "unsere", "unseren", "unserem", "unserer", "termin", "termine", "kalendereintrag",
           "eintrag", "beim", "bei", "mit", "zum", "zur", "an", "am", "um", "von", "vom", "für", "auf", "im", "in", "bitte", "mal", "doch", "noch", "wieder", "nächsten", "nächste", "uhr", "einen", "eine",
@@ -203,17 +203,28 @@ def _do_drop(ev: dict[str, Any], person: str | None, now: datetime) -> str:
     return f"Gelöscht: {_title(ev)}, {spoken(ev, now.date())}."
 
 
-def created(person: str | None, entity: str, title: str, start: str) -> None:
-    """Merkt sich einen per Sprache eingetragenen Termin für „doch nicht“."""
+def created(person: str | None, entity: str, title: str, start: str, series: bool = False) -> str:
+    """Merkt sich einen per Sprache eingetragenen Termin für „doch nicht“ und hängt eine mitgenannte Erinnerung an."""
+    from .service import CalendarWriteService
+    with _lock:
+        at, minutes, who = _carry.pop((person or "").lower(), (0.0, 0, []))
+    said = ""
+    if minutes and time.monotonic() - at <= TTL_S:
+        extras.save(entity, title, start, remind=minutes, people=who, repeats=series)
+        said = f"Ich erinnere {_you(who, person)} {how_long(minutes)}."
+    elif person and (own := CalendarWriteService().write_entity_for_person(person)) and own != entity:
+        extras.save(entity, title, start, remind=None, people=[person], repeats=series)      # steht im gemeinsamen Kalender, gehört aber dieser Person
+
     def back() -> str:
         from . import events
         ev = _later({"_entity_id": entity}, {"start": start, "title": title})
         if not ev or not ev.get("uid"):
             return "Ich finde den Termin nicht mehr im Kalender."
-        events.delete(_ref(ev), f"Sprache, {person or '?'}, zurück")
+        events.delete({**_ref(ev), "scope": "all" if series else "one"}, f"Sprache, {person or '?'}, zurück")
         _push()
         return f"Okay, {title} steht nicht mehr im Kalender."
     _remember(person, back)
+    return said
 
 
 def undo(person: str | None) -> str | None:
@@ -285,12 +296,10 @@ def _choose(hits: list[dict[str, Any]], now: datetime, person: str | None, todo:
 def _go(ev: dict[str, Any], todo: dict[str, Any], person: str | None, now: datetime) -> str:
     title, day = _title(ev), spoken(ev, now.date())
     if todo["action"] == "remind":
-        remind = todo["minutes"]
-        extras.save(ev["_entity_id"], title, extras.start_of(ev), remind=remind, people=[person] if person else [], uid=str(ev.get("uid") or ""))
+        remind, who = todo["minutes"], todo["people"]
+        extras.save(ev["_entity_id"], title, extras.start_of(ev), remind=remind, people=who, uid=str(ev.get("uid") or ""))
         _push()
-        from app.services.time_parse_de import format_duration_de
-        how = {60: "eine Stunde", 1440: "einen Tag", 10080: "eine Woche"}.get(remind) or (f"{remind // 1440} Tage" if remind % 1440 == 0 else "") or format_duration_de(remind * 60)
-        return f"Mache ich. Ich erinnere dich {how} vorher an {title}, {day}."
+        return f"Mache ich. Ich erinnere {_you(who, person)} {how_long(remind)} an {title}, {day}."
     if not _may(ev):
         return f"{title} steht in einem Kalender, den ich nur lesen kann. Ändern musst du den Termin dort."
     if todo["action"] == "drop":
@@ -350,24 +359,69 @@ def _answer(open_: dict[str, Any], text: str, person: str | None, now: datetime)
         match = [e for e in hits if (day is None or _day_of(e) == day) and (clock is None or (s := overlap.local(e)) and (s.hour, s.minute) == clock)
                  and all(w in _title(e).lower() for w in words)]
         pick = match[0] if len(match) == 1 and (day or clock or words) else None
-    return _go(pick, {k: open_[k] for k in ("action", "to", "minutes", "cancel", "unsure") if k in open_}, person, now) if pick else None
+    return _go(pick, {k: open_[k] for k in ("action", "to", "minutes", "cancel", "unsure", "people") if k in open_}, person, now) if pick else None
 
 
-def _remind(text: str, person: str | None, now: datetime) -> str | None:
+def minutes_of(span: str) -> int | None:
+    """„eine Stunde“, „zwei Tage“, „am Abend“, „kurz“ → Minuten vorher."""
     from app.services import time_parse_de as T
-    m = _REMIND.match(text)
-    if not m or re.search(r"\b(?:schlafen|essen|abfahrt|losfahren|sonnen\w*)\b", m["x"], _I):
-        return None
-    span = (m["n"] or "").strip()
+    span = span.strip()
     if not span or re.fullmatch(r"(?:rechtzeitig|kurz|noch)", span, _I):
-        minutes = 30 if span.lower() == "kurz" else 60
-    elif d := re.fullmatch(r"(?:am\s+)?(?:tag|abend)|(?P<n>\d{1,2}|\w+)\s+(?P<u>tage?|wochen?)", span, _I):
+        return 30 if span.lower() == "kurz" else 60
+    if d := re.fullmatch(r"(?:am\s+)?(?:tag|abend)|(?P<n>\d{1,2}|\w+)\s+(?P<u>tage?|wochen?)", span, _I):
         n = 1 if not d["n"] else int(d["n"]) if d["n"].isdigit() else int(T.number_from_word(d["n"].lower()) or 0)
         minutes = n * 1440 * (7 if (d["u"] or "").lower().startswith("woche") else 1)
     else:
-        seconds = T.parse_duration_seconds(span)
-        minutes = round(seconds / 60) if seconds else 0
-    if not 0 < minutes <= extras.MAX_REMIND:
+        minutes = round((T.parse_duration_seconds(span) or 0) / 60)
+    return minutes if 0 < minutes <= extras.MAX_REMIND else None
+
+
+def people_for(word: str, person: str | None) -> list[str] | None:
+    """„mich“ → die Person, „uns“ → alle (leer), „Lina“ → Lina. None: niemand aus dem Haushalt."""
+    word = word.lower()
+    if word == "uns":
+        return []
+    if word == "mich":
+        return [person] if person else []
+    return next(([n] for n in extras.people_names() if n.split()[0].lower() == word), None)
+
+
+def how_long(remind: int) -> str:
+    from app.services.time_parse_de import format_duration_de
+    if not remind:
+        return "zum Beginn"
+    word = {60: "eine Stunde", 1440: "einen Tag", 10080: "eine Woche"}.get(remind) or (f"{remind // 1440} Tage" if remind % 1440 == 0 else "") or format_duration_de(remind * 60)
+    return f"{word} vorher"
+
+
+def _you(people: list[str], person: str | None) -> str:
+    return "euch" if not people and person else "dich" if not people or people == [person] else people[0].split()[0]
+
+
+_carry: dict[str, tuple[float, int, list[str]]] = {}
+
+
+def carry(person: str | None, minutes: int | None, people: list[str]) -> None:
+    """Erinnerung für den Termin, der gleich eingetragen wird, auch wenn Erika erst noch nach der Uhrzeit fragt."""
+    with _lock:
+        if minutes is None:
+            _carry.pop((person or "").lower(), None)
+        else:
+            _carry[(person or "").lower()] = (time.monotonic(), minutes, people)
+
+
+def carried(person: str | None) -> int:
+    with _lock:
+        at, minutes, _ = _carry.get((person or "").lower(), (0.0, 0, []))
+    return minutes if time.monotonic() - at <= TTL_S else 0
+
+
+def _remind(text: str, person: str | None, now: datetime) -> str | None:
+    m = _REMIND.match(text)
+    if not m or re.search(r"\b(?:schlafen|essen|abfahrt|losfahren|sonnen\w*)\b", m["x"], _I):
+        return None
+    who, minutes = people_for(m["who"], person), minutes_of(m["n"] or "")
+    if who is None or not minutes:
         return None
     hits, named = search(m["x"], now)
     if not hits or not named:
@@ -375,7 +429,7 @@ def _remind(text: str, person: str | None, now: datetime) -> str | None:
     first = hits[0]
     if (overlap.local(first) or datetime.combine(_day_of(first), datetime.min.time(), tzinfo=now.tzinfo)) - timedelta(minutes=minutes) <= now:
         return f"{_title(first)} ist schon {spoken(first, now.date())}, so früh kann ich nicht mehr erinnern."
-    return _go(first, {"action": "remind", "minutes": minutes}, person, now) if len(hits) == 1 else _choose(hits, now, person, {"action": "remind", "minutes": minutes})
+    return _go(first, {"action": "remind", "minutes": minutes, "people": who}, person, now) if len(hits) == 1 else _choose(hits, now, person, {"action": "remind", "minutes": minutes, "people": who})
 
 
 def handle(text: str, person: str | None) -> str | None:

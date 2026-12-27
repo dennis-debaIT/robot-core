@@ -15,7 +15,7 @@ import time
 import unicodedata
 from datetime import datetime, timezone
 from typing import Any
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 BASE = "https://api.openligadb.de"
@@ -59,7 +59,12 @@ def _team_matches(a: str, b: str) -> bool:
     return len(s) >= 5 and s in l
 
 
+_pause = {"until": 0.0}          # „zu viele Anfragen“: alle Abfragen kurz ruhen lassen
+
+
 def _fetch(url: str) -> Any:
+    if time.time() < _pause["until"]:
+        return None
     # Etwa jeder 4. Verbindungsaufbau zu OpenLigaDB hängt aus dem Container
     # heraus (TCP/TLS-Handshake, Dez. 2026 gemessen), der nächste klappt sofort.
     # Daher kurzer erster Versuch und eine Wiederholung statt 5 s Warten + Fehler.
@@ -72,6 +77,12 @@ def _fetch(url: str) -> Any:
         except json.JSONDecodeError as exc:
             last_exc = exc
             break
+        except HTTPError as exc:         # der Dienst hat geantwortet, sofort nochmal fragen macht es nur schlimmer
+            last_exc = exc
+            if exc.code == 429:
+                _pause["until"] = time.time() + 120
+            if exc.code < 500:
+                break
         except Exception as exc:  # noqa: BLE001 — Timeout/Netz: einmal wiederholen
             last_exc = exc
     from app.audit.service import AuditService

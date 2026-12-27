@@ -271,7 +271,9 @@ Dafür bräuchte man:
 - **Jetzt:** `services/reminder_words.py` und Skill 106 bringen die Sätze auf eine Form, `modules/calendar/speech.py` liest Termine selbst. Das Modell liest einen Termin nur noch, wenn die feste Auswertung ihn nicht versteht.
 - **Nicht raten:** Fehlt Tag oder Uhrzeit, fragt Erika nach. Als Antwort gilt nur eine reine Zeitangabe, andere Sätze laufen normal weiter.
 - **Privat:** Die Erinnerung einer Person erscheint nur in ihrem eigenen Verlauf und nur in ihrem eigenen Gesprächskontext.
-- **Grenze:** Wiederkehrende Termine lassen sich per Sprache nicht anlegen. Erika verweist dafür auf den Kalender auf dem Display und in der App.
+- **Serien:** „Trag jeden Montag um 18 Uhr Sport ein“ legt eine Serie an. Grenze: Serien mit Ende, mit Ausnahmen oder stündlich gehen per Sprache nicht.
+- **Ohne Sprachmodell beantwortet** (`modules/calendar/talk.py`): „Wann muss ich zum Zahnarzt los?“, „Was hat Lina nächste Woche vor?“, „Welche Termine haben eine Erinnerung?“, „Trag … ein und erinnere mich eine Stunde vorher“, „Erinnere Lina … vor …“, „Erinnere mich nicht mehr an …“.
+- **Nur lesbarer Kalender einer Person:** Der Termin kommt in den gemeinsamen Kalender und wird dieser Person zugeordnet.
 
 ## 27.12.2026: Licht mit mehreren Wünschen, Termine per Sprache ändern
 

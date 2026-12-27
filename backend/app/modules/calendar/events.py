@@ -208,7 +208,7 @@ def _rule_for(ev: dict[str, Any], event: dict[str, Any]) -> str:
     return ";".join(p for p in parts if p not in by)
 
 
-def create(data: dict[str, Any], who: str = "Display") -> dict[str, Any]:
+def create(data: dict[str, Any], who: str = "Display", rule: str = "") -> dict[str, Any]:
     entity = str(data.get("entity_id") or "")
     event = _fields(data)
     repeat = str(data.get("repeat") or "")
@@ -219,8 +219,8 @@ def create(data: dict[str, Any], who: str = "Display") -> dict[str, Any]:
     hits = overlap.find(event, entity, given.get("people") or [])
     if hits and data.get("check"):
         return _ask_first(hits)
-    if repeat:
-        event["rrule"] = REPEATS[repeat]
+    if repeat or rule:
+        event["rrule"] = rule or REPEATS[repeat]
     _create(entity, event)
     extras.after_change(None, entity, event, entity, given)
     _done(f"Termin angelegt ({who}): {event['summary']} {event['dtstart']}")

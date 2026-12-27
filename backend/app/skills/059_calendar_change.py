@@ -7,9 +7,9 @@ from app.skills.base import Skill, SkillContext
 
 
 def _handle(ctx: SkillContext):
-    from app.modules.calendar import change
+    from app.modules.calendar import change, talk
     try:
-        return change.handle(ctx.message, ctx.person_name), None
+        return change.handle(ctx.message, ctx.person_name) or talk.handle(ctx.message, ctx.person_name), None
     except Exception as exc:  # noqa: BLE001
         from app.audit.service import AuditService
         AuditService().log_warn(source="skills.calendar_change", message=f"{type(exc).__name__}: {exc}")

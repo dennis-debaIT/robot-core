@@ -88,8 +88,11 @@ def create(text: str, person: str | None) -> str | None:
         return None
     if date_de.past(text):
         return "Dieser Tag ist schon vorbei. Für welches Datum soll ich den Termin eintragen?"
-    if repeating.parse(text):
-        return "Wiederkehrende Termine kann ich per Sprache nicht eintragen, nur einzelne. Eine Serie legst du auf dem Display oder in der App im Kalender an. An feste Zeiten erinnern kann ich dich aber: Sag zum Beispiel, erinnere mich jeden Montag um 18 Uhr an den Sport."
+    rule, asked = "", text
+    if series := repeating.parse(text):
+        rule, text = series
+        if rule.startswith("h") or re.search(r"\b(?:bis\s+(?:zum|ende|anfang|mitte|januar|februar|märz|april|mai|ju[nl]i|august|september|oktober|november|dezember|\w*ferien)|mal\s+lang|außer)\b", text, _I):
+            return "Eine Serie mit Ende, Ausnahmen oder stündlich kann ich per Sprache nicht eintragen. Auf dem Display und in der App geht eine einfache Serie im Kalender."
     if (m := date_de._ONE.search(text)) and (month := date_de._month(m, "a")) and not date_de.find(text, today):
         return f"Den {int(m['ad'])}. {date_de.MONTHS[month - 1].capitalize()} gibt es nicht. Welchen Tag meinst du?"
     rest = date_de.plain(text, today)
@@ -143,6 +146,8 @@ def create(text: str, person: str | None) -> str | None:
             first = last = probe.at.date()
     if first is None and begin:
         first = last = today if datetime(today.year, today.month, today.day, *begin, tzinfo=now.tzinfo) > now else today + timedelta(days=1)
+    if rule:
+        return _series(rule, person, entity, title, first, begin, end, length, all_day, now) or _ask(person, asked, ASK_TIME)
     if first is None:
         return _ask(person, text, ASK_DAY)
     if first < last and begin:
@@ -150,10 +155,12 @@ def create(text: str, person: str | None) -> str | None:
     if not begin and (part or length) and not all_day:
         return _ask(person, text, ASK_TIME)
     if not begin:
+        if not all_day and 0 < change.carried(person) < 1440:       # „eine Stunde vorher“ braucht eine Uhrzeit
+            return _ask(person, asked, ASK_TIME)
         if not svc.create_all_day(entity, title, first, last):
             return _fail()
-        change.created(person, entity, title, first.isoformat())
-        return f"Termin '{title}' wurde {'ganztägig für ' if first == last else 'vom '}{date_de.spoken(first, last)} eingetragen."
+        more = change.created(person, entity, title, first.isoformat())
+        return f"Termin '{title}' wurde {'ganztägig für ' if first == last else 'vom '}{date_de.spoken(first, last)} eingetragen. {more}".strip()
     start = datetime(first.year, first.month, first.day, *begin)
     if begin == (0, 0) and re.search(r"\b24\s*uhr|\bmitternacht\b", text, _I) and re.search(r"\btag\b|tag\b|mittwoch|\d\.", text, _I):
         first += timedelta(days=1)                  # „Freitag um 24 Uhr“ ist die Nacht auf Samstag
@@ -164,9 +171,47 @@ def create(text: str, person: str | None) -> str | None:
     hits = overlap.find({"summary": title, "dtstart": start.isoformat(), "dtend": stop.isoformat()}, entity, [])
     if not svc.create_event(entity, title, start, stop):
         return _fail()
-    change.created(person, entity, title, start.isoformat())
+    more = change.created(person, entity, title, start.isoformat())
     clock = f"von {start:%H:%M} bis {stop:%H:%M} Uhr" if end or length else f"um {start:%H:%M} Uhr"
-    return f"Termin '{title}' wurde für {date_de.spoken(first, first)} {clock} eingetragen. {overlap.sentence(hits)}".strip()
+    return (f"Termin '{title}' wurde für {date_de.spoken(first, first)} {clock} eingetragen. " + " ".join(x for x in (more, overlap.sentence(hits)) if x)).strip()
+
+
+def _rrule(rule: str) -> str:
+    """Kurzform aus ``repeating`` → Kalenderregel."""
+    kind, _, arg = rule.partition(":")
+    n, days = kind[1:], ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
+    every = f";INTERVAL={n}" if n not in ("", "1") else ""
+    if kind[0] == "d":
+        return f"FREQ=DAILY{every}"
+    if kind[0] == "w":
+        return f"FREQ=WEEKLY{every};BYDAY={','.join(days[int(x)] for x in arg.split(','))}"
+    if kind[0] == "o":
+        return f"FREQ=MONTHLY;BYDAY={-1 if n == '5' else n}{days[int(arg)]}"
+    if kind[0] == "m":
+        return f"FREQ=MONTHLY{every};BYMONTHDAY={-1 if arg == '31' else arg}"
+    return "FREQ=YEARLY"
+
+
+def _series(rule: str, person: str | None, entity: str, title: str, first: Any, begin: Any, end: Any, length: int | None, all_day: bool, now: datetime) -> str | None:
+    """Serie eintragen; None, wenn noch die Uhrzeit fehlt."""
+    from app.services import date_de, repeating
+    from . import change, events, overlap
+    if not begin and not all_day:
+        return None
+    since = max(now, datetime(first.year, first.month, first.day, tzinfo=now.tzinfo)) if first else now
+    rule, at = repeating.first(rule, *(begin or (23, 59)), since)
+    start = at.replace(tzinfo=None)
+    stop = start.replace(hour=end[0], minute=end[1]) if end else start + timedelta(seconds=length or 3600)
+    data = {"entity_id": entity, "title": title, "all_day": not begin, "start": start.isoformat() if begin else start.date().isoformat(),
+            "end": stop.isoformat() if begin else start.date().isoformat()}
+    try:
+        res = events.create(data, f"Sprache, {person or '?'}", _rrule(rule))
+    except events.CalendarError as exc:
+        return str(exc)
+    threading.Thread(target=events.push_now, daemon=True).start()
+    more = change.created(person, entity, title, data["start"], series=True)
+    clock = f"von {start:%H:%M} bis {stop:%H:%M} Uhr" if begin and (end or length) else f"um {start:%H:%M} Uhr" if begin else "ganztägig"
+    return " ".join(x for x in (f"Termin '{title}' wurde {repeating.spoken(rule)} {clock} eingetragen, zum ersten Mal am {date_de.spoken(at.date(), at.date())}.", more, overlap.sentence(res.get("conflicts") or [])) if x)
 
 
 def _ask(person: str | None, text: str, question: str) -> str:

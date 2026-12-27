@@ -44,7 +44,17 @@ class CalendarWriteService:
         return None
 
     def resolve_entity(self, person_name: str | None) -> str | None:
-        return self.write_entity_for_person(person_name) or self.default_write_entity() or None
+        """Kalender der Person, sonst der gemeinsame. Darf Erika in ihrem nur lesen, ebenfalls der gemeinsame."""
+        own, shared = self.write_entity_for_person(person_name), self.default_write_entity()
+        if own and shared and own != shared:
+            from . import events
+            try:
+                known = events.features()
+            except Exception:  # noqa: BLE001 — ohne Auskunft gilt die Einstellung
+                known = {}
+            if own in known and not known[own] & events.CREATE and known.get(shared, 0) & events.CREATE:
+                return shared
+        return own or shared or None
 
     def create_event(
         self,

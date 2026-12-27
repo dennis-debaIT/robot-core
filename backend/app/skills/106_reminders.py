@@ -132,7 +132,11 @@ def _handle(ctx: SkillContext):
     if _BARE.match(text):
         return _SENTENCE, None
     if _LIST.match(text):
-        return core._try_reminder_command("Welche Erinnerungen habe ich?", person), None
+        said = core._try_reminder_command("Welche Erinnerungen habe ich?", person)
+        from app.modules.calendar import talk
+        if events := talk.reminders_spoken(person):
+            said = f"An diese Termine erinnere ich dich: {events}." if str(said or "").startswith("Du hast keine") else f"{said} Dazu an diese Termine: {events}."
+        return said, None
     if m := _WHEN.match(text):
         hits = W.matching(W.open_rows(person), m["x"])
         return ("Ich erinnere dich " + " und ".join(f"{_often(r)} an: {r['text']}" for r in hits[:3]) + "." if hits

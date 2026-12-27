@@ -110,7 +110,7 @@ def fetch(first: date, last: date) -> list[dict[str, Any]] | None:
             key = (title.lower(), row["day"], row["time"])
             if title and key not in seen and row["to"] >= first and row["day"] <= last:
                 seen.add(key)
-                out.append({**row, "title": title, "where": str(ev.get("location") or "").strip()})
+                out.append({**row, "ev": {**ev, "_entity_id": cal.get("entity_id")}, "title": title, "where": str(ev.get("location") or "").strip()})
     return sorted(out, key=lambda r: (r["day"], r["time"]))
 
 

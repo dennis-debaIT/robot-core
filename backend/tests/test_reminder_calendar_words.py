@@ -176,6 +176,9 @@ def calendar(core, monkeypatch):
     made = []
 
     class Fake:
+        def write_entity_for_person(self, person):
+            return None
+
         def resolve_entity(self, person):
             return "calendar.familie"
 
@@ -211,7 +214,6 @@ def test_calendar_entry(calendar, text, event):
 
 @pytest.mark.parametrize("text, begin", [
     ("Trag gestern um 9 Uhr Arzt ein", "Dieser Tag ist schon vorbei"),
-    ("Trag jeden Montag um 19 Uhr Sport ein", "Wiederkehrende Termine"),
     ("Setz am 30. Februar um 9 Uhr Test in den Kalender", "Den 30. Februar gibt es nicht"),
     ("Trag Kino ein", speech.ASK_DAY), ("Trag morgen Abend Kino ein", speech.ASK_TIME),
 ])

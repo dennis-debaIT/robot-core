@@ -36,7 +36,8 @@ _TOO = re.compile(r"^\W*(?:(?:das|es|oh|ist|nein|puh|jetzt|mir)\W+)*(?:zu|viel\s
 
 
 _STILL = re.compile(r"^\W*(?:(?:nein|nee|aber|hey|du|erika|hm|doch)\W+)*(?P<n>(?:(?:das|die|der|im|in|licht|lampe)\s+)*[\wäöüß -]{3,40}?)\s+(?:ist|sind|brennt|brennen|leuchtet)\s+"
-                    r"(?P<how>(?:(?:aber|doch|ja|leider|immer|noch|jetzt|gar|nicht)\s+)+)(?P<x>an|aus)(?:gegangen)?\W*$", _I)
+                    r"(?P<how>(?:(?:aber|doch|ja|leider|immer|noch|jetzt|gar|nicht)\s+)+)(?P<x>an|aus|hell|dunkel)(?:gegangen)?\W*$", _I)
+_STUCK = re.compile(r"^\W*(?:(?:nein|nee|aber|erika)\W+)*(?P<n>[\wäöüß -]{3,40}?)\s+(?:geht|ging)\s+(?:(?:aber|immer|noch|leider|gar|doch)\s+)*nicht\s+(?P<x>an|aus)\W*$", _I)
 _YES = re.compile(r"^\W*(?:ja|jo|jep|gerne?|ok|okay|klar|bitte|mach)\b(?:[\s,]+(?:ja|bitte|gerne?|mach|schalt\w*|es|das|licht|mal|doch|aus|an|ein|ausschalten|einschalten|ausmachen|anmachen|danke))*\W*$", _I)
 _OFFER = re.compile(r"Soll ich das Licht (?:(?P<n>.+) (?P<act>aus|ein)schalten|schalten)\?$")
 
@@ -53,7 +54,7 @@ def _last_wish(person: str | None) -> str:
 def _still(ctx: SkillContext, text: str) -> str | None:
     """„Der Flur ist aber noch an“ gleich nach „Flur aus“: noch einmal schalten statt nachzufragen, sonst fragen und das Ja verstehen."""
     from app.search.providers.homeassistant import HomeAssistantProvider
-    m, yes = _STILL.match(text), _YES.match(text)
+    m, yes = _STILL.match(text) or _STUCK.match(text), _YES.match(text)
     if not m and not yes:
         return None
     last = import_module("app.skills.004_never_mind").last_reply(ctx.person_name).strip()
@@ -71,13 +72,14 @@ def _still(ctx: SkillContext, text: str) -> str | None:
                 return None
             name, act = " ".join(str(hits[0]["name"]).split()), "aus" if word[1].lower() == "aus" else "ein"
         return ha.execute_light_command(f"Licht {name} {'aus' if act == 'aus' else 'an'}")
-    how = m["how"].lower().split()
+    how = m["how"].lower().split() if "how" in m.re.groupindex else ["nicht"]
+    x = {"hell": "an", "dunkel": "aus"}.get(m["x"].lower(), m["x"].lower())
     if "nicht" not in how and "noch" not in how:
         return None
     hits = ha._find_lights(m["n"].lower(), ha.get_lights())
     if len(hits) != 1:
         return None
-    want = m["x"].lower() if "nicht" in how else "aus" if m["x"].lower() == "an" else "an"
+    want = x if "nicht" in how else "aus" if x == "an" else "an"
     name = " ".join(str(hits[0]["name"]).split())
     if re.search(rf"\b{re.escape(name)} {want}\b|^Alle Lichter {want}\b", last, _I):
         done = ha.execute_light_command(f"Licht {name} {want}")
