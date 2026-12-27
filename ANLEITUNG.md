@@ -274,7 +274,11 @@ Aufgaben werden im Admin-Panel unter **Hausaufgaben** angelegt:
 | `Erstelle einen Kalendereintrag: Meeting am Dienstag um 10 Uhr` | Termin mit Details |
 | `Trag in meinen Kalender ein: Sport am Freitag um 18 Uhr` | Persönlicher Termin |
 
-> Erika nutzt das LLM zur Datums- und Zeitextraktion. Kalender müssen in Home Assistant konfiguriert und im Admin-Panel verknüpft sein.
+**Auf dem Display und in der App:** Tippe auf „＋“ bzw. „＋ Termin“ oder im Monatskalender auf einen Tag, um einen Termin einzutragen (auch ganztägig, mehrtägig oder als Serie). Tippe einen Termin an, um ihn zu ändern oder zu löschen. Bei einer Serie fragt Erika, ob nur dieser Termin oder auch die folgenden gemeint sind.
+
+> Das geht nur in Kalendern, die Home Assistant beschreiben darf. Bei Google-Kalendern legt Erika beim Ändern den Termin neu an und entfernt den alten; Einladungen und eigene Erinnerungen des Termins können dabei verloren gehen.
+
+> Kalender müssen in Home Assistant konfiguriert und im Admin-Panel verknüpft sein.
 
 ---
 

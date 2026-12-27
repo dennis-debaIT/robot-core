@@ -78,7 +78,8 @@ class CalendarWriteService:
             ha = HomeAssistantService()
             states = ha.get_states()
             return [
-                {"entity_id": s["entity_id"], "name": (s.get("attributes") or {}).get("friendly_name", s["entity_id"])}
+                {"entity_id": s["entity_id"], "name": (s.get("attributes") or {}).get("friendly_name", s["entity_id"]),
+                 "writable": bool(int((s.get("attributes") or {}).get("supported_features") or 0) & 1)}
                 for s in states
                 if s.get("entity_id", "").startswith("calendar.")
             ]

@@ -139,7 +139,7 @@ def _handle(ctx: SkillContext):
     text = ctx.message or ""
     if len(text.split()) <= 10 and re.search(r"\d", text) and _NEW_TIME.search(text) and "?" not in text \
             and re.match(r"Termin\b.*eingetragen", last_reply(ctx.person_name)):
-        return "Einen eingetragenen Termin kann ich nicht ändern. Den musst du im Kalender selbst verschieben.", None
+        return "Einen eingetragenen Termin kann ich per Sprache nicht ändern. Tippe ihn dafür auf dem Display oder in der App im Kalender an.", None
     if len(text.split()) > 12 or text.rstrip().endswith("?"):
         return None, None
     if len(text.split()) <= 7 and _HINT.search(text) and (moved := change_time(text, last_reply(ctx.person_name), ctx.person_name, ctx.core)):

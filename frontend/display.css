@@ -825,6 +825,8 @@
 
     .cal-sub { font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
 
+    .cal-tools { display: none; }
+
     .cal-placeholder {
       text-align: center;
       color: var(--muted);

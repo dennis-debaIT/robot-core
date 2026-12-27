@@ -2,6 +2,7 @@
 
 * ``router.py``  – ``/calendar`` (nächste Tage), ``/calendar/month``,
                    ``/ha/calendars``, ``/ha/calendar/entities``, ``/ha/calendar/create``
+* ``events.py``  – anlegen, ändern, löschen (Display ``/calendar/event…``, App ``calendar_save/update/delete``)
 * ``service.py`` – ``CalendarWriteService`` (Termine in HA anlegen)
 
 Das Lesen der Termine übernimmt ``app/search/providers/homeassistant.py``,

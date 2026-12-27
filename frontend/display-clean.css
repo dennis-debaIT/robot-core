@@ -236,3 +236,5 @@ html.style-clean.clean-night #robot-face { filter: brightness(1.35) saturate(0.7
 
 /* ── Countdown beim nächsten Termin ───────────────────────────────────── */
 html.style-clean .cal-countdown { color: var(--muted); }
+html.style-clean .cal-tools { display: flex; justify-content: space-between; margin: -6px 0 2px; }
+html.style-clean .cal-tools span { padding: 8px 0; min-width: 44px; font-size: 0.82rem; color: var(--accent); cursor: pointer; }

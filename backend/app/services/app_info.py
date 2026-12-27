@@ -1,7 +1,8 @@
 """Infos und kleine Aktionen für die Companion-App — ein Weg für LAN und Cloud.
 
 Ansichten (``view``): today, timers, fuel, calendars, cameras, vehicle_details.
-Aktionen (``action``): timer_set, timer_cancel, calendar_create.
+Aktionen (``action``): timer_set, timer_cancel, calendar_create (ältere App), calendar_save, calendar_update,
+calendar_delete.
 
 Die LAN-Endpunkte ``/app/info/{view}`` / ``/app/action`` und die Cloud-Befehle
 ``app_info`` / ``app_action`` rufen beide hierher, damit die App überall das
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from datetime import datetime
 from typing import Any
 
@@ -18,12 +20,12 @@ VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "cameras", "veh
          "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search")
 CLOUD_VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "vehicle_details", "settings", "report", "forecast", "power_check",
                "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search")
-ACTIONS = ("timer_set", "timer_cancel", "calendar_create", "setting_set",
+ACTIONS = ("timer_set", "timer_cancel", "calendar_create", "calendar_save", "calendar_update", "calendar_delete", "setting_set",
            "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do")
 # Ansichten und Aktionen, für die im Heimnetz nur der Geräteschlüssel zählt
 VERIFIED = ("settings", "setting_set", "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search",
             "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do")
-_SKIP_CALENDARS = ("feiertag", "holiday", "germany", "deutschland", "waste", "abfall", "müll", "mull", "geburtstag")
+_SKIP_CALENDARS = ("feiertag", "holiday", "germany", "deutschland", "waste", "abfall", "müll", "mull")
 _SKIP_DETAIL_DOMAINS = ("button.", "device_tracker.", "camera.", "image.", "update.")
 
 
@@ -142,10 +144,10 @@ def _fuel_history(entity_id: str, days: Any, now: datetime | None = None) -> dic
     return out
 
 
-def _calendars(person: str | None) -> dict[str, Any]:
+def calendars(person: str | None) -> dict[str, Any]:
     from app.modules.calendar.service import CalendarWriteService
     items = [c for c in CalendarWriteService.list_calendar_entities()
-             if not any(k in f"{c['entity_id']} {c['name']}".lower() for k in _SKIP_CALENDARS)]
+             if c.get("writable", True) and not any(k in f"{c['entity_id']} {c['name']}".lower() for k in _SKIP_CALENDARS)]
     p = _person_row(person)
     default = CalendarWriteService().resolve_entity(p["name"] if p else None)
     names = {}
@@ -255,7 +257,7 @@ def view(name: str, person: str | None = None, args: dict[str, Any] | None = Non
     if name == "fuel_history":
         return _fuel_history(str(args.get("entity_id") or ""), args.get("days"))
     if name == "calendars":
-        return _calendars(person)
+        return calendars(person)
     if name == "cameras":
         return _cameras()
     return _vehicle_details(str(args.get("vehicle_id") or ""))
@@ -284,6 +286,8 @@ def action(name: str, person: str | None, args: dict[str, Any]) -> dict[str, Any
         return cancel_timer_by_id(tid)
     if name == "calendar_create":
         return _calendar_create(person, args)
+    if name in ("calendar_save", "calendar_update", "calendar_delete"):
+        return _calendar_change(name, person, args)
     if name in VERIFIED and name != "setting_set":
         from app.services import app_admin
         from app.services.app_settings import SettingsError
@@ -300,6 +304,20 @@ def action(name: str, person: str | None, args: dict[str, Any]) -> dict[str, Any
     raise AppInfoError("Aktion unbekannt.")
 
 
+def _calendar_change(name: str, person: str | None, args: dict[str, Any]) -> dict[str, Any]:
+    from app.modules.calendar import events
+    run = {"calendar_save": events.create, "calendar_update": events.update, "calendar_delete": events.delete}[name]
+    try:
+        res = run(args, f"App, {person or '?'}")
+    except events.CalendarError as exc:
+        raise AppInfoError(str(exc))
+    # Möglichst vor der Antwort, damit die App danach den neuen Stand lädt; sie wartet aber nur 20 Sekunden
+    push = threading.Thread(target=events.push_now, daemon=True)
+    push.start()
+    push.join(6)
+    return res
+
+
 def _calendar_create(person: str | None, args: dict[str, Any]) -> dict[str, Any]:
     from fastapi import HTTPException
     from app.modules.calendar.router import create_calendar_event
@@ -311,8 +329,8 @@ def _calendar_create(person: str | None, args: dict[str, Any]) -> dict[str, Any]
         datetime.fromisoformat(start)
     except ValueError:
         raise AppInfoError("Beginn ist kein gültiges Datum.")
-    allowed = {c["entity_id"] for c in _calendars(person)["calendars"]}
-    entity = str(args.get("entity_id") or "").strip() or _calendars(person)["default"] or ""
+    allowed = {c["entity_id"] for c in calendars(person)["calendars"]}
+    entity = str(args.get("entity_id") or "").strip() or calendars(person)["default"] or ""
     if entity not in allowed:
         raise AppInfoError("Diesen Kalender gibt es hier nicht.")
     try:

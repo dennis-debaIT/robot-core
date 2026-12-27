@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from app.services import last_good
 from app.services.integration_config_service import IntegrationConfigService
 
+from . import events
 from .service import CalendarWriteService
 
 router = APIRouter()
@@ -47,6 +48,38 @@ def create_calendar_event(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "summary": summary, "start": start_dt.isoformat(), "end": end_dt.isoformat()}
 
 
+@router.get("/calendar/writable")
+def writable_calendars() -> dict[str, Any]:
+    """Kalender, in die das Display eintragen darf, der übliche zuerst."""
+    from app.services.app_info import calendars
+    return calendars(None)
+
+
+def _change(fn, payload: dict[str, Any]) -> dict[str, Any]:
+    import threading
+    try:
+        result = fn(payload)
+    except events.CalendarError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    threading.Thread(target=events.push_now, daemon=True).start()
+    return result
+
+
+@router.post("/calendar/event")
+def calendar_event_create(payload: dict[str, Any]) -> dict[str, Any]:
+    return _change(events.create, payload)
+
+
+@router.post("/calendar/event/update")
+def calendar_event_update(payload: dict[str, Any]) -> dict[str, Any]:
+    return _change(events.update, payload)
+
+
+@router.post("/calendar/event/delete")
+def calendar_event_delete(payload: dict[str, Any]) -> dict[str, Any]:
+    return _change(events.delete, payload)
+
+
 @router.get("/calendar/month")
 def get_calendar_month(year: int = 0, month: int = 0) -> dict[str, Any]:
     from datetime import datetime as _dt
@@ -60,10 +93,11 @@ def get_calendar_month(year: int = 0, month: int = 0) -> dict[str, Any]:
     now = _dt.now()
     y = year  or now.year
     m = month or now.month
-    events = HomeAssistantProvider().get_month_events(y, m, selected if selected else None, exclude_calendars=exclude)
+    found = HomeAssistantProvider().get_month_events(y, m, selected if selected else None, exclude_calendars=exclude)
     # Gruppieren nach Datum
     by_date: dict[str, list] = {}
-    for ev in events:
+    known = events.features() if found else {}
+    for ev in found:
         start_raw = ev.get("start", {})
         is_allday  = "date" in start_raw and "dateTime" not in start_raw
         date_key   = start_raw.get("date", "")[:10] if is_allday else start_raw.get("dateTime", "")[:10]
@@ -74,7 +108,7 @@ def get_calendar_month(year: int = 0, month: int = 0) -> dict[str, Any]:
         by_date[date_key].append({
             "title":     ev.get("summary", "–"),
             "calendar":  ev.get("_calendar", ""),
-            "entity_id": ev.get("_entity_id", ""),
+            **events.ref(ev, ev.get("_entity_id", ""), known),
             "color":     colors.get(ev.get("_entity_id", ""), ""),
             "is_allday": is_allday,
             "time":      "" if is_allday else start_raw.get("dateTime", "")[11:16],

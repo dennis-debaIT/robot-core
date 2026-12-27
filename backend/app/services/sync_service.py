@@ -1593,6 +1593,8 @@ def push_calendar() -> bool:
             exclude_calendars=excluded if excluded else None,
         )
 
+        from app.modules.calendar.events import features, ref
+        known = features() if raw_events else {}
         events = []
         for ev in raw_events:
             start = ev.get("start") or {}
@@ -1604,6 +1606,8 @@ def push_calendar() -> bool:
                 "end":         end.get("dateTime")   or end.get("date")   or "",
                 "all_day":     "dateTime" not in start,
                 "calendar":    ev.get("_calendar", ""),
+                "location":    ev.get("location") or "",
+                **ref(ev, ev.get("_entity_id", ""), known),
             })
 
         _push_if_changed("calendar", "POST", "/calendar", {"events": events})

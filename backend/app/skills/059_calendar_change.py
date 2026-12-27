@@ -1,4 +1,4 @@
-"""Termine verschieben oder löschen kann Erika nicht — das Sprachmodell versprach es trotzdem
+"""Termine verschieben oder löschen kann Erika per Sprache nicht — das Sprachmodell versprach es trotzdem
 („Sobald du mir die Uhrzeit nennst, kümmere ich mich darum“)."""
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def _handle(ctx: SkillContext):
         return None, None
     if re.search(r"\bsag\w*\s+(?:mir|uns)\b", t, _I):
         return None, None               # „Sag mir den nächsten Termin“
-    return "Termine kann ich nur eintragen, nicht ändern oder löschen. Das machst du am besten direkt im Kalender.", None
+    return "Per Sprache kann ich Termine nur eintragen, nicht ändern oder löschen. Tippe ihn dafür auf dem Display oder in der App im Kalender an.", None
 
 
 SKILL = Skill(name="calendar_change", reason="core_direct_answer", can_handle=lambda ctx: True, handle=_handle)

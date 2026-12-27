@@ -886,6 +886,7 @@ class HomeAssistantProvider:
                 continue
             for ev in data:
                 ev["_calendar"] = cal.get("name", entity)
+                ev["_entity_id"] = entity
                 all_events.append(ev)
 
         def sort_key(ev: dict) -> str:
@@ -929,6 +930,8 @@ class HomeAssistantProvider:
         """Strukturierte Kalender-Daten für Display-Ausgabe."""
         events    = self.get_events_upcoming(days=days, selected_calendars=selected_calendars,
                                              exclude_calendars=exclude_calendars)
+        from app.modules.calendar.events import features, ref
+        known     = features() if events else {}
         now_local = datetime.now()
         today     = now_local.date()
         tomorrow  = today + timedelta(days=1)
@@ -960,6 +963,7 @@ class HomeAssistantProvider:
                             "location": ev.get("location") or "",
                             "description": ev.get("description") or "",
                             "calendar": ev.get("_calendar", ""),
+                            **ref(ev, ev.get("_entity_id", ""), known),
                             "start":    start_raw.get("dateTime") or "",
                             "end":      (ev.get("end") or {}).get("dateTime") or (ev.get("end") or {}).get("date") or "",
                             "weekday":  _DE_WEEKDAYS[dt.weekday()],
@@ -1022,6 +1026,7 @@ class HomeAssistantProvider:
                 "description": ev.get("description") or "",
                 "calendar":    ev.get("_calendar", ""),
                 "is_allday":   is_allday,
+                **ref(ev, ev.get("_entity_id", ""), known),
                 # Rohwerte für das Detail-Popup (mehrtägig: echtes Ende)
                 "start":       start_raw.get("dateTime") or start_raw.get("date") or "",
                 "end":         end_raw.get("dateTime") or end_raw.get("date") or "",

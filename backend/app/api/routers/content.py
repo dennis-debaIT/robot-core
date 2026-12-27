@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse
 
-from app.api.deps import DISPLAY_CHORES_JS, DISPLAY_CLEAN_CSS, DISPLAY_CSS, DISPLAY_INDEX, DISPLAY_LIGA_JS, DISPLAY_PLUS_JS, DISPLAY_SYNC_JS, FAVICON_PNG
+from app.api.deps import DISPLAY_CALENDAR_JS, DISPLAY_CHORES_JS, DISPLAY_CLEAN_CSS, DISPLAY_CSS, DISPLAY_INDEX, DISPLAY_LIGA_JS, DISPLAY_PLUS_JS, DISPLAY_SYNC_JS, FAVICON_PNG
 from app.database.db import get_connection, read_state
 from app.services.integration_config_service import IntegrationConfigService
 
@@ -132,6 +132,19 @@ def display_liga_js() -> FileResponse:
         raise HTTPException(status_code=404, detail="Not found")
     return FileResponse(
         DISPLAY_LIGA_JS,
+        media_type="application/javascript",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
+
+
+@router.get("/display-calendar.js")
+def display_calendar_js() -> FileResponse:
+    return FileResponse(
+        DISPLAY_CALENDAR_JS,
         media_type="application/javascript",
         headers={
             "Cache-Control": "no-cache, no-store, must-revalidate",

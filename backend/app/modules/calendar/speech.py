@@ -88,7 +88,7 @@ def create(text: str, person: str | None) -> str | None:
     if date_de.past(text):
         return "Dieser Tag ist schon vorbei. Für welches Datum soll ich den Termin eintragen?"
     if repeating.parse(text):
-        return "Wiederkehrende Termine kann ich nicht eintragen, nur einzelne. Eine Serie legst du am besten direkt im Kalender an. An feste Zeiten erinnern kann ich dich aber: Sag zum Beispiel, erinnere mich jeden Montag um 18 Uhr an den Sport."
+        return "Wiederkehrende Termine kann ich per Sprache nicht eintragen, nur einzelne. Eine Serie legst du auf dem Display oder in der App im Kalender an. An feste Zeiten erinnern kann ich dich aber: Sag zum Beispiel, erinnere mich jeden Montag um 18 Uhr an den Sport."
     if (m := date_de._ONE.search(text)) and (month := date_de._month(m, "a")) and not date_de.find(text, today):
         return f"Den {int(m['ad'])}. {date_de.MONTHS[month - 1].capitalize()} gibt es nicht. Welchen Tag meinst du?"
     rest = date_de.plain(text, today)

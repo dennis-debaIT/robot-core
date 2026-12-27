@@ -1341,7 +1341,8 @@
     const label = slots.map(s => {
       if (s.widget === 'calendar') {
         const clickable = _calendarOpenTrigger === 'widget' || _calendarOpenTrigger === 'both';
-        return clickable ? '<span onclick="openMonthCalendar()" style="cursor:pointer;" title="Monatskalender &ouml;ffnen">Kalender</span>' : 'Kalender';
+        return (clickable ? '<span onclick="openMonthCalendar()" style="cursor:pointer;" title="Monatskalender &ouml;ffnen">Kalender</span>' : 'Kalender')
+          + ' <span onclick="window._cal?.create()" role="button" aria-label="Termin eintragen" title="Termin eintragen" style="cursor:pointer;padding:6px 12px;margin:-6px 0;font-size:1.3em;line-height:1;">＋</span>';
       }
       return _WIDGET_DEFS[s.widget]?.label || s.widget;
     }).join(' &middot; ');
@@ -1552,6 +1553,10 @@
     });
   }, 30000);
 
+  // Darstellung „Clean“ blendet die Überschrift samt Knöpfen aus, dort stehen sie über der Liste
+  const _CAL_TOOLS = `<div class="cal-tools"><span role="button" onclick="openMonthCalendar()">Kalender</span>
+    <span role="button" onclick="window._cal?.create()">＋ Termin</span></div>`;
+
   function renderCalendarData(cal) {
     if (cal?._error) {
       return _widgetPlaceholder(true, 'Kalender gerade nicht abrufbar.');
@@ -1560,10 +1565,10 @@
       return _widgetPlaceholder(false, '📅<br><br>Kalender nicht verfügbar.');
     }
     if (!cal.days || cal.days.length === 0) {
-      return _widgetPlaceholder(false, '📅<br><br>Keine Termine in den nächsten 7 Tagen.');
+      return _CAL_TOOLS + _widgetPlaceholder(false, '📅<br><br>Keine Termine in den nächsten Tagen.');
     }
 
-    let html = '';
+    let html = _CAL_TOOLS;
     _calEvents.length = 0;
 
     // Nächster Termin (wenn in der Zukunft) — mit Countdown („in 40 Min", „morgen")
@@ -2088,13 +2093,17 @@
   // ── Termin-Details (Klick auf einen Termin in Seitenleiste oder Monatskalender) ──
   const _calEvents = [];        // Seitenleiste
   const _calMonthEvents = [];   // Monatskalender
+  const _calDays = {};          // Monatskalender: Tag → [Schlüssel, Termin]
   function _calRegister(ev) {
     // Monatskalender-Einträge haben eigene Liste, damit ein Seitenleisten-
     // Neuaufbau (alle paar Minuten) offene Monatskalender-Indizes nicht verschiebt.
-    const inMonth = 'entity_id' in ev;
+    const inMonth = '_month' in ev;
     const list = inMonth ? _calMonthEvents : _calEvents;
     list.push(ev);
     return `'${inMonth ? 'm' : 's'}${list.length - 1}'`;
+  }
+  function _calGet(key) {
+    return (String(key)[0] === 'm' ? _calMonthEvents : _calEvents)[Number(String(key).slice(1))];
   }
   function _calParse(v) {
     if (!v) return null;
@@ -2135,8 +2144,7 @@
       .replace(/\n/g, '<br>');
   }
   function showCalEventDetail(key) {
-    const list = String(key)[0] === 'm' ? _calMonthEvents : _calEvents;
-    const ev = list[Number(String(key).slice(1))];
+    const ev = _calGet(key);
     if (!ev) return;
     let box = document.getElementById('cal-detail');
     if (!box) {
@@ -2164,6 +2172,7 @@
         ${row('Ort', ev.location)}
         ${row('Kalender', ev.calendar)}
         ${desc ? `<div class="cal-detail-desc">${_calLinkify(desc)}</div>` : ''}
+        ${window._cal ? _cal.footer(ev) : ''}
       </div>`;
     box.style.display = 'flex';
   }
@@ -2221,19 +2230,24 @@
       const isToday = isValid && today.getFullYear() === year && today.getMonth() + 1 === month && today.getDate() === dayNum;
       const isSat   = (i % 7) === 5;
       const isSun   = (i % 7) === 6;
-      const dayEvents = (events[dateKey] || []).slice(0, 4);
+      const dayAll = (events[dateKey] || []).map(ev => {
+        const e = { ...ev, color: ev.color || '#4285f4', _month: true };
+        return [_calRegister(e).slice(1, -1), e];
+      });
+      _calDays[dateKey] = dayAll;
+      const dayEvents = dayAll.slice(0, 4);
       const moreCount = (events[dateKey] || []).length - 4;
-      const eventPills = dayEvents.map(ev => {
-        const color = ev.color || '#4285f4';
+      const eventPills = dayEvents.map(([key, ev]) => {
+        const color = ev.color;
         const label = escapeHTML(ev.is_allday ? ev.title : `${ev.time} ${ev.title}`);
-        return `<div class="cal-clickable" onclick="showCalEventDetail(${_calRegister({ ...ev, color })})" style="background:${escapeAttr(color)};color:#fff;font-size:0.6rem;padding:1px 5px;border-radius:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%;margin-bottom:1px;" title="${escapeAttr(ev.title)}">${label}</div>`;
+        return `<div class="cal-clickable" onclick="event.stopPropagation();showCalEventDetail('${key}')" style="background:${escapeAttr(color)};color:#fff;font-size:0.6rem;padding:1px 5px;border-radius:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%;margin-bottom:1px;" title="${escapeAttr(ev.title)}">${label}</div>`;
       }).join('');
       const more = moreCount > 0 ? `<div style="font-size:0.58rem;color:var(--muted);padding-left:3px;">+${moreCount} weitere</div>` : '';
       const cellBg = isToday ? 'rgba(0,200,255,0.10)' : isSat||isSun ? 'var(--surface2)' : 'var(--surface)';
       const dayColor = isToday ? 'var(--accent)' : isSat||isSun ? 'var(--muted)' : 'var(--text)';
 
-      cells += `<div style="
-        min-height:90px;min-width:0;overflow:hidden;border:1px solid var(--border);padding:4px;
+      cells += `<div ${isValid ? `onclick="window._cal?.openDay('${dateKey}', _calDays['${dateKey}'] || [])"` : ''} style="
+        cursor:${isValid ? 'pointer' : 'default'};min-height:90px;min-width:0;overflow:hidden;border:1px solid var(--border);padding:4px;
         background:${cellBg};
         ${!isValid ? 'opacity:0.25;' : ''}
       ">
@@ -2253,7 +2267,10 @@
           <span style="font-size:1.1rem;font-weight:800;color:var(--text);min-width:160px;text-align:center;">${_DE_MONTHS_FULL[month-1]} ${year}</span>
           <button onclick="_calNav(1)" style="background:none;border:1px solid var(--border);border-radius:8px;color:var(--muted);font-size:1rem;cursor:pointer;padding:4px 12px;">›</button>
         </div>
+        <div style="display:flex;gap:10px;">
+        <button onclick="window._cal?.create()" style="background:none;border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:0.78rem;font-weight:700;cursor:pointer;padding:6px 14px;">＋ TERMIN</button>
         <button onclick="_calNav(0)" style="background:rgba(0,200,255,0.1);border:1px solid rgba(0,200,255,0.3);border-radius:8px;color:var(--accent);font-size:0.78rem;font-weight:700;cursor:pointer;padding:6px 14px;">HEUTE</button>
+        </div>
       </div>
       <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:0;padding:0 16px 4px;flex-shrink:0;">
         ${_DE_DAYS_SHORT.map((d,i) => `<div style="text-align:center;font-size:0.68rem;font-weight:700;color:var(--muted);padding:4px 0;letter-spacing:0.08em;">${d}</div>`).join('')}
@@ -9127,5 +9144,6 @@
 <script src="/display-chores.js" defer onerror="console.info('Community Edition: Hausaufgaben-Modul nicht geladen')"></script>
 <script src="/display-liga.js" defer onerror="console.info('Liga-Modul nicht geladen')"></script>
 <script src="/display-sync.js" defer></script>
+<script src="/display-calendar.js" defer></script>
 </body>
 </html>
