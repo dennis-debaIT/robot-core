@@ -179,7 +179,9 @@ def _car_days(cfg: dict[str, Any], first: date) -> dict[str, float]:
 # ── Zusammen ────────────────────────────────────────────────────────────────
 
 def money(cfg: dict[str, Any], data: dict[str, dict[str, float]], today: date) -> dict[str, Any]:
-    """Monat, Jahr und Abschlag. Ohne Preis nur Kilowattstunden."""
+    """Was der Stromanbieter bekommt: Monat, Jahr und Abschlag. Ohne Preis nur Kilowattstunden.
+
+    Die Einspeisevergütung zahlt der Netzbetreiber getrennt aus, sie senkt keine Nachzahlung und zählt deshalb hier nicht mit."""
     from app.modules.energy.router import _energy_tariffs
     feed_ct, price_ct, base, extra = _energy_tariffs(cfg)
     tariffs = (cfg.get("energy") or {}).get("tariffs") or {}
@@ -192,20 +194,19 @@ def money(cfg: dict[str, Any], data: dict[str, dict[str, float]], today: date) -
     out: dict[str, Any] = {"separate": round(apart / 12, 2) or None, "price_ct": price_ct, "days": len(imp), "month": None, "year": None}
     if len(imp) < 7:
         return out
-    cost = lambda kwh, days, fed=0.0: kwh * price_ct / 100 + fixed_day * days - fed * feed_ct / 100  # noqa: E731
+    cost = lambda kwh, days: kwh * price_ct / 100 + fixed_day * days  # noqa: E731
     first = today.replace(day=1)
     last = (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
     recent = [v for _, v in sorted(imp.items())[-14:]]
-    pace, sold = sum(recent) / len(recent), sum(v for _, v in sorted(exp.items())[-14:]) / 14
+    pace = sum(recent) / len(recent)
     this = {d: data["imp"][d] for d in data["imp"] if d.startswith(f"{today:%Y-%m}")}
     if (len(this) >= today.day - 2 and len(this) >= 3) or today.day <= 3:
         so_far = sum(this.values())
-        fed = sum(v for d, v in data.get("exp", {}).items() if d.startswith(f"{today:%Y-%m}"))
         left = (last - today).days
         kwh = so_far + max(0.0, pace - this.get(today.isoformat(), 0.0)) + pace * left
         before = {d: v for d, v in imp.items() if d.startswith(f"{first - timedelta(days=1):%Y-%m}")}
-        out["month"] = {"name": _month(first), "so_far": round(so_far), "kwh": round(kwh), "cost": round(cost(kwh, last.day, fed + sold * left), 2), "cost_so_far": round(cost(so_far, today.day, fed), 2),
-                        "before": round(cost(sum(before.values()), len(before), sum(v for d, v in exp.items() if d in before)), 2) if len(before) >= 27 else None, "before_name": _month(first - timedelta(days=1))}
+        out["month"] = {"name": _month(first), "so_far": round(so_far), "kwh": round(kwh), "cost": round(cost(kwh, last.day), 2), "cost_so_far": round(cost(so_far, today.day), 2),
+                        "before": round(cost(sum(before.values()), len(before)), 2) if len(before) >= 27 else None, "before_name": _month(first - timedelta(days=1))}
     if len(imp) < MIN_DAYS:
         return out
     made, common = done["pv"], set(done["pv"]) & set(imp)
@@ -216,7 +217,7 @@ def money(cfg: dict[str, Any], data: dict[str, dict[str, float]], today: date) -
     days = _span(start, end)
     kwh, measured = project(imp, days, curve)
     fed, _ = project(exp, days, SUN) if sum(exp.values()) >= 5 else (0.0, 0)
-    total = cost(kwh, len(days), fed)
+    total = cost(kwh, len(days))
     share = measured / len(days)
     advance = float(tariffs.get("advance_eur_month") or 0)
     # je weniger gemessen ist, desto breiter die Spanne
@@ -230,11 +231,12 @@ def money(cfg: dict[str, Any], data: dict[str, dict[str, float]], today: date) -
             year["balance"] = round(diff)
             sure = abs(diff) > total * spread
             year["level"] = "good" if diff >= 0 or not sure else "bad"
-            year["text"] = (f"{about} Mit {_n(advance)} € Abschlag " + (f"bekommst du etwa {_n(diff)} € zurück." if diff >= 0 and sure else f"musst du etwa {_n(-diff)} € nachzahlen. Passend wären rund {_n(total / 12)} € im Monat." if sure else "kommst du ungefähr hin."))
+            year["text"] = (f"{about} Mit {_n(advance)} € Abschlag " + (f"bekommst du etwa {_n(diff)} € zurück." if diff >= 0 and sure else f"musst du etwa {_n(-diff)} € nachzahlen. Passend wären rund {_n(total / 12)} € im Monat." if sure else f"kommst du ungefähr hin, nach heutigem Stand mit etwa {_n(abs(diff))} € {'Guthaben' if diff >= 0 else 'Nachzahlung'}."))
         else:
             year["text"] = f"{about} Das sind rund {_n(total / 12)} € im Monat. Trag deinen Abschlag im Admin unter Energie ein, dann sage ich dir, ob er reicht."
-        if apart >= 1:
-            year["text"] += f" Nicht mitgerechnet sind {f'{apart / 12:.2f}'.replace('.', ',')} € im Monat, die du getrennt zahlst."
+        other = ([f"{f'{apart / 12:.2f}'.replace('.', ',')} € im Monat, die du getrennt zahlst"] if apart >= 1 else []) + (["die Einspeisevergütung vom Netzbetreiber"] if year["credit"] >= 5 else [])
+        if other:
+            year["text"] += f" Nicht mitgerechnet: {' und '.join(other)}."
     else:
         year["text"] = f"Voraussichtlich {_n(kwh)} kWh im Jahr. Für die Kosten fehlt der Strompreis im Admin unter Energie."
     out["year"] = year

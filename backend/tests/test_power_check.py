@@ -167,6 +167,17 @@ def test_settings_are_checked():
     assert t["advance_eur_month"] == 120.0 and t["billing_start"] == "01.03." and normalize_config({"tariffs": {"billing_start": "40.99"}})["tariffs"]["billing_start"] == ""
 
 
+def test_feed_in_payment_does_not_lower_the_bill(house):
+    """Die Vergütung kommt vom Netzbetreiber, nicht vom Stromanbieter (27.12.2026)."""
+    house["cfg"] = _cfg(advance=60)
+    plain = P.report()
+    house["data"] = {**house["data"], "exp": _daily(date(2026, 1, 1), 12.0)}
+    P._cache.update(at=-1e9, key=None)
+    r = P.report()
+    assert r["year"]["balance"] == plain["year"]["balance"] and r["month"] == plain["month"] and r["year"]["credit"] > 100
+    assert "Einspeisevergütung vom Netzbetreiber" in r["year"]["text"] and "Einspeise" not in plain["year"]["text"]
+
+
 def test_separate_rent_is_not_part_of_the_bill(house):
     """PV-Miete steht bei den festen Gebühren, wird aber getrennt bezahlt: keine Nachzahlung dafür."""
     house["cfg"] = _cfg(advance=104)

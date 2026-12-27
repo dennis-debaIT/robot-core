@@ -95,3 +95,4 @@ Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladev
 - **Dauerverbrauch:** Mittelwert der ruhigsten Stunde (0 bis 5 Uhr) der letzten 14 Nächte. Mit Solaranlage sind die Kosten eine Obergrenze.
 - **Auffällige Tage:** ab dem 1,4-fachen des Üblichen und mindestens 5 kWh mehr. Hat das Auto geladen, steht es dabei. Kein Push, nur in der Ansicht und auf Nachfrage.
 - **Einstellungen:** Admin → Energie: Abschlag und Beginn des Abrechnungsjahrs. Für echte Werte dort auch den Zählerstand (kWh) eintragen, siehe `services/power_history.py`.
+- **Nur der Stromanbieter:** Die Rechnung zeigt, was an den Anbieter nachzuzahlen ist. Einspeisevergütung (zahlt der Netzbetreiber) und getrennt bezahlte Gebühren wie eine PV-Miete zählen nicht mit.
