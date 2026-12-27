@@ -2555,7 +2555,7 @@
           </section>
           <section class="panel-section" style="margin-top:18px;">
             <h3 style="margin:0 0 4px;">Handys im Heimnetz</h3>
-            <p style="font-size:.85rem;color:var(--muted);margin:0 0 10px;">Die App koppelt sich automatisch über ihre Anmeldung und weist sich im WLAN mit einem eigenen Schlüssel aus. Verlorene Handys hier sperren.</p>
+            <p style="font-size:.85rem;color:var(--muted);margin:0 0 10px;">Die App koppelt sich automatisch über ihre Anmeldung und weist sich im WLAN mit einem eigenen Schlüssel aus. Verlorene Handys hier sperren. Die Anwesenheit (Erika Plus) schaltet jede Person selbst in der App ein, unter Einstellungen → Für dich. Geräte, die immer zu Hause liegen, sollten nicht mitzählen.</p>
             <div id="appdev-list" style="display:flex;flex-direction:column;gap:6px;">Lädt…</div>
             <div id="appdev-unkeyed" style="font-size:.85rem;margin:10px 0;color:var(--muted);"></div>
             <label class="switch-row">
@@ -6021,6 +6021,7 @@
             <div style="flex:1;">
               <div style="font-weight:600;">${escapeHtml(x.label || 'Handy')} · ${escapeHtml(x.person || 'ohne Person')}</div>
               <div style="font-size:.8rem;color:var(--muted);">gekoppelt ${fmt(x.created_at)} · zuletzt ${fmt(x.last_seen)}${x.revoked_at ? ' · gesperrt ' + fmt(x.revoked_at) : ''}</div>
+              ${x.revoked_at || x.presence === null || x.presence === undefined ? '' : `<label style="font-size:.85rem;display:flex;gap:6px;align-items:center;margin-top:4px;"><input type="checkbox" ${x.presence ? 'checked' : ''} onchange="_setAppDevicePresence(${Number(x.id)}, this.checked)"> zählt für „zu Hause“</label>`}
             </div>
             ${x.revoked_at ? '' : `<button type="button" class="btn btn-secondary" onclick="_revokeAppDevice(${Number(x.id)})">Sperren</button>`}
           </div>`).join('') : '<span style="color:var(--muted);">Noch kein Handy gekoppelt — das passiert beim nächsten Start der aktuellen App.</span>';
@@ -6032,6 +6033,11 @@
       } catch (e) {
         box.textContent = 'Konnte die Liste nicht laden.';
       }
+    }
+
+    async function _setAppDevicePresence(id, on) {
+      try { await fetchJson(`/sync/app-devices/${id}/presence`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) }); } catch (e) { alert('Hat nicht geklappt.'); }
+      _loadAppDevices();
     }
 
     async function _revokeAppDevice(id) {

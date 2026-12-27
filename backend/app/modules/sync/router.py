@@ -273,7 +273,17 @@ def get_sync_account() -> dict[str, Any]:
 @router.get("/sync/app-devices", dependencies=[Depends(require_admin)])
 def app_devices() -> dict[str, Any]:
     from app.services import app_keys
-    return {"mode": app_keys.mode(), "devices": app_keys.list_devices(), "unkeyed": app_keys.unkeyed_clients()}
+    from app.modules.presence import service as presence
+    devices = [{**x, "presence": presence.counts(x) if presence.consented(x.get("person")) else None} for x in app_keys.list_devices()]
+    return {"mode": app_keys.mode(), "devices": devices, "unkeyed": app_keys.unkeyed_clients()}
+
+
+@router.post("/sync/app-devices/{device_id}/presence", dependencies=[Depends(require_admin)])
+def app_device_presence(device_id: int, body: dict[str, Any]) -> dict[str, Any]:
+    """Zählt dieses Gerät für die Anwesenheit? Zustimmen kann nur die Person selbst in der App."""
+    from app.modules.presence import service as presence
+    presence.set_counts(device_id, bool(body.get("on")))
+    return {"ok": True}
 
 
 @router.post("/sync/app-devices/{device_id}/revoke", dependencies=[Depends(require_admin)])

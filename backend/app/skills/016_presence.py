@@ -17,6 +17,17 @@ _ONE = re.compile(rf"^\W*(?:erika\W+)?ist\s+(?P<n>[\wäöüß-]+)\s+{_FILL}{_HOM
 
 
 def people() -> dict[str, bool | None]:
+    """Home Assistant, ergänzt um die Handys im Heimnetz (Erika Plus). Das Handy weiß es besser: Der Standort in
+    Home Assistant blieb stundenlang auf „zu Hause“ stehen."""
+    from app.modules.presence import service as phones
+    try:
+        out = ha_people()
+    except Exception:  # noqa: BLE001 — ohne Home Assistant zählen die Handys allein
+        out = {}
+    return {**out, **{k.split()[0]: at for k, at in phones.people().items() if at is not None}}
+
+
+def ha_people() -> dict[str, bool | None]:
     """{Vorname klein: zu Hause?} — nur was Home Assistant als Person führt. None = unbekannt."""
     from app.search.providers.homeassistant import HomeAssistantProvider
     out: dict[str, bool | None] = {}
@@ -54,15 +65,24 @@ def _my_day(word: str, person: str | None) -> str:
     """Das Modell nannte bei jeder Nachfrage andere Uhrzeiten."""
     from app.brain.tools import local_tz
     from app.search.providers.homeassistant import HomeAssistantProvider
+    from app.modules.presence import service as phones
     ha, first = HomeAssistantProvider(), (person or "").split()[0].lower() if person else ""
     entity = next((s["entity_id"] for s in ha._get("/states") or [] if str(s.get("entity_id", "")).startswith("person.")
                    and str((s.get("attributes") or {}).get("friendly_name") or "").split()[:1] and str(s["attributes"]["friendly_name"]).split()[0].lower() == first), None) if first else None
-    if not entity:
-        return "Das weiß ich nicht, von dir bekomme ich keinen Standort."
     now = datetime.now(local_tz())
     day = now.replace(hour=0, minute=0, second=0, microsecond=0)
     start = day - timedelta(days={"heute": 0, "gestern": 1, "vorgestern": 2}[word])
     end = min(now, start + timedelta(days=1))
+    known_since = phones.since(person) if person and phones.available() else None
+    if known_since and known_since < end and (own := phones.history(person, start, end)):
+        begin = max(start, known_since.astimezone(start.tzinfo))
+        home = spans(own, begin, end)
+        late = f" Ich merke es mir aber erst seit {begin:%H:%M} Uhr an dem Tag." if begin > start else ""
+        if home and home == [(begin, end)]:
+            return f"{word.capitalize()} warst du {'seitdem ' if late else ''}die ganze Zeit zu Hause.{late}"
+        return (f"{word.capitalize()} warst du {_times(home, begin, end)} zu Hause." if home else f"{word.capitalize()} warst du nicht zu Hause.") + late
+    if not entity:
+        return "Das weiß ich nicht, von dir bekomme ich keinen Standort."
     rows = ha.get_history(entity, start, end, chunk_hours=24) or []
     if not any(str(r.get("state")).lower() not in ("unknown", "unavailable") for r in rows):
         return f"Das weiß ich nicht, für {word} liegt kein Standortverlauf vor."
@@ -72,8 +92,11 @@ def _my_day(word: str, person: str | None) -> str:
     if home == [(start, end)]:
         # Ein hängender Standort meldet tagelang „zu Hause“, das ist kein Beleg
         return f"Das kann ich nicht sicher sagen. Home Assistant meldet dich für {word} durchgehend als zu Hause, aber so ein Standort bleibt manchmal hängen."
-    parts = [f"ab {a:%H:%M} Uhr" if b == end else f"bis {b:%H:%M} Uhr" if a == start else f"von {a:%H:%M} bis {b:%H:%M} Uhr" for a, b in home]
-    return f"{word.capitalize()} warst du laut deinem Standort {_join(parts)} zu Hause."
+    return f"{word.capitalize()} warst du laut deinem Standort {_times(home, start, end)} zu Hause."
+
+
+def _times(home: list[tuple[datetime, datetime]], start: datetime, end: datetime) -> str:
+    return _join([f"ab {a:%H:%M} Uhr" if b == end else f"bis {b:%H:%M} Uhr" if a == start else f"von {a:%H:%M} bis {b:%H:%M} Uhr" for a, b in home])
 
 
 def _join(names: list[str]) -> str:

@@ -19,6 +19,7 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Gutenachtgeschichte | kurz (mit Sprachmodell) | lang, mit Namen und Roboter aus dem Haus, mit Fortsetzung |
 | Freie Wünsche, Morgensendung, Charakter, Rückblick auf Tag und Woche | nein | ja |
 | Stromcheck: Abschlag, Monatsende, Dauerverbrauch, Tagesverlauf, auffällige Tage | nein | ja |
+| Anwesenheit über das Handy, Regeln fürs Gehen und Heimkommen | „Wer ist zu Hause?“ über Home Assistant | ja |
 | Monatsbericht in Euro (Display, Admin, App, Sprache) | nein | ja |
 | Prognose: Sonne für Auto und Geräte, günstige Zeiten zum Tanken | nein | ja |
 
@@ -71,6 +72,14 @@ Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladev
 
 - Zustand, eigene Meldungen, Radiosender, Update, Backup, Neustart. Gleiche Freigabe wie die Einstellungen. Neue Ansichten und Aktionen gehören in `app_info.VERIFIED` (Test `test_lan_needs_the_key_for_every_admin_way`) und in die Listen des Sync-Servers.
 - Eingriffe brauchen `confirm: true`, stehen mit Namen im Protokoll. Das Protokoll in der App zeigt weder Adressen noch Schlüssel. Radioadressen kommen nur aus der Sendersuche, nie vom Handy.
+
+## Anwesenheit und Regeln (`app/modules/presence`, `skills/002_presence_rules.py`, `watches/presence_rule.py`)
+
+- **Zustimmung:** Jede Person schaltet nur sich selbst frei: App → Einstellungen → Für dich, oder per Sprache in der App. Am Display geht nur das Ausschalten. Ausschalten löscht Stand und Verlauf (sonst 14 Tage).
+- **Erkennung:** Meldet sich die App mit ihrem Schlüssel, merkt sich Erika Adresse und Gerätekennung und sieht dann jede Minute selbst nach (`/proc/net/arp`, ohne Ping). Kein GPS, die App muss nicht laufen. Tunnel, VPN und Router zählen nicht. Tablets zählen nur auf Wunsch (Admin → Companion-App).
+- **Weg** gilt nach zehn Minuten. Ist der Router nicht zu sehen, ändert sich nichts.
+- **Regeln:** Licht, Radio aus, Saugroboter, Erinnerungen. Eine Regel meldet sich nur, wenn etwas nicht geklappt hat. Roboter höchstens einmal am Tag, 8 bis 20 Uhr (nachts im Flugmodus sieht ein Handy aus, als wäre es weg). „Niemand“ meint alle mit Zustimmung; sieht Home Assistant sonst jemanden zu Hause, passiert nichts.
+- **Beim Anlegen fährt nie etwas los:** Der Roboter-Code läuft gegen `_DryRun`.
 
 ## Prognose (`app/modules/plus/forecast.py`, `app/modules/fuel/history.py`)
 

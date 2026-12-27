@@ -27,7 +27,7 @@ def test_nobody_is_allowed_at_first(temp_db):
     with get_connection() as conn:
         conn.execute("INSERT INTO persons(name, created_at, updated_at) VALUES ('Alex', 'x', 'x')")
     v = st.view("Alex")
-    assert v["allowed"] is False and v["sections"] == []
+    assert v["allowed"] is False and [s["title"] for s in v["sections"]] == ["Für dich"]      # nur, was allein Alex betrifft
     with pytest.raises(st.SettingsError):
         st.change("Alex", "threads.enabled", False)
 

@@ -44,6 +44,7 @@ FEATURES: dict[str, str] = {
     "robot_history":   "plus",   # Roboter: Rückblick auf vergangene Reinigungen
     "week_review":     "plus",   # Wochenrückblick
     "forecast":        "plus",   # Prognosen: Sonne für Auto und Geräte, günstige Zeiten zum Tanken
+    "presence":        "plus",   # Anwesenheit über das Handy im Heimnetz und Regeln dazu
     "month_report":    "plus",   # Monatsbericht in Euro (Display, Admin, App)
     "admin_members":   "family", # Mitgliederverwaltung (Erika Family)
 }

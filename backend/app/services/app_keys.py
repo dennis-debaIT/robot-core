@@ -23,6 +23,7 @@ import json
 import re
 import threading
 import time
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any
@@ -197,6 +198,25 @@ def verified_person() -> str | None:
     return _person.get() if _keyed.get() else None
 
 
+def _seen(rec: dict[str, Any], client: str) -> None:
+    try:
+        from app.modules.presence import service as presence
+        presence.contact(rec, client)
+    except Exception:  # noqa: BLE001 — die Anwesenheit darf die App nie aufhalten
+        pass
+
+
+@contextmanager
+def signed_in(person: str | None):
+    """Gespräch über den Sync-Server: Dort hat das Konto die Person schon nachgewiesen."""
+    t1, t2 = _keyed.set(bool(person)), _person.set(person)
+    try:
+        yield
+    finally:
+        _keyed.reset(t1)
+        _person.reset(t2)
+
+
 def _audit(level: str, msg: str) -> None:
     try:
         from app.audit.service import AuditService
@@ -227,6 +247,7 @@ class AppKeyMiddleware:
             if rec is None:
                 await _reject(send, "Dieses Handy ist an Erika nicht (mehr) freigegeben.")
                 return
+            await asyncio.to_thread(_seen, rec, client)
             t1, t2 = _keyed.set(True), _person.set(rec.get("person"))
             try:
                 await self.app(scope, receive, send)

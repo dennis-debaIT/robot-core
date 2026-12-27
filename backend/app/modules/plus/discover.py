@@ -72,6 +72,8 @@ THINGS: tuple[Thing, ...] = (
           ("einmal auf die Woche zurückgeblickt", "{n}-mal auf die Woche zurückgeblickt")),
     Thing("month", "month_report", "Monatsbericht", "Stromkosten, Ersparnis und alles Wichtige des Monats, als eigene Ansicht.", "Zeig mir den Monatsbericht",
           ("einmal den Monatsbericht gezeigt", "{n}-mal den Monatsbericht gezeigt")),
+    Thing("presence", "presence", "Regeln fürs Gehen und Heimkommen", "Erika erkennt am Handy, ob du zu Hause bist. Einschalten in der App unter Einstellungen, Für dich.",
+          "Wenn ich nicht zu Hause bin, schalte alle Lichter aus", ("eine Regel angelegt", "{n} Regeln angelegt"), _lights),
     Thing("moderation", "moderation", "Morgensendung", "Wetter und Termine als kleine Radiosendung.", "Mach deine Morgensendung",
           ("eine Morgensendung gemacht", "{n} Morgensendungen gemacht")),
     Thing("stories", "stories", "Gutenachtgeschichten", "Mit euren Namen und Fortsetzung am nächsten Abend.", "Erzähl uns eine Gutenachtgeschichte",

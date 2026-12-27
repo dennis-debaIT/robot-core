@@ -598,12 +598,14 @@ def run_chat(chat: dict[str, Any]) -> None:
         # Einheitlicher Nutzer: das App-Konto ist mit einer Erika-Person verknüpft
         from app.services.person_resolve import person_for_sync_user
         person = person_for_sync_user(chat.get("user_id")) or chat.get("person_name") or None
-        for chunk in get_core().stream_chat(str(chat.get("message") or ""), person):
-            for ev in _parse_sse(chunk if isinstance(chunk, str) else chunk.decode("utf-8", "replace")):
-                pending.append(ev)
-                done = done or ev["type"] == "done"
-            if done or time.monotonic() - last_flush > 0.3:
-                flush()
+        from app.services.app_keys import signed_in
+        with signed_in(person_for_sync_user(chat.get("user_id"))):
+            for chunk in get_core().stream_chat(str(chat.get("message") or ""), person):
+                for ev in _parse_sse(chunk if isinstance(chunk, str) else chunk.decode("utf-8", "replace")):
+                    pending.append(ev)
+                    done = done or ev["type"] == "done"
+                if done or time.monotonic() - last_flush > 0.3:
+                    flush()
         if not done:
             pending.append({"type": "done", "reply": None})
         flush()

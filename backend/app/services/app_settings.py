@@ -234,14 +234,24 @@ def allowed(person: str | None, cfg: dict[str, Any] | None = None) -> bool:
 
 # ── Ansicht und Änderung ────────────────────────────────────────────────────
 
+def _own(person: str) -> tuple[str, list[Item]]:
+    """Was jede Person nur für sich selbst entscheidet, auch ohne Freigabe für die übrigen Einstellungen."""
+    from app.modules.presence import service as presence
+    return "Für dich", [Item("me.presence", "Erika merkt, ob ich zu Hause bin", feature="presence",
+                             hint="Erkannt am Handy im WLAN, ohne Standort. Damit gehen Regeln wie „Wenn ich nicht zu Hause bin, mach das Licht aus“. "
+                                  "Andere im Haus können fragen, ob du da bist. Ausschalten löscht den Verlauf.",
+                             read=lambda _c: presence.consented(person), write=lambda v: presence.set_consent(person, bool(v)))]
+
+
 def view(person: str | None) -> dict[str, Any]:
     cfg = _config()
-    if not allowed(person, cfg):
-        return {"allowed": False, "message": NOT_ALLOWED if person else NO_PERSON, "sections": []}
+    if not person:
+        return {"allowed": False, "message": NO_PERSON, "sections": []}
     from app.services import premium
+    may = allowed(person, cfg)
     licence: dict[str, bool] = {}
     sections = []
-    for title, items in _catalog(cfg):
+    for title, items in [_own(person), *(_catalog(cfg) if may else [])]:
         on = {i.id: _value(i, cfg) for i in items}
         rows = []
         for i in items:
@@ -258,15 +268,18 @@ def view(person: str | None) -> dict[str, Any]:
                 row.update(min=i.lo, max=i.hi, step=i.step, unit=i.unit)
             rows.append(row)
         sections.append({"title": title, "items": rows})
-    return {"allowed": True, "sections": sections}
+    return {"allowed": True, "sections": sections} if may else {"allowed": False, "message": NOT_ALLOWED.replace("Einstellungen sind", "Die übrigen Einstellungen sind"), "sections": sections}
 
 
 def change(person: str | None, item_id: str, value: Any) -> dict[str, Any]:
     """Eine Einstellung ändern; Antwort ist die neue Ansicht, damit abhängige Punkte gleich stimmen."""
     cfg = _config()
-    if not allowed(person, cfg):
+    if not person:
+        raise SettingsError(NO_PERSON)
+    mine = item_id.startswith("me.")
+    if not mine and not allowed(person, cfg):
         raise SettingsError(NOT_ALLOWED)
-    item = next((i for _t, items in _catalog(cfg) for i in items if i.id == item_id), None)
+    item = next((i for _t, items in ([_own(person)] if mine else _catalog(cfg)) for i in items if i.id == item_id), None)
     if item is None:
         raise SettingsError("Diese Einstellung gibt es hier nicht.")
     from app.services import premium

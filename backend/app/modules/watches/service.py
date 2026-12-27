@@ -7,6 +7,7 @@ Arten:
 * ``weather``        – {cond: frost|regen|schnee|sturm|hitze, limit?}: Vorhersage
                        für morgen, geprüft ab 16 Uhr, höchstens 1× pro Tag
 * ``time``           – {at: ISO-Zeit}: zu einer Uhrzeit
+* ``presence``       – jemand geht oder kommt heim, siehe ``presence_rule.py`` (Erika Plus)
 * ``device_online``  – {entity_id, name, action}: Gerät war offline; alle
                        ONLINE_CHECK_S prüfen, dann die Aktion ausführen und
                        kontrollieren, ob es wirklich startet (bis zu 3 Versuche)
@@ -97,6 +98,9 @@ def _euro(v: float) -> str:
 def describe(kind: str, p: dict[str, Any]) -> str:
     if kind == "fuel_below":
         return f"{p.get('fuel_label') or p.get('fuel')} kostet höchstens {_euro(float(p['max']))} Euro"
+    if kind == "presence":
+        from .presence_rule import describe as said
+        return said(p)
     if kind == "appliance_done":
         return f"{p.get('name')} ist fertig"
     if kind == "device_online":
@@ -164,6 +168,19 @@ def _row(r: Any) -> dict[str, Any]:
     except (TypeError, ValueError):
         d["state"] = {}
     return d
+
+
+def disarm(watch_id: int) -> None:
+    """Erst wieder auslösen, wenn die Bedingung zwischendurch nicht mehr zutraf."""
+    with _conn() as conn:
+        conn.execute("UPDATE watches SET armed=0 WHERE id=?", (int(watch_id),))
+
+
+def extend(watch_id: int) -> None:
+    """Eine Regel, die benutzt wird, läuft nicht nach einem Jahr stillschweigend ab."""
+    with _conn() as conn:
+        conn.execute("UPDATE watches SET expires_at=? WHERE id=?",
+                     ((datetime.now(timezone.utc) + timedelta(days=MAX_DAYS_REPEAT)).isoformat(), int(watch_id)))
 
 
 def list_for_app(days_done: int = 7) -> list[dict[str, Any]]:
@@ -283,6 +300,10 @@ def _run_action(action: dict[str, Any]) -> str:
                                         "suction_level", "water_volume") if k in action}
         text, _started = run_robot_clean(action, defer_if_offline=True)
         return text
+    if action.get("type") == "radio":
+        from importlib import import_module
+        import_module("app.skills.029_later_and_regular").run_radio(str(action.get("command") or ""))
+        return "ich habe das Radio ausgeschaltet"
     if action.get("type") == "light":
         # Lichtbefehl wie gesprochen („schalte das Licht im Arbeitszimmer aus“) — nur über
         # die normale Lichtsteuerung, also nur Lichter, die Erika ohnehin schalten darf
@@ -303,7 +324,8 @@ def _fire(w: dict[str, Any], reason: str) -> bool:
     now = datetime.now(timezone.utc).isoformat()
     text = f"{w['text']} — {reason}" if reason else w["text"]
     action = (w.get("params") or {}).get("action")
-    light = isinstance(action, dict) and action.get("type") == "light"
+    light = isinstance(action, dict) and action.get("type") in ("light", "radio")
+    calm = False
     # Aufträge lösen zu beliebiger Zeit aus: außerhalb des Ansage-Zeitfensters
     # zeigt das Display sie still an (kein Piepen, kein Vorlesen)
     try:
@@ -330,9 +352,13 @@ def _fire(w: dict[str, Any], reason: str) -> bool:
             result = f"{action.get('label') or 'Aktion'}: Fehler ({type(exc).__name__})"
         # Licht: „Carsten ist jetzt fertig – ich habe das Licht im Arbeitszimmer ausgeschaltet.“
         text = f"{reason} – {result}." if light and reason else f"{text}. {result}"
+        # Eine feste Regel meldet sich nur, wenn etwas nicht geklappt hat
+        calm = w.get("kind") == "presence" and result.startswith("ich habe") or w.get("kind") == "presence" and result.endswith("losgefahren")
         from app.audit.service import AuditService
         AuditService().log_info(source="watches", message=f"Auftrag {w['id']} Aktion: {result}",
                                 details={"entity_id": action.get("entity_id")})
+    if calm:
+        return True
     with _conn() as conn:
         # Erinnerung fürs Display (bereits „gemeldet“ — den Push macht unten die Benachrichtigung)
         conn.execute(
@@ -462,7 +488,7 @@ def _local_now() -> datetime:
 
 
 def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any = None) -> int:
-    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time", "device_online")]
+    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time", "device_online", "presence")]
     if not ws:
         return 0
     if config is None:
@@ -476,7 +502,10 @@ def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any
         p = w["params"]
         armed = bool(w.get("armed", 1))
         try:
-            if w["kind"] == "fuel_below":
+            if w["kind"] == "presence":
+                from .presence_rule import check
+                fired += check(w, local)
+            elif w["kind"] == "fuel_below":
                 if prices is None:
                     prices = fuel_prices(config)
                 hit = match_fuel(p.get("fuel", ""), prices)

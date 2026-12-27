@@ -1,0 +1,266 @@
+"""Anwesenheit über das Handy im Heimnetz und die Regeln dazu."""
+from datetime import datetime, timedelta, timezone
+from importlib import import_module
+from types import SimpleNamespace
+
+import pytest
+
+from app.modules.presence import network, service as P
+from app.modules.watches import presence_rule as R, service as ws
+from app.skills.base import SkillContext
+
+S = import_module("app.skills.002_presence_rules")
+T0 = datetime(2026, 12, 27, 9, 0, tzinfo=timezone.utc)
+GW, IP, MAC = "192.168.7.1", "192.168.7.20", "aa:bb:cc:dd:ee:01"
+LIGHTS = [{"name": n, "entity_id": f"light.{n.lower()}", "is_group": True, "state": "on"} for n in ("Arbeitszimmer", "Flur")]
+
+
+@pytest.fixture()
+def house(monkeypatch, temp_db):
+    from app.search.providers.homeassistant import HomeAssistantProvider as H
+    from app.services import app_keys, equipment
+    phones = [{"id": 1, "person": "Tobias", "label": "Handy", "revoked_at": None}]
+    net = {GW: "aa:00", IP: MAC}
+    done = []
+    monkeypatch.setattr(app_keys, "list_devices", lambda: phones)
+    monkeypatch.setattr(app_keys, "verified_person", lambda: "Tobias")
+    monkeypatch.setattr(network, "gateway", lambda: GW)
+    monkeypatch.setattr(network, "table", lambda: dict(net))
+    monkeypatch.setattr(network, "ask", lambda ips, settle=0: dict(net))
+    monkeypatch.setattr(equipment, "config", lambda: {"watches": {"enabled": True}})
+    monkeypatch.setattr(H, "get_lights", lambda self: LIGHTS)
+    monkeypatch.setattr(H, "_get", lambda self, path: [])
+    monkeypatch.setattr(H, "execute_light_command", lambda self, q: done.append(q) or "Licht aus.")
+    P._recent.clear(), P._missing.clear(), S._pending.clear()
+    return SimpleNamespace(phones=phones, net=net, done=done)
+
+
+@pytest.fixture()
+def core(monkeypatch):
+    from app.integrations.robot_core import RobotCore
+    c = RobotCore.__new__(RobotCore)
+    monkeypatch.setattr(RobotCore, "_person_names", staticmethod(lambda: ["Tobias", "Lina"]))
+    return c
+
+
+def say(core, text, person="Tobias"):
+    return S._handle(SkillContext(message=text, captured=text, person_name=person, core=core))[0]
+
+
+def present(house):
+    P.set_consent("Tobias", True)
+    P.contact(house.phones[0], IP)
+
+
+RULE = "wenn ich nicht zu Hause bin schalte das Licht im Arbeitszimmer aus"
+
+
+def test_nothing_is_kept_without_consent(house):
+    P.contact(house.phones[0], IP)
+    P.tick(T0)
+    assert P.people() == {} and P._load()["devices"] == {}
+
+
+def test_a_short_gap_is_not_leaving(house):
+    present(house)
+    del house.net[IP]
+    P.tick(T0), P.tick(T0 + timedelta(minutes=9))
+    assert P.is_home("Tobias") is True
+    P.tick(T0 + timedelta(minutes=10))
+    assert P.is_home("Tobias") is False
+    house.net[IP] = MAC
+    P.tick(T0 + timedelta(minutes=60))
+    assert P.is_home("Tobias") is True
+
+
+def test_a_broken_network_sends_nobody_away(house):
+    present(house)
+    house.net.clear()
+    for m in range(0, 60, 5):
+        P.tick(T0 + timedelta(minutes=m))
+    assert P.is_home("Tobias") is True
+
+
+def test_new_address_and_foreign_device(house):
+    present(house)
+    house.net[IP] = "11:22:33:44:55:66"             # jemand anders hat die Adresse bekommen
+    house.net["192.168.7.31"] = MAC
+    P.tick(T0)
+    assert P.is_home("Tobias") and P._load()["devices"]["1"]["ip"] == "192.168.7.31"
+    del house.net["192.168.7.31"]
+    P.tick(T0), P.tick(T0 + timedelta(minutes=11))
+    assert P.is_home("Tobias") is False
+
+
+@pytest.mark.parametrize("ip", ["127.0.0.1", GW, "10.8.0.2"])
+def test_contact_through_a_tunnel_says_nothing(house, ip):
+    P.set_consent("Tobias", True)
+    P.contact(house.phones[0], ip)
+    assert P.is_home("Tobias") is None
+
+
+def test_a_tablet_does_not_count_unless_chosen(house):
+    house.phones[0]["label"] = "HUAWEI MediaPad T3"
+    present(house)
+    assert P.is_home("Tobias") is None
+    P.set_counts(1, True)
+    P.tick(T0)
+    assert P.is_home("Tobias") is True
+
+
+def test_revoking_deletes_the_history(house, core):
+    present(house)
+    assert P.history("Tobias", T0 - timedelta(days=400), T0 + timedelta(days=400))
+    assert "gelöscht" in say(core, "Merk dir nicht mehr, ob ich zu Hause bin")
+    assert not P.history("Tobias", T0 - timedelta(days=400), T0 + timedelta(days=400)) and P.people() == {}
+
+
+def test_rule_switches_once_and_quietly(house, core):
+    present(house)
+    said = say(core, RULE)
+    assert "das Licht im Arbeitszimmer aus" in said and not house.done
+    assert ws.check_all(config={}) == 0
+    del house.net[IP]
+    P.tick(T0), P.tick(T0 + timedelta(minutes=11))
+    assert ws.check_all(config={}) == 1 and ws.check_all(config={}) == 0
+    assert len(house.done) == 1 and "Arbeitszimmer" in house.done[0]
+    from app.database.db import get_connection
+    with get_connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM reminders").fetchone()[0] == 0
+    house.net[IP] = MAC
+    P.tick(T0 + timedelta(minutes=30))
+    ws.check_all(config={})
+    del house.net[IP]
+    P.tick(T0 + timedelta(minutes=40)), P.tick(T0 + timedelta(minutes=51))
+    assert ws.check_all(config={}) == 1, "beim nächsten Gehen wieder"
+
+
+def test_reminder_when_already_home_waits_for_the_next_time(house, core, monkeypatch):
+    present(house)
+    said = say(core, "Erinnere mich, wenn ich nach Hause komme, an die Post")
+    assert said.startswith("Okay, ich erinnere dich, wenn du nach Hause kommst: Die Post.")
+    assert ws.check_all(config={}) == 0
+    P._set(P._load(), "Tobias", False, T0)
+    ws.check_all(config={})
+    P._set(P._load(), "Tobias", True, T0)
+    assert ws.check_all(config={}) == 1 and not ws.active()
+
+
+def test_consent_is_asked_first_and_only_in_the_app(house, core, monkeypatch):
+    assert say(core, RULE) == S.ASK_FIRST and not P.consented("Tobias")
+    assert "schalte ich das Licht" in say(core, "Ja") and P.consented("Tobias")
+    P.set_consent("Tobias", False)
+    from app.services import app_keys
+    monkeypatch.setattr(app_keys, "verified_person", lambda: None)
+    assert say(core, RULE) == S.IN_APP and "App" in say(core, "Merk dir, ob ich zu Hause bin")
+    assert not P.consented("Tobias")
+
+
+def test_other_people_need_their_own_consent(house, core):
+    assert "Lina es selbst" in say(core, "Sag Bescheid, wenn Lina nach Hause kommt")
+    P.set_consent("Lina", True)
+    assert "wenn Lina nach Hause kommt" in say(core, "Sag Bescheid, wenn Lina nach Hause kommt")
+
+
+def test_nobody_home_respects_home_assistant(house, core, monkeypatch):
+    present(house)
+    assert "Von Lina weiß ich nicht" in say(core, "Wenn niemand zu Hause ist, mach alle Lichter aus")
+    P._set(P._load(), "Tobias", False, T0)
+    K = import_module("app.skills.016_presence")
+    monkeypatch.setattr(K, "ha_people", lambda: {"tobias": True, "lina": True})
+    assert ws.check_all(config={}) == 0
+    monkeypatch.setattr(K, "ha_people", lambda: {"tobias": True, "lina": False})
+    assert ws.check_all(config={}) == 1
+
+
+def test_dark(house, core, monkeypatch):
+    present(house)
+    assert "dunkel" in say(core, "Wenn ich nach Hause komme und es dunkel ist, mach das Licht im Flur an")
+    for dark, fired in ((False, 0), (True, 1)):
+        monkeypatch.setattr(R, "dark", lambda d=dark: d)
+        P._set(P._load(), "Tobias", False, T0)
+        ws.check_all(config={})
+        P._set(P._load(), "Tobias", True, T0)
+        assert ws.check_all(config={}) == fired
+
+
+def test_robot_rule_never_starts_while_talking(house, core, monkeypatch):
+    from app.services import equipment
+    from app.services.robot_service import RobotService
+    present(house)
+    monkeypatch.setattr(RobotService, "clean_segments", lambda *a: pytest.fail("losgefahren"))
+    monkeypatch.setattr(RobotService, "command", lambda *a: pytest.fail("losgefahren"))
+    cfg = {"robots": {"vacuum_configs": {"vacuum.willi": {"rooms": [{"id": 3, "name": "Küche"}], "modes": []}}}}
+    monkeypatch.setattr(equipment, "config", lambda: cfg)
+    monkeypatch.setattr(equipment, "robots", lambda c, d="vacuum": [{"entity_id": "vacuum.willi", "name": "Willi", "domain": "vacuum", "state": "cleaning"}])
+    said = say(core, "Wenn niemand zu Hause ist, saug die Küche")
+    assert "schicke ich Willi los" in said and "zwischen 8 und 20 Uhr" in said
+    p = ws.active()[0]["params"]
+    assert p["action"]["segments"] == [3] and p["daily"]
+    assert "nicht verstanden" in say(core, "Wenn niemand zu Hause ist, schick Willi zurück zur Station") and len(ws.active()) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "Wenn ich nicht zu Hause bin, was passiert dann?", "Wie warm ist es, wenn ich nach Hause komme?", "Wenn Willi fertig ist, mach das Licht aus",
+    "Mach das Licht im Flur aus", "Wer ist zu Hause?", "Wenn es regnet, sag Bescheid", "Erinnere mich um 18 Uhr an die Post", "Wenn ich schlafen gehe, mach das Licht aus",
+    "Ich komme nach Hause", "Wenn ich in Hamburg bin, erinnere mich an den Schirm"])
+def test_other_sentences_go_on(house, core, text):
+    present(house)
+    assert say(core, text) is None and not ws.active()
+
+
+@pytest.mark.parametrize("text,event,who", [
+    ("Wenn ich das Haus verlasse, mach alles aus", "away", "tobias"), ("Sobald ich weg bin, schalte das Licht im Flur aus", "away", "tobias"),
+    ("Schalte das Licht im Flur aus, wenn ich gehe", "away", "tobias"), ("Wenn alle weg sind, mach alle Lichter aus", "away", "*"),
+    ("Wenn keiner mehr da ist, mach das Radio aus", "away", "*"), ("Wenn ich heimkomme, mach das Licht im Flur an", "home", "tobias"),
+    ("Kannst du das Licht im Flur ausmachen, wenn ich nicht da bin?", "away", "tobias"), ("Wenn jemand nach Hause kommt, mach das Licht im Flur an", "any_home", "*")])
+def test_ways_to_say_it(house, core, text, event, who):
+    present(house)
+    assert say(core, text).startswith("Okay"), text
+    p = ws.active()[0]["params"]
+    assert (p["event"], p["who"]) == (event, who)
+
+
+@pytest.mark.parametrize("text,part", [
+    ("Wenn ich nicht zu Hause bin, stell die Heizung runter", "nicht"), ("Wenn ich nach Hause komme, mach das Licht im Partyraum an", "Dieses Licht kenne ich nicht"),
+    ("Wenn ich nach Hause komme, mach das Licht an", "Welches Licht"), ("Wenn ich nach Hause komme, spiel Musik im Radio", "nur ausschalten")])
+def test_honest_refusals(house, core, text, part):
+    present(house)
+    assert part in say(core, text) and not ws.active()
+
+
+def test_list_and_delete(house, core):
+    present(house)
+    say(core, RULE), say(core, "Wenn ich gehe, mach das Licht im Flur aus")
+    assert "2 Regeln" in say(core, "Welche Regeln gibt es?")
+    assert "Flur" in say(core, "Lösch die Regel mit dem Flur") and len(ws.active()) == 1
+
+
+def test_free_tier_gets_nothing(house, core, free_tier):
+    assert "Erika Plus" in say(core, RULE) and P.people() == {}
+    P.set_consent("Tobias", True)
+    P.contact(house.phones[0], IP), P.tick(T0)
+    assert P._load()["people"] == {} and ws.check_all(config={}) == 0
+
+
+def test_everyone_switches_only_themselves_in_the_app(house, monkeypatch):
+    from app.services import app_settings as A
+    seen = A.view("Tobias")
+    assert not seen["allowed"] and [s["title"] for s in seen["sections"]] == ["Für dich"]
+    A.change("Tobias", "me.presence", True)
+    assert P.consented("Tobias") and not P.consented("Lina")
+    with pytest.raises(A.SettingsError):
+        A.change("Tobias", "plus.moderation", False)
+
+
+def test_yesterday_comes_from_the_phone(house):
+    K = import_module("app.skills.016_presence")
+    from app.brain.tools import local_tz
+    P.set_consent("Tobias", True)
+    day = datetime.now(local_tz()).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    d = P._load()
+    d["consent"]["tobias"]["since"] = (day - timedelta(days=2)).isoformat()
+    P._save(d)
+    for home, at in ((True, day - timedelta(hours=5)), (False, day + timedelta(hours=9)), (True, day + timedelta(hours=17))):
+        P._set(P._load(), "Tobias", home, at.astimezone(timezone.utc))
+    assert K._my_day("gestern", "Tobias") == "Gestern warst du bis 09:00 Uhr und ab 17:00 Uhr zu Hause."
