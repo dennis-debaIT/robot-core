@@ -88,9 +88,9 @@ def test_catch_up_waits_for_the_pc_and_skips_mere_motion(house, monkeypatch):
     push.change("Tobias", HOF, "package", True)
     S.catch_up()
     assert E.one(person)["note"] == "Eine Person winkt." and E.one(wind)["note"] == "" and E.one(bare)["note"] is None
-    assert house["asked"] == 3 and house["sent"] == []              # 20 Minuten später klingelt kein Handy mehr
+    assert house["asked"] == 5 and house["sent"] == []              # Satz, je Bild einmal, je Treffer noch einmal. 20 Minuten später klingelt kein Handy mehr
     S.catch_up()
-    assert house["asked"] == 3
+    assert house["asked"] == 5
 
 
 def test_model_failure_leaves_the_entry_for_later(house, monkeypatch):
