@@ -140,3 +140,19 @@ def test_bare_order_and_afterthought(book):
     assert "'Kim kommt vorbei'" in say("Kim kommt morgen um 15 Uhr vorbei, trag das bitte ein")
     assert "'Zahnarzt'" in say("Ich habe morgen um 9 Uhr Zahnarzt, trag das bitte in den Kalender ein")
     assert say("Ich mag Nudeln, schreib das bitte ein") is None and say("Wie spät ist es?") is None
+
+
+@pytest.mark.parametrize("data,question", [('{"title": "Spiel", "date": "", "time": ""}', "Für welchen Tag?"), ('{"title": "Spiel", "date": "2099-01-24", "time": ""}', "Um wie viel Uhr?")])
+def test_the_model_never_invents_day_or_time(temp_db, monkeypatch, data, question):
+    from types import SimpleNamespace
+    from app.brain import llm_client, no_llm
+    from app.integrations.robot_core import RobotCore
+    from app.modules.calendar.service import CalendarWriteService
+    made = []
+    monkeypatch.setattr(no_llm, "active", lambda: False)
+    monkeypatch.setattr(llm_client, "LLMRouter", lambda: SimpleNamespace(generate=lambda *a, **k: {"reply": data}))
+    monkeypatch.setattr(CalendarWriteService, "resolve_entity", lambda self, p: "calendar.familie")
+    monkeypatch.setattr(CalendarWriteService, "create_event", lambda self, *a: made.append(a) or True)
+    core = SimpleNamespace(_CALENDAR_PATTERN=RobotCore._CALENDAR_PATTERN, _calendar_local_parse=lambda t: None, audit=SimpleNamespace(log_warn=lambda **k: pytest.fail(str(k))))
+    said = RobotCore._try_calendar_command(core, "gibt es dafür einen Eintrag im Kalender? wenn nein, erstelle einen Termin für das Spiel", "Tobias")
+    assert said == question and made == []

@@ -168,3 +168,37 @@ def test_both_ways_from_the_app_lead_to_the_offer(cal, monkeypatch):
         R._read_photo(cid, True, talk, uid)
     got = {c: R._executed.pop(c)[1] for c in "abc"}
     assert got["a"]["reply"].endswith(F.ASK_ONE) and "reply" not in got["b"] and "wer du bist" in got["c"]["error"]
+
+
+GAME = {"kind": "termin", "title": "Neustadt - SV Musterdorf 98", "amount": "36,00 €", "note": "Zwei Stehplätze.", "entries": [
+    {"title": "Fußballspiel Neustadt gegen SV Musterdorf 98", "date": "2027-06-20", "start": "13:30", "end": "", "location": "", "deadline": False, "past": False, "hint": ""}]}
+ASKED = "ich habe das 18 euro ticket gekauft. gibt's dafür einen Eintrag im Kalender? wenn nein, erstelle einen für das Spiel"
+
+
+def test_a_free_sentence_about_the_photo_uses_its_date(cal):
+    F.offer(GAME, "Tobias")
+    assert "20.06.2027, 13:30 Uhr" in F.handle(ASKED, "Tobias") and cal["made"][0]["start"] == "2027-06-20T13:30:00"
+    assert "steht schon" in F.handle("Gibt es dafür einen Eintrag im Kalender?", "Tobias") and len(cal["made"]) == 1
+
+
+def test_already_in_the_calendar_makes_no_second_one(cal):
+    cal["there"] = [{"summary": "Neustadt vs SV Musterdorf 98", "start": {"dateTime": "2027-06-20T13:30:00+02:00"}, "end": {"dateTime": "2027-06-20T15:30:00+02:00"}}]
+    assert "als „Neustadt vs SV Musterdorf 98“ um 13:30 Uhr" in F.offer(GAME, "Tobias")["reply"]
+    said = F.handle(ASKED, "Tobias")
+    assert "Neustadt vs SV Musterdorf 98" in said and "keinen" not in said and "zweiten lege ich nicht an" in said and cal["made"] == []
+    assert "Als Notiz gespeichert" in F.handle(F.NOTE, "Tobias")
+    assert "zweiten" in F.handle("Erstelle einen Termin für das Spiel", "Tobias") and cal["made"] == []
+    assert F.handle("Trag das Spiel trotzdem ein", "Tobias").startswith("Eingetragen") and len(cal["made"]) == 1
+
+
+def test_asking_first_then_yes(cal):
+    F.offer(GAME, "Tobias")
+    assert F.handle("Steht dafür schon was im Kalender?", "Tobias").endswith("?") and cal["made"] == []
+    assert F.handle("Ja", "Tobias").startswith("Eingetragen")
+
+
+@pytest.mark.parametrize("said", ["Trag am Freitag um 9 Friseur in den Kalender ein", "Erstelle einen Termin für morgen um 14 Uhr mit dem Titel Spiel", "Welche Termine habe ich morgen?", "Was steht im Kalender?",
+                                  "Lösche den Termin Friseur", "Setz Musterdorf Schal auf die Einkaufsliste", "Lösche den Termin für das Spiel"])
+def test_own_orders_are_not_about_the_photo(cal, said):
+    F.offer(GAME, "Tobias")
+    assert F.handle(said, "Tobias") is None and cal["made"] == []

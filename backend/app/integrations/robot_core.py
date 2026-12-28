@@ -3625,7 +3625,7 @@ class RobotCore:
             extraction_prompt = (
                 f"Heute ist {today_label}. Extrahiere aus folgendem Text einen Kalendereintrag und antworte NUR mit gültigem JSON.\n"
                 f"Format: {{\"title\": \"...\", \"date\": \"YYYY-MM-DD\", \"time\": \"HH:MM\", \"duration_min\": 60}}\n"
-                f"Wenn kein Datum/Zeit erkennbar: date=heute, time=\"12:00\". Dauer Standard 60 Min.\n"
+                f"Erfinde nichts: Ist kein Tag genannt, lass date leer. Ist keine Uhrzeit genannt, lass time leer. Dauer Standard 60 Min.\n"
                 f"Text: \"{captured}\""
             )
             router = LLMRouter()
@@ -3648,8 +3648,8 @@ class RobotCore:
             title       = calendar_titles.from_clause(title) or title
             if calendar_titles.problem(title):
                 return "Den Titel habe ich nicht verstanden, deshalb habe ich nichts eingetragen. Sag mir bitte Titel, Tag und Uhrzeit in einem Satz."
-            date_str    = str(data.get("date") or today)
-            time_str    = str(data.get("time") or "12:00")
+            date_str    = str(data.get("date") or "").strip()
+            time_str    = str(data.get("time") or "").strip()
             duration_m  = int(data.get("duration_min") or 60)
 
             # Erkennt der gemeinsame Parser eine eindeutige Uhrzeit (inkl. Tag),
@@ -3657,6 +3657,13 @@ class RobotCore:
             when = time_parse_de.parse_when(captured)
             if not when.unsupported and when.at is not None:
                 date_str, time_str = when.at.strftime("%Y-%m-%d"), when.at.strftime("%H:%M")
+            if not date_str or not time_str:            # 28.12.2026: ohne Angabe stand „Spiel“ heute um 12 Uhr im Kalender
+                from app.modules.calendar import speech
+                try:
+                    day = datetime.fromisoformat(date_str).strftime(" am %d.%m.%Y") if date_str else ""
+                except ValueError:
+                    day = ""
+                return speech._ask(person_name, f"Trag{day} {title} ein", speech.ASK_TIME if day else speech.ASK_DAY, title)
 
             from datetime import timedelta
             start_dt = datetime.fromisoformat(f"{date_str}T{time_str}:00")

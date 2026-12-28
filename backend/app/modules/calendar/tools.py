@@ -41,7 +41,8 @@ def tools(config: dict[str, Any]) -> list[Tool]:
     return [Tool(
         name="termin_eintragen", label="Termine eintragen",
         description=("Trägt einen Termin in den Familienkalender ein. Nur wenn die Person das will "
-                     "(z. B. 'trag ein', 'ich habe am … einen Termin', oder sie nimmt dein Angebot an)."),
+                     "(z. B. 'trag ein', 'ich habe am … einen Termin', oder sie nimmt dein Angebot an). "
+                     "Fehlt Tag oder Uhrzeit, frag nach und trag nichts ein."),
         parameters={"properties": {
             "titel": {"type": "string", "description": "Titel, z. B. 'Zahnarzt'"},
             "beginn": {"type": "string", "description": "Lokaler Beginn im ISO-Format, z. B. 2026-12-18T09:30"},

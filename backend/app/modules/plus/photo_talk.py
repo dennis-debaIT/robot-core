@@ -27,6 +27,11 @@ _NO = re.compile(r"^\W*(?:erika\W+)?(?:nein|nee|nö|ne|nichts|lass|abbrechen|ver
 _NOTE = re.compile(r"\b(?:als|eine|ne|zur)\s+notiz\b|\bnotier\w*\s+(?:dir\s+|mir\s+)?(?:das|es)\b", _I)
 _WHAT = re.compile(r"\b(?:steht|stand)\b.*\b(?:drauf|drin|darauf|darin|foto|brief|zettel|blatt)\b|\blies\b.*\b(?:foto|brief|zettel|blatt)\b", _I)
 _NAME = re.compile(r"^\W*(?:nein\W+)?(?:nenn\w*\s+(?P<e>es|ihn|sie|das|den\s+\w+)\s+(?:bitte\s+)?(?P<x>.+?)|(?:der|das|es|er)\s+(?:termin\s+)?(?:soll\s+(?P<y>.+?)\s+heißen|heißt\s+(?P<z>.+?)))\W*$", _I)
+# „Gibt es dafür einen Eintrag im Kalender? Wenn nicht, erstelle einen für das Spiel“
+_ABOUT = re.compile(r"\b(?:eintr[aä]g\w*|termine?|kalender|eingetragen|(?:trag|erstell|leg|schreib|setz|pack|speicher)\w*)\b", _I)
+_POINTS = re.compile(r"\b(?:dafür|dazu|davon|daraus|foto|bild|zettel|brief|blatt|screenshot)\b", _I)
+_ORDER = re.compile(r"\b(?:trag|erstell|leg|schreib|setz|pack|speicher|mach)\w*\b|\beintragen\b", _I)
+_AGAIN = re.compile(r"\b(?:trotzdem|nochmal|noch\s+(?:ein)?mal|zusätzlich|zweiten)\b", _I)
 _ORDINAL = (r"erste\w*", r"zweite\w*", r"dritte\w*", r"vierte\w*", r"fünfte\w*", r"sechste\w*")
 _WHICH = "Welchen Eintrag meinst du? Sag zum Beispiel: nur den ersten."
 _GONE = "Dieses Foto habe ich nicht mehr im Kopf. Schick es mir bitte noch einmal."
@@ -55,7 +60,8 @@ def _lookup(entries: list[dict[str, Any]], entity: str) -> None:
                 have = {w for w in re.findall(r"[a-zäöüß]{4,}", str(ev.get("summary") or "").lower())} - {"frist"}
                 begin = overlap.local(ev)
                 if extras.start_of(ev)[:10] == e["date"] and have and words and len(have & words) * 2 >= min(len(have), len(words)) and (not e["start"] or not begin or f"{begin:%H:%M}" == e["start"]):
-                    e["known"] = True
+                    clock = f" um {begin:%H:%M} Uhr" if begin else ""
+                    e["known"] = f"„{' '.join(str(ev.get('summary') or '').split())}“{clock}"
             if e["start"] and not e.get("known"):
                 hits = overlap.find({"summary": e["title"], "dtstart": _iso(e), "dtend": _iso(e, True)}, entity, [])
                 e["clash"] = ", ".join(f"{h['title']} von {h['when']}" for h in hits[:2])
@@ -82,7 +88,7 @@ def _proposal(o: dict[str, Any], again: bool = False) -> str:
         if o["amount"] and o["amount"] not in o["note"] and not any(o["amount"] in e["title"] for e in entries):
             out.append(f"Betrag: {o['amount']}.")
         for e in o["left"]:
-            out.append(f"{line(e)}: {'steht schon im Kalender' if e.get('known') else 'ist schon vorbei'}.")
+            out.append(f"{line(e)}: {'steht schon im Kalender, als ' + e['known'] if e.get('known') else 'ist schon vorbei'}.")
     if not entries:
         return "\n".join([*out, *([] if o["left"] else ["Einen Termin habe ich darauf nicht gefunden."]), ASK_NOTE])
     if len(entries) > 1:
@@ -229,12 +235,14 @@ def _enter(o: dict[str, Any], which: set[int], person: str | None) -> str:
         try:
             events.create(data, f"Foto, {person or '?'}")
             done.append((e, data["start"]))
+            e["known"] = f"„{e['title']}“" + (f" um {e['start']} Uhr" if e["start"] else "")
             change.note(person, entity, e["title"], data["start"], False)
         except events.CalendarError as exc:
             failed.append(f"{e['title']}: {exc}")
     if done:
         threading.Thread(target=events.push_now, daemon=True).start()
         change._remember(person, lambda: _undo(entity, done, person))
+        o["entries"] = [e for e in o["entries"] if not any(e is x for x, _ in done)]
     said = f"Eingetragen: {'; '.join(line(e) for e, _ in done)}." if done else ""
     return " ".join(x for x in (said, f"Nicht geklappt hat {'; '.join(failed)}" if failed else "") if x)
 
@@ -263,6 +271,44 @@ def _save_note(o: dict[str, Any], person: str | None) -> str:
     return f"Als Notiz gespeichert: {title}."
 
 
+def _refers(text: str, o: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Einträge vom Foto, um die es in einem freien Satz geht. Nennt er selbst Tag oder Uhrzeit, ist es ein eigener Auftrag."""
+    from app.services import date_de, time_parse_de as T
+    if not _ABOUT.search(text) or not o["all"] or re.search(r"\w*liste\b|\berinner\w*|\btimer\b|\blösch\w*|\bverschieb\w*|\bsag\w*\b.*\bab\b", text, _I):
+        return None
+    today = T.now_local().date()
+    plain = date_de.plain(text, today)
+    when = T.parse_when(plain)
+    if date_de.find(plain, today) or when.at is not None or when.day_offset is not None:
+        return None
+    said = set(re.findall(r"[a-zäöüß]{4,}", text.lower())) - {"eintrag", "einträge", "eintragen", "termin", "termine", "kalender", "einen", "eine"}
+    named = [e for e in o["all"] if any(w in t or t in w for w in said for t in _title_words(e))]
+    return named or (list(o["all"]) if _POINTS.search(text) else None)
+
+
+def _about(text: str, o: dict[str, Any], person: str | None) -> str | None:
+    if (about := _refers(text, o)) is None:
+        return None
+    known = [e for e in about if e.get("known")]
+    fresh = [i for i, e in enumerate(o["entries"]) if any(e is x for x in about)]
+    if known and _AGAIN.search(text) and _ORDER.search(text):
+        o["entries"] += [e for e in known if not any(e is x for x in o["entries"])]
+        fresh = [i for i, e in enumerate(o["entries"]) if any(e is x for x in about)]
+        known = []
+    there = f"Im Kalender steht schon {', '.join(e['known'] + ' am ' + _day(e) for e in known)}." if known else ""
+    if fresh and _ORDER.search(text):
+        return f"{there} {_enter(o, set(fresh), person)}".strip()
+    if fresh:
+        return f"{there} {'Noch nicht' if not known else 'Noch nicht drin'}: {'; '.join(line(o['entries'][i]) for i in fresh)}. {ASK_ALL if len(o['entries']) > 1 else ASK_ONE}".strip()
+    return f"{there} Einen zweiten lege ich nicht an." if known else None
+
+
+def _day(e: dict[str, Any]) -> str:
+    from app.services import date_de
+    day = date.fromisoformat(e["date"])
+    return date_de.spoken(day, day)
+
+
 def handle(text: str, person: str | None) -> str | None:
     """Antwort auf den Vorschlag; None, wenn der Satz nichts damit zu tun hat."""
     said, key = " ".join((text or "").split()), _key(person)
@@ -273,19 +319,25 @@ def handle(text: str, person: str | None) -> str | None:
             o = None
     if not o:
         return _GONE if said.rstrip(" .!") in (ALL, NOTE) else None
+    if len(said) <= 200 and not (said.rstrip(" .!") in (ALL, NOTE, NONE) and o["entries"]) and not _NOTE.search(said) and _chosen(said, o["entries"]) is None and (reply := _about(said, o, person)):
+        o.update(at=time.monotonic(), aside=not reply.endswith("?"))
+        return reply
     if len(said) > 160 or said.endswith("?") and not _WHAT.search(said):
         o["aside"] = True
         return None
 
-    def close(reply: str) -> str:
-        with _lock:
-            _open.pop(key, None)
+    def close(reply: str, forget: bool = False) -> str:
+        """Erledigt. Das Gelesene bleibt noch bekannt, damit „Gibt es dafür schon einen Eintrag?“ eine Antwort hat."""
+        o.update(entries=[], aside=True, at=time.monotonic())
+        if forget:
+            with _lock:
+                _open.pop(key, None)
         return reply
     words = re.findall(r"[a-zäöüß]+", said.lower())
     clear = bool(_CLEAR & set(words))
     fresh = clear or not o["aside"]                     # nach einem anderen Thema zählt ein bloßes „Ja“ nicht mehr
     if fresh and _NO.match(said):
-        return close("Okay, dann trage ich nichts ein." if o["entries"] else "Okay.")
+        return close("Okay, dann trage ich nichts ein." if o["entries"] else "Okay.", forget=bool(o["entries"]))
     if _NOTE.search(said) and (fresh or "foto" in words):
         reply = _save_note(o, person)
         if not o["entries"]:
@@ -297,7 +349,7 @@ def handle(text: str, person: str | None) -> str | None:
         return f"Das steht oben in meiner Nachricht zum Foto. {'' if o['entries'] else ASK_NOTE}".strip()
     if fresh and words and set(words) <= _SMALL - {"nur", "nicht", "nein", "nee", "falsch", "statt"} and _YES & set(words) and not re.search(r"\d", said):
         if not o["entries"]:
-            return close(_save_note(o, person))
+            return close(_save_note(o, person)) if not o["aside"] else "Auf dem Foto ist nichts mehr offen, was ich eintragen könnte."
         which: set[int] | None = set(range(len(o["entries"])))
     else:
         which = _chosen(said, o["entries"]) if fresh and o["entries"] else None
