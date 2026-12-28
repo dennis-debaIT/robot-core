@@ -23,6 +23,17 @@ def _fmt_minutes(seconds: float) -> str:
     return f"{h} Std {m} Min" if h and m else (f"{h} Std" if h else f"{m} Min")
 
 
+def _push(title: str, body: str) -> int:
+    """Aufs Handy und in den Gesprächsverlauf, dorthin führt das Antippen."""
+    from app.services import chat_feed_service
+    from app.services.push_service import send_notification
+    sent = send_notification(title=title, body=body, channel="reminders", data={"open": "chat"})
+    if sent:
+        with get_connection() as conn:
+            chat_feed_service.add(conn, body, title=title, kind="notice")
+    return sent
+
+
 def check(config: dict[str, Any], send: Callable[[str, str], int] | None = None,
           now: datetime | None = None) -> list[str]:
     """Ein Durchlauf. Gibt die gesendeten Titel zurück.
@@ -35,8 +46,7 @@ def check(config: dict[str, Any], send: Callable[[str, str], int] | None = None,
     if not section.get("enabled", True):
         return []
     if send is None:
-        from app.services.push_service import send_notification
-        send = lambda title, body: send_notification(title=title, body=body, channel="reminders")  # noqa: E731
+        send = _push
     now = now or datetime.now(timezone.utc)
     limit = int(section.get("after_minutes", 30)) * 60
     opened = last_good.open_outages()

@@ -210,4 +210,8 @@ def tick(now: datetime | None = None) -> int:
     if not d["rings"] and not d["items"]:
         return 0
     text = recap(cfg, cams, first)
+    from app.services import chat_feed_service
+    with get_connection() as conn:              # im Gespräch bleibt er nachlesbar, auch am nächsten Tag
+        for p in who:
+            chat_feed_service.add(conn, text, title="Vor der Tür", kind="recap", person=p)
     return sum(send_notification("Vor der Tür", text, channel="notifications", person=p, only_own=True, data={"open": "cameras"}) for p in who)

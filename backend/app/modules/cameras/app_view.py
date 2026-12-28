@@ -53,8 +53,10 @@ def view(person: str | None, camera: str = "", days: Any = 7) -> dict[str, Any]:
     events = [E.shown(r, tz, today) for r in found]
     if see_pictures := pictures.wanted(cfg):
         pictures.attach(events, tz)
+    first = now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
     return {"locked": False, "cameras": out, "events": events, "pictures": see_pictures, "keep_days": E.KEEP_DAYS,
-            "recap": story.for_app(cfg, cams, now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)) if not camera else None, "recap_push": wish["recap"],
+            "recap": story.for_app(cfg, cams, first) if not camera else None,
+            "recap_yesterday": story.for_app(cfg, cams, first - timedelta(days=1)) if not camera else None, "recap_push": wish["recap"],
             "away": wish["away"] if presence.available() and presence.consented(who) else None}
 
 

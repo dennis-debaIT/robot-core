@@ -104,3 +104,12 @@ def test_personal_push_goes_only_to_owner_phones(temp_db, monkeypatch):
     # älterer Sync Server ohne "devices": alle
     monkeypatch.setattr(sync_service, "_sync_request", lambda m, p: {"tokens": ["x", "y"]})
     assert push_service.tokens_for("Marie") == ["x", "y"]
+
+
+def test_message_can_be_read_again(temp_db, monkeypatch):
+    from app.services import chat_feed_service, push_service
+    got = []
+    monkeypatch.setattr(push_service, "send_notification", lambda **k: got.append(k["data"]) or len(got) % 2)
+    assert service._push("Wetter nicht erreichbar", "Seit 10 Uhr") == 1 and got == [{"open": "chat"}]
+    service._push("Noch einmal", "kein Handy erreicht")
+    assert [i["title"] for i in chat_feed_service.history("Tobias")["items"]] == ["Wetter nicht erreichbar"]

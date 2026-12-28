@@ -134,6 +134,16 @@ def test_evening_push_only_for_those_who_want_it_and_once(house):
     visit(NOON.replace(hour=11) + timedelta(days=1), GARTEN, note="Eine Person harkt Laub.")
     assert S.tick(NOON.replace(hour=20) + timedelta(days=1)) == 1 and S.tick(NOON.replace(hour=20, minute=5) + timedelta(days=1)) == 0
     assert house["sent"][0][2] == "Tobias" and "harkt Laub" in house["sent"][0][1]
+    from app.services import chat_feed_service
+    assert [i["text"] for i in chat_feed_service.history("Tobias")["items"]] == [house["sent"][0][1]]       # später nachlesbar
+    assert chat_feed_service.history("Martina")["items"] == []
+
+
+def test_app_shows_yesterday_too(house):
+    visit(NOW - timedelta(days=1), GARTEN, note="Eine Person harkt Laub.")
+    got = app_view.view("Tobias")
+    assert [i["text"] for i in got["recap_yesterday"]["items"]] == ["Eine Person harkt Laub."] and got["recap"]["items"] == []
+    assert app_view.view("Tobias", HOF)["recap_yesterday"] is None
 
 
 def test_parcel_choice_only_where_pictures_are_looked_at(house):
