@@ -421,7 +421,7 @@ def _waste(cfg: dict[str, Any], run: dict[str, Any], today: date) -> str:
     from app.modules.waste.service import WasteService
     last = run.get("until") or (today + timedelta(days=14)).isoformat()
     due = sorted({(str(b.get("date"))[:10], str(b.get("label"))) for b in (WasteService().get_display_data(cfg) or {}).get("bins") or [] if today.isoformat() < str(b.get("date") or "")[:10] <= last})
-    return "Abgeholt wird in der Zeit: " + ", ".join(f"{label} am {int(d[8:])}.{int(d[5:7])}." for d, label in due[:4]) + "." if due else ""
+    return "Abgeholt wird in der Zeit: " + ", ".join(f"{label} am {int(d[8:])}.{int(d[5:7])}." for d, label in due[:4]) if due else ""
 
 
 def _farewell(run: dict[str, Any], cfg: dict[str, Any], states: list[dict[str, Any]], now: datetime) -> None:
