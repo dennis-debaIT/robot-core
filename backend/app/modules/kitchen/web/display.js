@@ -48,7 +48,7 @@
     try {
       const s = await get('/kitchen/state');
       skew = s.now - Date.now();
-      const step = c => c && [c.id, c.step, c.servings, c.timers.length].join();
+      const step = c => c && [c.id, c.run, c.step, c.servings, ...c.timers.map(t => t.id + (t.end > Date.now() + skew))].join();
       const changed = step(s.cook) !== step(S.cook);
       S.cook = s.cook;
       if (S.view === 'cook') { if (!s.cook) return K.close(); if (changed) draw(); }
@@ -149,7 +149,7 @@
   function cook() {
     const c = S.cook, s = c.steps[c.step], last = c.step === c.steps.length - 1;
     head(c.title, '', btn('Alle Rezepte', 'ErikaKitchen.list()') + btn('Beenden', 'ErikaKitchen.finish(false)'));
-    const first = (s.times || [])[0], ran = c.timers.filter(t => t.step === c.step).map(t => t.minutes || first), open = (s.times || []).filter(m => !ran.includes(m));
+    const first = (s.times || [])[0], ran = c.timers.filter(t => t.step === c.step && t.end > Date.now() + skew).map(t => t.minutes || first), open = (s.times || []).filter(m => !ran.includes(m));
     body().innerHTML = `<div style="max-width:1000px;margin:0 auto;display:flex;flex-direction:column;gap:18px;min-height:100%;">
       <div style="color:var(--muted);font-weight:700;">Schritt ${c.step + 1} von ${c.steps.length}, ${c.servings} ${c.servings === 1 ? 'Portion' : 'Portionen'}</div>
       <div style="font-size:clamp(1.5rem,3.4vw,2.3rem);line-height:1.35;font-weight:700;">${esc(s.text)}</div>
@@ -169,7 +169,7 @@
     head('Essensplan', 'ErikaKitchen.list()', btn('Alles einkaufen', 'ErikaKitchen.shopWeek()') + btn('Freie Tage füllen', 'ErikaKitchen.fill()', MAIN));
     body().innerHTML = days.map(d => `<div style="${CARD}display:flex;align-items:center;gap:14px;margin-bottom:10px;flex-wrap:wrap;">
       <div style="width:120px;"><b>${esc(d.name[0].toUpperCase() + d.name.slice(1))}</b><div style="color:var(--muted);font-size:0.85rem;">${esc(d.date)}</div></div>
-      <div style="flex:1 1 220px;${d.recipe ? 'cursor:pointer;' : ''}" ${d.recipe ? `onclick="ErikaKitchen.recipe('${esc(d.recipe)}')"` : ''}><b style="overflow-wrap:anywhere;">${esc(d.title) || '<span style="color:var(--muted);font-weight:400;">noch nichts</span>'}</b>
+      <div style="flex:1 1 220px;${d.recipe ? 'cursor:pointer;' : ''}" ${d.recipe ? `onclick="ErikaKitchen.recipe('${esc(d.recipe)}', ${+d.servings || 0})"` : ''}><b style="overflow-wrap:anywhere;">${esc(d.title) || '<span style="color:var(--muted);font-weight:400;">noch nichts</span>'}</b>
         <div style="color:var(--muted);font-size:0.85rem;">${[time(d.minutes), d.busy].filter(Boolean).map(esc).join(', ')}</div></div>
       ${btn('Tauschen', `ErikaKitchen.swap('${d.day}')`)}${btn('Wählen', `ErikaKitchen.pick('${d.day}')`)}${d.title ? btn('✕', `ErikaKitchen.clear('${d.day}')`, BTN, 'aria-label="Tag leeren"') : ''}</div>`).join('');
   }
@@ -212,7 +212,7 @@
     close() { [poll, tick].forEach(clearInterval); clearTimeout(idle); el()?.remove(); Object.assign(S, { view: '', day: '', q: '', hits: null, tag: '', version: -1 }); },
     list: () => go('list', { day: '' }),
     pick: day => go('list', { day }),
-    recipe: id => go('recipe', { id, servings: S.id === id && S.view === 'recipe' ? S.servings : 0 }),
+    recipe: (id, servings) => go('recipe', { id, servings: servings || (S.id === id && ['recipe', 'shop'].includes(S.view) ? S.servings : 0) }),
     plan: () => go('plan', { day: '' }),
     drafts: () => go('drafts'),
     cook: run(async () => { S.cook = (await get('/kitchen/state')).cook; return S.cook ? go('cook') : go('list'); }),

@@ -38,9 +38,9 @@ def build():
                      for p in ([["start-bolognese", 2], ["start-chili", 6]], [["start-pfannkuchen", 3]], [[r["id"], 4] for r in book[:12]])],
         "contains": [{"id": r["id"], "want": [g for g in ("fleisch", "schwein", "fisch", "laktose", "ei", "gluten", "nüsse", "Pilze", "Reis", "Paprika") if c.contains(r, g)]} for r in book],
         "search": [{"q": q, "want": [r["id"] for r in c.search(book, q)]} for q in SEARCHES],
-        "minutes": [{"in": s, "want": c.minutes_in(s)} for s in ("20 Minuten köcheln", "10 bis 12 Minuten", "zwei Minuten", "1 Stunde", "2-3 Stunden", "5 min rühren", "200 Grad", "0 Minuten")],
+        "minutes": [{"in": s, "want": c.minutes_in(s)} for s in ("20 Minuten köcheln", "10 bis 12 Minuten", "zwei Minuten", "1 Stunde", "2-3 Stunden", "5 min rühren", "200 Grad", "0 Minuten", "1 Stunde und 30 Minuten gehen lassen", "1,5 Stunden", "1 ½ Stunden", "2 Std 15 min", "1 Stunde ruhen, 20 Minuten backen", "2,5 Minuten")],
         "times": [{"in": s, "first": f, "want": c.times_in(s, f)} for s, f in (("5 Minuten anbraten, dann 3 Minuten mitbraten", 5), ("10 bis 12 Minuten backen", 10), ("1 Stunde ruhen, 20 Minuten backen", 20),
-                                                                              ("Umrühren", None), ("Umrühren", 7), ("5 Minuten braten, wenden, 5 Minuten braten", 5))],
+                                                                              ("Umrühren", None), ("Umrühren", 7), ("5 Minuten braten, wenden, 5 Minuten braten", 5), ("1 Stunde und 30 Minuten gehen lassen, 20 Minuten backen", 30))],
         "plans": plans,
     }
 

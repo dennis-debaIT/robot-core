@@ -186,25 +186,50 @@ def clean_recipe(raw: Any) -> dict[str, Any]:
     return out
 
 
+_TIME = re.compile(r"(?<![\d.,])(\d{1,3})(?:[.,](\d))?(\s*½)?(?:\s*(?:-|–|bis)\s*\d{1,3}(?:[.,]\d)?)?\s*(?:(min\b|minuten?\b)|(?:stunden?|std)\b(?:\s*(?:und\s+)?(\d{1,2})\s*(?:min\b|minuten?\b))?)", re.IGNORECASE)
+
+
+def _times(text: str) -> list[int]:
+    """Alle Zeitangaben in Minuten: „1 Stunde und 30 Minuten“ und „1,5 Stunden“ sind 90, „10 bis 12 Minuten“ ist 10, dann schaut man nach."""
+    out: list[int] = []
+    for m in _TIME.finditer(text):
+        tenths = int(m[1]) * 10 + int(m[2] or 0) + (5 if m[3] else 0)
+        n = (tenths + 9) // 10 if m[4] else tenths * 6 + int(m[5] or 0)
+        if 0 < n <= 1440 and n not in out:
+            out.append(n)
+    return out[:4]
+
+
 def minutes_in(text: str) -> int | None:
-    """„20 Minuten köcheln“ → 20; bei „10 bis 12 Minuten“ die kleinere Zahl, dann schaut man nach."""
-    m = re.search(r"(\d{1,3})(?:\s*(?:-|–|bis)\s*\d{1,3})?\s*(?:min\b|minuten?\b)", text, re.IGNORECASE)
-    if m:
-        return int(m[1]) or None
-    m = re.search(r"(\d{1,2})(?:\s*(?:-|–|bis)\s*\d{1,2})?\s*stunden?\b", text, re.IGNORECASE)
-    return int(m[1]) * 60 or None if m else None
+    return next(iter(_times(text)), None)
 
 
 def times_in(text: str, first: int | None) -> list[int]:
-    """Alle Zeiten eines Schritts für die Timer: „5 Minuten anbraten, 3 Minuten mitbraten“ → 5 und 3. ``first`` ist die beim Rezept gespeicherte Zeit, ohne sie gibt es keinen Timer."""
-    if not first:
-        return []
-    out = []
-    for m in re.finditer(r"(\d{1,3})(?:\s*(?:-|–|bis)\s*\d{1,3})?\s*(min\b|minuten?\b|stunden?\b)", text, re.IGNORECASE):
-        n = int(m[1]) * (60 if m[2].lower().startswith("st") else 1)
-        if 0 < n <= 1440 and n not in out:
-            out.append(n)
-    return (out if first in out else [first, *out])[:4]
+    """Die Timer eines Schritts: „5 Minuten anbraten, 3 Minuten mitbraten“ → 5 und 3. Ohne gespeicherte Zeit ``first`` gibt es keinen."""
+    return (_times(text) or [first]) if first else []
+
+
+def cook_change(old: dict[str, Any], change: dict[str, Any]) -> dict[str, Any]:
+    """Kochstand ändern und sich gelöschte Timer merken, sonst brächte ``merge_cook`` sie zurück."""
+    new = {**old, **change}
+    if "timers" in change and "run" not in change:
+        keep = {t.get("id") for t in new["timers"]}
+        gone = [t.get("id") for t in old.get("timers") or [] if isinstance(t, dict) and t.get("id") not in keep]
+        new["dropped"] = [*(old.get("dropped") or []), *gone][-30:]
+    return new
+
+
+def merge_cook(newer: dict[str, Any], older: dict[str, Any]) -> dict[str, Any]:
+    """Zwei Geräte haben denselben Kochvorgang (``run``) gleichzeitig bedient: Schritt vom neueren Stand, Timer von beiden."""
+    if not newer.get("run") or newer.get("run") != older.get("run") or newer.get("state") != "on" or older.get("state") != "on":
+        return newer
+    def rows(d: dict[str, Any], key: str) -> list[Any]:
+        return d[key] if isinstance(d.get(key), list) else []
+    dropped = list(dict.fromkeys(str(x) for x in [*rows(older, "dropped"), *rows(newer, "dropped")]))[-30:]
+    timers = {str(t.get("id")): t for t in [*rows(older, "timers"), *rows(newer, "timers")] if isinstance(t, dict) and str(t.get("id")) not in dropped}
+    if set(timers) == {str(t.get("id")) for t in rows(newer, "timers") if isinstance(t, dict)} and set(dropped) == {str(x) for x in rows(newer, "dropped")}:
+        return newer
+    return {**newer, "timers": list(timers.values())[-20:], "dropped": dropped}
 
 
 def used_in(recipe: dict[str, Any], step: int, servings: int) -> list[str]:

@@ -226,6 +226,9 @@ def _cooking(text: str, person: str | None) -> str | None:
     if _TIMER.match(text):
         if not c["steps"][c["step"]]["minutes"]:
             return None                         # „Wie lange soll der Timer laufen?“ fragt der Timer selbst
+        if not service.open_times(c):
+            left = min((int(t["end"]) - service.store.now_ms()) // 60_000 + 1 for t in c["timers"] if t.get("step") == c["step"] and int(t["end"]) > service.store.now_ms())
+            return f"Der Timer läuft schon, noch {'eine Minute' if left <= 1 else f'{left} Minuten'}."
         mins = service.timer()
         left = service.open_times(service.cooking() or c)
         return f"Timer für {mins} {'Minute' if mins == 1 else 'Minuten'} läuft." + (f" Für die {left[0]} Minuten danach sag noch einmal „Timer starten“." if left else "")

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import secrets
+import threading
 from datetime import date, timedelta
 from typing import Any
 
@@ -175,18 +176,18 @@ def cooking() -> dict[str, Any] | None:
         return None
     n = servings_for(r, c.get("servings"))
     step = min(max(0, int(c.get("step") or 0)), len(r["steps"]) - 1)
-    return {**shown(r, n), "step": step, "touched": c.get("touched"), "timers": [t for t in c.get("timers") or [] if isinstance(t, dict) and int(t.get("end") or 0) > store.now_ms() - 600_000]}
+    return {**shown(r, n), "step": step, "run": c.get("run") or "", "touched": c.get("touched"), "timers": [t for t in c.get("timers") or [] if isinstance(t, dict) and int(t.get("end") or 0) > store.now_ms() - 600_000]}
 
 
 def _cook(**change: Any) -> None:
-    store.save("cook", COOK_ID, {**(store.get("cook", COOK_ID) or {}), "touched": store.now_ms(), **change})
+    store.save("cook", COOK_ID, core.cook_change(store.get("cook", COOK_ID) or {}, {"touched": store.now_ms(), **change}))
 
 
 def start(rid: str, servings: Any = None) -> dict[str, Any]:
     r = recipe(rid)
     if not r["steps"]:
         raise KitchenError("In diesem Rezept stehen noch keine Schritte.")
-    _cook(recipe=rid, title=r["title"], servings=servings_for(r, servings), step=0, state="on", timers=[], fixed={**core.clean_recipe(r), "id": rid})
+    _cook(recipe=rid, title=r["title"], servings=servings_for(r, servings), step=0, state="on", timers=[], run=secrets.token_hex(6), dropped=[], fixed={**core.clean_recipe(r), "id": rid})
     ring()
     return cooking() or {}
 
@@ -210,10 +211,10 @@ def finish(done: bool) -> None:
 
 
 def open_times(c: dict[str, Any]) -> list[int]:
-    """Zeiten des Schritts, für die noch kein Timer lief."""
+    """Zeiten des Schritts, für die gerade kein Timer läuft. Nach dem Klingeln ist die Zeit wieder frei: „5 Minuten je Seite“."""
     times = c["steps"][c["step"]]["times"]
-    ran = [t.get("minutes") or times[0] for t in c["timers"] if times and t.get("step") == c["step"]]
-    return [m for m in times if m not in ran]
+    runs = [t.get("minutes") or times[0] for t in c["timers"] if times and t.get("step") == c["step"] and int(t.get("end") or 0) > store.now_ms()]
+    return [m for m in times if m not in runs]
 
 
 def timer(minutes: Any = None) -> int:
@@ -237,8 +238,16 @@ def drop_timer(tid: str) -> None:
         ring()
 
 
+_ringing = threading.Lock()             # Display und Abgleich gleichzeitig stellten denselben Timer sonst doppelt
+
+
 def ring() -> None:
     """Timer aus dem Kochstand auf dieser Erika klingeln lassen, auch wenn sie am Handy gestellt wurden."""
+    with _ringing:
+        _ring()
+
+
+def _ring() -> None:
     from app.api.routers.timer import cancel_timer_by_id, set_timer
     from app.database.db import read_state, write_state
     with store._conn() as conn:

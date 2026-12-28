@@ -461,3 +461,65 @@ def test_two_times_in_one_step(house):
     assert sorted(t["minutes"] for t in K.cooking()["timers"]) == [3, 5]
     K.timer(3)
     assert len(K.cooking()["timers"]) == 2
+
+
+def test_new_account_keeps_what_the_other_household_has(house, monkeypatch):
+    s = Server(monkeypatch)
+    rid = K.save_recipe(R)
+    K.set_day("2027-01-15", title="von hier"), K.set_day("2027-01-16", title="nur hier")
+    K.start(rid, 2)
+    store.save("draft", "d-1", {"state": "ready"})
+    store.sync()
+    s.docs.clear()
+    s.account = "t2"
+    s.put({"kind": "plan", "id": "2027-01-15", "data": {"title": "aus dem Konto"}, "at": 5, "deleted": False})
+    store.sync()
+    assert K.planned()["2027-01-15"]["title"] == "aus dem Konto" == s.docs["plan", "2027-01-15"]["data"]["title"]
+    assert {k for k, _ in s.docs} == {"plan", "recipe"} and ("plan", "2027-01-16") in s.docs
+
+
+def test_same_account_paired_again_keeps_the_offline_edit(house, monkeypatch):
+    s = Server(monkeypatch)
+    rid = K.save_recipe(R)
+    store.sync()
+    K.save_recipe({**R, "id": rid, "title": "Offline geändert"})
+    s.account = "t1-neu"
+    store.sync()
+    assert K.recipe(rid)["title"] == "Offline geändert" == s.docs["recipe", rid]["data"]["title"]
+
+
+def test_timer_sent_over_the_home_network_rings(house, monkeypatch):
+    from app.api.routers.timer import get_timer_status
+    from app.modules.kitchen import loop
+    monkeypatch.setattr(loop, "wanted", lambda: False)
+    rid = K.save_recipe(R)
+    loop.tick()
+    now = store.now_ms()
+    store.lan_push([{"kind": "cook", "id": "now", "at": now, "data": {"recipe": rid, "state": "on", "touched": now, "step": 1, "timers": [{"id": "h1", "label": "Handy", "end": now + 600_000}]}}])
+    loop.tick(), loop.tick()
+    assert [t["label"] for t in get_timer_status()["timers"]] == ["Handy"]
+
+
+@pytest.mark.parametrize("phone_first", [True, False])
+def test_timers_from_two_devices_at_once_both_stay(house, phone_first):
+    rid = K.save_recipe({**R, "steps": ["5 Minuten anbraten, dann 3 Minuten mitbraten."]})
+    K.start(rid, 2)
+    K.timer(5)
+    base = store.get("cook", "now")
+    dropped = base["timers"][0]["id"]
+    K.drop_timer(dropped)
+    K.timer(5)
+    now = store.now_ms()
+    phone = {**base, "timers": [*base["timers"], {"id": "h1", "step": 0, "minutes": 3, "label": "Handy", "end": now + 180_000}]}      # kennt das Löschen noch nicht
+    store.lan_push([{"kind": "cook", "id": "now", "at": now - 5000 if phone_first else now + 5000, "data": phone}])
+    ids = {t["id"] for t in K.cooking()["timers"]}
+    assert "h1" in ids and dropped not in ids and len(ids) == 2
+
+
+def test_timer_can_run_again_after_ringing(house, monkeypatch):
+    rid = K.save_recipe({**R, "steps": ["5 Minuten links und 5 Minuten rechts braten."]})
+    K.start(rid, 2)
+    assert talk.talk("Timer starten") == "Timer für 5 Minuten läuft." and "läuft schon, noch 5 Minuten" in talk.talk("Timer starten")
+    later = store.now_ms() + 301_000
+    monkeypatch.setattr(store, "now_ms", lambda: later)
+    assert talk.talk("Timer starten") == "Timer für 5 Minuten läuft." and len(K.cooking()["timers"]) == 1

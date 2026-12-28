@@ -7,6 +7,7 @@ import time
 from typing import Any
 
 EVERY_S = 5.0
+_done = -1                              # bis zu diesem Stand sind Timer und Wünsche erledigt
 _wake: asyncio.Event | None = None
 _loop: Any = None
 
@@ -31,11 +32,13 @@ def wanted() -> bool:
 
 def tick() -> bool:
     """False = Server nicht erreichbar."""
+    global _done
     from . import ideas, service, store
-    before = store.version
     ok = store.sync() if wanted() else True
-    if store.version != before:
+    # Nicht nur, was dieser Abgleich brachte: Aus dem Heimnetz schreibt das Handy direkt in den Speicher
+    if (now := store.version) != _done:
         service.ring()
+        _done = now
         threading.Thread(target=ideas.work, name="kitchen-idea", daemon=True).start()      # ein Rezept schreiben dauert, der Abgleich läuft weiter
     return ok
 

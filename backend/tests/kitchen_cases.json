@@ -3121,6 +3121,30 @@
   {
    "in": "0 Minuten",
    "want": null
+  },
+  {
+   "in": "1 Stunde und 30 Minuten gehen lassen",
+   "want": 90
+  },
+  {
+   "in": "1,5 Stunden",
+   "want": 90
+  },
+  {
+   "in": "1 ½ Stunden",
+   "want": 90
+  },
+  {
+   "in": "2 Std 15 min",
+   "want": 135
+  },
+  {
+   "in": "1 Stunde ruhen, 20 Minuten backen",
+   "want": 60
+  },
+  {
+   "in": "2,5 Minuten",
+   "want": 3
   }
  ],
  "times": [
@@ -3164,6 +3188,14 @@
    "first": 5,
    "want": [
     5
+   ]
+  },
+  {
+   "in": "1 Stunde und 30 Minuten gehen lassen, 20 Minuten backen",
+   "first": 30,
+   "want": [
+    90,
+    20
    ]
   }
  ],

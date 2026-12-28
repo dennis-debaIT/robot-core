@@ -175,6 +175,8 @@ def pull(state: dict[str, Any]) -> bool:
                     here = conn.execute("SELECT at, dirty, deleted FROM kitchen_docs WHERE kind=? AND id=?", (d["kind"], d["id"])).fetchone()
                     if here and (here["dirty"] == 1 or here["at"] == d["at"] and bool(here["deleted"]) == bool(d["deleted"])):
                         continue                # eigene Änderung geht gleich hinaus, der Server entscheidet dann
+                    if here and state.get("moving") and d["kind"] == "recipe" and not d.get("catalog") and here["at"] > d["at"]:
+                        continue                # dasselbe Konto neu gekoppelt: Hier wurde das Rezept inzwischen weiter bearbeitet
                     _write(conn, d["kind"], d["id"], d["data"], int(d["at"]), bool(d["deleted"]), 0, int(d["at"]), bool(d.get("catalog")))
         if got.get("cursor") != state.get("cursor"):
             state["cursor"] = got.get("cursor")
@@ -183,10 +185,10 @@ def pull(state: dict[str, Any]) -> bool:
             return True
 
 
-def _offer_again() -> None:
+def _offer_again(only: str = "") -> None:
     with _lock, _conn() as conn:
         _table(conn)
-        conn.execute("UPDATE kitchen_docs SET dirty=1 WHERE catalog=0")
+        conn.execute(f"UPDATE kitchen_docs SET dirty=1 WHERE catalog=0 {only}")
 
 
 def sync() -> bool:
@@ -197,9 +199,18 @@ def sync() -> bool:
         account, state = _account(), _state()
         if not account:
             return False
-        if state.get("account") != account:     # neu gekoppelt: die eigenen Rezepte ziehen mit um
-            _offer_again()
-            state = {"account": account, "cursor": 0}
+        if state.get("account") != account:
+            state = {"account": account, "cursor": 0, "moving": True}
+            _set_state(state)
+        if state.get("moving"):
+            # Neu gekoppelt: Zuerst zählt, was im Konto schon steht. Danach ziehen Rezepte, Plan und Vorlieben dieser Erika dazu; Kochstand und Entwürfe nicht
+            with _lock, _conn() as conn:
+                _table(conn)
+                conn.execute("UPDATE kitchen_docs SET dirty=0 WHERE catalog=0")
+            if not pull(state):
+                return False
+            _offer_again("AND deleted=0 AND kind IN ('recipe','plan','mark','prefs')")
+            state.pop("moving")
             _set_state(state)
         return push() and pull(state) and push()
     finally:
@@ -251,6 +262,11 @@ def _merge(conn: Any, d: dict[str, Any]) -> dict[str, Any]:
     except (ValueError, TypeError, OverflowError) as exc:
         return {**out, "error": str(exc)[:120]}
     old = conn.execute("SELECT * FROM kitchen_docs WHERE kind=? AND id=?", (kind, rid)).fetchone()
+    if old and kind == "cook" and not old["deleted"] and not deleted:
+        here = json.loads(old["data"])
+        newer, older = (data, here) if at > old["at"] else (here, data)
+        if (both := core.merge_cook(newer, older)) is not newer:
+            data, at = both, max(at, old["at"]) + 1
     if old and at <= old["at"]:
         return _doc(old)                        # die ältere Fassung reicht das Handy selbst beim Server ein, dort bleibt sie erhalten
     if old and old["dirty"] and kind == "recipe" and base != old["at"] and not old["deleted"] and not deleted and json.loads(old["data"]) != data:
