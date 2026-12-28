@@ -87,9 +87,9 @@ def test_always_off_after_the_same_time(house):
     for h, s in ((10, 307), (12, 305), (15, 308), (17, 307)):
         rows += [ev(TRESEN, "on", NOW.replace(hour=h)), ev(TRESEN, "off", NOW.replace(hour=h) + timedelta(seconds=s))]
     house["events"] = rows
-    assert "jedes Mal nach etwa 5 Minuten" in why.handle("Warum geht das Tresenlicht immer wieder aus?")
-    house["events"][-1] = ev(TRESEN, "off", NOW.replace(hour=19))
-    assert "jedes Mal" not in why.handle("Warum ging das Tresenlicht aus?")
+    assert "immer wieder nach etwa 5 Minuten" in why.handle("Warum geht das Tresenlicht immer wieder aus?")
+    house["events"] = rows[:4]
+    assert "immer wieder" not in why.handle("Warum ging das Tresenlicht aus?")
 
 
 def test_time_and_missing_events(house):
@@ -154,3 +154,16 @@ def test_skill_answers(house):
     skill = import_module("app.skills.010_why_switched").SKILL
     ctx = SimpleNamespace(message="Erika, warum ging das Licht im Flur an?")
     assert skill.can_handle(ctx) and "18:05" in skill.handle(ctx)[0]
+
+
+@pytest.mark.parametrize("seconds,want", [
+    ([1120, 308, 4950, 994, 308, 308, 471, 308, 441, 447, 308, 360, 308, 308, 581], 5),       # Melder mit fünf Minuten, Bewegung verlängert
+    ([308, 309, 307], 5), ([60, 61, 60], 1), ([300, 1200, 640, 90, 2000], None), ([308, 308], None), ([10, 11, 10, 9], None)])
+def test_motion_light_is_recognised_by_its_shortest_time(seconds, want):
+    from datetime import datetime, timedelta, timezone
+    from app.modules.plus import why
+    at, events = datetime(2027, 1, 4, 8, tzinfo=timezone.utc), []
+    for s in seconds:
+        events += [{"entity_id": "light.a", "state": "on", "at": at}, {"entity_id": "light.a", "state": "off", "at": at + timedelta(seconds=s)}]
+        at += timedelta(seconds=s + 100)
+    assert why._pattern(events, "light.a") == want

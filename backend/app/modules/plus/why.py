@@ -91,7 +91,8 @@ def _own(row: dict[str, Any], robot: bool = False) -> str:
 
 
 def _pattern(events: list[dict[str, Any]], entity: str) -> int | None:
-    """Geht das Licht jedes Mal nach derselben Zeit aus? → Minuten. Das spricht für einen Bewegungsmelder oder Timer in einer anderen App."""
+    """Geht das Licht immer wieder nach derselben kürzesten Zeit aus? → Minuten. Das spricht für einen Bewegungsmelder oder Timer in einer anderen App.
+    Neue Bewegung verlängert die Zeit, deshalb zählen nicht alle Male, sondern wie oft die kürzeste genau gleich wiederkehrt."""
     spans, on = [], None
     for e in events:
         if e["entity_id"] != entity:
@@ -101,8 +102,9 @@ def _pattern(events: list[dict[str, Any]], entity: str) -> int | None:
         elif e["state"] == "off" and on:
             spans.append((e["at"] - on).total_seconds())
             on = None
-    last = spans[-4:]
-    return round(sum(last) / len(last) / 60) or None if len(last) >= 3 and max(last) - min(last) <= 12 and last[-1] >= 50 else None
+    last = spans[-12:]
+    same = [s for s in last if s - min(last) <= 5]
+    return max(1, round(min(last) / 60)) if len(same) >= 3 and len(same) * 3 >= len(last) and min(last) >= 50 else None
 
 
 def _family(lamp: dict[str, Any], lights: list[dict[str, Any]]) -> set[str]:
@@ -135,7 +137,7 @@ def _reason(event: dict[str, Any], events: list[dict[str, Any]], family: set[str
         return "Die Lampe war kurz ohne Verbindung oder ohne Strom und meldet sich seitdem wieder als an. Geschaltet hat sie vermutlich niemand."
     minutes = _pattern(events, root["entity_id"])
     if minutes:
-        return (f"Von mir oder Home Assistant kam kein Befehl. Es geht aber jedes Mal nach etwa {'einer Minute' if minutes == 1 else f'{minutes} Minuten'} wieder aus, "
+        return (f"Von mir oder Home Assistant kam kein Befehl. Es geht aber immer wieder nach etwa {'einer Minute' if minutes == 1 else f'{minutes} Minuten'} aus, "
                 "das sieht nach einem Bewegungsmelder oder einem Timer in einer anderen App aus.")
     return "Von mir oder Home Assistant kam kein Befehl. Dann war es der Schalter an der Wand, eine Fernbedienung oder die App des Lampenherstellers."
 
