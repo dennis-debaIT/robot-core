@@ -99,6 +99,7 @@ def test_car_that_comes_or_goes(house, cars, people, want):
 
 @pytest.mark.parametrize("people,said,want", [
     (["1", "2"], "Die Personen gehen vorbei.", "Zwei Personen gehen vorbei."), (["2", "2"], "Eine Person geht vorbei.", "Zwei Personen waren da."), (["1", "0"], "Die Person schiebt eine gelbe Tonne.", "Eine Person schiebt eine gelbe Tonne."),
+    (["2", "2"], "Eine Person geht zum Auto und eine andere steht daneben.", "Eine Person geht zum Auto und eine andere steht daneben."),
     (["viele", "0"], "Auf keinem der Bilder ist eine Person zu sehen.", ""), (["1", "1"], "Eine Person bringt ein Paket ins Haus.", "Eine Person war da.")])
 def test_sentence_must_fit_the_count(house, people, said, want):
     house["people"], house["said"], house["parcel"] = people, [said], ["nein", "nein"]
