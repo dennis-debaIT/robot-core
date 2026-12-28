@@ -9362,6 +9362,7 @@
           <div style="font-size:0.84rem;color:var(--ink);">
             <b>${(d.plan||'').toUpperCase()}</b> aktiv${d.valid_until ? ' · gültig bis ' + d.valid_until : ' · ♾ unbegrenzt'}
             <div style="font-size:0.72rem;color:var(--muted);margin-top:2px;">${d.email || ''}</div>
+            ${d.bound_to ? `<div style="font-size:0.72rem;color:var(--muted);margin-top:2px;">Noch auf eine frühere Kennung dieses Geräts ausgestellt (${escapeHtml(d.bound_to)}). Erika lässt sie einmal am Tag neu ausstellen. Bleibt der Hinweis, bitte an den Support wenden.</div>` : ''}
           </div></div>`;
       } else {
         const reason = { no_license:'Keine Lizenz installiert', expired:'Lizenz abgelaufen',

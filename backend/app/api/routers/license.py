@@ -55,6 +55,40 @@ def _install_and_apply(lic: dict) -> dict:
     return result
 
 
+def _other_device(lic: dict, own: str) -> str:
+    """Kennung, auf die eine gültige Lizenz ausgestellt ist, falls es nicht die dieses Geräts ist, sonst leer."""
+    bound = str(lic.get("device_id") or "").strip()
+    return bound if bound and bound != own and LicenseService().verify(lic).get("valid") else ""
+
+
+def _correct_device(lic: dict) -> bool:
+    """Lizenz auf eine frühere Kennung dieses Geräts → mit demselben Code neu ausstellen lassen.
+
+    Die Erika selbst läuft damit weiter, der Sync-Server erkennt so eine Lizenz aber nicht an. Übernommen wird die
+    neue nur, wenn sie sonst der alten entspricht. Das Gerätelimit prüft der Lizenzserver."""
+    svc = LicenseService()
+    own = svc.device_id()
+    bound, code = _other_device(lic, own), str(lic.get("license_key") or "").strip()
+    if not bound or not code:
+        return False
+    try:
+        new = _server_activate(code, own)
+        check = svc.verify(new)
+        if not check.get("valid") or new.get("device_id") != own or new.get("license_key") != code or check.get("plan") != lic.get("plan") \
+                or (lic.get("sync_url") and new.get("sync_url") != lic.get("sync_url")):
+            raise ValueError("Die neue Lizenz passt nicht zur bisherigen")
+        svc.install(new)
+    except urllib.error.HTTPError as exc:
+        why = "Gerätelimit erreicht, die alte Kennung belegt noch einen Platz" if exc.code == 409 else f"HTTP {exc.code}"
+        AuditService().log_warn(source="license", message=f"Lizenz ist auf {bound} ausgestellt, dieses Gerät ist {own}. Neu ausstellen ging nicht: {why}.")
+        return False
+    except Exception as exc:  # noqa: BLE001 — die bisherige Lizenz bleibt, morgen wieder
+        AuditService().log_warn(source="license", message=f"Lizenz ist auf {bound} ausgestellt, dieses Gerät ist {own}. Neu ausstellen ging nicht: {type(exc).__name__}: {exc}")
+        return False
+    AuditService().log(action="license.device_corrected", target_type="license", summary=f"Lizenz von der alten Kennung {bound} auf {own} umgestellt.")
+    return True
+
+
 def renew_license() -> str | None:
     """Periodisches Renewal + Edition-Abgleich (vom Hintergrund-Loop aufgerufen).
 
@@ -84,6 +118,9 @@ def renew_license() -> str | None:
                 AuditService().log_warn(source="license", message=f"Lizenz-Renewal beim Lizenzserver fehlgeschlagen (Grace Period greift): {type(exc).__name__}: {exc}")
                 # offline/gesperrt → unten Edition mit Ablaufstatus abgleichen
 
+    if not lic.get("valid_until") and _correct_device(lic):
+        lic = svc.load() or lic
+
     # Lifetime ohne sync_jwt: einmalig erneuern damit Sync-Credentials nachgetragen werden
     if not lic.get("valid_until") and not lic.get("sync_jwt"):
         code = str(lic.get("license_key") or "").strip()
@@ -102,8 +139,10 @@ def renew_license() -> str | None:
 
 @router.get("/license/status")
 def license_status() -> dict:
-    result = LicenseService().status()
+    svc = LicenseService()
+    result = svc.status()
     result["device_id"] = LicenseService.device_id()
+    result["bound_to"] = _other_device(svc.load() or {}, result["device_id"]) if result.get("valid") else ""
     return result
 
 
