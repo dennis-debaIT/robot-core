@@ -157,6 +157,7 @@ Melder gehören zur Kamera, wenn ihr Name mit dem der Kamera beginnt (`camera.ho
 
 - Sobald die Bilder zu einem Eintrag da sind, beschreibt das Modell auf dem eigenen PC sie in einem Satz (`camera_events.note`). War der PC aus, holt Erika bis zu 36 Stunden nach, dann ohne Meldung aufs Handy.
 - Paket: Frage je Bild. Es zählt, wenn eines am Boden steht, das vorher nicht da war, oder jemand auf zwei Bildern eines trägt (mit Klingeln reicht eines). Was außerhalb des Bildes liegt, sieht Erika nicht.
+- Genauer seit dem 28.12.2026: Zahl der Personen, Firma auf dem Paket (wenn lesbar), Auto angekommen oder weggefahren mit Farbe (nachts nur hell oder dunkel). Pakete und Autos stehen so auch im Push.
 - Ohne eigenen PC: Admin → Kameras → „Bilder ansehen lassen“, je Kamera. Dann sieht das geteilte Modell die Bilder an (`POST /llm/bild` am Sync-Server, eigenes Tageslimit, Gespräche gehen vor, nichts wird gespeichert). Mit eigenem PC bleiben sie immer im Haus.
 - Rückblick: „Was war heute vor der Tür los?“, App → Kameras → Heute, auf Wunsch um 20 Uhr aufs Handy (je Person, von Haus aus aus). Ohne Modell mit Anzahl und Uhrzeiten.
 

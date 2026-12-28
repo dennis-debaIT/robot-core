@@ -365,6 +365,8 @@ Dafür bräuchte man:
 |---|---|---|
 | Mehrere Kamerabilder in einer Frage: „trägt ein Paket“ bei leerer Hand nah an der Linse, Karton am Boden übersehen | je Bild einzeln fragen, ein Wort als Antwort, erst zwei Treffer oder Klingeln zählen | `cameras/story.py` |
 | Helle Jacke im Nachtbild galt als getragenes Paket, auf zwei Bildern | zweite Frage „Jacke, Tasche, Karton …?“ bei jedem Treffer, nur Karton und Versandtasche zählen | `cameras/story.py` |
+| Alles in einer Frage (Personen, Paket, Firma, Auto, Satz): erfundene Pakete, übersehenes wegfahrendes Auto | enge Einzelfragen, Autos und Pakete beschreibt Erika selbst, das Modell schreibt nur, was jemand tut, mit den gesicherten Angaben im Prompt | `cameras/story.py` |
+| Auto „weg“, obwohl nur jemand davorsteht | beide Richtungen fragen, und auf dem Bild ohne Auto darf keine Person sein | `cameras/story.py` |
 | „Sonst antworte: nichts“ führte bei Personen hinten im Garten zu „nichts“ | im Prompt steht, was die Kamera gemeldet hat | `cameras/story.py` |
 | Kassenbon und Brief in einem Prompt: Titel statt Artikel, keine Garantie | Art „beleg“, danach eigener kurzer Prompt nur für Kaufbelege (rund 3,5 Sekunden) | `plus/receipts.py` |
 | Bezahlte Rechnung wird als Rechnung erkannt, ohne Zahlungsfrist | Knopf „Als Beleg aufheben“ auch bei Rechnungen | `plus/photo_talk.py` |

@@ -31,9 +31,13 @@ def house(temp_db, monkeypatch):
 
     def ask(parts, question, n):
         box["asked"] += 1
-        if question == S._SURE:
-            return box.get("sure", "Karton.")
-        return box["said"].pop(0) if len(parts) > 1 or "Paket" not in question else box["parcel"].pop(0)
+        if question in (S._SURE, S._FIRM):
+            return box.get(*(("sure", "Karton.") if question == S._SURE else ("firm", "unklar")))
+        if question == S._PEOPLE:
+            return box["people"].pop(0) if box.get("people") else "1"
+        if question == S._CARS:
+            return box["cars"].pop(0) if box.get("cars") else "gleich"
+        return box["parcel"].pop(0) if question == S._PARCEL else box["said"].pop(0)
     monkeypatch.setattr(vision, "ask", ask)
     push._sent.clear(), P._busy.clear()
     return box
@@ -59,15 +63,51 @@ def test_only_a_short_safe_sentence_is_kept(raw, want):
 @pytest.mark.parametrize("answers,rung,want", [
     (["hand", "hand"], False, True), (["nein", "Hand."], False, False), (["nein", "hand"], True, True), (["nein", "boden"], False, True), (["nein", "nein"], True, False)])
 def test_when_a_parcel_counts(house, answers, rung, want):
-    house["said"], house["parcel"] = ["Eine Person steht am Tor."], answers
+    house["said"], house["parcel"] = ["Eine Person steht am Tor."], list(answers)
     if rung:
         E.add(HOF, "ring", NOW - timedelta(seconds=40))
     push.change("Tobias", HOF, "package", True)
     event = visit()
     assert S.look(event) is True
     got = E.one(event)
-    assert ("package" in got["kinds"]) is want and got["note"] == "Eine Person steht am Tor."
-    assert [s[1] for s in house["sent"]] == (["Jemand ist mit einem Paket da."] if want else [])
+    told = "Ein Paket liegt da." if "boden" in answers else "Jemand ist mit einem Paket da."
+    assert ("package" in got["kinds"]) is want and got["note"] == (f"{told} " if want else "") + "Eine Person steht am Tor."
+    assert [s[1] for s in house["sent"]] == ([told] if want else [])
+
+
+@pytest.mark.parametrize("firm,want", [("Amazon.", "Jemand ist mit einem Amazon-Paket da."), ("dhl", "Jemand ist mit einem DHL-Paket da."), ("unklar", ""), ("Firma Böse", "")])
+def test_firm_on_the_parcel(house, firm, want):
+    """Ein Bild mit lesbarer Firma genügt."""
+    house["said"], house["parcel"], house["firm"] = ["Eine Person bringt ein Paket."], ["nein", "hand"], firm
+    event = visit()
+    assert S.look(event) and E.one(event)["note"] == (want or "Eine Person war da.") and ("package" in E.one(event)["kinds"]) is bool(want)
+
+
+@pytest.mark.parametrize("cars,people,want", [
+    (["neu: silber", "weg: silber"], ["0", "1"], "Ein silbernes Auto ist angekommen."), (["weg: Weiß.", "neu: weiß"], ["1", "0"], "Ein weißes Auto ist weggefahren."),
+    (["weg: hell", "neu: dunkel"], ["1", "0"], "Ein Auto ist weggefahren."), (["weg: hell", "gleich"], ["1", "0"], ""),
+    (["weg: hell", "neu: hell"], ["0", "1"], ""), (["neu: rot", "weg: rot"], ["1", "0"], ""), (["gleich"], ["0", "0"], "")])
+def test_car_that_comes_or_goes(house, cars, people, want):
+    """Steht jemand vor der Stelle, ist das Auto vielleicht nur verdeckt."""
+    house["cars"], house["people"], house["parcel"], house["said"] = cars, people, ["nein", "nein"], ["Die Person geht vorbei."]
+    push.change("Tobias", HOF, "vehicle", True)
+    event = visit()
+    assert S.look(event)
+    got = E.one(event)
+    assert got["note"].startswith(want) and ("vehicle" in got["kinds"]) is bool(want) and [s[1] for s in house["sent"]] == ([want] if want else [])
+
+
+@pytest.mark.parametrize("people,said,want", [
+    (["1", "2"], "Die Personen gehen vorbei.", "Zwei Personen gehen vorbei."), (["2", "2"], "Eine Person geht vorbei.", "Zwei Personen waren da."), (["1", "0"], "Die Person schiebt eine gelbe Tonne.", "Eine Person schiebt eine gelbe Tonne."),
+    (["viele", "0"], "Auf keinem der Bilder ist eine Person zu sehen.", ""), (["1", "1"], "Eine Person bringt ein Paket ins Haus.", "Eine Person war da.")])
+def test_sentence_must_fit_the_count(house, people, said, want):
+    house["people"], house["said"], house["parcel"] = people, [said], ["nein", "nein"]
+    event = visit()
+    assert S.look(event) and E.one(event)["note"] == want
+
+
+def test_pictures_are_spread_over_the_visit():
+    assert S.spread(list(range(10)), 4) == [0, 3, 6, 9] and S.spread([1, 2], 4) == [1, 2]
 
 
 def test_the_same_parcel_on_the_ground_is_told_once(house):
@@ -87,10 +127,10 @@ def test_catch_up_waits_for_the_pc_and_skips_mere_motion(house, monkeypatch):
     house["said"], house["parcel"] = ["Eine Person winkt."], ["hand", "hand"]
     push.change("Tobias", HOF, "package", True)
     S.catch_up()
-    assert E.one(person)["note"] == "Eine Person winkt." and E.one(wind)["note"] == "" and E.one(bare)["note"] is None
-    assert house["asked"] == 5 and house["sent"] == []              # Satz, je Bild einmal, je Treffer noch einmal. 20 Minuten später klingelt kein Handy mehr
+    assert E.one(person)["note"].endswith("Eine Person winkt.") and E.one(wind)["note"] == "" and E.one(bare)["note"] is None
+    assert house["asked"] == 9 and house["sent"] == []              # je Bild Personen und Paket, je Treffer noch einmal, Firma, Auto, Satz. 20 Minuten später klingelt kein Handy mehr
     S.catch_up()
-    assert house["asked"] == 5
+    assert house["asked"] == 9
 
 
 def test_model_failure_leaves_the_entry_for_later(house, monkeypatch):

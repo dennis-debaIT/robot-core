@@ -73,8 +73,8 @@ def _once(camera: str, event_id: int, hit: set[str]) -> bool:
     return True
 
 
-def notify(event_id: int, camera: str, name: str) -> int:
-    """Wer das wollte, bekommt eine Meldung je Besuch. Darf mehrfach laufen, etwa wenn die Art erst später feststeht."""
+def notify(event_id: int, camera: str, name: str, said: str = "") -> int:
+    """Wer das wollte, bekommt eine Meldung je Besuch. Darf mehrfach laufen, etwa wenn die Art erst später feststeht. ``said``: was die Bilder ergeben haben."""
     from app.modules.presence import service as presence
     from app.services import premium
     from app.services.push_service import send_notification
@@ -98,6 +98,6 @@ def notify(event_id: int, camera: str, name: str) -> int:
             elif (fresh or row == event_id) and not (hit - told - {"motion"}):
                 continue
             _sent[(key, camera)] = (time.monotonic(), event_id, (told if fresh or row == event_id else set()) | kinds)
-        sent += send_notification(name, text(kinds), channel="notifications", person=who.get("name"), only_own=True,
+        sent += send_notification(name, said or text(kinds), channel="notifications", person=who.get("name"), only_own=True,
                                   data={"open": "cameras", "camera": camera, "event": str(event_id)})
     return sent
