@@ -116,8 +116,8 @@ def run_radio(command: str) -> str:
 
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
-    if len(text) > 160:
-        return None, None
+    if len(text) > 160 or re.search(r"\b(?:neue\s+(?:haus)?aufgabe|(?:leg|erstell|trag|füg)\w*\s+.*\b(?:haus)?aufgabe)\b", text, _I):
+        return None, None                       # „Neue Aufgabe: Fenster putzen alle vier Wochen“ meint keinen Saugroboter
     if _WAKE.search(text) and not text.endswith("?") and not _REGULAR.search(text):
         try:
             said = radio(ctx, re.sub(r"\bweck\w*\s+(?:mich|uns)\b(.*?)\bmit\s+(?:dem\s+)?(?:radio|musik)\b", r"Mach das Radio\1 an", text, flags=_I))

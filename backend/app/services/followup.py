@@ -206,6 +206,10 @@ def _short(t: str, person: str | None) -> str | None:
     """Nachfragen, die das Modell falsch bezog: Auf „15 Prozent von 240“ und „und 20 Prozent?“ fragte Erika, welches Licht gemeint ist."""
     if said := _named(t, person):
         return said
+    if m := re.match(r"^\W*(?:(?:dann|ach|ok|okay|und)\W+)*mach\w*\s+(?:bitte\s+)?(?:daraus|draus)\s+(?:bitte\s+)?(?P<t>(?:halb\s+|viertel\s+\w+\s+)?\w+(?::\d\d)?\s*uhr)\W*$", t, _I):
+        shown = re.match(r"^(?:Heute|Morgen|Übermorgen|\w+tag|Mittwoch)[^:;]{0,12} um \d\d:\d\d Uhr (?P<x>[^,;:]{3,60})\.$", (_earlier(person)[1] or [""])[0].strip())
+        if shown:                                # „Wann ist Friseur?“ – „Mach daraus 15 Uhr“
+            return f"Verschieb {shown['x']} auf {m['t']}"
     if re.match(r"^\W*(?:(?:doch|ok|okay|und)\W+)*(?:lad|mach)\w*\s+(?:(?:bitte|doch|wieder)\s+)*weiter\W*$", t, _I) and any("das Laden gestoppt" in r for r in _earlier(person)[1][:1]):
         return "Lade das Auto weiter"
     pct = re.match(r"^\W*(?:und\s+)?(?:was\s+(?:sind|ist)\s+)?(?:mit\s+|bei\s+)?(?P<p>\d+(?:,\d+)?)\s*(?:%|prozent)\W*$", t, _I)

@@ -61,7 +61,7 @@ _ASK_OFTEN = re.compile(r"\bwie\s+oft\s+(?:hab\w*|hat|wurde)\b")
 _ASK_TODAY = re.compile(r"^\W*(?:erika\W+)?was\s+hat\b.*\b(?P<when>heute|gestern|diese\s+woche)\b.*\b(?:gemacht|erledigt|geschafft)\W*$")
 _ASK_CHAMPION = re.compile(r"\bwochensieger\w*\b|\bhall\s+of\s+fame\b|\bwer\b.*\b(?:am\s+öftesten|am\s+häufigsten|die\s+meisten\s+wochen)\b.*\bgewonnen\b")
 _LAST_WEEK_WON = re.compile(r"^\W*(?:erika\W+)?wer\s+hat\s+(?:die\s+)?(?:letzte|vorige|vergangene)\s+woche\s+gewonnen\W*$")
-_NEW_TASK = re.compile(r"\b(?:neue|weitere)\s+(?:hausaufgabe|haushaltsaufgabe)\b|\b(?:leg|lege|erstell|erstelle|füg|füge)\b.*\b(?:hausaufgabe|haushaltsaufgabe)\b")
+_NEW_TASK = re.compile(r"\b(?:neue|weitere)\s+(?:haus|haushalts)?aufgabe\b(?!\s+(?:von|aus)\b)|\b(?:leg|lege|erstell|erstelle|füg|füge)\b.*\b(?:haus|haushalts)?aufgabe\b")
 _DROP_LAST = re.compile(r"\b(?:lösch|lösche|entfern|entferne|streich|streiche|nimm)\b.*\bletzte\w*\s+(?:eintrag|hausaufgabe|erledigung)\b")
 
 

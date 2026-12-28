@@ -3804,7 +3804,8 @@ class RobotCore:
         r"|\bhör\w*\b.{0,30}\bauf\s+zu\s+laden\b"
         r"|\bhör\w*\s+auf\s+(?:das\s+)?" + _CAR_WORDS + r"\s+zu\s+laden\b"
         r"|\b(?:laden|ladevorgang)\s+(?:stoppen|beenden|abbrechen|unterbrechen)\b"
-        r"|\b" + _CAR_WORDS + r"\b.{0,20}\bnicht\s+(?:mehr\s+)?(?:weiter\s+)?laden\b",
+        r"|\b" + _CAR_WORDS + r"\b.{0,20}\bnicht\s+(?:mehr\s+)?(?:weiter\s+)?laden\b"
+        r"|\blade?\s+(?:bitte\s+)?(?:das|den|die|mein\w*)\s+" + _CAR_WORDS + r"\s+(?:jetzt\s+)?nicht\s+(?:mehr|weiter)\b",
         re.IGNORECASE,
     )
     _VEHICLE_CLIMATE_PATTERN = re.compile(
@@ -4059,7 +4060,14 @@ class RobotCore:
                     return f"Ob beim {label} das Kabel steckt, wird mir nicht gemeldet. Ich kann aber zu einer Uhrzeit laden oder bei einem Akkustand aufhören."
                 not_before = self._charge_not_before(q) if cond and (until or plug or cable) else None
                 if not_before and (until or plug) and (not cond or cond.get("until") or "at" in cond or cond.get("unknown")):
-                    return self._plan_charge(v, label, until, not_before, state, unplugged, person_name)
+                    said = self._plan_charge(v, label, until, not_before, state, unplugged, person_name)
+                    stop = str(v.get("stop_charging_button_entity") or "").strip()
+                    if not loading or not said.startswith("Okay"):
+                        return said
+                    if re.search(r"\berst\b", q) and stop.startswith("button."):      # „erst heute Nacht“, er lud einfach weiter
+                        return said + (" Das laufende Laden habe ich dafür gestoppt." if self._press_vehicle_button(stop, "stop", label)
+                                       else " Gerade lädt er noch, das Stoppen hat nicht geklappt.")
+                    return said + " Gerade lädt er noch. Soll er damit aufhören, sag: Lade das Auto nicht weiter."
                 if unplugged and not loading and (cable or until):
                     try:
                         level = float(((state or {}).get("battery") or {}).get("state"))

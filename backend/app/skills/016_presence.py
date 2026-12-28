@@ -103,12 +103,16 @@ def _join(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " und " + names[-1]
 
 
+_WHERE = re.compile(r"^\W*(?:erika\W+)?wo\s+(?:ist|steckt|bleibt)\s+(?:denn\s+)?(?P<n>[\wäöüß-]+)\W*$", _I)
+
+
 def _handle(ctx: SkillContext):
     text = ctx.message or ""
     names = ctx.core._person_names()
     if m := _WHEN_ME.match(text):
         return _my_day(m["d"].lower(), ctx.person_name), None
-    one = _ONE.match(text)
+    where = _WHERE.match(text)
+    one = where or _ONE.match(text)
     name = next((n for n in names if one and n.lower() == one["n"].lower()), None)
     if not _WHO.match(text) and not name:
         return None, None
@@ -117,6 +121,8 @@ def _handle(ctx: SkillContext):
         at = known.get(name.lower())
         if at is None:
             return f"Das weiß ich nicht, von {name} bekomme ich keinen Standort.", None
+        if where:
+            return f"{name} ist zu Hause." if at else f"{name} ist gerade unterwegs. Wo genau, weiß ich nicht.", None
         return f"Ja, {name} ist zu Hause." if at else f"Nein, {name} ist gerade unterwegs.", None
     home = [n for n in names if known.get(n.lower()) is True]
     away = [n for n in names if known.get(n.lower()) is False]

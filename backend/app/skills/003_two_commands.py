@@ -77,8 +77,34 @@ def list_and_remind(ctx: SkillContext) -> str | None:
     return f"{done.partition(':')[2].strip()[:1].upper()}{done.partition(':')[2].strip()[1:]} " + (said or "An die Erinnerung denke ich, wenn du mir noch die Uhrzeit sagst.")
 
 
+_ASKS = re.compile(r"^(?:erika\W+)?(?:wann|wie|was|wer|wo|welche\w*|ist|sind|hat|habe|haben|muss|müssen|brauche|brauchen|regnet|kommt|gibt|steht)\b", _I)
+_WHEN = re.compile(r"\b(?:heute|(?:über)?morgen|gestern|(?:am\s+)?(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|wochenende)|(?:diese|nächste)\s+woche)\b", _I)
+
+
+def two_questions(ctx: SkillContext) -> str | None:
+    """„Was steht morgen an und wie wird das Wetter?“ beantwortete nur eine Hälfte. Kommt für eine Hälfte keine feste
+    Antwort, bleibt der Satz ganz."""
+    text = " ".join((ctx.message or "").split())
+    if len(text) > 160 or not _ASKS.match(text) or re.search(r"\b(?:wenn|sobald|falls|dass|ob)\b", text, _I):
+        return None
+    for m in _JOIN.finditer(text):
+        a, b = text[:m.start()].strip(" ,"), text[m.end():].strip(" ?!.")
+        if len(a.split()) < 3 or len(b.split()) < 2 or not _ASKS.match(b) or re.search(r"\b(?:er|sie|das|dort|da|davon|dafür)\W*$", b, _I) or re.match(r"\w+\s+\w+\s+(?:er|sie|dort|da)\b", b, _I):
+            continue
+        if (day := _WHEN.search(a)) and not _WHEN.search(b):
+            b = f"{b} {day[0]}"                  # „… und wie wird das Wetter?“ meint denselben Tag
+        out = []
+        for part in (f"{a}?", f"{b[:1].upper()}{b[1:]}?"):
+            said = ctx.core._dispatch_skills(replace(ctx, message=part, captured=part))[0] or ctx.core._try_template_search(part, ctx.person_name)[0]
+            if not said:
+                return None
+            out.append(said.strip())
+        return out[0] if out[0] == out[1] else " ".join(out)
+    return None
+
+
 def _handle(ctx: SkillContext):
-    if both := list_and_remind(ctx):
+    if both := list_and_remind(ctx) or two_questions(ctx):
         return both, None
     parts = split(ctx.message, ctx.core)
     if not parts:

@@ -207,6 +207,18 @@ def _asked_before(ctx: SkillContext) -> str:
 _USES = re.compile(r"^\W*(?:erika\W+)?(?:wie\s*viel|was)\b(?=.*\b(?:strom|kilowattstunden|kwh|kostet|verbraucht|braucht)\b).*\b(?P<m>waschmaschine|(?:wäsche)?trockner|geschirrspüler|spülmaschine|kühlschrank|gefrierschrank|gefriertruhe|fernseher|backofen|herd|computer)\b", _I)
 
 
+_EGG = re.compile(r"\bwie\s+lange\b.*\b(?:ei|eier|frühstücksei\w*)\b.*\b(?:koch\w*|gekocht)\b|\bwie\s+lange\b.*\bkoch\w*\b.*\b(?:ei|eier)\b", _I)
+_VOLUME = re.compile(r"\bwie\s*viele?\s+(?:ml|milliliter)\b.*\b(?P<x>tasse|esslöffel|teelöffel)\b", _I)
+
+
+def measure(text: str) -> str | None:
+    if _EGG.search(text) and not re.search(r"\btimer\b", text, _I):
+        return "Weich nach etwa 5 Minuten, wachsweich nach 7, hart nach 10. Das gilt für mittelgroße Eier in kochendem Wasser. Soll ich mitzählen, sag zum Beispiel: Timer 7 Minuten für die Eier."
+    if m := _VOLUME.search(text):
+        return {"tasse": "Als Maß in Rezepten meist 250 Milliliter. Eine Kaffeetasse fasst eher 150.", "esslöffel": "Ein Esslöffel fasst etwa 15 Milliliter.", "teelöffel": "Ein Teelöffel fasst etwa 5 Milliliter."}[m["x"].lower()]
+    return None
+
+
 def device_use(text: str) -> str | None:
     """„Wie viel Strom hat der Trockner gestern gebraucht?“ nannte den Verbrauch vom ganzen Haus."""
     if not (m := _USES.search(text)) or not re.search(r"\b(?:gestern|heute|woche|monat|jahr|letzte\w*)\b", text, _I) or re.search(r"\bkaufen|angebot|\bneue\w?\b", text, _I):
@@ -216,7 +228,8 @@ def device_use(text: str) -> str | None:
 
 
 def _handle(ctx: SkillContext):
-    if said := device_use(" ".join((ctx.message or "").split())):
+    plain = " ".join((ctx.message or "").split())
+    if said := device_use(plain) or measure(plain):
         return said, None
     text = " ".join((ctx.message or "").split())
     if not text or len(text) > 140 or _NOT.search(text):

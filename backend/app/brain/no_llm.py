@@ -58,6 +58,8 @@ def pick(key: str, options: list[str]) -> str:
 
 
 _TALK: tuple[tuple[str, str, list[str]], ...] = (
+    ("kalt", r"^\W*mir\s+ist\s+(?:es\s+)?(?:(?:so|zu|echt|richtig|ziemlich)\s+)*(?:kalt|frisch)\W*$", ["Dann hol dir schnell eine Decke. Die Heizung kann ich leider nicht aufdrehen.", "Zeit für dicke Socken und einen Tee. An die Heizung komme ich nicht heran."]),
+    ("warm", r"^\W*mir\s+ist\s+(?:es\s+)?(?:(?:so|zu|echt|richtig|ziemlich)\s+)*(?:warm|heiß)\W*$", ["Dann trink etwas Kaltes und mach kurz ein Fenster auf."]),
     ("nacht", r"^\W*(?:gute\s+nacht|schlaf\s+(?:gut|schön)|ich\s+(?:gehe?|geh)\s+(?:jetzt\s+)?(?:schlafen|ins\s+bett))\b", ["Gute Nacht, schlaf gut!", "Schlaf schön, bis morgen.", "Gute Nacht! Ich passe hier auf."]),
     ("gruss", r"^\W*(?:erika\W+)?(?:hallo|hi|hey|moin|servus|guten\s+(?:morgen|tag|abend)|grüß\s+(?:dich|gott))\W*(?:erika)?\W*$", ["Hallo! Schön, dass du da bist.", "Hallo {n}!", "Hey {n}, was kann ich tun?", "Moin!"]),
     ("tschuess", r"^\W*(?:tschüss|tschüß|ciao|bis\s+(?:bald|später|morgen|dann|gleich)|auf\s+wiedersehen)\b", ["Bis später!", "Tschüss, mach's gut!", "Bis dann!"]),
@@ -217,7 +219,7 @@ def _day_of(text: str) -> tuple[str, int]:
 
 
 _WEATHER = re.compile(r"\b(?:wetter|better|regen\w*|regnet|schirm|sonn\w*|scheint|schnee|schneit|schneien|regnen|sturm|stürmisch|stürmen|wind\w*|kälter|wärmer|kalt|warm|anziehen|jacke|mütze|grillen|spazieren|radfahren|winterreifen|glatt|gewitter)\b", _I)
-_INSIDE = re.compile(r"\b(?:kühlschrank|heizung|drinnen|zimmer|bad|küche|ofen|wasser|haus|auto|letzte\w*|gestern|urlaub|spiel|mäher|mähroboter|unterschied|klima|warum|wieso)\b", _I)
+_INSIDE = re.compile(r"\b(?:kühlschrank|heizung|drinnen|\w*strom|lad\w*|mir\s+ist|zimmer|bad|küche|ofen|wasser|haus|auto|letzte\w*|gestern|urlaub|spiel|mäher|mähroboter|unterschied|klima|warum|wieso)\b", _I)
 
 
 def weather(text: str) -> str | None:

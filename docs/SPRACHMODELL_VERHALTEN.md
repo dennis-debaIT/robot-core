@@ -335,3 +335,10 @@ Dafür bräuchte man:
 * **Tauschen:** „Tausch Senf gegen Ketchup“ und „Nimm Ketchup statt Senf“ ändern die Einkaufsliste.
 * **Läuft noch:** Fährt ein Roboter gerade, sagt Erika das, statt „hat heute nicht gesaugt“.
 * **„Welche Lampe ist am hellsten?“** nennt die Lampe mit Prozentwert.
+
+## Halbe Antworten (28.12.2026)
+
+* **Zwei Fragen in einem Satz:** „Was steht morgen an und wie wird das Wetter?“ beantwortet `003_two_commands.py` jetzt vollständig ohne Modell. Hat eine Hälfte keine feste Antwort, geht der ganze Satz wie bisher ans Modell.
+* **Laden „erst heute Nacht“** stoppt das laufende Laden. „Nur mit Sonnenstrom“ lehnt Erika ab, statt das Wetter zu nennen.
+* **„Neue Aufgabe: Fenster putzen“** ging an den Saugroboter und verweist jetzt auf den Admin.
+* **Sprechtempo:** „Sprich langsamer“ nennt die Einstellung im Admin.

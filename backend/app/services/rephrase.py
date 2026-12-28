@@ -94,6 +94,23 @@ _SAME += (
 )
 
 
+_CAR = r"(?P<x>(?:(?:das|den|die|mein|meinen|unser|unseren)\s+)?(?!nur\b|bitte\b)[\wäöüß-]+)"
+_SAME += (
+    # Probelauf 28.12.2026, dritte Runde
+    (_ask(r"was\s+(?:muss|soll)\s+(?:diese\s+woche|heute|noch|alles|\s)+\s*(?:geputzt|gemacht|erledigt)\s+werden"), lambda m: "Welche Aufgaben sind diese Woche dran?"),
+    (_ask(r"wer\s+hat\s+(?:mir|uns)\s+(?:gerade\s+|heute\s+)?geschrieben|(?:hat|haben)\s+(?:mir\s+|uns\s+)?(?:jemand|wer)\s+(?:mir\s+|uns\s+)?(?:eine|irgendeine|was|etwas)\s*(?:nachricht\s+)?(?:hinterlassen|geschickt|geschrieben)"), lambda m: "Habe ich neue Nachrichten?"),
+    (_ask(r"wer\s+hat\s+(?P<d>gestern|am\s+(?:freitag|samstag|sonntag|wochenende|\w+tag))\s+(?:alles\s+)?gewonnen"), lambda m: f"Wie sind die Spiele {m['d']} ausgegangen?"),
+    (_ask(rf"lad\w*\s+{_CAR}\s+(?:nur\s+)?(?:mit|bei|aus)\s+(?:der\s+|dem\s+)?(?:eigenem\s+)?(?:sonnenstrom|solarstrom|pv-?strom|sonnenenergie)"), lambda m: f"Lade {m['x']} nur bei Sonne"),
+    (_ask(r"lad\w*\s+(?:bitte\s+)?nur\s+(?:mit|bei|aus)\s+(?:der\s+|dem\s+)?(?:eigenem\s+)?(?:sonnenstrom|solarstrom|pv-?strom|sonnenenergie|sonne)"), lambda m: "Lade das Auto nur bei Sonne"),
+    # „bis 7 Uhr voll“: jetzt anfangen, nicht erst um 7
+    (_ask(rf"(?:lad|mach)\w*\s+{_CAR}\s+bis\s+(?:(?:morgen|heute|früh|abend|mittag|spätestens)\s+)*(?:um\s+)?\d{{1,2}}(?:[:.]\d{{2}})?(?:\s*uhr)?(?:\s+früh)?\s+(?:ganz\s+)?voll(?:\s+auf)?"), lambda m: f"Lade {m['x']}"),
+    (_ask(r"wann\s+war\s+(?P<d>heute|gestern)\s+(?:der|unser)\s+(?:höchste|größte)\s+(?:strom)?verbrauch"), lambda m: f"Wann haben wir {m['d']} am meisten Strom verbraucht?"),
+    (_ask(r"schreib\w*\s+(?:bitte\s+)?(?P<n>[A-ZÄÖÜ][\wäöüß-]+)\s*[,:]\s*(?P<x>(?:ich|wir|bitte|bring|komm|kauf|ruf|das|dass)\b.{3,120})"), lambda m: f"Schick {m['n']} eine Nachricht: {_cap(m['x'])}"),
+    (_ask(r"wie\s*viele?\s+(?:kilometer|km)\s+hat\s+(?P<a>der|die|das|mein|unser)\s+(?P<x>[A-ZÄÖÜ][\wäöüß-]+)(?:\s+(?:drauf|runter|gelaufen|auf\s+dem\s+tacho))?"), lambda m: f"Wie viele Kilometer ist {m['a']} {m['x']} gelaufen?"),
+    (_ask(r"wo\s+ist\s+(?P<x>[A-ZÄÖÜ][\wäöüß-]+)\s+(?:gerade|jetzt|eigentlich)"), lambda m: f"Wo ist {m['x']}?"),
+)
+
+
 def smooth(text: str) -> str:
     t = " ".join((text or "").split())
     if not t or len(t) > 200:

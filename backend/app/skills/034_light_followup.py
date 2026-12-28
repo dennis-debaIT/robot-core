@@ -156,7 +156,7 @@ def _times(ctx: SkillContext, text: str) -> str | None:
         return "Welches Licht meinst du? Sag mir bitte den Raum dazu."
     x, name = hits[0], " ".join(str(hits[0]["name"]).split())
     if str(x.get("state")).lower() != "on":
-        return f"Das Licht {name} ist aus."
+        return f"Das ist gerade aus. Soll ich das Licht {name} einschalten?"
     if not x.get("supports_brightness"):
         return f"Das Licht {name} lässt sich nicht dimmen."
     now, up = int(x.get("brightness_pct") or 1), (m["x"].lower() == "doppelt") == (m["h"].lower() == "hell")
