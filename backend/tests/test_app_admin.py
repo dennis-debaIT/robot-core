@@ -37,8 +37,8 @@ def act(name, **args):
 
 
 def test_everything_closed_for_others(home):
-    views = [v for v in ai.VERIFIED if v in ai.VIEWS and v not in ("settings", "camera_log")]        # Kameraprotokoll: für jede angemeldete Person
-    acts = [a for a in ai.VERIFIED if a in ai.ACTIONS and a != "camera_push"]
+    views = [v for v in ai.VERIFIED if v in ai.VIEWS and v not in ("settings", "camera_log", "receipts")]        # Kameraprotokoll und Belege: für jede angemeldete Person
+    acts = [a for a in ai.VERIFIED if a in ai.ACTIONS and a not in ("camera_push", "receipt_save", "receipt_delete")]
     assert len(views) == 6 and len(acts) == 7
     for who in ("Kim", None):
         for v in views:
@@ -47,6 +47,13 @@ def test_everything_closed_for_others(home):
         for a in acts:
             with pytest.raises(ai.AppInfoError):
                 ai.action(a, who, {"confirm": True, "what": "reboot", "id": 1})
+
+
+def test_receipts_only_for_a_known_person(home):
+    assert ai.view("receipts", "Kim", {}, cloud=True)["items"] == []
+    for call in (lambda: ai.view("receipts", None, {}), lambda: ai.action("receipt_save", None, {"title": "x"}), lambda: ai.action("receipt_delete", None, {"id": 1})):
+        with pytest.raises(ai.AppInfoError):
+            call()
 
 
 def test_lan_needs_the_key_for_every_admin_way():

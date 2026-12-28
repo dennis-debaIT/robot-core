@@ -635,12 +635,12 @@ def _enqueue_chat(chat: dict[str, Any]) -> None:
     _chat_queue.put(chat)
 
 
-def _read_photo(cid: str, allowed: bool, talk: bool = False, user_id: Any = None) -> None:
+def _read_photo(cid: str, allowed: bool, talk: bool = False, user_id: Any = None, receipt: bool = False) -> None:
     """Foto von unterwegs: einmal vom Sync-Server holen (dort ist es dann weg), lesen lassen, nichts speichern."""
     import base64
     result: dict[str, Any] = {"ok": False, "error": "Das Lesen hat nicht geklappt. Versuch es gleich noch einmal."}
     try:
-        from app.modules.plus import photo_note, photo_talk
+        from app.modules.plus import photo_note, photo_talk, receipts
         from app.services import sync_service as _sync
         from app.services.person_resolve import person_for_sync_user
         got = _sync._sync_request_bytes("GET", f"/erika/photo/{cid}")
@@ -650,7 +650,7 @@ def _read_photo(cid: str, allowed: bool, talk: bool = False, user_id: Any = None
             result = {"ok": False, "error": "Das Foto ist nicht bei mir angekommen. Versuch es gleich noch einmal."}
         else:
             image = base64.b64encode(got[0]).decode()
-            result = {"ok": True, **(photo_talk.read(image, person_for_sync_user(user_id)) if talk else photo_note.read(image))}
+            result = {"ok": True, **(receipts.draft(image, person_for_sync_user(user_id)) if receipt else photo_talk.read(image, person_for_sync_user(user_id)) if talk else photo_note.read(image))}
     except Exception as exc:  # noqa: BLE001
         from app.modules.plus.photo_note import PhotoError
         if isinstance(exc, PhotoError):
@@ -718,7 +718,8 @@ def poll(cfg: dict[str, Any] | None = None) -> int:
             continue
         if cmd.get("type") == "photo_read" and cid not in _executed:
             _reading.add(cid)
-            threading.Thread(target=_read_photo, args=(cid, "chat" in active, bool((cmd.get("payload") or {}).get("talk")), cmd.get("user_id")), name="erika-relay-photo", daemon=True).start()
+            threading.Thread(target=_read_photo, args=(cid, "chat" in active, bool((cmd.get("payload") or {}).get("talk")), cmd.get("user_id"),
+                                                               bool((cmd.get("payload") or {}).get("receipt"))), name="erika-relay-photo", daemon=True).start()
             continue                 # das Ergebnis meldet ein späterer Abruf
         if cmd.get("type") == "camera_pictures" and cid not in _executed:
             _reading.add(cid)

@@ -358,3 +358,14 @@ Dafür bräuchte man:
 * **„Welchen Raum reinigt er gerade?“, „Wie lange braucht er noch?“, „Welche Räume fehlen noch?“** nach einer Auskunft über einen Saugroboter beantwortet `009_robot_followup.py` ohne Modell. Vorher bekam das Modell weder Raum noch Restzeit.
 * **Lagebild:** Die Zeile „Saugroboter“ nennt jetzt den Raum. Fragt jemand mit „er“ oder „ihm“ nach, bekommt das Modell sie mit.
 * **Gesprochene Fragen ohne Fragezeichen** galten nach einer Rückfrage von Erika als Antwort, dann fehlten dem Modell alle Hausdaten. Beginnt der Satz mit einem Fragewort, zählt er jetzt als Frage.
+
+## Bilder: Kameras und Belege (28.12.2026, Gemma 4 12B auf dem eigenen PC)
+
+| Beobachtung | Lösung | Datei |
+|---|---|---|
+| Mehrere Kamerabilder in einer Frage: „trägt ein Paket“ bei leerer Hand nah an der Linse, Karton am Boden übersehen | je Bild einzeln fragen, ein Wort als Antwort, erst zwei Treffer oder Klingeln zählen | `cameras/story.py` |
+| „Sonst antworte: nichts“ führte bei Personen hinten im Garten zu „nichts“ | im Prompt steht, was die Kamera gemeldet hat | `cameras/story.py` |
+| Kassenbon und Brief in einem Prompt: Titel statt Artikel, keine Garantie | Art „beleg“, danach eigener kurzer Prompt nur für Kaufbelege (rund 3,5 Sekunden) | `plus/receipts.py` |
+| Bezahlte Rechnung wird als Rechnung erkannt, ohne Zahlungsfrist | Knopf „Als Beleg aufheben“ auch bei Rechnungen | `plus/photo_talk.py` |
+
+Bilder gehen nur an dieses Modell, nie an Groq oder das geteilte.

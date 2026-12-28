@@ -398,7 +398,11 @@ def bundle(ids: Any, small: bool) -> dict[str, Any]:
     import base64
     from app.services import premium
     from app.services.integration_config_service import IntegrationConfigService
+    from app.modules.plus import receipts
+    want = ids_from(ids)[:MAX_IDS if small else MAX_PER_EVENT]
+    if want and min(want) > receipts.PICTURE_BASE:        # Belege nehmen denselben Weg zur App
+        return {"pictures": {str(i): base64.b64encode(b).decode() for i in want if (b := receipts.picture(i, small))}}
     if not premium.has(E.FEATURE) or not wanted(IntegrationConfigService().get_config()):
         return {"pictures": {}}
-    got = {i: load(i, small) for i in ids_from(ids)[:MAX_IDS if small else MAX_PER_EVENT]}
+    got = {i: load(i, small) for i in want}
     return {"pictures": {str(i): base64.b64encode(b).decode() for i, b in got.items() if b}}

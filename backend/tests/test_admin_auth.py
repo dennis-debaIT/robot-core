@@ -284,3 +284,31 @@ def test_rejected_sync_login_does_not_ask_for_the_pin_again(app_env, monkeypatch
         monkeypatch.setattr(M.svc, "get_credentials", lambda t=token: ("https://sync.example", t))
         r = client.get("/admin/members", headers=head)
         assert r.status_code == 502 and "Zugangsdaten" in r.json()["detail"] and "X-Admin-Pin" not in r.headers
+
+
+def test_wrong_account_password_is_named_and_never_stored(app_env, monkeypatch, tmp_path):
+    from app.api.routers import license as L
+    import sys
+    SR = sys.modules["app.modules.sync.router"]
+    from app.services import sync_service as svc
+    _set_pin()
+    client = _client_from(app_env, LAN)
+    head, body = {"X-Admin-Token": _login(client)}, {"email": "a@example.org", "password": "falsch"}
+    file = tmp_path / "license.json"
+    file.write_text('{"sync_url": "https://sync.example"}', encoding="utf-8")
+    monkeypatch.setattr(L, "_LICENSE_FILE", file)
+    monkeypatch.setattr(SR, "_LICENSE_FILE", file)
+    monkeypatch.setattr(SR, "_bg_update_edition", lambda: None)
+
+    def answer(code):
+        def request(*a, **k):
+            raise svc.SyncHTTPError(code, "x") if code else OSError("weg")
+        monkeypatch.setattr(svc, "_http_request", request)
+    answer(401)
+    for path in ("/license/pair-device", "/sync/config"):
+        r = client.post(path, json=body, headers=head)
+        assert (r.status_code, r.json()["detail"]) == (400, "E-Mail oder Passwort falsch") and "X-Admin-Pin" not in r.headers
+    assert "falsch" not in file.read_text(encoding="utf-8")
+    answer(0)                                           # Server nicht erreichbar: nichts behaupten, Speichern bleibt möglich
+    assert client.post("/license/pair-device", json=body, headers=head).status_code == 502
+    assert client.post("/sync/config", json=body, headers=head).status_code == 200

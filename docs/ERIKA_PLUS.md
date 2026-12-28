@@ -23,6 +23,9 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Monatsbericht in Euro (Display, Admin, App, Sprache) | nein | ja |
 | Brief oder Rechnung fotografieren: Termine und Fristen übernehmen (App, eigenes Modell auf dem PC nötig) | nein | ja |
 | Gewohnheiten beim Licht erkennen und übernehmen | nein | ja |
+| Tagesrückblick der Kameras und Pakete erkennen (eigenes Modell auf dem PC nötig, der Rückblick geht auch ohne) | nein | ja |
+| Warum ging das Licht an, warum fährt der Roboter? | nein | ja |
+| Belege aufheben, vor Ende der Garantie erinnern | vorhandene ansehen und löschen | ja |
 | Prognose: Sonne für Auto und Geräte, günstige Zeiten zum Tanken | nein | ja |
 
 ## Wo gesperrt wird
@@ -149,3 +152,20 @@ Melder gehören zur Kamera, wenn ihr Name mit dem der Kamera beginnt (`camera.ho
 - **Auffällige Tage:** ab dem 1,4-fachen des Üblichen und mindestens 5 kWh mehr. Hat das Auto geladen, steht es dabei. Kein Push, nur in der Ansicht und auf Nachfrage.
 - **Einstellungen:** Admin → Energie: Abschlag und Beginn des Abrechnungsjahrs. Für echte Werte dort auch den Zählerstand (kWh) eintragen, siehe `services/power_history.py`.
 - **Nur der Stromanbieter:** Die Rechnung zeigt, was an den Anbieter nachzuzahlen ist. Einspeisevergütung (zahlt der Netzbetreiber) und getrennt bezahlte Gebühren wie eine PV-Miete zählen nicht mit.
+
+## Tagesrückblick und Pakete (`app/modules/cameras/story.py`)
+
+- Sobald die Bilder zu einem Eintrag da sind, beschreibt das Modell auf dem eigenen PC sie in einem Satz (`camera_events.note`). War der PC aus, holt Erika bis zu 36 Stunden nach, dann ohne Meldung aufs Handy.
+- Paket: Frage je Bild. Es zählt, wenn eines am Boden steht, das vorher nicht da war, oder jemand auf zwei Bildern eines trägt (mit Klingeln reicht eines). Was außerhalb des Bildes liegt, sieht Erika nicht.
+- Rückblick: „Was war heute vor der Tür los?“, App → Kameras → Heute, auf Wunsch um 20 Uhr aufs Handy (je Person, von Haus aus aus). Ohne Modell mit Anzahl und Uhrzeiten.
+
+## Warum-Fragen (`app/modules/plus/why.py`, `app/services/switch_log.py`)
+
+- Erika merkt sich 14 Tage lang jeden eigenen Schaltbefehl mit Anlass (Gewohnheit, Auftrag, Urlaubsmodus, Display, App, Gespräch und Person), nie den Wortlaut. Den Rest liefert das Protokoll von Home Assistant.
+- Kam kein Befehl von Erika oder Home Assistant, sagt sie genau das. Schalter, Fernbedienung und App des Herstellers lassen sich nicht unterscheiden. Geht ein Licht jedes Mal nach derselben Zeit aus, nennt sie einen Bewegungsmelder oder Timer als Vermutung.
+
+## Belege und Garantien (`app/modules/plus/receipts.py`)
+
+- Weg: App → Belege → Fotografieren, oder ein Foto im Gespräch. Das Bild liegt klein gerechnet in der Datenbank, damit es im Backup ist, zusammen höchstens 25 MB.
+- Ohne Angabe auf dem Beleg gelten bei langlebigen Dingen zwei Jahre gesetzliche Gewährleistung. Das Ende rechnet fester Code. Erinnerung vier Wochen vorher, einmal.
+- Ohne eigenes Modell füllt man das Formular selbst aus. Läuft Plus aus, bleiben vorhandene Belege lesbar und löschbar.

@@ -46,6 +46,7 @@ FEATURES: dict[str, str] = {
     "forecast":        "plus",   # Prognosen: Sonne für Auto und Geräte, günstige Zeiten zum Tanken
     "presence":        "plus",   # Anwesenheit über das Handy im Heimnetz und Regeln dazu
     "photo_notes":     "plus",   # Brief oder Rechnung fotografieren, Termine und Fristen übernehmen
+    "receipts":        "plus",   # Belege aufheben, vor Ende der Garantie erinnern
     "why":             "plus",   # „Warum ging das Licht an?“
     "habits":          "plus",   # Gewohnheiten beim Licht erkennen und übernehmen
     "holiday":         "plus",   # Urlaubsmodus: Licht wie sonst, aufpassen und melden

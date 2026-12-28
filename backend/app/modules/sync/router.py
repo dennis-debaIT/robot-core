@@ -224,6 +224,8 @@ def save_sync_config(payload: dict[str, Any], bg: BackgroundTasks) -> dict[str, 
     # Wenn sync_jwt + sync_url beide vorhanden: nicht überschreiben (Signatur!)
     if not lic.get("sync_jwt") or not lic.get("sync_url"):
         lic["sync_url"] = url
+    if (why := svc.check_login(str(lic["sync_url"]).rstrip("/"), email, pw)) not in ("", "-"):
+        raise HTTPException(400, why)           # nichts speichern, was der Server ablehnt
     lic["sync_email"]    = email
     lic["sync_password"] = pw
     _LICENSE_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -372,6 +374,9 @@ def app_photo(body: dict[str, Any]) -> dict[str, Any]:
     from app.modules.plus import photo_note, photo_talk
     from app.services.app_keys import bound_person
     try:
+        if body.get("receipt"):                 # „Beleg fotografieren“: Formular ausfüllen, gespeichert wird später
+            from app.modules.plus import receipts
+            return receipts.draft(body.get("image"), bound_person(str(body.get("person_name") or "") or None))
         if body.get("talk"):                    # aus dem Gespräch: Erika schlägt vor und fragt nach
             return photo_talk.read(body.get("image"), bound_person(str(body.get("person_name") or "") or None))
         return photo_note.read(body.get("image"))

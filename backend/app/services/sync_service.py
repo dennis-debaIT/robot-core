@@ -158,6 +158,21 @@ def _do_login(url: str, email: str, password: str) -> tuple[str, str] | None:
         return None
 
 
+LOGIN_WRONG = "E-Mail oder Passwort falsch"
+
+
+def check_login(url: str, email: str, password: str) -> str:
+    """Leer, wenn die Anmeldung klappt, sonst der Grund in Worten. „-“: Server nicht erreichbar, also nicht zu beurteilen."""
+    body = json.dumps({"email": email, "password": password}).encode()
+    try:
+        _http_request("POST", f"{url}/auth/login", body, {"Content-Type": "application/json"}, timeout=10)
+        return ""
+    except SyncHTTPError as exc:
+        return {401: LOGIN_WRONG, 403: "Dieses Konto ist gesperrt oder abgelaufen"}.get(exc.code, "-")
+    except Exception:  # noqa: BLE001
+        return "-"
+
+
 def _do_refresh(url: str, refresh_token: str) -> tuple[str, str] | None:
     """Führt POST /auth/refresh aus. Gibt (access_token, refresh_token) zurück."""
     body = json.dumps({"refresh_token": refresh_token}).encode()

@@ -31,6 +31,11 @@ def _score() -> None:
     forecast.keep_score(equipment.config(), now_local())
 
 
+def _receipts() -> None:
+    from . import receipts
+    receipts.tick()
+
+
 async def week_review_loop() -> None:
     from app.audit.service import AuditService
     audit = AuditService()
@@ -48,7 +53,7 @@ async def week_review_loop() -> None:
             habits.tick(cfg, now_local())
         except Exception as exc:  # noqa: BLE001
             audit.log_error(source="week_review", message=f"{type(exc).__name__}: {exc}")
-        for name, job in (("fuel_history", _fuel), ("forecast", _score), ("solar_watch", _solar), ("holiday", _holiday)):
+        for name, job in (("fuel_history", _fuel), ("forecast", _score), ("solar_watch", _solar), ("holiday", _holiday), ("receipts", _receipts)):
             try:
                 job()
             except Exception as exc:  # noqa: BLE001

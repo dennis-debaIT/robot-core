@@ -174,7 +174,8 @@ def pair_device(payload: dict) -> dict:
 
     login_result = svc._do_login(url, email, password)
     if not login_result:
-        raise HTTPException(400, "E-Mail oder Passwort falsch")
+        why = svc.check_login(url, email, password)
+        raise HTTPException(502 if why in ("", "-") else 400, "Der Sync-Server antwortet gerade nicht. Versuch es gleich noch einmal." if why in ("", "-") else why)
     access_token, _refresh = login_result
 
     device_token = svc._do_issue_device_token(url, access_token)

@@ -106,7 +106,7 @@ def _remind(e: dict[str, Any]) -> bool:
     return bool(e["deadline"]) and date.fromisoformat(e["date"]) > now_local().date() + timedelta(days=1)
 
 
-def offer(result: dict[str, Any], person: str) -> dict[str, Any]:
+def offer(result: dict[str, Any], person: str, image: bytes | None = None) -> dict[str, Any]:
     """Vorschlag merken, in den Verlauf der Person schreiben und an die App geben."""
     from app.database.db import get_connection
     from app.modules.calendar.service import CalendarWriteService
@@ -123,7 +123,18 @@ def offer(result: dict[str, Any], person: str) -> dict[str, Any]:
         text = "\n".join([f"Gelesen: {o['title']}.", *(line(e) for e in entries if not e["past"]), "Eintragen kann ich das nicht, es ist kein Kalender eingerichtet.", ASK_NOTE])
     actions = [{"type": "say", "label": "Eintragen" if len(o["entries"]) == 1 else "Alles eintragen", "say": ALL}] if o["entries"] else []
     actions += [{"type": "say", "label": "Als Notiz", "say": NOTE}, {"type": "say", "label": "Nein", "say": NONE}]
+    from app.services import premium
+    from . import receipts
+    if image and premium.has(receipts.FEATURE) and result.get("kind") in ("beleg", "rechnung"):
+        o["image"] = image                              # bleibt mit dem Vorschlag im Arbeitsspeicher, höchstens 20 Minuten
+        if result["kind"] == "beleg":
+            o.update(receipt=receipts.extract(image), receipt_asked=True)
+            text, actions = receipts.proposal(o["receipt"]), [*receipts.buttons(True), {"type": "say", "label": "Nein", "say": NONE}]
+        else:
+            actions[-1:-1] = receipts.buttons(False)
     with _lock:
+        for k in [k for k, v in _open.items() if time.monotonic() - v["at"] > TTL_S]:
+            _open.pop(k)
         _open[_key(name)] = o
     with get_connection() as conn:
         chat_feed_service.add(conn, "📷 Foto", kind="photo_sent", person=name)
@@ -135,7 +146,9 @@ def read(data: Any, person: str | None) -> dict[str, Any]:
     from . import photo_note
     if not (person or "").strip():
         raise photo_note.PhotoError("Dafür muss ich wissen, wer du bist. Ordne dein Konto in der Verwaltung einer Person zu.")
-    return offer(photo_note.read(data), person or "")
+    result = photo_note.read(data)
+    keep = result.get("kind") in ("beleg", "rechnung")
+    return offer(result, person or "", photo_note.decode(data)[0] if keep else None)
 
 
 def _pick(text: str, entries: list[dict[str, Any]]) -> set[int]:
@@ -318,7 +331,14 @@ def handle(text: str, person: str | None) -> str | None:
             _open.pop(key, None)
             o = None
     if not o:
-        return _GONE if said.rstrip(" .!") in (ALL, NOTE) else None
+        return _GONE if said.rstrip(" .!") in (ALL, NOTE, "Beleg aufheben") else None
+    from . import receipts
+    if len(said) <= 160 and not said.endswith("?") and (reply := receipts.answer(said, o, person, not o["aside"])):
+        o.update(at=time.monotonic(), aside=False)
+        if not o.get("image") and o["entries"]:
+            return f"{reply} {ASK_ALL if len(o['entries']) > 1 else ASK_ONE}"
+        o["aside"] = not o.get("image")
+        return reply
     if len(said) <= 200 and not (said.rstrip(" .!") in (ALL, NOTE, NONE) and o["entries"]) and not _NOTE.search(said) and _chosen(said, o["entries"]) is None and (reply := _about(said, o, person)):
         o.update(at=time.monotonic(), aside=not reply.endswith("?"))
         return reply
@@ -328,7 +348,7 @@ def handle(text: str, person: str | None) -> str | None:
 
     def close(reply: str, forget: bool = False) -> str:
         """Erledigt. Das Gelesene bleibt noch bekannt, damit „Gibt es dafür schon einen Eintrag?“ eine Antwort hat."""
-        o.update(entries=[], aside=True, at=time.monotonic())
+        o.update(entries=[], aside=True, at=time.monotonic(), image=None, receipt_asked=False)
         if forget:
             with _lock:
                 _open.pop(key, None)
