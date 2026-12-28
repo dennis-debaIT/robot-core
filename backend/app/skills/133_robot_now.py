@@ -102,8 +102,9 @@ def _handle(ctx: SkillContext):
     if not busy:
         return ". ".join(robot_status.line(svc, r) for r in rows) + ".", None
     for r in busy:
-        where = str(robot_status._sensor(r, "current_room").get("state") or "")
-        out.append(f"{r['name']} macht gerade {_room_accusative(where)}." if where.lower() not in ("", "unknown", "unavailable", "none") else f"{r['name']} ist unterwegs, den Raum meldet er mir nicht.")
+        where, eta = robot_status.progress(r)
+        n = eta.get("remaining_min") if not eta.get("overdue") else None
+        out.append(f"{r['name']} macht gerade {_room_accusative(where)}." + (f" Insgesamt braucht er noch etwa {n} Minute{'n' if n != 1 else ''}." if n else "") if where else f"{r['name']} ist unterwegs, den Raum meldet er mir nicht.")
     return " ".join(out), None
 
 

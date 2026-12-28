@@ -10,8 +10,10 @@ from app.brain.tools import Tool, ToolContext, local_tz, parse_local_datetime
 def _add_event(args: dict[str, Any], ctx: ToolContext) -> str:
     from .service import CalendarWriteService
     title = " ".join(str(args.get("titel") or "").split())[:120]
-    if not title:
-        return "FEHLER: Titel fehlt."
+    from . import change, titles
+    title = titles.from_clause(title) or title
+    if titles.problem(title):
+        return "FEHLER: Titel fehlt oder ist unvollständig. Nichts eingetragen. Frag, wie der Termin heißen soll."
     svc = CalendarWriteService()
     entity = svc.resolve_entity(ctx.person_name)
     if not entity:
@@ -27,6 +29,7 @@ def _add_event(args: dict[str, Any], ctx: ToolContext) -> str:
     end = start + timedelta(minutes=minutes)
     if not svc.create_event(entity, title, start, end):
         return "FEHLER: Home Assistant hat den Termin nicht angenommen."
+    change.note(ctx.person_name, entity, title, start.isoformat())
     from app.services.situation_service import WEEKDAYS
     return (f"OK: Termin „{title}“ eingetragen am {WEEKDAYS[start.weekday()]}, {start:%d.%m.%Y} "
             f"von {start:%H:%M} bis {end:%H:%M} Uhr.")

@@ -50,6 +50,41 @@ def cause(svc: Any, robot: dict[str, Any]) -> dict[str, Any] | None:
     return {"code": code, "text": text, "advice": advice, "care": code in svc._STATUS_NOTES}
 
 
+def room(robot: dict[str, Any]) -> str:
+    """Raum, in dem er gerade ist; leer, wenn er ihn nicht meldet."""
+    try:
+        name = str(_sensor(robot, "current_room").get("state") or "")
+    except Exception:  # noqa: BLE001
+        return ""
+    return "" if name.lower() in ("", "unknown", "unavailable", "none") else name
+
+
+def progress(robot: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """(Raum, Schätzung der Restzeit); beides leer, wenn er es nicht meldet."""
+    try:
+        from app.modules.robots.eta import EtaService
+        eta = EtaService().eta(robot["entity_id"]) or {}
+    except Exception:  # noqa: BLE001 — ohne Verlauf bleibt der Zustand allein
+        eta = {}
+    return room(robot), eta if eta.get("available") else {}
+
+
+def now_at(robot: dict[str, Any]) -> str:
+    """„Jetzt macht er den Flur, noch etwa 12 Minuten (fertig gegen 13:20 Uhr)“; leer, wenn beides fehlt."""
+    from app.integrations.robot_core import _room_accusative
+    where, eta = progress(robot)
+    n = eta.get("remaining_min")
+    rest = ""
+    if n and not (eta.get("overdue") and not eta.get("rough")):
+        at = datetime.fromisoformat(eta["finish_at"]).astimezone().strftime("%H:%M") if eta.get("finish_at") else ""
+        rest = f"noch {'grob ' if eta.get('rough') else ''}etwa {n} Minute{'n' if n != 1 else ''}" + (f" (fertig gegen {at} Uhr)" if at else "")
+    elif eta.get("overdue"):
+        rest = "er sollte gleich fertig sein"
+    if where:
+        return f"Jetzt macht er {_room_accusative(where)}" + (f", {rest}" if rest else "")
+    return f"Er braucht {rest}" if rest.startswith("noch") else rest[:1].upper() + rest[1:]
+
+
 def line(svc: Any, robot: dict[str, Any]) -> str:
     """„Carsten saugt gerade (62 % Akku), bisher 14 m² gereinigt“ — ohne Punkt am Ende."""
     from app.services.summary_service import _translate_robot_state
@@ -73,6 +108,8 @@ def line(svc: Any, robot: dict[str, Any]) -> str:
             out += f", bisher {area} m² gereinigt" if area else ""
         except (KeyError, TypeError, ValueError):
             pass
+        if robot.get("domain") == "vacuum" and (more := now_at(robot)):
+            out += f". {more}"
     return out
 
 

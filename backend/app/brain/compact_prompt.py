@@ -171,6 +171,17 @@ _TROUBLE = {"error": "meldet eine Störung", "unavailable": "ist gerade nicht er
             "charging": "lädt", "cleaning": "saugt gerade", "mowing": "mäht gerade", "returning": "fährt zur Station"}
 
 
+def _robot_meant(low: str, said: str) -> bool:
+    """„Was fehlt ihm noch?“, nachdem Erika von einem Saugroboter sprach: Dann gehören seine Daten dazu."""
+    if not said or not re.search(r"\b(?:er|ihm|ihn|sein\w*)\b", low):
+        return False
+    try:
+        from app.services import equipment
+        return any(str(r.get("name") or "").lower() in said.lower() for r in equipment.robots(equipment.config()) if r.get("name"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 _robot_cache: list[Any] = [float("-inf"), []]
 
 
@@ -288,12 +299,14 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
     asked = next((str(m.get("content")) for m in reversed(history) if m.get("role") in ("user", "assistant")), "") \
         if history and history[-1].get("role") == "assistant" else ""
     question = re.findall(r"[^.!?]*\?", asked)
-    answering = bool(question) and not low.rstrip().endswith("?")
+    # gesprochene Fragen haben kein Fragezeichen: „wie lange braucht er denn noch“ ist keine Antwort auf Erikas Frage
+    answering = bool(question) and not low.rstrip().endswith("?") and not (len(low.split()) > 2 and re.match(r"\W*(?:und\s+)?(?:wie|wann|wo|wer|warum|wieso|welch\w*)\b", low))
+    about = f"{message} Saugroboter" if not answering and _robot_meant(low, asked) else message
     brief, _, fetched = str(ctx.get("situation") or "").partition("\nNachgeschlagen zu dieser Frage:\n")
-    lines = relevant_situation(brief, "" if answering else f"{message} {prev_user}")
+    lines = relevant_situation(brief, "" if answering else f"{about} {prev_user}")
     if not answering:
         data = (_power_history(message) if tool_select._POWER.search(message) else []) \
-            or [ln for ln in fetched.splitlines() if ln.strip()] or (house_data(message, prev_user) if tool_select.asks(message) or _AND.match(message or "") else [])
+            or [ln for ln in fetched.splitlines() if ln.strip()] or (house_data(about, prev_user) if about != message or tool_select.asks(message) or _AND.match(message or "") else [])
         lines += [ln for ln in data if ln not in lines]
     if not tool_select.asks(message) and not re.search(r"\b(?:akku|lad\w*|reichweite)\b", low):
         lines = [ln for ln in lines if not re.match(r"\W*(?:Fahrzeug|Auto)", ln)]      # erzählt vom Auto, fragt nicht danach

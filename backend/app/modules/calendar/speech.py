@@ -30,8 +30,8 @@ _FOR = re.compile(r"\b(?:(?:für|über|dauer:?|dauert)\s+(?P<a>(?:etwa\s+|ca\.?\
 _ALL_DAY = re.compile(r"\b(?:ganztägig\w*|ganztags|den\s+ganzen\s+tag|ganzen\s+tag)\b", _I)
 _TITLE = re.compile(r"\b(?:mit\s+(?:dem\s+)?(?:namen|titel|text|betreff)|namens|titel)\s*:?\s+[„\"']?(?P<t>.+?)[“\"']?\s*(?:\bein)?\s*[.!?]*$", _I)
 _SMALL = r"(?:den|die|das|dem|der|einen|eine|einem|einer|ein|für|am|um|im|ab|beim|bei|zum|zur|zu|mir|uns|bitte|mal|noch|auch|neuen|neuer|neue)"
-ASK_TIME, ASK_DAY = "Um wie viel Uhr?", "Für welchen Tag?"
-_open: dict[str, tuple[float, str, str]] = {}
+ASK_TIME, ASK_DAY, ASK_TITLE = "Um wie viel Uhr?", "Für welchen Tag?", "Wie soll der Termin heißen?"
+_open: dict[str, tuple[float, str, str, str, tuple[int, int] | None]] = {}      # Zeitpunkt, Satz, Frage, Titel, Uhrzeit
 _lock = threading.Lock()
 
 
@@ -45,8 +45,10 @@ def wanted(text: str) -> bool:
 def title_of(rest: str) -> str:
     """„Trag morgen um 9 beim Zahnarzt in Neustadt ein“ → „Zahnarzt in Neustadt“"""
     from app.services import time_parse_de as T
+    from . import titles
     if m := _TITLE.search(rest):
         t = T.strip_time_expressions(m["t"])
+        t = titles.from_clause(t) or t
     else:
         t = _VERB.sub(" ", rest, count=1)
         t = re.sub(_LEAD, "", t, flags=_I) if t == rest else t
@@ -54,12 +56,16 @@ def title_of(rest: str) -> str:
         t = T.strip_time_expressions(t)
         t = re.sub(_CAL + r"(?:\s+ein\b\s*:?)?", " ", t, flags=_I)
         t = re.sub(r"\b(?:an|ein)\s*:", " : ", t, flags=_I)
-        if m := re.fullmatch(r"\W*(?:ein\W+)?dass\s+(?:ich|wir)\s+(?P<x>.+?)\s+(?:bin|sind|habe|haben|muss|müssen)\W*", " ".join(t.split()), _I):
-            return m["x"][:1].upper() + m["x"][1:]
-        t = re.sub(r"\b(?:ein|an|hinzu|vor|rein)?(?:tragen|schreiben|setzen|fügen|legen)\W*$|\s+(?:ein|an|hinzu|vor|rein)\W*$", " ", " ".join(t.split()), flags=_I)
+        if clause := titles.from_clause(re.sub(r"\s+ein\W*$", "", " ".join(t.split()), flags=_I)):
+            return clause
+        t = re.sub(r"\s+ein\W*$", "", " ".join(t.split()), flags=_I)
+        ends = bool(titles.KEEP_PREFIX.search(t.strip(" .!,")))         # „Kim holt Lina ab“: „ab“ gehört zum Titel
+        if not ends:
+            t = re.sub(r"\b(?:ein|an|hinzu|vor|rein)?(?:tragen|schreiben|setzen|fügen|legen)\W*$|\s+(?:ein|an|hinzu|vor|rein)\W*$", " ", t, flags=_I)
         t = re.sub(rf"\b(?:{_SMALL}\s+)*(?:termin|kalendereintrag|eintrag)\b(?!\s+mit\b)\s*:?", " ", t, flags=_I)
         t = re.sub(rf"^(?:\W*{_SMALL}\b)+(?!\s+mit\b)", " ", " ".join(t.split()), flags=_I)
-        t = re.sub(rf"(?:\s+{_SMALL})+\W*$", "", " ".join(t.split()), flags=_I)
+        t = " ".join(t.split()) if ends else re.sub(rf"(?:\s+{_SMALL})+\W*$", "", " ".join(t.split()), flags=_I)
+        t = titles.from_clause(t) or t
     t = re.sub(r"\s+([,.])", r"\1", " ".join(t.split())).strip(" ,.!?:;-–„“\"'")
     return t[:1].upper() + t[1:]
 
@@ -75,10 +81,12 @@ def _fail() -> str:
     return "Home Assistant hat den Termin nicht angenommen."
 
 
-def create(text: str, person: str | None) -> str | None:
-    """Antwort nach dem Eintragen, eine Rückfrage, oder None, wenn es kein Terminauftrag ist bzw. das Modell genauer liest."""
+def create(text: str, person: str | None, named: str = "", clock: tuple[int, int] | None = None) -> str | None:
+    """Antwort nach dem Eintragen, eine Rückfrage, oder None, wenn es kein Terminauftrag ist bzw. das Modell genauer liest.
+
+    ``named`` und ``clock`` stammen aus der Antwort auf „Wie soll der Termin heißen?“ und gelten vor dem Satz."""
     from app.services import date_de, repeating, time_parse_de as T
-    from . import change, overlap
+    from . import change, overlap, titles
     from .service import CalendarWriteService
     text = " ".join((text or "").split())
     if len(text) > 180 or not wanted(text):
@@ -126,7 +134,9 @@ def create(text: str, person: str | None) -> str | None:
     probe = T.parse_when(f"übermorgen {rest}") if first else when      # das Datum steht schon fest, hier zählt nur die Uhrzeit
     if when.unsupported or probe.unsupported:
         return None
-    title = title_of(rest)
+    title = named or title_of(rest)
+    if titles.problem(title) and not named:
+        return _ask_title(person, asked, title, first, last, None if span or all_day else clock or probe.at and (probe.at.hour, probe.at.minute))
     if not title or len(title.split()) > 10 or not re.search(r"[a-zäöüß]", title, _I):
         return None
     if first is None and when.day_offset is not None:
@@ -143,6 +153,8 @@ def create(text: str, person: str | None) -> str | None:
             end = (end[0] + 12, end[1])             # „von 10 bis 2“
         if end <= begin:
             return None
+    elif clock and not all_day:
+        begin = clock
     elif probe.at is not None and not all_day:
         begin = (probe.at.hour, probe.at.minute)
         if first is None:
@@ -152,16 +164,16 @@ def create(text: str, person: str | None) -> str | None:
     if first is None and begin:
         first = last = today if datetime(today.year, today.month, today.day, *begin, tzinfo=now.tzinfo) > now else today + timedelta(days=1)
     if rule:
-        return _series(rule, person, entity, title, first, begin, end, length, all_day, now) or _ask(person, asked, ASK_TIME)
+        return _series(rule, person, entity, title, first, begin, end, length, all_day, now) or _ask(person, asked, ASK_TIME, named)
     if first is None:
-        return _ask(person, text, ASK_DAY)
+        return _ask(person, text, ASK_DAY, named, clock)
     if first < last and begin:
         return None
     if not begin and (part or length) and not all_day:
-        return _ask(person, text, ASK_TIME)
+        return _ask(person, text, ASK_TIME, named)
     if not begin:
         if not all_day and 0 < change.carried(person) < 1440:       # „eine Stunde vorher“ braucht eine Uhrzeit
-            return _ask(person, asked, ASK_TIME)
+            return _ask(person, asked, ASK_TIME, named)
         if not svc.create_all_day(entity, title, first, last):
             return _fail()
         more = change.created(person, entity, title, first.isoformat())
@@ -219,17 +231,59 @@ def _series(rule: str, person: str | None, entity: str, title: str, first: Any, 
     return " ".join(x for x in (f"Termin '{title}' wurde {repeating.spoken(rule)} {clock} eingetragen, zum ersten Mal am {date_de.spoken(at.date(), at.date())}.", more, overlap.sentence(res.get("conflicts") or [])) if x)
 
 
-def _ask(person: str | None, text: str, question: str) -> str:
+def _ask(person: str | None, text: str, question: str, title: str = "", clock: tuple[int, int] | None = None) -> str:
     with _lock:
-        _open[(person or "").lower()] = (time.monotonic(), text, question)
+        _open[(person or "").lower()] = (time.monotonic(), text, question, title, clock)
     return question
+
+
+def _ask_title(person: str | None, text: str, heard: str, first: Any, last: Any, clock: Any) -> str:
+    """Nichts eintragen, sondern sagen, was ankam. So fällt auch eine falsch verstandene Uhrzeit auf."""
+    from app.services import date_de
+    from . import titles
+    _ask(person, text, ASK_TITLE, "", clock or None)
+    when = " ".join(x for x in (date_de.spoken(first, last) if first else "", f"um {clock[0]:02d}:{clock[1]:02d} Uhr" if clock else "") if x)
+    rest = titles.shown(heard)
+    if not rest:
+        return ASK_TITLE
+    return f"Den Titel habe ich nicht richtig verstanden, nur „{rest}“{f', {when}' if when else ''}. {ASK_TITLE}"
+
+
+def title_answer(text: str, person: str | None) -> str | None:
+    """„Kim kommt vorbei“ auf „Wie soll der Termin heißen?“. Eine Uhrzeit oder ein Tag darin berichtigt den ersten Satz."""
+    from app.services import date_de, time_parse_de as T
+    from . import titles
+    key = (person or "").lower()
+    with _lock:
+        if (_open.get(key) or (0, "", ""))[2] != ASK_TITLE:
+            return None
+        at, asked, _, _, clock = _open.pop(key)
+    if time.monotonic() - at > 120:
+        return None
+    if re.match(r"^\W*(?:nein|nee|nö|nicht|egal|vergiss|abbrechen|stopp|lass|doch\s+nicht|gar\s+nicht)\b", text or "", _I):
+        return "Okay, dann trage ich nichts ein."
+    said = titles.spoken_answer(text)
+    if said is None or wanted(text):
+        return None                         # ein neuer Auftrag, kein Titel
+    today = T.now_local().date()
+    plain = date_de.plain(said, today)
+    seen = T.parse_when(f"übermorgen {plain}")
+    new = (seen.at.hour, seen.at.minute) if seen.at is not None and not seen.unsupported else None
+    if date_de.find(plain, today) or T.parse_when(plain).day_offset is not None and T._find_days(plain, today.weekday())[0]:
+        return create(f"Trag {said} ein", person, clock=None if new else clock)
+    title = T.strip_time_expressions(plain)
+    title = titles.from_clause(title) or title
+    title = " ".join(title.split()).strip(" ,.!?:;-–„“\"'")
+    if titles.problem(title):
+        return _ask(person, asked, ASK_TITLE, "", new or clock)
+    return create(asked, person, named=title[:1].upper() + title[1:120], clock=new)
 
 
 def answer(text: str, person: str | None) -> str | None:
     """„um 8“ auf „Um wie viel Uhr?“, „am Freitag um 9“ auf „Für welchen Tag?“."""
     from app.services import date_de, time_parse_de as T
     with _lock:
-        at, asked, question = _open.pop((person or "").lower(), (0.0, "", ""))
+        at, asked, question, title, clock = _open.pop((person or "").lower(), (0.0, "", "", "", None))
     said = " ".join((text or "").split()).strip(" .!")
     if not asked or time.monotonic() - at > 120 or not said or len(said.split()) > 7 or said.endswith("?"):
         return None
@@ -247,4 +301,4 @@ def answer(text: str, person: str | None) -> str | None:
         return None
     m = _VERB.match(asked)
     joined = f"{asked[:m.end()]} {said} {asked[m.end():]}" if m else f"{asked.rstrip(' .!')} {said}"
-    return create(joined, person)
+    return create(joined, person, named=title, clock=clock)

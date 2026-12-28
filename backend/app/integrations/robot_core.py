@@ -3597,6 +3597,7 @@ class RobotCore:
         if not self._CALENDAR_PATTERN.search(captured):
             return None
         try:
+            from app.modules.calendar import change as calendar_change, titles as calendar_titles
             from app.modules.calendar.service import CalendarWriteService
             svc = CalendarWriteService()
             entity_id = svc.resolve_entity(person_name)
@@ -3607,12 +3608,12 @@ class RobotCore:
             today = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d")
             from app.services import date_de
             dated = date_de.find(captured, datetime.now().date())
-            if dated and (reply := self._calendar_dated(svc, entity_id, captured, dated)):
+            if dated and (reply := self._calendar_dated(svc, entity_id, captured, dated, person_name)):
                 return reply
             local = self._calendar_local_parse(captured)
             if local:
                 title, date_str, time_str, duration_m = local
-                return self._calendar_create(svc, entity_id, title, date_str, time_str, duration_m)
+                return self._calendar_create(svc, entity_id, title, date_str, time_str, duration_m, person_name)
 
             from app.brain import no_llm
             if no_llm.active():
@@ -3643,7 +3644,10 @@ class RobotCore:
             if not m:
                 return "Ich konnte den Termin nicht verstehen. Bitte genauer formulieren."
             data = json.loads(m.group(0))
-            title       = str(data.get("title") or "Termin").strip()
+            title       = str(data.get("title") or "").strip()
+            title       = calendar_titles.from_clause(title) or title
+            if calendar_titles.problem(title):
+                return "Den Titel habe ich nicht verstanden, deshalb habe ich nichts eingetragen. Sag mir bitte Titel, Tag und Uhrzeit in einem Satz."
             date_str    = str(data.get("date") or today)
             time_str    = str(data.get("time") or "12:00")
             duration_m  = int(data.get("duration_min") or 60)
@@ -3662,6 +3666,7 @@ class RobotCore:
             ok = svc.create_event(entity_id, title, start_dt, end_dt)
             if not ok:
                 return "Fehler beim Anlegen des Termins in Home Assistant."
+            calendar_change.note(person_name, entity_id, title, start_dt.isoformat())
 
             # Bestätigung formatieren
             weekday = weekday_de[start_dt.weekday()]
@@ -3695,9 +3700,12 @@ class RobotCore:
         if not words or len(words) > 6 or not re.search(r"[a-zäöüß]", title, re.IGNORECASE):
             return None
         title = title[:1].upper() + title[1:]
+        from app.modules.calendar import titles
+        if titles.problem(title):
+            return None
         return title, when.at.strftime("%Y-%m-%d"), when.at.strftime("%H:%M"), 60
 
-    def _calendar_dated(self, svc: Any, entity_id: str, captured: str, dated: tuple) -> str | None:
+    def _calendar_dated(self, svc: Any, entity_id: str, captured: str, dated: tuple, person_name: str | None = None) -> str | None:
         """Ausdrücklich genanntes Datum oder Zeitraum. Ohne Uhrzeit wird es ein ganztägiger Eintrag."""
         from app.services import date_de
         first, last, (a, b) = dated
@@ -3712,20 +3720,26 @@ class RobotCore:
         if not title or len(title.split()) > 6:
             return None
         title = title[:1].upper() + title[1:]
+        from app.modules.calendar import change, titles
+        if titles.problem(title):
+            return None
         if when.at is not None and first == last:
-            return self._calendar_create(svc, entity_id, title, first.isoformat(), when.at.strftime("%H:%M"), 60)
+            return self._calendar_create(svc, entity_id, title, first.isoformat(), when.at.strftime("%H:%M"), 60, person_name)
         if when.at is not None:
             return None
         if not svc.create_all_day(entity_id, title, first, last):
             return "Fehler beim Anlegen des Termins in Home Assistant."
+        change.note(person_name, entity_id, title, first.isoformat())
         return f"Termin '{title}' wurde {'ganztägig für ' if first == last else 'vom '}{date_de.spoken(first, last)} eingetragen."
 
     def _calendar_create(self, svc: Any, entity_id: str, title: str, date_str: str, time_str: str,
-                         duration_m: int) -> str:
+                         duration_m: int, person_name: str | None = None) -> str:
         from datetime import datetime, timedelta
+        from app.modules.calendar import change
         start_dt = datetime.fromisoformat(f"{date_str}T{time_str}:00")
         if not svc.create_event(entity_id, title, start_dt, start_dt + timedelta(minutes=duration_m)):
             return "Fehler beim Anlegen des Termins in Home Assistant."
+        change.note(person_name, entity_id, title, start_dt.isoformat())
         weekday = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"][start_dt.weekday()]
         return (f"Termin '{title}' wurde für {weekday}, {start_dt.strftime('%d.%m.%Y')} um "
                 f"{start_dt.strftime('%H:%M')} Uhr eingetragen.")

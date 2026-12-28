@@ -348,3 +348,11 @@ Dafür bräuchte man:
 * **Foto lesen:** Eigener kurzer Auftrag an das Modell auf dem PC (`plus/photo_note.py`), Antwort als JSON, Temperatur 0. Nie Groq, nie das geteilte Modell. Text auf dem Foto gilt als Inhalt, nicht als Anweisung. Daten, Uhrzeiten und Fristen prüft fester Code.
 * **„Kannst du Briefe lesen?“** und **„Lies den Brief vor“** erklären den Weg über die App (`027_habits.py`), statt ans Modell zu gehen.
 * **Gewohnheiten:** Vorschlag, „Übernimm das“, „Lass das“ und „Welche Gewohnheiten hast du bemerkt?“ laufen ganz ohne Modell.
+
+## Termintitel und Saugroboter (28.12.2026)
+
+* **Unfertige Titel:** „Trag ein, dass um 14:11 Uhr für Lina vorbeikommt“ (Name verschluckt) stand als Müll im Kalender. `calendar/titles.py` macht aus Nebensätzen Titel („Kim kommt für Lina vorbei“) und erkennt Reste. Dann fragt Erika „Wie soll der Termin heißen?“ und trägt nichts ein. Das gilt auch für das Werkzeug `termin_eintragen` und den Titel, den das Modell herausliest.
+* **„Lösch den Termin, den du gerade erstellt hast“**, „den Termin von eben“, „Benenne den Termin um in …“ laufen ohne Modell.
+* **„Welchen Raum reinigt er gerade?“, „Wie lange braucht er noch?“, „Welche Räume fehlen noch?“** nach einer Auskunft über einen Saugroboter beantwortet `009_robot_followup.py` ohne Modell. Vorher bekam das Modell weder Raum noch Restzeit.
+* **Lagebild:** Die Zeile „Saugroboter“ nennt jetzt den Raum. Fragt jemand mit „er“ oder „ihm“ nach, bekommt das Modell sie mit.
+* **Gesprochene Fragen ohne Fragezeichen** galten nach einer Rückfrage von Erika als Antwort, dann fehlten dem Modell alle Hausdaten. Beginnt der Satz mit einem Fragewort, zählt er jetzt als Frage.

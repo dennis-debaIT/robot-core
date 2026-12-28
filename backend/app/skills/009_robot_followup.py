@@ -60,8 +60,63 @@ def _of_notice(notice: dict, robots: list[dict]) -> dict | None:
     return None
 
 
+# 28.12.2026: „Welchen Raum reinigt er gerade?“, „Wie lange braucht er denn noch?“ landeten beim Sprachmodell, das weder Raum noch Restzeit bekam
+_HE_ROOM = re.compile(r"\b(?:(?:in\s+)?welche[nmrs]\s+(?:raum|zimmer)|wo)\b.*\b(?:er|der)\b", _I)
+_HE_LEFT = re.compile(r"^\W*(?:und\s+|erika\W+)*(?:wie\s+lange\s+(?:(?:braucht|dauert|saugt|wischt|putzt|reinigt|macht|fährt|ist|geht)\s+(?:er|der|das|es)\s+)?(?:(?:denn|da|eigentlich|jetzt|wohl|ungefähr|etwa)\s+)*noch(?:\s+(?:dafür|unterwegs|beschäftigt|dran|zu\s+tun|brauchen|dauern))?"
+                      r"|wie\s+lange\s+(?:wird|muss)\s+(?:er|der|das|es)\s+(?:denn\s+)?noch(?:\s+\w+)?|(?:und\s+)?wann\s+(?:ist|wird)\s+(?:er|der)\s+(?:(?:denn|endlich|damit|wohl|eigentlich)\s+)*(?:fertig|durch|zurück)|ist\s+(?:er|der)\s+(?:(?:bald|gleich|schon|denn)\s+)*fertig)\W*$", _I)
+_HE_ROOMS = re.compile(r"\b(?:welche[rsn]?|was)\b.*\b(?:räume?|raum|zimmer|er)\b.*\b(?:fehl\w*|noch|als\s+nächstes|danach|schon|bereits)\b", _I)
+
+
+def _rooms_left(robot: dict, text: str) -> str | None:
+    """„Welche Räume fehlen noch?“ aus der laufenden Schätzung."""
+    from app.services import robot_status
+    room, eta = robot_status.progress(robot)
+    rows = [r for r in eta.get("rooms") or [] if r.get("room")]
+    if not rows:
+        return None
+    names = lambda *what: [r["room"] for r in rows if r.get("status") in what]  # noqa: E731
+    say = lambda x: " und ".join(y for y in (", ".join(x[:-1]), x[-1]) if y)    # noqa: E731
+    done, left = names("done"), [r for r in names("open") if r != room]
+    if re.search(r"\b(?:schon|bereits)\b", text, _I):
+        return f"{robot['name']} ist {f'schon fertig mit: {say(done)}' if done else 'noch im ersten Raum'}." + (f" Gerade ist {room} dran." if room else "")
+    return (f"Gerade ist {room} dran. " if room else "") + (f"Danach {'kommt' if len(left) == 1 else 'kommen'} noch {say(left)}." if left else f"Danach ist {robot['name']} fertig.")
+
+
+def _he(ctx: SkillContext, text: str) -> str | None:
+    """Frage nach Raum oder Restzeit mit „er“, wenn gerade von einem Saugroboter die Rede war."""
+    room = _HE_ROOM.search(text) and re.search(r"\b(?:macht|saugt|wischt|putzt|reinigt|ist|fährt|steckt|arbeitet|dran|unterwegs)\b", text, _I) and not re.search(r"\b(?:heute|gestern|zuletzt|morgen|war|nächste\w*)\b", text, _I)
+    left, rooms = _HE_LEFT.match(text), _HE_ROOMS.search(text)
+    if not (room or left or rooms) or len(text.split()) > 10:
+        return None
+    said = import_module("app.skills.004_never_mind").last_reply(ctx.person_name)
+    work = re.search(r"\b(?:saugt|wischt|putzt|reinigt)\b", text, _I)
+    if not said and not work:
+        return None
+    _svc, robots = _robots()
+    vacuums = [r for r in robots if r.get("domain") == "vacuum"]
+    hits = [r for r in vacuums if re.search(rf"\b{re.escape(r['name'])}\b", said, _I)]
+    if len(hits) != 1:
+        busy = [r for r in hits or (vacuums if work else []) if str(r.get("base_state") or "").lower() == "cleaning"]
+        hits = busy if len(busy) == 1 else []
+    if not hits:
+        return None
+    robot = hits[0]
+    if left:
+        return import_module("app.skills.140_robot")._eta_reply(f"wie lange braucht {robot['name']} noch")
+    if rooms and not room:
+        return _rooms_left(robot, text)
+    from dataclasses import replace
+    named = replace(ctx, message=f"Welchen Raum macht {robot['name']} gerade?") if isinstance(ctx, SkillContext) else SkillContext(f"Welchen Raum macht {robot['name']} gerade?", "", ctx.person_name, ctx.core)
+    return import_module("app.skills.133_robot_now").SKILL.handle(named)[0]
+
+
 def _handle(ctx: SkillContext):
     text = " ".join((ctx.message or "").split())
+    try:
+        if said := _he(ctx, text):
+            return said, None
+    except Exception:  # noqa: BLE001 — ohne Home Assistant antwortet der normale Weg
+        pass
     words = re.findall(r"[\wäöüß']+", text.lower())
     if not words or len(words) > 14:
         return None, None

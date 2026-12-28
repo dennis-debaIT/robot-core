@@ -36,6 +36,14 @@ def forget(ctx: SkillContext, about: str) -> str | None:
     svc = NoteService()
     words = [w.lower() for w in re.findall(r"[\wäöüß]{4,}", about) if w.lower() not in ("dass", "nicht", "eine", "einen", "keine")]
     stem = lambda w: w[:max(4, len(w) - 2)]  # noqa: E731
+    if re.match(r"^(?:den|die|das)?\s*(?:du|ich|wir)\b.*\b(?:gerade|eben|vorhin|zuletzt)\b.*\b(?:erstellt|gemacht|notiert|angelegt|gespeichert|aufgeschrieben)\b", about, re.I):
+        from datetime import datetime, timedelta, timezone
+        since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        fresh = sorted((n for n in svc.list_notes(person_id=p["id"] if p else None) or [] if str(n.get("created_at") or "") >= since), key=lambda n: str(n["created_at"]))
+        if not fresh:
+            return "In der letzten Stunde habe ich nichts notiert. Welche Notiz meinst du?"
+        svc.delete(fresh[-1]["id"])
+        return f"Okay, vergessen: {fresh[-1]['content'] or fresh[-1]['title']}"
     hits = [n for n in svc.list_notes(person_id=p["id"] if p else None) or [] if words and all(stem(w) in f"{n.get('title')} {n.get('content')}".lower() for w in words)]
     if not hits:
         return f"Dazu habe ich keine Notiz: {about}."

@@ -33,6 +33,7 @@ _SMALL = {"den", "die", "das", "der", "dem", "des", "mein", "meine", "meinen", "
 _WDAY = re.compile(r"^\W*(?:den\s+|am\s+)?(?P<d>montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)\b", _I)
 _pending: dict[str, dict[str, Any]] = {}
 _undo: dict[str, tuple[float, Callable[[], str]]] = {}
+_made: dict[str, list[dict[str, Any]]] = {}        # die zuletzt per Sprache eingetragenen Termine je Person
 _lock = threading.Lock()
 
 
@@ -140,6 +141,123 @@ def _push() -> None:
     threading.Thread(target=events.push_now, daemon=True).start()
 
 
+# „den Termin, den du gerade erstellt hast“ · „den eben eingetragenen Termin“ · „den Termin von eben“
+_DONE_W = r"(?:erstellt|eingetragen|angelegt|hinzugefügt|gemacht|gespeichert|eingefügt|notiert)"
+_JUST = r"(?:gerade\s+eben|gerade|eben|soeben|grad|vorhin|zuletzt|jetzt|neu|frisch)"
+_FROM_ME = re.compile(rf",?\s*\b(?:den|der|die|das|was|welchen)\s+(?:du|ich|wir)\s+(?:(?!\bund\b)[\wäöüß]+\s+){{0,4}}?{_DONE_W}(?:\s+(?:hast|habe|hab|haben))?\b"
+                      rf"|\b(?:{_JUST}\s+)?{_DONE_W}en\b|\bvon\s+(?:gerade\s+eben|gerade|eben|vorhin)\b|\b{_JUST}\b", _I)
+_ONE_BEFORE = re.compile(r"\b(?:vorletzte[nr]?|davor|vorherige[nr]?)\b", _I)
+
+
+def note(person: str | None, entity: str, title: str, start: str, series: bool = False) -> None:
+    """Merkt sich einen eingetragenen Termin, damit „lösch den, den du gerade erstellt hast“ ihn findet."""
+    with _lock:
+        rows = _made.setdefault((person or "").lower(), [])
+        rows.append({"at": time.monotonic(), "entity": entity, "title": title, "start": start, "series": series})
+        del rows[:-6]
+
+
+def _track(ev: dict[str, Any], form: dict[str, Any] | None) -> None:
+    """Verschoben oder umbenannt: Der Merker zieht mit. Gelöscht (``form`` None): Er verschwindet."""
+    with _lock:
+        for rows in _made.values():
+            for row in list(rows):
+                if row["entity"] == ev["_entity_id"] and row["title"] == _title(ev) and extras.stamp(row["start"]) == extras.stamp(extras.start_of(ev)):
+                    if form is None:
+                        rows.remove(row)
+                    else:
+                        row.update(title=form["title"], start=form["start"])
+
+
+def _recent(term: str, person: str | None, now: datetime) -> tuple[dict[str, Any] | None, str, bool]:
+    """(gemerkter Termin, Suchwort ohne den Hinweis auf eben, war ein eben eingetragener gemeint)"""
+    rest = _FROM_ME.sub(" ", term)
+    said = rest != term
+    before = bool(_ONE_BEFORE.search(rest))
+    rest = " ".join(_ONE_BEFORE.sub(" ", rest).split())
+    day, clock, words = _when(rest, now.date())
+    if day or clock or _words(words):
+        return None, rest, said
+    with _lock:
+        rows = [r for r in _made.get((person or "").lower(), []) if time.monotonic() - r["at"] <= 86400]
+    if before:
+        rows = rows[:-1]
+    # ohne „gerade erstellt“ ist „diesen Termin“ nur kurz danach eindeutig
+    near = bool(rows) and time.monotonic() - rows[-1]["at"] <= (900 if before or re.search(r"\bletzte", rest, _I) else 180)
+    return (rows[-1] if rows and (said or near) else None), rest, said
+
+
+def _on_recent(row: dict[str, Any], todo: dict[str, Any], person: str | None, now: datetime) -> str:
+    from . import events
+    ev = _later({"_entity_id": row["entity"]}, row)
+    if not ev:
+        with _lock:
+            rows = _made.get((person or "").lower(), [])
+            if row in rows:
+                rows.remove(row)
+        return f"{row['title']} finde ich nicht mehr im Kalender."
+    if todo["action"] != "drop":
+        return _go(ev, todo, person, now)
+    if not _may(ev):
+        return f"{_title(ev)} steht in einem Kalender, den ich nur lesen kann. Ändern musst du den Termin dort."
+    if not row["series"]:
+        return _do_drop(ev, person, now)
+    events.delete({**_ref(ev), "scope": "all"}, f"Sprache, {person or '?'}")
+    _track(ev, None)
+    with _lock:
+        _undo.pop((person or "").lower(), None)
+    _push()
+    return f"Gelöscht: {_title(ev)}, die ganze Serie."
+
+
+_RECALL = re.compile(r"^benenn\w*\s+(?:(?:bitte|doch|mal)\s+)*(?P<a>.+?)\s+um\s+(?:in|zu|auf)\s+(?P<n>.+)$|^(?P<b>.+?)\s+(?:in|zu|auf)\s+(?P<m>.+?)\s+umbenennen$", _I)
+_CALL = re.compile(r"^(?:benenn\w*|nenn\w*)\s+(?P<a>(?:den|diesen)\s+(?:\S+\s+){0,3}?termin(?:\s+von\s+eben)?)\s+(?:(?:bitte|doch|mal|wieder)\s+)*(?:um\s+)?(?:(?:in|zu|auf)\s+)?(?P<n>.+)$"
+                   r"|^(?:änder|korrigier|berichtig)\w*\s+(?:(?:bitte|doch|mal)\s+)*(?:den|die)\s+(?:titel|namen?|bezeichnung)(?:\s+(?:vo[nm]|des|für)\s+(?P<b>.+?))?\s+(?:in|auf|zu)\s+(?P<m>.+)$"
+                   r"|^(?P<c>(?:der|dieser)\s+(?:\S+\s+){0,3}?termin(?:\s+von\s+eben)?)\s+(?:soll|sollte|muss|müsste)\s+(?:(?:aber|bitte|doch|eigentlich|richtig)\s+)*(?P<o>.+?)\s+(?:heißen|lauten)$", _I)
+
+
+def _rename(body: str, person: str | None, now: datetime) -> str | None:
+    """„Der Termin soll Kim kommt vorbei heißen“, „Benenne den Termin um in …“"""
+    from . import events, titles
+    m = _RECALL.match(body) if re.search(r"termin|kalender", body, _I) else None
+    m = m or _CALL.match(body)
+    if not m:
+        return None
+    got = m.groupdict()
+    name = " ".join((got["n"] or got["m"] or got.get("o")).split()).strip(" ,.!?:;-–„“\"'")
+    if not _words(_when(name, now.date())[2]) or titles.problem(name):
+        return None
+    term = got["a"] or got["b"] or got.get("c") or "den Termin"
+    row, rest, _ = _recent(term, person, now)
+    if row:
+        ev = _later({"_entity_id": row["entity"]}, row)
+    else:
+        hits, _named = search(rest, now)
+        if hits and len(hits) > 1:
+            return "Da passen mehrere Termine. Sag mir bitte auch den Tag dazu."
+        ev = hits[0] if hits else None
+    if not ev:
+        return "Welchen Termin soll ich umbenennen?"
+    if not _may(ev):
+        return f"{_title(ev)} steht in einem Kalender, den ich nur lesen kann. Ändern musst du den Termin dort."
+    before, form = _form(ev), {**_form(ev), "title": name[:1].upper() + name[1:120]}
+    events.update({**_ref(ev), **form}, f"Sprache, {person or '?'}")
+    _track(ev, form)
+
+    def back() -> str:
+        new = _later(ev, form)
+        if not new:
+            return "Ich finde den Termin nicht mehr. Schau bitte im Kalender nach."
+        events.update({**_ref(new), **before}, f"Sprache, {person or '?'}, zurück")
+        _track(new, before)
+        _push()
+        return f"Okay, der Termin heißt wieder {before['title']}."
+    _remember(person, back)
+    _push()
+    only = " Geändert ist nur dieser eine Termin der Serie." if ev.get("recurrence_id") else ""
+    return f"Umbenannt: {form['title']}, {spoken(ev, now.date())}.{only}"
+
+
 def _remember(person: str | None, fn: Callable[[], str]) -> None:
     with _lock:
         _undo[(person or "").lower()] = (time.monotonic(), fn)
@@ -173,12 +291,14 @@ def _do_move(ev: dict[str, Any], form: dict[str, Any], person: str | None, now: 
         return f"{_title(ev)} steht schon {spoken(ev, now.date())}."
     res = events.update({**_ref(ev), **form}, f"Sprache, {person or '?'}")
     before = _form(ev)
+    _track(ev, form)
 
     def back() -> str:
         new = _later(ev, form)
         if not new:
             return "Ich finde den verschobenen Termin nicht mehr. Schau bitte im Kalender nach."
         events.update({**_ref(new), **before}, f"Sprache, {person or '?'}, zurück")
+        _track(new, before)
         _push()
         return f"Okay, {_title(ev)} ist wieder {spoken(ev, now.date())}."
     _remember(person, back)
@@ -193,6 +313,7 @@ def _do_drop(ev: dict[str, Any], person: str | None, now: datetime) -> str:
     row = extras.lookup(ev, ev["_entity_id"])
     keep = {"remind": row["remind"], "people": row["people"]} if row else {}
     events.delete(_ref(ev), f"Sprache, {person or '?'}")
+    _track(ev, None)
 
     def back() -> str:
         events.create({**_form(ev), "entity_id": ev["_entity_id"], **keep}, f"Sprache, {person or '?'}, zurück")
@@ -206,6 +327,7 @@ def _do_drop(ev: dict[str, Any], person: str | None, now: datetime) -> str:
 def created(person: str | None, entity: str, title: str, start: str, series: bool = False) -> str:
     """Merkt sich einen per Sprache eingetragenen Termin für „doch nicht“ und hängt eine mitgenannte Erinnerung an."""
     from .service import CalendarWriteService
+    note(person, entity, title, start, series)
     with _lock:
         at, minutes, who = _carry.pop((person or "").lower(), (0.0, 0, []))
     said = ""
@@ -221,6 +343,7 @@ def created(person: str | None, entity: str, title: str, start: str, series: boo
         if not ev or not ev.get("uid"):
             return "Ich finde den Termin nicht mehr im Kalender."
         events.delete({**_ref(ev), "scope": "all" if series else "one"}, f"Sprache, {person or '?'}, zurück")
+        _track(ev, None)
         _push()
         return f"Okay, {title} steht nicht mehr im Kalender."
     _remember(person, back)
@@ -319,13 +442,20 @@ def _go(ev: dict[str, Any], todo: dict[str, Any], person: str | None, now: datet
 
 
 def _start(term: str, todo: dict[str, Any], person: str | None, now: datetime, sure: bool) -> str | None:
+    row, term, just = _recent(term, person, now)
+    if row and (sure or just):
+        return _on_recent(row, todo, person, now)
     hits, named = search(term, now)
     if hits is None:
         return "Der Kalender antwortet gerade nicht. Es wurde nichts geändert." if sure else None
     if not named:
+        if just and sure:
+            return "Ich habe in der letzten Zeit keinen Termin für dich eingetragen. Welchen meinst du?"
         return "Welchen Termin meinst du?" if sure else None
     if not hits:
         name = " ".join(w for w in _when(term, now.date())[2].split() if w.lower() not in _SMALL)
+        if len(name.split()) > 5:
+            return "Diesen Termin finde ich nicht im Kalender. Sag mir bitte den Titel oder den Tag." if sure else None
         return (f"{name[:1].upper() + name[1:]} finde ich nicht im Kalender." if name else "Da steht kein Termin mit Uhrzeit im Kalender.") if sure else None
     if todo["action"] == "move" and not _words(_when(term, now.date())[2]):
         todo["unsure"] = True           # „den Termin morgen“: erst sagen, welcher das ist
@@ -445,6 +575,8 @@ def handle(text: str, person: str | None) -> str | None:
         body = re.sub(r"(?<!\d)\.+$", "", _LEAD.sub("", text, count=1).rstrip(" !?"))     # der Punkt in „am 18.2.“ gehört zum Datum
         if re.match(r"erinner", body, _I):
             return _remind(body, person, now)
+        if not text.rstrip().endswith("?") and (said := _rename(body, person, now)):
+            return said
         if _NOT.search(text) or re.match(r"^\W*(?:wer|was|wann|wo|wie|warum|hast|hat|habe|haben)\b", text, _I):
             return None
         sure = bool(re.search(r"\w*termin\w*\b|\bkalender\b", text, _I))

@@ -188,7 +188,7 @@ def test_situation_line_for_cleaning_robot(temp_db, fake_robots, monkeypatch):
         "available": True, "remaining_min": 25, "rough": True,
         "finish_at": datetime(2026, 12, 14, 14, 40).astimezone().isoformat(),
     }
-    assert situation_line({}) == ("Saugroboter: Krümel Knecht putzt gerade, noch ca. 25 Min "
+    assert situation_line({}) == ("Saugroboter: Krümel Knecht putzt gerade (Flur), noch ca. 25 Min "
                                   "(fertig gegen 14:40 Uhr, grob geschätzt).")
     fake_robots["vacuum.krumel_knecht"] = {"available": False, "reason": "not_running"}
     assert situation_line({}) is None

@@ -172,3 +172,44 @@ def test_status_note_comes_without_push(core, monkeypatch, error, desc, pushes):
         row = conn.execute("SELECT read, silent FROM notifications").fetchone()
         assert conn.execute("SELECT COUNT(*) AS n FROM chat_feed").fetchone()["n"] == 1
     assert len(sent) == pushes and (pushes or (row["read"], row["silent"]) == (1, 1))
+
+
+# ── „er“ nach einer Auskunft über den Saugroboter (28.12.2026) ──────────────
+
+@pytest.fixture
+def busy(core, monkeypatch):
+    from app.modules.robots.eta import EtaService
+    core.states.append({"entity_id": "sensor.berta_current_room", "state": "Flur", "attributes": {}, "last_changed": "2026-12-24T19:33:00+00:00"})
+    left = {"available": True, "remaining_min": 12, "finish_at": "2026-12-24T20:45:00+01:00",
+            "rooms": [{"room": "Bad", "status": "done"}, {"room": "Flur", "status": "current"}, {"room": "Küche", "status": "open"}]}
+    monkeypatch.setattr(EtaService, "eta", lambda self, eid, *a, **k: left if eid == "vacuum.berta" else {"available": False, "reason": "not_running"})
+    return core
+
+
+def test_status_names_room_and_time(busy):
+    said = follow._handle(_ctx(busy, "Was macht Berta gerade?"))[0]
+    assert "Jetzt macht er den Flur, noch etwa 12 Minuten (fertig gegen " in said
+
+
+@pytest.mark.parametrize("text, want", [("welchen Raum reinigt er gerade", "macht gerade den Flur"), ("Wo ist er gerade?", "macht gerade den Flur"), ("in welchem Raum ist er", "macht gerade den Flur"),
+                                        ("wie lange braucht er denn noch", "noch etwa 12 Minuten"), ("wie lange noch?", "noch etwa 12 Minuten"), ("Wann ist er fertig?", "noch etwa 12 Minuten"),
+                                        ("welche Räume fehlen noch", "Danach kommt noch Küche"), ("welche Räume hat er schon gemacht", "schon fertig mit: Bad")])
+def test_he_means_the_robot(busy, text, want):
+    _said("Berta saugt gerade (80 % Akku).")
+    assert want in (follow._handle(_ctx(busy, text))[0] or "")
+
+
+@pytest.mark.parametrize("said, text", [("Dein Termin ist um 14 Uhr.", "wie lange braucht er denn noch"), ("Der Timer läuft.", "wie lange noch?"), ("Berta saugt gerade.", "wie lange braucht das Hähnchen noch"),
+                                        ("Jonas ist in der Schule.", "Wo ist er gerade?")])
+def test_he_is_someone_else(busy, said, text):
+    _said(said)
+    assert not follow._handle(_ctx(busy, text))[0]
+
+
+def test_model_gets_the_robot_line_for_he(busy):
+    from app.brain import compact_prompt
+    assert compact_prompt._robot_meant("was fehlt ihm noch", "Berta saugt gerade.") and not compact_prompt._robot_meant("was fehlt ihm noch", "Jonas ist krank.")
+    from app.modules.robots import context
+    from app.services import equipment
+    line = context.situation_line(equipment.config()) or ""
+    assert "Berta putzt gerade (Flur), noch ca. 12 Min" in line
