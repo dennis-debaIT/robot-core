@@ -12,6 +12,8 @@ Ausfall-Protokoll: mark_failed() merkt sich beim ersten Fehlschlag Beginn,
 Modul und Ziel (system_state ``outage:<key>``, übersteht Neustarts) und
 schreibt einen Eintrag ins Protokoll. Der nächste erfolgreiche remember()
 schließt den Ausfall und protokolliert Beginn, Ende, Dauer, Modul und Ziel.
+Fragt niemand mehr nach (Fahrzeug entfernt, Funktion ausgeschaltet), käme dieser
+Erfolg nie: Nach ``_FORGET_S`` ohne neuen Fehlschlag fällt der Eintrag weg.
 """
 from __future__ import annotations
 
@@ -41,6 +43,10 @@ _outages: dict[str, dict[str, Any]] | None = None
 # Keys ohne je erfolgreichen Abruf (z.B. Sprit gar nicht eingerichtet) —
 # dort ist ein Fehlschlag kein Ausfall und wird nicht protokolliert.
 _never_good: set[str] = set()
+_FORGET_S = 3 * 86400
+_CONFIRM_S = 3600           # so oft wird ein andauernder Ausfall bestätigt (``last``)
+# Weggefallen statt behoben: dafür darf es keine Entwarnung geben
+forgotten: set[str] = set()
 
 
 def _load_outages() -> dict[str, dict[str, Any]]:
@@ -60,6 +66,27 @@ def _load_outages() -> dict[str, dict[str, Any]]:
             return {}
         _outages = loaded
     return _outages
+
+
+def _age(iso: Any, now: datetime) -> float:
+    try:
+        return (now - datetime.fromisoformat(str(iso))).total_seconds()
+    except (TypeError, ValueError):
+        return float("inf")
+
+
+def _forget_old(outages: dict[str, dict[str, Any]]) -> None:
+    now = datetime.now(timezone.utc)
+    for key in [k for k, e in outages.items() if _age(e.get("last") or e.get("since"), now) > _FORGET_S]:
+        entry = outages.pop(key)
+        forgotten.add(key)
+        try:
+            with get_connection() as conn:
+                conn.execute("DELETE FROM system_state WHERE key = ?", (_OUTAGE_PREFIX + key,))
+            from app.audit.service import AuditService
+            AuditService().log_info(source="offline", message=f"Ausfall nicht weiter verfolgt: {entry.get('module', key)} wurde seit Tagen nicht mehr abgefragt.")
+        except Exception:
+            pass
 
 
 def _fmt_local(dt: datetime) -> str:
@@ -89,7 +116,18 @@ def mark_failed(key: str, module: str, target: str, error: str = "", require_his
     Fehlschläge desselben Ausfalls kosten nur einen Speicherzugriff."""
     with _lock:
         outages = _load_outages()
-        if key in outages or key in _never_good:
+        _forget_old(outages)
+        if key in outages:
+            now = datetime.now(timezone.utc)
+            if _age(outages[key].get("last") or outages[key].get("since"), now) >= _CONFIRM_S:
+                outages[key] = {**outages[key], "last": now.isoformat(timespec="seconds")}
+                try:
+                    with get_connection() as conn:
+                        write_state(conn, _OUTAGE_PREFIX + key, outages[key])
+                except Exception:
+                    pass
+            return
+        if key in _never_good:
             return
         if require_history and key not in _written:
             try:
@@ -104,6 +142,7 @@ def mark_failed(key: str, module: str, target: str, error: str = "", require_his
         entry = {"since": now.isoformat(timespec="seconds"), "module": module,
                  "target": target, "error": (error or "")[:160]}
         outages[key] = entry
+        forgotten.discard(key)
     try:
         with get_connection() as conn:
             write_state(conn, _OUTAGE_PREFIX + key, entry)
@@ -178,6 +217,7 @@ def outage_report(days: int = _HISTORY_DAYS) -> dict[str, Any]:
 def open_outages() -> dict[str, dict[str, Any]]:
     """Aktuell offene Ausfälle (für Status/Tests)."""
     with _lock:
+        _forget_old(_load_outages())
         return dict(_load_outages())
 
 

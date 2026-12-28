@@ -80,6 +80,8 @@ def check(config: dict[str, Any], send: Callable[[str, str], int] | None = None,
     for key in [k for k in sent_state if k not in opened]:
         st = sent_state.pop(key)
         changed = True
+        if key in last_good.forgotten:
+            continue                        # nicht mehr abgefragt, ob es wieder geht, weiß niemand
         if not (st.get("alerted") and section.get("notify_recovery", True)):
             continue
         try:

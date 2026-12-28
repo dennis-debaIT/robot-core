@@ -202,3 +202,37 @@ def test_llm_not_configured_is_no_outage(temp_db, monkeypatch):
     monkeypatch.setattr(llm_client.MockLLMClient, "generate", lambda self, payload: {"reply": "mock", "provider": "mock"})
     llm_client.LLMRouter().generate({"message": "hi", "messages": []})
     assert last_good.open_outages() == {}
+
+
+def test_outage_nobody_asks_about_any_more_disappears(temp_db):
+    from app.modules.outage_alerts import normalize_config, service
+    _reset()
+    now = datetime.now(timezone.utc)
+    ago = lambda **k: (now - timedelta(**k)).isoformat(timespec="seconds")  # noqa: E731
+    with get_connection() as conn:
+        write_state(conn, "outage:weather:musterdorf", {"since": ago(days=12), "module": "Wetter (Musterdorf)", "target": "x"})
+        write_state(conn, "outage:fuel", {"since": ago(days=12), "last": ago(hours=2), "module": "Kraftstoffpreise", "target": "x"})
+        write_state(conn, "outage_alerts_sent", {"weather:musterdorf": {"since": ago(days=12), "alerted": True, "module": "Wetter (Musterdorf)"}})
+    sent = []
+    service.check({"outage_alerts": normalize_config({})}, send=lambda t, b: sent.append(t) or 1)
+    assert sent == ["⚠️ Kraftstoffpreise nicht erreichbar"]          # keine falsche Entwarnung für Musterdorf
+    assert [o["key"] for o in last_good.outage_report()["open"]] == ["fuel"]
+    last_good.mark_failed("fuel", "Kraftstoffpreise", "x")          # dauert an: bestätigt, Beginn bleibt
+    _reset()
+    fuel = last_good.open_outages()["fuel"]
+    assert fuel["last"] >= ago(minutes=1) and fuel["since"] == ago(days=12)
+
+
+def test_weather_elsewhere_is_no_outage(temp_db, monkeypatch):
+    from app.modules.weather import router as _  # noqa: F401
+    from importlib import import_module
+    from app.search.providers import weather
+    from app.services.integration_config_service import IntegrationConfigService
+    _reset()
+    R = import_module("app.modules.weather.router")
+    monkeypatch.setattr(IntegrationConfigService, "get_weather_config", lambda self: {"enabled": True})
+    monkeypatch.setattr(weather, "get_weather_display_data", lambda c, l: {"current": 1})
+    R.get_weather_display("Musterdorf"), R.get_weather_display()
+    monkeypatch.setattr(weather, "get_weather_display_data", lambda c, l: None)
+    assert R.get_weather_display("Musterdorf")["stale"] and R.get_weather_display()["stale"]
+    assert list(last_good.open_outages()) == ["weather:"]

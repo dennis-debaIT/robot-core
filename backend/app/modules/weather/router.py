@@ -23,8 +23,8 @@ def get_weather_display(location: str | None = None) -> dict[str, Any]:
         _last_good.remember(key, result)
         return result
     # Internet weg: letzten Stand (max. 24 h) mit Zeitstempel statt Fehler
-    _last_good.mark_failed(key, "Wetter" + (f" ({location.strip()})" if (location or "").strip() else ""),
-                           "api.open-meteo.com")
+    if key == "weather:":                   # Ein fremder Ort, nach dem einmal jemand fragt, ist kein Ausfall: danach fragt nie wieder wer
+        _last_good.mark_failed(key, "Wetter", "api.open-meteo.com")
     stale = _last_good.recall(key, max_age_s=24 * 3600)
     if stale:
         return stale
