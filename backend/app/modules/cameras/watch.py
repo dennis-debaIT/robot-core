@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib import request
 
-from . import events as E, pictures, push, vision
+from . import events as E, pictures, push, story, vision
 
 SETTLE_S = 4                # so lange auf „Person erkannt“ warten, bevor die Meldung rausgeht
 FRESH = timedelta(minutes=2)
@@ -117,6 +117,15 @@ def _tidy() -> None:
     pictures.sweep(IntegrationConfigService().get_config())
 
 
+def _stories() -> None:
+    try:
+        story.catch_up()
+        story.tick()
+    except Exception as exc:  # noqa: BLE001
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="camera_story", message=f"{type(exc).__name__}: {str(exc)[:160]}")
+
+
 async def _listen(setup: dict[str, Any]) -> None:
     import websockets
     address = setup["url"].replace("https://", "wss://").replace("http://", "ws://") + "/api/websocket"
@@ -146,6 +155,7 @@ async def _listen(setup: dict[str, Any]) -> None:
             if time.monotonic() > check:
                 check = time.monotonic() + 120
                 await asyncio.to_thread(_tidy)
+                _spawn(asyncio.to_thread(_stories))
                 if await asyncio.to_thread(_setup) != setup:
                     return                  # Auswahl, Zugang oder Lizenz geändert
 

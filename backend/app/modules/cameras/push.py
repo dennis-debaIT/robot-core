@@ -22,10 +22,15 @@ def _load() -> dict[str, Any]:
 
 def wishes(person: str) -> dict[str, Any]:
     d = _load().get(person.lower()) or {}
-    return {"cameras": dict(d.get("cameras") or {}), "away": bool(d.get("away"))}
+    return {"cameras": dict(d.get("cameras") or {}), "away": bool(d.get("away")), "recap": bool(d.get("recap"))}
 
 
-def change(person: str, camera: str = "", kind: str = "", on: bool = False, away: bool | None = None) -> None:
+def recap_for() -> list[str]:
+    """Wer abends den Tagesrückblick möchte."""
+    return [str(d["name"]) for d in _load().values() if isinstance(d, dict) and d.get("recap") and d.get("name")]
+
+
+def change(person: str, camera: str = "", kind: str = "", on: bool = False, away: bool | None = None, recap: bool | None = None) -> None:
     from app.database.db import get_connection, write_state
     with _lock:
         d = _load()
@@ -33,6 +38,8 @@ def change(person: str, camera: str = "", kind: str = "", on: bool = False, away
         mine["name"] = person
         if away is not None:
             mine["away"] = bool(away)
+        elif recap is not None:
+            mine["recap"] = bool(recap)
         else:
             have = set((mine.setdefault("cameras", {})).get(camera) or [])
             have = have | {kind} if on else have - {kind}
@@ -42,6 +49,8 @@ def change(person: str, camera: str = "", kind: str = "", on: bool = False, away
 
 
 def text(kinds: set[str]) -> str:
+    if "package" in kinds:
+        return "Jemand ist mit einem Paket da."
     return {"Geklingelt": "Es hat geklingelt.", "Bewegung": "Bewegung erkannt."}.get(t := E.title(kinds)) or f"{t} erkannt."
 
 

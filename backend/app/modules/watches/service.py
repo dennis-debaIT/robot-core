@@ -32,6 +32,8 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from app.services import switch_log
+
 MAX_ACTIVE = 20
 ONLINE_CHECK_S = 180
 ONLINE_TRIES = 3
@@ -361,7 +363,8 @@ def _fire(w: dict[str, Any], reason: str) -> bool:
     if isinstance(action, dict):
         # Erst nach dem Markieren ausführen: so wird nie doppelt gedrückt
         try:
-            result = _run_action(action)
+            with switch_log.because("watch", str(w["text"])):
+                result = _run_action(action)
         except Exception as exc:  # noqa: BLE001
             result = f"{action.get('label') or 'Aktion'}: Fehler ({type(exc).__name__})"
         # Licht: „Carsten ist jetzt fertig – ich habe das Licht im Arbeitszimmer ausgeschaltet.“
@@ -544,7 +547,8 @@ def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any
                     _note(w, "noch nicht erreichbar", state=st)
                     continue
                 tries = int(st.get("tries") or 0) + 1
-                text, started = run_robot_clean(p["action"]) if p["action"].get("type") == "robot_clean" else (_run_action(p["action"]), True)
+                with switch_log.because("watch", str(w["text"])):
+                    text, started = run_robot_clean(p["action"]) if p["action"].get("type") == "robot_clean" else (_run_action(p["action"]), True)
                 if started or tries >= ONLINE_TRIES:
                     plain = {**w, "params": {k: v for k, v in p.items() if k != "action"}}
                     fired += _fire(plain, f"{p.get('name')} ist wieder erreichbar. {text}"

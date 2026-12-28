@@ -3,7 +3,7 @@
 * ``router.py`` – ``/ha/cameras*`` (Liste, Snapshot, MJPEG, Streams)
 * ``stream.py`` – ``CameraStreamService`` (go2rtc-Prozess)
 * ``events.py``, ``watch.py`` – Protokoll (Bewegung, Person, Fahrzeug, Klingeln), ``vision.py`` – Bilderkennung auf dem eigenen PC,
-  ``pictures.py`` – Bilder zum Protokoll, ``push.py`` – Meldungen je Person, ``app_view.py`` – Ansicht für die App
+  ``pictures.py`` – Bilder zum Protokoll, ``story.py`` – was darauf passiert, Pakete, Tagesrückblick, ``push.py`` – Meldungen je Person, ``app_view.py`` – Ansicht für die App
 
 Konfiguration: ``config["cameras"]`` mit ``selected_entities`` und
 ``camera_configs`` (Name, Ring-Gerät, Live-Stream, Klingel-Sensor/-Dauer).

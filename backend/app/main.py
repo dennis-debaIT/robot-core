@@ -143,6 +143,7 @@ async def _reminder_watcher_loop() -> None:
             # vom Erfolg/Misserfolg der HA-Ausführung und von anderen parallelen Schreibern
             from app.search.providers.homeassistant import HomeAssistantProvider
             from app.database.db import write_state
+            from app.services.switch_log import because
             for row in light_rows:
                 result = None
                 error = None
@@ -152,7 +153,8 @@ async def _reminder_watcher_loop() -> None:
                         result = import_module("app.skills.029_later_and_regular").run_radio(row["light_command"])
                         _audit.log_info(source="reminder.radio", message=f"Radio nach Zeitplan: {result}")
                     else:
-                        result = HomeAssistantProvider().execute_light_command(row["light_command"])
+                        with because("plan"):
+                            result = HomeAssistantProvider().execute_light_command(row["light_command"])
                         _audit.log_info(source="reminder.light", message=f"Licht-Erinnerung ausgeführt: {row['light_command']}")
                 except Exception as exc:
                     error = str(exc)

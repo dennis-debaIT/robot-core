@@ -372,6 +372,15 @@ async def collect(setup: dict[str, Any], cam: dict[str, Any], event_id: int, at:
         _busy[event_id] -= 1
         if not _busy[event_id]:
             _busy.pop(event_id)
+            from . import story
+            try:
+                await asyncio.to_thread(story.look, event_id)
+            except Exception as exc:  # noqa: BLE001
+                _complain("Beschreibung", exc)
+
+
+def busy(event_id: int) -> bool:
+    return event_id in _busy
 
 
 # ── Weg zur App ─────────────────────────────────────────────────────────────

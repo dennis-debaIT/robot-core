@@ -28,7 +28,7 @@ from app.profile.service import PersonProfileService
 from app.profile.relationship import PersonRelationshipService
 from app.voice.service import TtsService
 from app.search.service import SearchService
-from app.services import time_parse_de
+from app.services import switch_log, time_parse_de
 from app.skills.base import SkillContext
 
 
@@ -1811,6 +1811,7 @@ class RobotCore:
     def chat(self, message: str, person_name: str | None = None, client_id: str | None = None) -> dict[str, Any]:
         from app.services.person_resolve import resolve_person_name
         person_name = resolve_person_name(person_name)   # App-Konto „Tobias Baum“ → Person „Tobias“
+        switch_log.speaking(person_name)
         captured = self.microphone.capture_text(message)
         self._save_evening_recap_response(captured, person_name)
         full = self._complete_followup(captured, person_name)      # „und gestern?“ → ganze Frage
@@ -1963,6 +1964,7 @@ class RobotCore:
     def stream_chat(self, message: str, person_name: str | None = None, client_id: str | None = None) -> Any:
         from app.services.person_resolve import resolve_person_name
         person_name = resolve_person_name(person_name)   # App-Konto „Tobias Baum“ → Person „Tobias“
+        switch_log.speaking(person_name)
         settings = self.settings.get_effective()
         captured = self.microphone.capture_text(message)
         self._save_evening_recap_response(captured, person_name)

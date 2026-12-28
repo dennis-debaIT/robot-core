@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from . import events as E, pictures, push, vision
+from . import events as E, pictures, push, story, vision
 
 
 class CameraError(ValueError):
@@ -41,7 +41,7 @@ def view(person: str | None, camera: str = "", days: Any = 7) -> dict[str, Any]:
         if camera and c["entity_id"] != camera:
             continue
         got = E.rows(c["entity_id"], limit=1)
-        can = E.possible(c, states, see)
+        can = E.possible(c, states, see, story.able(cfg))
         out.append({"entity_id": c["entity_id"], "name": c["name"], "last": E.shown(got[0], tz, today) if got else None,
                     "push": [{"kind": k, "label": {"ring": "Klingeln", "motion": "Jede Bewegung"}.get(k) or E.LABEL[k],
                               "on": k in (wish["cameras"].get(c["entity_id"]) or [])} for k in can]})
@@ -54,6 +54,7 @@ def view(person: str | None, camera: str = "", days: Any = 7) -> dict[str, Any]:
     if see_pictures := pictures.wanted(cfg):
         pictures.attach(events, tz)
     return {"locked": False, "cameras": out, "events": events, "pictures": see_pictures, "keep_days": E.KEEP_DAYS,
+            "recap": story.for_app(cfg, cams, now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)) if not camera else None, "recap_push": wish["recap"],
             "away": wish["away"] if presence.available() and presence.consented(who) else None}
 
 
@@ -66,6 +67,8 @@ def change(person: str | None, args: dict[str, Any]) -> dict[str, Any]:
     camera, kind = str(args.get("entity_id") or ""), str(args.get("kind") or "")
     if isinstance(args.get("away"), bool):
         push.change(who, away=args["away"])
+    elif isinstance(args.get("recap"), bool):
+        push.change(who, recap=args["recap"])
     else:
         cam = next((c for c in E.cameras(IntegrationConfigService().get_config(), door_events.states()) if c["entity_id"] == camera), None)
         if not cam or kind not in E.KINDS or not isinstance(args.get("on"), bool):

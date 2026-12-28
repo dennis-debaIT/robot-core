@@ -526,6 +526,8 @@ class HomeAssistantProvider:
         (ok, art, detail) mit art "" | "no_token" | "timeout" | "http" | "connection"."""
         if not self._token:
             return False, "no_token", ""
+        from app.services import switch_log
+        switch_log.record(domain, service, data)
         url = f"{self._base_url}/api/services/{domain}/{service}"
         slow = service == "reload_config_entry"         # antwortet erst, wenn das Gerät wieder da ist
         try:

@@ -9,6 +9,7 @@
 * ``photo_talk.py``   – dasselbe im Gespräch: Erika schlägt Einträge vor und fragt nach
 * ``photo_note.py``   – Brief oder Rechnung fotografieren: Termine, Fristen, Betrag (nur Modell auf dem eigenen PC)
 * ``holiday.py``      – Urlaubsmodus: Licht wie sonst, aufpassen und melden
+* ``why.py``          – „Warum ging das Licht an?“ aus eigenen Befehlen und dem Protokoll von Home Assistant
 * ``habits.py``       – Gewohnheiten beim Licht erkennen, vorschlagen, übernehmen
 * ``week_review.py``  – Wochenrückblick, auf Nachfrage und sonntags
 

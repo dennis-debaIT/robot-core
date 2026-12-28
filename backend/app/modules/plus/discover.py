@@ -76,6 +76,8 @@ THINGS: tuple[Thing, ...] = (
           "Wenn ich nicht zu Hause bin, schalte alle Lichter aus", ("eine Regel angelegt", "{n} Regeln angelegt"), _lights),
     Thing("habits", "habits", "Gewohnheiten", "Erika merkt, welches Licht ihr jeden Tag zur selben Zeit schaltet, und bietet an, das zu übernehmen.",
           "Welche Gewohnheiten hast du bemerkt?", ("eine Gewohnheit übernommen", "{n} Gewohnheiten übernommen"), _lights),
+    Thing("why", "why", "Warum-Fragen", "Erika sagt, wer oder was das Licht oder den Roboter eingeschaltet hat.",
+          "Warum ging das Licht an?", ("einmal eine Warum-Frage beantwortet", "{n} Warum-Fragen beantwortet"), _lights),
     Thing("holiday", "holiday", "Urlaubsmodus", "Abends geht Licht an wie sonst, und Erika meldet sich, wenn zu Hause etwas passiert.",
           "Urlaubsmodus bis Sonntag", ("einmal im Urlaub aufgepasst", "{n}-mal im Urlaub aufgepasst"), lambda cfg: _lights(cfg) or _cameras(cfg)),
     Thing("moderation", "moderation", "Morgensendung", "Wetter und Termine als kleine Radiosendung.", "Mach deine Morgensendung",

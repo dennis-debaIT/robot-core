@@ -20,6 +20,15 @@ _HIDE = re.compile(r"\b(?:mach|schließ|blend|nimm|schalt)\w*\b.*\bkameras?\b.*\
 _SHOW = re.compile(r"\b(?:zeig\w*|öffne\w*)\b.*\b(?P<c>kameras?|haustür|garten|terrasse|einfahrt|hof|garage)\b|\b(?:mach|schalt)\w*\b.*\b(?P<c2>kameras?)\b.*\b(?:an|auf)\W*$", _I)
 _NOT_SHOW = re.compile(r"\b(?:foto\w*|rezept|weg|temperatur|wetter)\b|\böffne\w*\s+(?:mir\s+)?(?:die|das)\s+(?:haustür|garage\w*)\b", _I)
 _ELSE = re.compile(r"\b(?:wenn|sobald|erinner\w*|bescheid|nicht|witz|geschichte|damals|telefon|handy|wecker)\b", _I)
+# „Was war heute vor der Tür los?“, „Wer war gestern da?“, „Was haben die Kameras heute gesehen?“
+_DAY = r"(?<!vor)(?P<d>heute|gestern)"
+_RECAP = re.compile(rf"\b(?:was|wer|war|waren|gab\s+es|ist|fass\w*|erzähl\w*)\b.*\b{_DAY}\b.*\b(?:vor\s+(?:der|unserer)\s+(?:haus)?tür|an\s+der\s+(?:haus)?tür|vorm\s+haus|vor\s+dem\s+haus|kameras)\b"
+                    r"|\b(?:was|wer|war|waren|gab\s+es|fass\w*)\b.*\b(?:vor\s+(?:der|unserer)\s+(?:haus)?tür|an\s+der\s+(?:haus)?tür|vorm\s+haus|vor\s+dem\s+haus|kameras)\b.*(?<!vor)(?P<e>heute|gestern)\b"
+                    r"|^\W*(?:erika\W+)?wer\s+war\s+(?:denn\s+)?(?P<f>heute|gestern)\s+(?:alles\s+|so\s+)?(?:da|hier|bei\s+uns)\W*$"
+                    r"|\bkamera(?:s|-?tages)?-?\s?rückblick\b", _I)
+_PARCEL = re.compile(r"\b(?:kam|kamen|gekommen|gebracht|geliefert|abgegeben|abgelegt|da|angekommen|vor\s+der\s+(?:haus)?tür)\b.*\b(?:paket\w*|päckchen)\b|\b(?:paket\w*|päckchen)\b.*\b(?:gekommen|gebracht|geliefert|abgegeben|abgelegt|da|angekommen|vor\s+der\s+(?:haus)?tür)\b", _I)
+_PARCEL_ASK = re.compile(r"^\W*(?:erika\W+)?(?:und\s+)?(?:ist|sind|war|waren|kam|kamen|wurde\w*|hat|gab|liegt|steht)\b", _I)
+_PARCEL_NOT = re.compile(r"\b(?:morgen|wann|wo|sendung\w*|verfolg\w*|dhl|hermes|dpd|gls|ups|amazon)\b", _I)
 _WHERE = {"garten": "Im Garten", "terrasse": "Auf der Terrasse", "einfahrt": "In der Einfahrt", "hof": "Im Hof", "carport": "Am Carport",
           "garage": "In der Garage", "balkon": "Auf dem Balkon"}
 
@@ -160,6 +169,23 @@ def seen(text: str = "") -> str:
     return f"Die letzte Bewegung war {D.when(at)}: {name}. Wer es war, kann ich nicht erkennen."
 
 
+def recap(text: str, parcel: bool = False) -> str | None:
+    from app.modules.cameras import story
+    from app.services import equipment
+    from app.services.situation_service import now_local
+    cfg = equipment.config()
+    if not equipment.camera_entities(cfg):
+        return None if parcel else "Eine Kamera ist bei mir nicht eingerichtet."
+    if not premium.has("camera_events"):
+        return premium.refusal("camera_events")
+    if parcel and not story.able(cfg):
+        return "Pakete erkenne ich nur, wenn Bilder zum Kameraprotokoll eingeschaltet sind und auf eurem eigenen PC ein Sprachmodell läuft. Deshalb kann ich dir das nicht sagen."
+    back = bool(re.search(r"(?<!vor)gestern", text, _I))
+    first = now_local().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1 if back else 0)
+    word, cams = "Gestern" if back else "Heute", story._cameras(cfg)
+    return story.parcels(cams, first, word) if parcel else story.recap(cfg, cams, first, word)
+
+
 def cameras(text: str, counting: bool) -> str:
     from app.services import door_events, equipment
     ids = equipment.camera_entities(equipment.config())
@@ -187,6 +213,10 @@ def _handle(ctx: SkillContext):
     if len(text) > 100 or _ELSE.search(text):
         return None, None
     try:
+        if _PARCEL.search(text) and _PARCEL_ASK.search(text) and not _PARCEL_NOT.search(text) and (said := recap(text, parcel=True)):
+            return said, None
+        if _RECAP.search(text) and not _RING.search(text):
+            return recap(text), None
         if _RING.search(text) or _DOOR.search(text):
             return ring(text), None
         if m := _PLACE.search(text):

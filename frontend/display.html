@@ -6112,6 +6112,7 @@
 
   function _camEventIcon(type) {
     if (type === 'ding')   return '🔔';
+    if (type === 'package') return '📦';
     if (type === 'person') return '🧍';
     if (type === 'vehicle') return '🚗';
     if (type === 'animal') return '🐾';
@@ -6404,6 +6405,8 @@
     return `<div class="cal-placeholder" style="cursor:pointer;" onclick="_showUpgradePrompt({title:'Kamera-Ereignisse',text:'Die Ereignis- und Türklingel-Historie ist in Erika Plus verfügbar. Live-Kamerabild und Schnappschuss bleiben kostenlos.',cta:'Erika Plus'})">⭐ Ereignisliste ist Teil von Erika Plus</div>`;
   }
 
+  const _escCam = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
   function renderCameraEvents(events) {
     if (!_hasFeature('camera_events')) return _cameraEventsUpgradeHtml();
     if (!events?.length) return '<div class="cal-placeholder">Keine Ereignisse</div>';
@@ -6412,6 +6415,7 @@
         <div class="cam-event-icon">${_camEventIcon(e.type)}</div>
         <div style="flex:1;min-width:0;">
           <div class="cam-event-name">${e.name} · ${_camEventLabel(e)}</div>
+          ${e.note ? `<div class="cam-event-note">${_escCam(e.note)}</div>` : ''}
           <div class="cam-event-time">${_relTime(e.when)}${e.pending ? ' · Bild kommt gleich' : ''}</div>
         </div>
         ${e.preview ? `<img class="cam-event-thumb" loading="lazy" alt="" src="/ha/cameras/pictures/${Number(e.preview)}?small=true">` : ''}
@@ -6451,7 +6455,7 @@
     const p = _camPics[_camPicAt];
     if (!p) return closeCameraPictures();
     const same = _camPics.filter(x => x.event.id === p.event.id);
-    document.getElementById('cam-pic-title').textContent = `${p.event.name} · ${_camEventLabel(p.event)}`;
+    document.getElementById('cam-pic-title').textContent = `${p.event.name} · ${_camEventLabel(p.event)}${p.event.note ? ` · ${p.event.note}` : ''}`;
     document.getElementById('cam-pic-sub').textContent = `${new Date(p.event.when).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}, ${p.time} Uhr`;
     document.getElementById('cam-pic-img').src = `/ha/cameras/pictures/${Number(p.id)}`;
     document.getElementById('cam-pic-dots').innerHTML = same.length > 1 ? same.map(x => `<i class="${x.id === p.id ? 'on' : ''}"></i>`).join('') : '';

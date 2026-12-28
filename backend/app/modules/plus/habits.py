@@ -376,7 +376,7 @@ def check(w: dict[str, Any], local: datetime) -> int:
     """Vom Auftrags-Prüfer einmal pro Minute. Meldet sich nicht, wenn alles klappt."""
     from app.modules.lights.service import LightService
     from app.modules.watches import service as ws
-    from app.services import premium
+    from app.services import premium, switch_log
     from . import holiday
     p, day = w["params"], local.date().isoformat()
     h, m = (int(x) for x in str(p["at"]).split(":"))
@@ -398,7 +398,8 @@ def check(w: dict[str, Any], local: datetime) -> int:
         return 0
     else:
         order = {"service": "turn_on" if p["state"] == "on" else "turn_off"}
-    ok = svc.control_light({"entity_id": p["entity"], **order}).get("success")
+    with switch_log.because("habit", w["text"]):
+        ok = svc.control_light({"entity_id": p["entity"], **order}).get("success")
     from app.audit.service import AuditService
     (AuditService().log_info if ok else AuditService().log_warn)(source="habits", message=f"Gewohnheit: {w['text']}{'' if ok else ' hat nicht geklappt'}")
     return int(bool(ok))

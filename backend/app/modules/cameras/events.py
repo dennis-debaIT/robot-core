@@ -13,8 +13,8 @@ from typing import Any
 FEATURE = "camera_events"
 KEEP_DAYS = 14
 VISIT = timedelta(minutes=2)
-KINDS = ("ring", "person", "vehicle", "animal", "motion")
-LABEL = {"ring": "Geklingelt", "person": "Person", "vehicle": "Fahrzeug", "animal": "Tier", "motion": "Bewegung"}
+KINDS = ("ring", "package", "person", "vehicle", "animal", "motion")
+LABEL = {"ring": "Geklingelt", "package": "Paket", "person": "Person", "vehicle": "Fahrzeug", "animal": "Tier", "motion": "Bewegung"}
 
 _SUFFIX = re.compile(r"_(?:(?:high|medium|low|hohe|mittlere|niedrige)_(?:resolution_channel|auflosung)(?:_insecure)?|(?:schnappschusse_in_)?(?:hochauflosung|standardauflosung)|"
                      r"snapshots_(?:clear|fluent|main|sub)|ausgewogen|last_motion|last_ring|letzte_bewegung|letztes_klingeln|live_1080p|live_ansicht|live_view|live|snapshot|letzte_aufnahme|last_recording|fluent|clear|balanced|sub|main|substream|mainstream|stream|hd|sd|camera|kamera)$")
@@ -86,7 +86,7 @@ def cameras(cfg: dict[str, Any], states: list[dict[str, Any]]) -> list[dict[str,
     return out
 
 
-def possible(cam: dict[str, Any], states: list[dict[str, Any]], vision: bool) -> list[str]:
+def possible(cam: dict[str, Any], states: list[dict[str, Any]], vision: bool, looks: bool = False) -> list[str]:
     """Was diese Kamera überhaupt melden kann. Nur das wird in der App angeboten."""
     known = {str(s.get("entity_id")): s for s in states}
     can = set(cam["sensors"].values())
@@ -94,6 +94,8 @@ def possible(cam: dict[str, Any], states: list[dict[str, Any]], vision: bool) ->
         can.add("person")
     if vision and cam["dated"] and "motion" in can:
         can |= {"person", "vehicle", "animal"}
+    if looks and can - {"ring"}:
+        can.add("package")                  # story.py sieht sich die Bilder an
     return [k for k in KINDS if k in can]
 
 
@@ -127,6 +129,8 @@ def read(entity_id: str, kind: str, state: str, changed: datetime | None, attrs:
 def _table(conn: Any) -> None:
     conn.execute("CREATE TABLE IF NOT EXISTS camera_events (id INTEGER PRIMARY KEY AUTOINCREMENT, camera TEXT NOT NULL, kinds TEXT NOT NULL, at TEXT NOT NULL, last_at TEXT NOT NULL)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_camera_events ON camera_events(camera, at)")
+    if not any(r[1] == "note" for r in conn.execute("PRAGMA table_info(camera_events)")):
+        conn.execute("ALTER TABLE camera_events ADD COLUMN note TEXT")      # None: noch nicht angesehen, leer: nichts zu sagen
 
 
 def _iso(at: datetime) -> str:
@@ -165,14 +169,36 @@ def kinds_of(event_id: int) -> set[str]:
     return set(row["kinds"].split(",")) if row else set()
 
 
+def one(event_id: int) -> dict[str, Any] | None:
+    from app.database.db import get_connection
+    with get_connection() as conn:
+        _table(conn)
+        r = conn.execute("SELECT id, camera, kinds, at, last_at, note FROM camera_events WHERE id=?", (event_id,)).fetchone()
+    return _row(r) if r else None
+
+
+def describe(event_id: int, note: str, kind: str = "") -> None:
+    """Was auf den Bildern zu sehen ist; ``kind`` kommt zu den Arten dazu."""
+    from app.database.db import get_connection
+    with get_connection() as conn:
+        _table(conn)
+        r = conn.execute("SELECT kinds FROM camera_events WHERE id=?", (event_id,)).fetchone()
+        if r:
+            conn.execute("UPDATE camera_events SET note=?, kinds=? WHERE id=?", (note, _join(set(r["kinds"].split(",")) | ({kind} if kind else set())), event_id))
+
+
+def _row(r: Any) -> dict[str, Any]:
+    return {"id": r["id"], "camera": r["camera"], "kinds": r["kinds"].split(","), "at": parse_time(r["at"]), "last_at": parse_time(r["last_at"]), "note": r["note"]}
+
+
 def rows(camera: str | None = None, since: datetime | None = None, limit: int = 300) -> list[dict[str, Any]]:
     from app.database.db import get_connection
     since = since or datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS)
     with get_connection() as conn:
         _table(conn)
-        found = conn.execute("SELECT id, camera, kinds, at, last_at FROM camera_events WHERE last_at>=? AND (? IS NULL OR camera=?) ORDER BY at DESC, id DESC LIMIT ?",
+        found = conn.execute("SELECT id, camera, kinds, at, last_at, note FROM camera_events WHERE last_at>=? AND (? IS NULL OR camera=?) ORDER BY at DESC, id DESC LIMIT ?",
                              (_iso(since), camera, camera, limit)).fetchall()
-    return [{"id": r["id"], "camera": r["camera"], "kinds": r["kinds"].split(","), "at": parse_time(r["at"]), "last_at": parse_time(r["last_at"])} for r in found]
+    return [_row(r) for r in found]
 
 
 def newest(camera: str) -> datetime | None:
@@ -199,7 +225,7 @@ def shown(row: dict[str, Any], tz: Any, today: Any) -> dict[str, Any]:
     a, b = row["at"].astimezone(tz), row["last_at"].astimezone(tz)
     gone = (today - a.date()).days
     clock = f"{a:%H:%M}" if (b - a) < VISIT else f"{a:%H:%M} bis {b:%H:%M}"
-    return {"id": row["id"], "camera": row["camera"], "kinds": row["kinds"], "kind": main_kind(row["kinds"]), "title": title(row["kinds"]),
+    return {"id": row["id"], "camera": row["camera"], "kinds": row["kinds"], "kind": main_kind(row["kinds"]), "title": title(row["kinds"]), "note": row["note"] or "",
             "at": row["at"].isoformat(), "time": clock,
             "day": {0: "Heute", 1: "Gestern"}.get(gone) or f"{_DAYS[a.weekday()]}, {a.day}.{a.month}."}
 
@@ -208,5 +234,5 @@ def for_display(cfg: dict[str, Any], states: list[dict[str, Any]], limit: int = 
     """Die letzten 24 Stunden im Format, das das Display schon kennt."""
     names = {c["entity_id"]: c["name"] for c in cameras(cfg, states)}
     since = datetime.now(timezone.utc) - timedelta(hours=24)
-    return [{"entity_id": r["camera"], "name": names[r["camera"]], "state": "on", "when": r["at"].isoformat(), "label": title(r["kinds"]),
+    return [{"entity_id": r["camera"], "name": names[r["camera"]], "state": "on", "when": r["at"].isoformat(), "label": title(r["kinds"]), "note": r["note"] or "",
              "type": "ding" if (k := main_kind(r["kinds"])) == "ring" else k, "id": r["id"]} for r in rows(since=since, limit=limit) if r["camera"] in names]
