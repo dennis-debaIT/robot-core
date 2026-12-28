@@ -228,9 +228,25 @@ def get_ha_camera_events() -> dict[str, Any]:
         return {"events": []}
     from app.services import door_events
     from app.services.integration_config_service import IntegrationConfigService
-    from . import events
+    from . import events, pictures
 
-    return {"events": events.for_display(IntegrationConfigService().get_config(), door_events.states())}
+    cfg = IntegrationConfigService().get_config()
+    rows = events.for_display(cfg, door_events.states())
+    if pictures.wanted(cfg):
+        from app.brain.tools import local_tz
+        pictures.attach(rows, local_tz())
+    return {"events": rows}
+
+
+@router.get("/ha/cameras/pictures/{picture_id}")
+def get_event_picture(picture_id: int, small: bool = False) -> Response:
+    """Ein Bild zum Protokoll fürs Display."""
+    from app.services.integration_config_service import IntegrationConfigService
+    from . import pictures
+    data = pictures.load(picture_id, small) if premium.has("camera_events") and pictures.wanted(IntegrationConfigService().get_config()) else None
+    if data is None:
+        raise HTTPException(status_code=404, detail="Dieses Bild gibt es nicht mehr.")
+    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
 _RING_SALT = secrets.token_hex(8)

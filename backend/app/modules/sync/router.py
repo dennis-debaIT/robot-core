@@ -379,6 +379,13 @@ def app_photo(body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.get("/app/camera/pictures")
+def app_camera_pictures(ids: str = "", small: bool = False) -> dict[str, Any]:
+    """Bilder zum Kameraprotokoll. Von unterwegs kommen sie über den Sync-Server (erika_relay, ``camera_pictures``)."""
+    from app.modules.cameras import pictures
+    return pictures.bundle(ids, small)
+
+
 @router.get("/app/memory")
 def app_memory(person_name: str | None = None) -> dict[str, Any]:
     """„Erika merkt sich“: Steckbrief, Gemerktes, Vorschläge, offene Fäden."""

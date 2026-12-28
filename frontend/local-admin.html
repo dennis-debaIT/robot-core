@@ -1378,6 +1378,16 @@
             <div id="camera-go2rtc-hint" style="display:none;font-size:12px;color:var(--muted);padding:8px 0 4px;"></div>
             <div id="camera-entity-grid"></div>
           </section>
+          <section class="module-card">
+            <div class="section-copy">
+              <div class="section-title">Bilder zum Protokoll <span style="background:rgba(0,200,255,0.15);color:var(--accent);padding:2px 8px;border-radius:999px;font-size:12px;">PLUS</span></div>
+              <p>Zu jeder Bewegung und jedem Klingeln merkt sich Erika ein paar Bilder. Ein Tippen auf den Eintrag zeigt sie, am Display und in der App. Ring liefert dafür die Aufnahme aus der Cloud (braucht ein Ring-Abo, sonst nur Standbilder), andere Kameras ihr Ereignisbild oder Standbilder. Die Bilder bleiben 14 Tage auf dieser Erika, Ausschalten löscht sie.</p>
+              <p>Bitte vorher prüfen: Die Kamera darf nur das eigene Grundstück zeigen, nicht den Gehweg oder die Nachbarn, und Besucher sollten einen Hinweis sehen können.</p>
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="cameras-pictures" style="accent-color:var(--accent);"> Bilder zu Ereignissen speichern
+            </label>
+          </section>
           <div class="stack-actions" style="margin-top:4px;align-items:center;padding:0 18px 18px;">
             <button type="button" class="primary" onclick="saveCamerasConfig()">Speichern</button>
             <span id="cameras-status" style="font-size:0.8rem;color:var(--muted);margin-left:10px;"></span>
@@ -4678,6 +4688,7 @@
       lightsEnabledEl.checked = lightsConfig.enabled !== false;
       robotsEnabledEl.checked = robotsConfig.enabled !== false;
       camerasEnabledEl.checked = camerasConfig.enabled !== false;
+      document.getElementById('cameras-pictures').checked = camerasConfig.pictures === true;
       calendarEnabledEl.checked = calendarConfig.enabled !== false;
       calendarDaysEl.value = calendarConfig.days_count || 7;
       if (calendarOpenTriggerEl) calendarOpenTriggerEl.value = calendarConfig.open_trigger || 'both';
@@ -4806,6 +4817,7 @@
       await _saveConfigSlice({
         cameras: {
           enabled: camerasEnabledEl.checked,
+          pictures: document.getElementById('cameras-pictures').checked,
           selected_entities: getSelectedCameraEntityIds(),
           camera_configs,
         },

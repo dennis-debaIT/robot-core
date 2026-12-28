@@ -74,7 +74,7 @@ def notify(event_id: int, camera: str, name: str) -> int:
         return 0
     sent, extra, people = 0, _holiday(kinds, camera), _load()
     if extra and not any((who.get("cameras") or {}) for who in people.values()):
-        return send_notification(name, text(extra), channel="notifications", data={"open": "cameras", "camera": camera}) if _once(camera, event_id, extra) else 0
+        return send_notification(name, text(extra), channel="notifications", data={"open": "cameras", "camera": camera, "event": str(event_id)}) if _once(camera, event_id, extra) else 0
     for key, who in people.items():
         # Im Urlaub bekommt alles Wichtige, wer sich überhaupt für Kameras interessiert
         hit = kinds & set((who.get("cameras") or {}).get(camera) or []) | (extra if who.get("cameras") else set())
@@ -90,5 +90,5 @@ def notify(event_id: int, camera: str, name: str) -> int:
                 continue
             _sent[(key, camera)] = (time.monotonic(), event_id, (told if fresh or row == event_id else set()) | kinds)
         sent += send_notification(name, text(kinds), channel="notifications", person=who.get("name"), only_own=True,
-                                  data={"open": "cameras", "camera": camera})
+                                  data={"open": "cameras", "camera": camera, "event": str(event_id)})
     return sent

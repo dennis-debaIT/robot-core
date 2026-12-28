@@ -11,7 +11,7 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Solaranlage | gerade und heute | jeder Zeitraum, Ersparnis, Autarkie, Statistik (Display und App) |
 | Strom | Verbrauch und Netzbezug in kWh | dazu Kosten |
 | Auto | aktueller Stand, Verbrauch, Befehle, Bescheid bei Akkustand oder Ankunft | Lade- und Standortverlauf, gefahrene Kilometer, Ladekosten |
-| Klingel, Kameras und Bewegung | Bilder und was gerade ist | Protokoll je Kamera (Bewegung, Person, Fahrzeug, 14 Tage), Push aufs Handy |
+| Klingel, Kameras und Bewegung | Bilder und was gerade ist | Protokoll je Kamera (Bewegung, Person, Fahrzeug, 14 Tage), auf Wunsch mit Bildern, Push aufs Handy |
 | Müll | feste Erinnerung zu einer Uhrzeit | Abfuhrkalender, Fragen, Push |
 | Hausaufgaben mit Punkten | nein | ja |
 | Fußball | Spielplan, Ergebnisse, Kader | Marktwerte, Transfers, Profile |
@@ -71,6 +71,23 @@ Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladev
 - Eingetragen wird erst, wenn jemand in der App den Termin gesehen und bestätigt hat.
 - Im Gespräch (`photo_talk.py`, App ab 1.10.0): Kamera neben dem Textfeld, mitgeschickt wird `talk`. Erika nennt, was sie gelesen hat, schlägt Einträge vor und fragt nach. Antworten wie „Ja“, „nur den ersten“, „alles außer dem Ausflug“, „der Elternabend ist um 18 Uhr“ oder „als Notiz“ versteht `003_photo_offer.py` ohne Modell. Was schon im Kalender steht oder vorbei ist, lässt sie weg. An Fristen erinnert sie am Tag vorher.
 - Der offene Vorschlag liegt 20 Minuten im Arbeitsspeicher. Im Verlauf steht der Text 30 Tage nur für die eine Person und geht nie in das Gesprächsgedächtnis fürs Sprachmodell.
+
+## Bilder zum Kameraprotokoll (`app/modules/cameras/pictures.py`)
+
+- Schalter `cameras.pictures`, von Haus aus aus (Admin → Kameras, App → Einstellungen). Ausschalten löscht alle Bilder.
+- Ein Tippen auf den Eintrag am Display oder in der App (ab 1.11.0) öffnet die Bilder, ein Push führt direkt dorthin.
+- Ablage nur auf dieser Erika unter `/data/kamerabilder`, bis zu 10 Bilder je Eintrag (1280 px plus Vorschau, rund 130 KB), nach 14 Tagen weg, höchstens 600 MB. Nicht in Sicherungen.
+- Nach unterwegs: Auftrag `camera_pictures`, Erika legt die Bilder in den Arbeitsspeicher des Sync-Servers (`PUT /erika/pictures/{id}`, höchstens zwei Minuten), die App holt sie genau einmal.
+
+| Hersteller | Woher das Bild kommt | Stand |
+|---|---|---|
+| Ring (Integration und ring-mqtt) | Aufnahme aus der Cloud, daraus die Momente mit der meisten Bewegung. Braucht ein Ring-Abo, sonst Standbild davor und danach | mit echten Kameras geprüft |
+| Frigate, Eufy, DoorBird, EZVIZ | Ereignisbild (`image.<kamera>_…`), dazu Standbilder | nach den Entitäten der Integrationen vorbereitet |
+| Reolink, UniFi Protect, Hikvision, Tapo, ONVIF und andere mit Dauerbild | Standbild sofort, nach 2, 5 und 10 Sekunden | vorbereitet |
+| Blink und andere Akkukameras | erst das neue Bild zählt, das alte wird erkannt und verworfen | vorbereitet |
+| Nest, Arlo | nur, wenn Home Assistant ein Standbild liefert | offen |
+
+Melder gehören zur Kamera, wenn ihr Name mit dem der Kamera beginnt (`camera.hof_live` → `binary_sensor.hof_person`).
 
 ## PV-Statistik in der App (`app/modules/pv/app_view.py`)
 

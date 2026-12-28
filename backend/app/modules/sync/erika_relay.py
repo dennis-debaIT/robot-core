@@ -663,6 +663,29 @@ def _read_photo(cid: str, allowed: bool, talk: bool = False, user_id: Any = None
         _reading.discard(cid)
 
 
+def _send_pictures(cid: str, allowed: bool, payload: dict[str, Any]) -> None:
+    """Bilder zum Kameraprotokoll nach unterwegs: Der Sync-Server hält sie nur im Arbeitsspeicher, bis die App sie einmal abgeholt hat."""
+    import json
+    result: dict[str, Any] = {"ok": False, "error": "Die Bilder sind nicht angekommen. Versuch es gleich noch einmal."}
+    try:
+        from app.modules.cameras import pictures
+        from app.services import sync_service as _sync
+        if not allowed:
+            result = {"ok": False, "error": "Bereich aus"}
+        else:
+            got = pictures.bundle(payload.get("ids"), bool(payload.get("small")))
+            if not got["pictures"]:
+                result = {"ok": True, "count": 0}
+            elif _sync._sync_request_bytes("PUT", f"/erika/pictures/{cid}", json.dumps(got).encode(), "application/json") is not None:
+                result = {"ok": True, "count": len(got["pictures"])}
+    except Exception as exc:  # noqa: BLE001
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="erika_relay", message=f"Kamerabilder für unterwegs fehlgeschlagen: {type(exc).__name__}")
+    finally:
+        _executed[cid] = (time.monotonic(), result)
+        _reading.discard(cid)
+
+
 # ── Abruf (jede Sekunde) ─────────────────────────────────────────────────────
 
 def poll(cfg: dict[str, Any] | None = None) -> int:
@@ -697,6 +720,10 @@ def poll(cfg: dict[str, Any] | None = None) -> int:
             _reading.add(cid)
             threading.Thread(target=_read_photo, args=(cid, "chat" in active, bool((cmd.get("payload") or {}).get("talk")), cmd.get("user_id")), name="erika-relay-photo", daemon=True).start()
             continue                 # das Ergebnis meldet ein späterer Abruf
+        if cmd.get("type") == "camera_pictures" and cid not in _executed:
+            _reading.add(cid)
+            threading.Thread(target=_send_pictures, args=(cid, "chat" in active, cmd.get("payload") or {}), name="erika-relay-pictures", daemon=True).start()
+            continue
         if cid in _executed:
             # schon ausgeführt, nur /erika/done ging verloren → nur melden
             results[cid] = _executed[cid][1]

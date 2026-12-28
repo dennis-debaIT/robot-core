@@ -3,7 +3,7 @@
 * Welche Melder zu einer Kamera gehören, ergibt sich aus dem Namen: ``camera.hof_live_ansicht`` → ``binary_sensor.hof_motion``.
 * Ein Besuch ist ein Eintrag: Meldungen mit weniger als ``VISIT`` Abstand werden zusammengefasst. Klingeln steht immer einzeln.
 * ring-mqtt meldet erst nur Bewegung und reicht „Person erkannt“ als Attribut nach, deshalb zählt ``lastMotionTime``.
-* Nur mit Erika Plus wird etwas gemerkt, nach ``KEEP_DAYS`` ist es wieder weg. Bilder werden nie gespeichert."""
+* Nur mit Erika Plus wird etwas gemerkt, nach ``KEEP_DAYS`` ist es wieder weg. Bilder dazu nur, wenn eingeschaltet (``pictures.py``)."""
 from __future__ import annotations
 
 import re
@@ -16,11 +16,13 @@ VISIT = timedelta(minutes=2)
 KINDS = ("ring", "person", "vehicle", "animal", "motion")
 LABEL = {"ring": "Geklingelt", "person": "Person", "vehicle": "Fahrzeug", "animal": "Tier", "motion": "Bewegung"}
 
-_SUFFIX = re.compile(r"_(?:live_ansicht|live_view|live|snapshot|letzte_aufnahme|last_recording|fluent|clear|balanced|sub|main|substream|mainstream|stream|hd|sd|camera|kamera)$")
-_AFTER = r"(?:_(?:detected|detection|erkannt|erkennung|occupancy|alarm|sensor|melder))?"
-_WORDS = (("ring", r"ding|klingel|klingeln|doorbell|visitor|besucher|turklingel"), ("person", r"person|people|human|mensch"),
+_SUFFIX = re.compile(r"_(?:(?:high|medium|low|hohe|mittlere|niedrige)_(?:resolution_channel|auflosung)(?:_insecure)?|(?:schnappschusse_in_)?(?:hochauflosung|standardauflosung)|"
+                     r"snapshots_(?:clear|fluent|main|sub)|ausgewogen|last_motion|last_ring|letzte_bewegung|letztes_klingeln|live_1080p|live_ansicht|live_view|live|snapshot|letzte_aufnahme|last_recording|fluent|clear|balanced|sub|main|substream|mainstream|stream|hd|sd|camera|kamera)$")
+_AFTER = r"(?:_?(?:erkennung|detection))?(?:_(?:detected|detection|erkannt|erkennung|occupancy|alarm|sensor|melder))?"
+_WORDS = (("ring", r"ding|chime|klingel|klingeln|doorbell|visitor|besucher|turklingel"), ("person", r"person(?:en)?|people|human|mensch|menschen"),
           ("vehicle", r"vehicle|fahrzeug|car|auto"), ("animal", r"animal|pet|tier|haustier|dog|cat|hund|katze"),
-          ("motion", r"motion|bewegung|bewegungsmelder|cell_motion"))
+          ("motion", r"motion|bewegungs?|bewegungsmelder|cell_motion|pir|line_crossing|linienuberschreitung|field|felder|intrusion"))
+_SETTING = ("_detection", "erkennung")
 _KIND = [(k, re.compile(rf"(?:smart_)?(?:{w}){_AFTER}")) for k, w in _WORDS]
 
 
@@ -68,11 +70,18 @@ def cameras(cfg: dict[str, Any], states: list[dict[str, Any]]) -> list[dict[str,
                 kind = next((k for k, rx in _KIND if rx.fullmatch(obj[len(base) + 1:])), None)
                 if kind:
                     sensors[other] = kind
+        for s in [s for s in sensors if s.startswith("binary_sensor.") and s.endswith(_SETTING) and not s.endswith(("field_detection", "felderkennung"))]:
+            if any(o != s and k == sensors[s] and not o.endswith(_SETTING) for o, k in sensors.items()):
+                del sensors[s]              # UniFi: „… detection“ sagt nur, ob die Erkennung eingeschaltet ist
         if own.get("doorbell_sensor"):
             sensors[str(own["doorbell_sensor"])] = "ring"
         snap = f"camera.{base}_snapshot"
         out.append({"entity_id": eid, "stem": base, "name": _name(eid, str(own.get("name") or ""), known.get(eid)),
                     "image_entity": snap if snap in known else eid, "sensors": sensors,
+                    # woher Bilder zum Eintrag kommen können (pictures.py)
+                    "clips": sorted(e for e, s in known.items() if e.partition(".")[2].startswith(f"{base}_") and e.startswith(("camera.", "select."))
+                                    and {"video_url", "recordingUrl"} & set(s.get("attributes") or {})),
+                    "images": sorted(e for e in known if e.startswith(f"image.{base}_") and not re.search(r"_(?:map|karte|qr_?code|latest|birdseye)$", e)),
                     "dated": bool(((known.get(snap) or {}).get("attributes") or {}).get("timestamp"))})
     return out
 
@@ -200,4 +209,4 @@ def for_display(cfg: dict[str, Any], states: list[dict[str, Any]], limit: int = 
     names = {c["entity_id"]: c["name"] for c in cameras(cfg, states)}
     since = datetime.now(timezone.utc) - timedelta(hours=24)
     return [{"entity_id": r["camera"], "name": names[r["camera"]], "state": "on", "when": r["at"].isoformat(), "label": title(r["kinds"]),
-             "type": "ding" if (k := main_kind(r["kinds"])) == "ring" else k} for r in rows(since=since, limit=limit) if r["camera"] in names]
+             "type": "ding" if (k := main_kind(r["kinds"])) == "ring" else k, "id": r["id"]} for r in rows(since=since, limit=limit) if r["camera"] in names]

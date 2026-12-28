@@ -169,7 +169,11 @@ def _catalog(cfg: dict[str, Any]) -> list[tuple[str, list[Item]]]:
     news.append(Item("insights.robot_status_enabled", "Probleme bei Robotern"))
     if equipment.camera_entities(cfg) and _own_pc():
         news.append(Item("cameras.vision", "Fahrzeuge auf Kamerabildern erkennen", feature="camera_events",
-                         hint="Bei Bewegung vergleicht das Modell auf dem eigenen PC zwei Bilder. Die Bilder bleiben im Haus und werden nicht gespeichert."))
+                         hint="Bei Bewegung vergleicht das Modell auf dem eigenen PC zwei Bilder. Die Bilder bleiben im Haus."))
+    if equipment.camera_entities(cfg):
+        news.append(Item("cameras.pictures", "Bilder zum Kameraprotokoll", feature="camera_events",
+                         hint="Zu jeder Bewegung ein paar Bilder, 14 Tage lang, nur auf dieser Erika. Bitte vorher prüfen, ob die Kamera nur euer Grundstück zeigt. "
+                              "Ausschalten löscht die Bilder."))
     if equipment.waste(cfg):
         news += [Item("house_events.waste_evening", "Tonne am Vorabend"),
                  Item("house_events.waste_time", "Uhrzeit für die Tonne", "time", needs="house_events.waste_evening")]

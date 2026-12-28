@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib import request
 
-from . import events as E, push, vision
+from . import events as E, pictures, push, vision
 
 SETTLE_S = 4                # so lange auf „Person erkannt“ warten, bevor die Meldung rausgeht
 FRESH = timedelta(minutes=2)
@@ -32,7 +32,7 @@ def _setup() -> dict[str, Any] | None:
     if not ha.get("token"):
         return None
     cams = [c for c in E.cameras(cfg, HomeAssistantProvider()._get("/states") or []) if c["sensors"]]
-    return {"url": H.build_base_url(ha), "token": ha["token"], "cams": cams, "vision": vision.wanted(cfg)} if cams else None
+    return {"url": H.build_base_url(ha), "token": ha["token"], "cams": cams, "vision": vision.wanted(cfg), "pictures": pictures.wanted(cfg)} if cams else None
 
 
 def catch_up(cams: list[dict[str, Any]], now: datetime | None = None) -> int:
@@ -104,10 +104,17 @@ async def _take(setup: dict[str, Any], entity_id: str, state: str, changed: date
             if now - at > FRESH:
                 continue                    # Älteres holt catch_up
             event_id, new, more = await asyncio.to_thread(E.add, cam["entity_id"], what, at)
+            if what != "person":
+                _spawn(pictures.collect(setup, cam, event_id, at))
             if new:
                 _spawn(_follow(setup, cam, event_id, at, what == "ring"))
             elif more:
                 _spawn(asyncio.to_thread(push.notify, event_id, cam["entity_id"], cam["name"]))
+
+
+def _tidy() -> None:
+    from app.services.integration_config_service import IntegrationConfigService
+    pictures.sweep(IntegrationConfigService().get_config())
 
 
 async def _listen(setup: dict[str, Any]) -> None:
@@ -138,6 +145,7 @@ async def _listen(setup: dict[str, Any]) -> None:
                 await _take(setup, eid, str(was["s"]), E.parse_time(was["lc"]), was["a"])
             if time.monotonic() > check:
                 check = time.monotonic() + 120
+                await asyncio.to_thread(_tidy)
                 if await asyncio.to_thread(_setup) != setup:
                     return                  # Auswahl, Zugang oder Lizenz geändert
 
@@ -148,6 +156,7 @@ async def camera_events_loop() -> None:
     while True:
         pause = 60
         try:
+            await asyncio.to_thread(_tidy)          # auch ohne Kameras oder Lizenz: alte Bilder müssen weg
             setup = await asyncio.to_thread(_setup)
             if setup:
                 pause = 10

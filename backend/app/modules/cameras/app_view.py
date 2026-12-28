@@ -1,10 +1,10 @@
-"""Kameraprotokoll und Push-Wünsche für die Companion-App, zu Hause und unterwegs (nur Text, nie Bilder)."""
+"""Kameraprotokoll und Push-Wünsche für die Companion-App, zu Hause und unterwegs. Bilder stehen hier nur als Kennung, geholt werden sie über ``pictures.bundle``."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from . import events as E, push, vision
+from . import events as E, pictures, push, vision
 
 
 class CameraError(ValueError):
@@ -50,7 +50,10 @@ def view(person: str | None, camera: str = "", days: Any = 7) -> dict[str, Any]:
     except (TypeError, ValueError):
         span = 7
     found = E.rows(camera, now - timedelta(days=span)) if camera else []
-    return {"locked": False, "cameras": out, "events": [E.shown(r, tz, today) for r in found], "keep_days": E.KEEP_DAYS,
+    events = [E.shown(r, tz, today) for r in found]
+    if see_pictures := pictures.wanted(cfg):
+        pictures.attach(events, tz)
+    return {"locked": False, "cameras": out, "events": events, "pictures": see_pictures, "keep_days": E.KEEP_DAYS,
             "away": wish["away"] if presence.available() and presence.consented(who) else None}
 
 

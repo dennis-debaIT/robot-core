@@ -6408,13 +6408,70 @@
     if (!_hasFeature('camera_events')) return _cameraEventsUpgradeHtml();
     if (!events?.length) return '<div class="cal-placeholder">Keine Ereignisse</div>';
     return events.map(e => `
-      <div class="cam-event-item">
+      <div class="cam-event-item${e.preview ? ' has-picture' : ''}"${e.preview ? ` onclick="openCameraPictures(${Number(e.id)})"` : ''}>
         <div class="cam-event-icon">${_camEventIcon(e.type)}</div>
-        <div>
+        <div style="flex:1;min-width:0;">
           <div class="cam-event-name">${e.name} · ${_camEventLabel(e)}</div>
-          <div class="cam-event-time">${_relTime(e.when)}</div>
+          <div class="cam-event-time">${_relTime(e.when)}${e.pending ? ' · Bild kommt gleich' : ''}</div>
         </div>
+        ${e.preview ? `<img class="cam-event-thumb" loading="lazy" alt="" src="/ha/cameras/pictures/${Number(e.preview)}?small=true">` : ''}
       </div>`).join('');
+  }
+
+  // ── Bilder zu einem Eintrag, groß; weiter und zurück geht über alle Einträge mit Bildern ──
+  let _camPics = [], _camPicAt = 0, _camPicTimer = null;
+
+  function openCameraPictures(eventId) {
+    _camPics = _camEventsData.filter(e => e.preview).slice().reverse()
+      .flatMap(e => e.pictures.map(p => ({ ...p, event: e })));
+    const e = _camEventsData.find(x => x.id === eventId);
+    _camPicAt = Math.max(0, _camPics.findIndex(p => p.id === e?.preview));
+    if (!_camPics.length) return;
+    let box = document.getElementById('cam-pictures');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'cam-pictures';
+      box.innerHTML = `<div class="cam-pic-head"><div><div id="cam-pic-title"></div><div id="cam-pic-sub"></div></div><button onclick="closeCameraPictures()" aria-label="Schließen">✕</button></div>
+        <div class="cam-pic-stage"><button onclick="stepCameraPicture(-1)" aria-label="Älter">‹</button><img id="cam-pic-img" alt=""><button onclick="stepCameraPicture(1)" aria-label="Neuer">›</button></div>
+        <div id="cam-pic-dots"></div>`;
+      let x0 = null;
+      box.addEventListener('pointerdown', ev => { x0 = ev.clientX; });
+      box.addEventListener('pointerup', ev => {
+        if (x0 !== null && Math.abs(ev.clientX - x0) > 60) stepCameraPicture(ev.clientX > x0 ? -1 : 1);
+        x0 = null;
+      });
+      document.body.appendChild(box);
+      document.getElementById('cam-pic-img').draggable = false;
+    }
+    box.classList.add('active');
+    _showCameraPicture();
+  }
+
+  function _showCameraPicture() {
+    const p = _camPics[_camPicAt];
+    if (!p) return closeCameraPictures();
+    const same = _camPics.filter(x => x.event.id === p.event.id);
+    document.getElementById('cam-pic-title').textContent = `${p.event.name} · ${_camEventLabel(p.event)}`;
+    document.getElementById('cam-pic-sub').textContent = `${new Date(p.event.when).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}, ${p.time} Uhr`;
+    document.getElementById('cam-pic-img').src = `/ha/cameras/pictures/${Number(p.id)}`;
+    document.getElementById('cam-pic-dots').innerHTML = same.length > 1 ? same.map(x => `<i class="${x.id === p.id ? 'on' : ''}"></i>`).join('') : '';
+    const nav = document.querySelectorAll('#cam-pictures .cam-pic-stage button');
+    nav[0].style.visibility = _camPicAt > 0 ? '' : 'hidden';
+    nav[1].style.visibility = _camPicAt < _camPics.length - 1 ? '' : 'hidden';
+    clearTimeout(_camPicTimer);
+    _camPicTimer = setTimeout(closeCameraPictures, 120000);   // das Display hängt im Flur: nicht ewig stehen lassen
+  }
+
+  function stepCameraPicture(by) {
+    const to = _camPicAt + by;
+    if (to < 0 || to >= _camPics.length) return;
+    _camPicAt = to;
+    _showCameraPicture();
+  }
+
+  function closeCameraPictures() {
+    clearTimeout(_camPicTimer);
+    document.getElementById('cam-pictures')?.classList.remove('active');
   }
 
   async function showCamerasView() {
@@ -6452,6 +6509,7 @@
     if (_navMode !== 'cameras') return;
     if (!_hasFeature('camera_events')) return; // Upgrade-Teaser ist statisch
     const events = await loadCameraEvents();
+    _camEventsData = events || [];
     const rightEl = document.querySelector('.right-panel .panel-content, #right-content');
     const evEl = document.getElementById('cam-events-panel');
     if (evEl) evEl.innerHTML = renderCameraEvents(events || []);
@@ -6476,6 +6534,7 @@
   }
 
   function clearCamerasView() {
+    closeCameraPictures();
     _stopCamerasPolling();
     _stopSnapRefresh();  // Snapshot-Intervall lief sonst nach Verlassen weiter
     _destroyAllHls();

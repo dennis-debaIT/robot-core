@@ -3,7 +3,7 @@
 * ``router.py`` – ``/ha/cameras*`` (Liste, Snapshot, MJPEG, Streams)
 * ``stream.py`` – ``CameraStreamService`` (go2rtc-Prozess)
 * ``events.py``, ``watch.py`` – Protokoll (Bewegung, Person, Fahrzeug, Klingeln), ``vision.py`` – Bilderkennung auf dem eigenen PC,
-  ``push.py`` – Meldungen je Person, ``app_view.py`` – Ansicht für die App
+  ``pictures.py`` – Bilder zum Protokoll, ``push.py`` – Meldungen je Person, ``app_view.py`` – Ansicht für die App
 
 Konfiguration: ``config["cameras"]`` mit ``selected_entities`` und
 ``camera_configs`` (Name, Ring-Gerät, Live-Stream, Klingel-Sensor/-Dauer).
@@ -51,6 +51,7 @@ def normalize_config(section: dict[str, Any]) -> dict[str, Any]:
     section["enabled"] = bool(section.get("enabled", True))
     section["selected_entities"] = _string_list(section.get("selected_entities"))
     section["vision"] = bool(section.get("vision", True))
+    section["pictures"] = bool(section.get("pictures", False))
     section["camera_configs"] = sanitize_camera_configs(section.get("camera_configs"))
     return section
 
@@ -60,7 +61,7 @@ MODULE = ModuleSpec(
     name="Kameras",
     routers=(router,),
     loops=(camera_events_loop,),
-    config_defaults={"enabled": True, "selected_entities": [], "camera_configs": {}, "vision": True},
+    config_defaults={"enabled": True, "selected_entities": [], "camera_configs": {}, "vision": True, "pictures": False},
     normalize_config=normalize_config,
     display_enabled=lambda cfg: bool((cfg.get("cameras") or {}).get("enabled", True))
     and bool((cfg.get("cameras") or {}).get("selected_entities")),
