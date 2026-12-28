@@ -162,8 +162,11 @@ def is_admin(request: Request, allow_query: bool = False) -> bool:
     return validate_token(request_token(request, allow_query))
 
 
+PIN_HEADER = "X-Admin-Pin"         # nur daran erkennt die Oberfläche, dass wirklich die PIN fehlt
+
+
 def _deny() -> None:
-    raise HTTPException(status_code=401, detail="Admin-PIN erforderlich")
+    raise HTTPException(status_code=401, detail="Admin-PIN erforderlich", headers={PIN_HEADER: "required"})
 
 
 def require_admin(request: Request) -> None:

@@ -162,7 +162,7 @@
       if (tok && !headers.has(_ADMIN_HEADER)) headers.set(_ADMIN_HEADER, tok);
       const r = await _nativeFetch(input, { ...init, headers });
       if (!u.pathname.startsWith('/admin/pin') &&
-          (r.status === 401 || r.headers.get('X-Admin-Restricted') === '1')) {
+          ((r.status === 401 && r.headers.get('X-Admin-Pin') === 'required') || r.headers.get('X-Admin-Restricted') === '1')) {
         _onAdminAuthRequired();
       }
       return r;

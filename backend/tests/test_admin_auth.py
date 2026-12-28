@@ -263,3 +263,24 @@ def test_display_and_app_routes_stay_open(app_env):
                  "/local-admin", "/display/layout", "/display/theme/effective"):
         assert c.get(path).status_code == 200, path
     assert c.post("/notifications/read-all").status_code == 200
+
+
+def test_rejected_sync_login_does_not_ask_for_the_pin_again(app_env, monkeypatch):
+    """„Mitglieder“ bei abgelaufenem Sync-Konto: Das 401 des Sync-Servers löste nach jeder PIN-Eingabe wieder die PIN-Abfrage aus."""
+    import io
+    import urllib.error
+    from app.api.routers import admin_members as M
+    _set_pin()
+    client = _client_from(app_env, LAN)
+    denied = client.get("/admin/members")
+    assert denied.status_code == 401 and denied.headers["X-Admin-Pin"] == "required"
+    head = {"X-Admin-Token": _login(client)}
+    monkeypatch.setattr(M, "_require_family", lambda: None)
+
+    def refuse(req, **k):
+        raise urllib.error.HTTPError(req.full_url, 401, "x", {}, io.BytesIO(b'{"detail":"Unauthorized"}'))
+    monkeypatch.setattr(M._ureq, "urlopen", refuse)
+    for token in ("alt", ""):
+        monkeypatch.setattr(M.svc, "get_credentials", lambda t=token: ("https://sync.example", t))
+        r = client.get("/admin/members", headers=head)
+        assert r.status_code == 502 and "Zugangsdaten" in r.json()["detail"] and "X-Admin-Pin" not in r.headers

@@ -22,6 +22,9 @@ _SSL_CTX.check_hostname = False
 _SSL_CTX.verify_mode = ssl.CERT_NONE
 
 
+_SIGNED_OUT = "Erika ist am Sync-Server nicht angemeldet, die gespeicherten Zugangsdaten werden abgelehnt. Bitte unter System, Konto und Edition neu verbinden."
+
+
 def _require_family() -> None:
     from app.services.feature_service import FeatureService
     if not FeatureService().has_feature("admin_members"):
@@ -37,6 +40,8 @@ def _sync_url() -> str:
 
 def _sync_request(method: str, path: str, token: str, data: dict | None = None) -> Any:
     url = f"{_sync_url()}{path}"
+    if not token:
+        raise HTTPException(status_code=502, detail=_SIGNED_OUT)
     body = json.dumps(data).encode() if data is not None else None
     req = _ureq.Request(url, data=body, method=method)
     req.add_header("Authorization", f"Bearer {token}")
@@ -52,7 +57,8 @@ def _sync_request(method: str, path: str, token: str, data: dict | None = None) 
             detail = str(exc)
         from app.audit.service import AuditService
         AuditService().log_warn(source="sync_server", message=f"Sync Server antwortete mit Fehler bei {method} {path}: HTTP {exc.code}: {detail}")
-        raise HTTPException(status_code=exc.code, detail=detail)
+        # Ein 401 des Sync-Servers ist keine fehlende Admin-PIN. Durchgereicht fragte der Admin nach jeder PIN-Eingabe wieder danach.
+        raise HTTPException(status_code=502, detail=_SIGNED_OUT) if exc.code == 401 else HTTPException(status_code=exc.code, detail=detail)
     except Exception as exc:
         from app.audit.service import AuditService
         AuditService().log_warn(source="sync_server", message=f"Sync Server nicht erreichbar bei {method} {path}: {type(exc).__name__}: {exc}")

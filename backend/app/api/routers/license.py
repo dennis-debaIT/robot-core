@@ -121,7 +121,7 @@ def activate_license(payload: dict) -> dict:
             detail = json.loads(e.read().decode("utf-8")).get("detail", "")
         except Exception:
             detail = ""
-        raise HTTPException(e.code, detail or f"Aktivierung fehlgeschlagen (HTTP {e.code})")
+        raise HTTPException(400 if e.code == 401 else e.code, detail or f"Aktivierung fehlgeschlagen (HTTP {e.code})")
     except urllib.error.URLError:
         raise HTTPException(503, "Lizenzserver nicht erreichbar — Internetverbindung prüfen")
     except ValueError:
@@ -174,7 +174,7 @@ def pair_device(payload: dict) -> dict:
 
     login_result = svc._do_login(url, email, password)
     if not login_result:
-        raise HTTPException(401, "E-Mail oder Passwort falsch")
+        raise HTTPException(400, "E-Mail oder Passwort falsch")
     access_token, _refresh = login_result
 
     device_token = svc._do_issue_device_token(url, access_token)
