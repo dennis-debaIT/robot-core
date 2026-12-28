@@ -2,6 +2,7 @@
 der Glocke, wenn im Haus etwas passiert, das man wissen will:
 
 * Müllabfuhr morgen — am Vorabend zur eingestellten Uhrzeit
+* Essen morgen — am Vorabend, falls etwas aufzutauen oder anzusetzen ist
 * Tore und Abpfiff des Lieblingsvereins (Liga-Modul)
 
 PV-Überschuss, Laden beendet, Akku niedrig, Wetter, Sprit usw. sind die
@@ -29,9 +30,10 @@ def _hm(value: Any, default: str) -> str:
 
 def normalize_config(section: dict[str, Any]) -> dict[str, Any]:
     section["enabled"] = bool(section.get("enabled", True))
-    for key in ("waste_evening", "football_goals"):
+    for key in ("waste_evening", "kitchen_evening", "football_goals"):
         section[key] = bool(section.get(key, True))
     section["waste_time"] = _hm(section.get("waste_time"), "19:00")
+    section["kitchen_time"] = _hm(section.get("kitchen_time"), "18:00")
     return section
 
 
@@ -42,6 +44,7 @@ MODULE = ModuleSpec(
     config_defaults={
         "enabled": True,
         "waste_evening": True, "waste_time": "19:00",
+        "kitchen_evening": True, "kitchen_time": "18:00",
         "football_goals": True,
     },
     normalize_config=normalize_config,

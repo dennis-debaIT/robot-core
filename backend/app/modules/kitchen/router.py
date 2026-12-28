@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Response
 
-from . import service, store
+from . import pictures, service, store
 from .loop import nudge
 
 router = APIRouter()
@@ -24,8 +24,23 @@ def recipes() -> dict[str, Any]:
 
 @router.get("/kitchen/search")
 def search(q: str = "") -> dict[str, Any]:
-    from .core import search as find
-    return {"ids": [r["id"] for r in find(store.recipes(), q[:120])]}
+    """``ids``: alles Gesuchte ist drin. ``some``: verbraucht einen Teil davon („Paprika, Hähnchen“)."""
+    from .core import search as find, use_up
+    rows, ids = store.recipes(), []
+    ids = [r["id"] for r in find(rows, q[:120])]
+    return {"ids": ids, "some": [x for x in use_up(rows, q[:120]) if x["id"] not in ids]}
+
+
+def _picture(pid: str, size: str) -> Response:
+    data = pictures.read(pid, size)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Dieses Bild ist noch nicht da.")
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/kitchen/picture/{pid}/{size}")
+def picture(pid: str, size: str) -> Response:
+    return _picture(pid, size)
 
 
 @router.get("/kitchen/recipe/{rid}")
@@ -78,6 +93,25 @@ def _shared() -> None:
 def app_pull(since: int = 0) -> dict[str, Any]:
     _shared()
     return store.lan_pull(since)
+
+
+@router.get("/app/kitchen/picture/{pid}/{size}")
+def app_picture(pid: str, size: str) -> Response:
+    _shared()
+    return _picture(pid, size)
+
+
+@router.put("/app/kitchen/picture/{pid}/{size}")
+async def app_put_picture(pid: str, size: str, request: Request) -> dict[str, Any]:
+    _shared()
+    if int(request.headers.get("content-length") or 0) > max(pictures.LIMIT.values()):
+        raise HTTPException(status_code=413, detail="Das Bild ist zu groß.")
+    try:
+        pictures.write(pid, size, await request.body())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    pictures.new.set()
+    return {"ok": True}
 
 
 @router.post("/app/kitchen")

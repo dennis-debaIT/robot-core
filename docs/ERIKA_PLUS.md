@@ -25,8 +25,9 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Gewohnheiten beim Licht erkennen und übernehmen | nein | ja |
 | Tagesrückblick der Kameras und Pakete erkennen (eigenes oder geteiltes Modell nötig, der Rückblick geht auch ohne) | nein | ja |
 | Warum ging das Licht an, warum fährt der Roboter? | nein | ja |
-| Rezepte suchen, eigene anlegen, Schritt für Schritt kochen, Zutaten auf die Einkaufsliste (Sprache und Display) | alles | dazu in der App, auch ohne Netz |
-| Essensplan, neue Rezeptideen, Rezept abfotografieren (eigenes Modell auf dem PC nötig) | nein | ja |
+| Rezepte suchen, eigene anlegen, Schritt für Schritt kochen, Bilder und Notizen ansehen, Reste verwerten, fehlende Mengen auf die Einkaufsliste (Sprache und Display) | alles | dazu in der App, auch ohne Netz, mit Fotografieren und Einlesen von Webseiten |
+| Essensplan mit Vorgaben und Wünschen der Familie, Erinnerung am Vorabend | nein | ja |
+| Neue Rezeptideen, Rezept abfotografieren (eigenes Modell auf dem PC nötig) | nein | ja |
 | Belege aufheben, vor Ende der Garantie erinnern | vorhandene ansehen und löschen | ja |
 | Prognose: Sonne für Auto und Geräte, günstige Zeiten zum Tanken | nein | ja |
 
@@ -180,5 +181,12 @@ Melder gehören zur Kamera, wenn ihr Name mit dem der Kamera beginnt (`camera.ho
 - **Ausfälle:** Ohne Erika gleicht die App mit dem Server ab, ohne Internet im Heimnetz direkt mit Erika (`/app/kitchen`), ganz ohne Netz arbeitet sie mit ihrer Kopie. Änderungen warten und gehen später hinaus. Ohne Plus oder ohne Sync läuft Erika mit den mitgelieferten Rezepten für sich allein.
 - **Regeln:** Dokumente mit `kind`, `id`, `data`, `at` (ms), `base`. Der neuere Stand gewinnt. Haben zwei dasselbe Rezept unabhängig geändert, bleibt die ältere Fassung als „(andere Fassung)“. Kommt der Server aus einer Sicherung zurück, bieten Erika und Handys ihren Stand neu an.
 - **Gleich rechnen:** `core.py` und `Kitchen.kt` in der App müssen dasselbe liefern. Gemeinsame Beispiele: `tests/kitchen_cases.json`, neu erzeugen mit `python -X utf8 backend/tests/kitchen_cases.py` und in die App kopieren.
+- **Bilder** (`pictures.py`): Dateien in zwei Größen, `full` (bis 1.200 Pixel) und `thumb` (320 Pixel). Die Kennung ist der Anfang der SHA-256 des großen Bildes, ein Bild ändert sich also nie. Bilder des Haushalts stehen in `mark.photo`, mitgelieferte in `recipe.photo`. Das Handy verkleinert und lässt Ort und Aufnahmedaten weg. Ein fehlendes Bild hält das Rezept nie auf.
+- **`mark`** hält fest, was der Haushalt zu einem Rezept weiß: Bewertung, zuletzt gekocht, Notiz, Bild. Das gemeinsame Rezept bleibt dabei unverändert.
+- **`wish`**: ein Dokument je Person, gilt 14 Tage oder bis es das Gericht gab. Der Plan zieht Gewünschtes vor.
+- **Vorgaben im Plan:** Gewohnheiten je Wochentag in `prefs.week`, Ausnahmen in `plan.rule`. Zeit, Personen, auswärts oder Reste.
+- **Einkaufen** verrechnet nur dieselbe Zutat in derselben Einheit. Steht etwas ohne Menge auf der Liste, entscheidet der Mensch.
+- **Vorabend:** feste Regeln für Auftauen und Schritte über Nacht, abschaltbar, höchstens einmal am Tag. Kein Sprachmodell.
+- **Einlesen** (nur App): maschinenlesbare Rezepte von Webseiten und kopierter Text, ohne Sprachmodell und ohne fremde Bilder. Gespeichert wird erst nach dem Prüfen im Formular.
 - **Sperre:** Feature `meal_plan` für Plan, Ideen und Foto. Schalter: Admin → Küche, Abgleich in Admin → Companion-App.
 - Unverträglichkeiten prüft fester Code an den Namen der Zutaten. Das ist eine Hilfe, keine Zusage bei Allergien, und so steht es auch in der App.

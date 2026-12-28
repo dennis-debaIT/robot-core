@@ -28,7 +28,8 @@ def _tz():
 
 def _default_send(title: str, body: str, channel: str) -> Any:
     from app.services.notification_service import NotificationService
-    return NotificationService().create_manual_notification(body, title=title, quiet=True, channel=channel)
+    from app.services.push_target import AREAS
+    return NotificationService().create_manual_notification(body, entity_id=channel if channel in AREAS else None, title=title, quiet=True, channel=channel)
 
 
 def _minutes(hm: str) -> int:
@@ -66,6 +67,7 @@ def check(config: dict[str, Any], now: datetime | None = None, send: Send | None
 
     checks = (
         ("waste_evening", _check_waste),
+        ("kitchen_evening", _check_kitchen),
         ("football_goals", _check_football),
     )
     for key, fn in checks:
@@ -113,6 +115,21 @@ def _check_waste(config, section, state, now, ha):
     what = labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " und " + labels[-1]
     verb = "wird" if len(labels) == 1 else "werden"
     return [("🗑️ Morgen Müllabfuhr", f"Morgen {verb} {what} abgeholt — denk dran, die Tonne rauszustellen.", "waste")]
+
+
+def _check_kitchen(config, section, state, now, ha):
+    """Einmal am Abend, und nur wenn für das Essen morgen heute schon etwas zu tun ist."""
+    if not (config.get("kitchen") or {}).get("enabled", True):
+        return []
+    today = now.strftime("%Y-%m-%d")
+    if state.get("kitchen_day") == today or now.hour * 60 + now.minute < _minutes(section.get("kitchen_time", "18:00")):
+        return []
+    from app.modules.kitchen.service import prepare_for
+    title, todo = prepare_for(now.date() + timedelta(days=1))
+    if now.hour >= 22 or not todo:
+        return []                       # nichts merken: Wer erst um acht plant, bekommt den Hinweis trotzdem noch
+    state["kitchen_day"] = today
+    return [(f"🍳 Morgen gibt es {title}", todo, "kitchen")]
 
 
 # ── Hilfen ──────────────────────────────────────────────────────────────────

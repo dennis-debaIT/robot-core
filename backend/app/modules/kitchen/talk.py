@@ -44,6 +44,14 @@ _TIMER = re.compile(_HI + r"(?:(?:stell|starte?|mach|setz)\w*\s+)(?:(?:mir|uns|b
 _END = re.compile(_HI + r"(?:(?:das\s+)?kochen\s+(?:beenden|abbrechen|stoppen)|(?:hör|brich)\w*\s+(?:das\s+kochen\s+)?(?:auf|ab)|wir\s+kochen\s+(?:doch\s+)?nicht(?:\s+(?:mehr|weiter))?|rezept\s+(?:schließen|beenden))\W*$", _I)
 _DONE = re.compile(_HI + r"(?:(?:das\s+)?essen\s+ist\s+fertig|(?:wir|ich)\s+(?:sind|bin)\s+fertig(?:\s+(?:mit\s+(?:dem\s+)?kochen|gekocht))?|fertig\s+gekocht)\W*$", _I)
 
+_WISH = re.compile(_HI + r"(?:ich\s+)?(?:(?:hab\w*|hätte)\s+)?(?:ich\s+)?(?:(?:mal|wieder|so|richtig|voll|total|jetzt|heute|große?|auch)\s+)*(?:lust|appetit)\s+auf\s+(?:(?:die|den|das|eine?n?|mal|wieder)\s+)*(?P<x>[\wäöüß -]{3,40}?)\W*$"
+                   r"|" + _HI + r"ich\s+wünsche?\s+mir\s+(?:(?:mal|wieder|die|den|das|eine?n?)\s+)*(?P<y>[\wäöüß -]{3,40}?)(?:\s+zum\s+(?:abend|mittag)?essen)?\W*$", _I)
+_WISHES = re.compile(r"\bworauf\s+(?:haben|hat|hätten)\s+(?:alle|die\s+(?:anderen|kinder)|wir|jeder|jemand|ihr)\b.*\b(?:lust|appetit)\b|\b(?:wer|was)\s+(?:hat|haben)\b.*\b(?:essen\w*\s+gewünscht|zum\s+essen\s+gewünscht)\b", _I)
+_USE_UP = re.compile(_HI + r"(?:(?:der|die|das|den|unser\w*|noch)\s+)*(?P<x>[\wäöüß ,-]+?)\s+(?:muss|müssen|müsste\w*|soll\w*)\s+(?:(?:bald|heute|noch|dringend|unbedingt|mal|auch|jetzt)\s+)*(?:weg|verbraucht\s+werden|aufgebraucht\s+werden|verwertet\s+werden)\b"
+                     r"|\b(?:wir|ich)\s+(?:haben?|hab)\s+noch\s+(?P<y>[\wäöüß ,-]+?)\s+(?:übrig|im\s+kühlschrank|da)\b(?=.*\b(?:kochen|machen|essen)\b)", _I)
+_NOTE = re.compile(_HI + r"(?:(?:schreib|mach|setz)\w*\s+(?:(?:mir|bitte|eine|die|mal|als)\s+)*)?notiz\s+(?:zum|ans|zu\s+(?:dem|diesem))\s+(?:rezept|gericht|essen)\W+(?P<x>.{3,300})$", _I)
+_PREP = re.compile(r"\b(?:was|etwas|irgendwas)\b.*\bfür\s+(?:morgen|das\s+essen\s+morgen)\b.*\b(?:auftauen|vorbereiten|ansetzen|rausholen|rausnehmen|herausnehmen)\b|\bfür\s+(?:das\s+)?(?:essen\s+)?morgen\b.*\b(?:auftauen|ansetzen)\b", _I)
+
 _LIST = r"(?:einkaufsliste|einkaufszettel|liste)"
 _BUY = re.compile(rf"\bzutaten\b.*\b{_LIST}\b|\b{_LIST}\b.*\bzutaten\b|\bzutaten\b.*\b(?:einkaufen|aufschreiben|notieren|kaufen)\b", _I)
 _WEEK = re.compile(r"\b(?:woche|wochenplan|essensplan|speiseplan|alle\s+gerichte)\b", _I)
@@ -194,7 +202,8 @@ def _start(rid: str, servings: int | None, person: str | None) -> str:
     _remember(person, recipe=rid, offered=[])
     _show("cook", rid)
     n = c["servings"]
-    return _say_step(c, f"Los geht’s mit {c['title']} für {n} {'Person' if n == 1 else 'Personen'}. ") + " Mit „weiter“ kommt der nächste Schritt."
+    note = f"Eure Notiz: {c['note'].rstrip('.')}. " if c["note"] else ""
+    return _say_step(c, f"Los geht’s mit {c['title']} für {n} {'Person' if n == 1 else 'Personen'}. {note}") + " Mit „weiter“ kommt der nächste Schritt."
 
 
 def _cooking(text: str, person: str | None) -> str | None:
@@ -264,15 +273,17 @@ def _buy(text: str, person: str | None) -> str | None:
         r = service.recipe(rid)
         parts, name = [{"id": rid, "servings": _servings(text) or _context(person).get("servings")}], r["title"]
     rows = service.shopping(parts)
-    new = [x["text"] for x in rows if not x["staple"] and not x["there"]]
+    new = [x["text"] for x in rows if not x["staple"] and not x["there"] and not x["ask"]]
+    ask = [x["text"] for x in rows if x["ask"] and not x["staple"]]
     basics = [x["text"] for x in rows if x["staple"]]
     before = _open_items()
     n = service.buy(new)
     _remember(person, bought=[i for i in _open_items() if i not in before])
+    more = f" Ohne Menge steht schon da: Wir brauchen {_join(ask)}, schau bitte, ob das reicht." if ask else ""
     if not n:
-        return f"Für {name} steht schon alles auf der Einkaufsliste."
+        return f"Für {name} steht schon alles auf der Einkaufsliste.{more}"
     return (f"Für {name} {'steht 1 Zutat' if n == 1 else f'stehen {n} Zutaten'} auf der Einkaufsliste." +
-            (" Gewürze, Öl und andere Vorräte habe ich weggelassen, schau kurz, ob davon alles da ist." if basics else ""))
+            (" Gewürze, Öl und andere Vorräte habe ich weggelassen, schau kurz, ob davon alles da ist." if basics else "") + more)
 
 
 def _open_items() -> dict[str, str]:
@@ -342,6 +353,48 @@ def _tastes(text: str, person: str | None) -> str | None:
         service.rate(cooked, 1)
         return random.choice(("Das freut mich! Das merke ich mir für die nächsten Vorschläge.", "Schön! Das gibt es dann bald mal wieder."))
     return None
+
+
+def _extras(text: str, person: str | None) -> str | None:
+    """Wünsche der Familie, Reste, Notizen und was für morgen vorzubereiten ist."""
+    if m := _NOTE.match(text):
+        rid = (service.cooking() or {}).get("id") or _context(person).get("recipe") or _context(person).get("cooked") or _just_cooked()
+        if not rid:
+            return "Zu welchem Rezept? Öffne es zuerst, dann schreibe ich die Notiz dazu."
+        said = m["x"].strip().rstrip(".")
+        service.note(rid, said[:1].upper() + said[1:])
+        return f"Steht jetzt bei {service.recipe(rid)['title']}."
+    if _WISHES.search(text):
+        got, names = service.wishes(), {r["id"]: r["title"] for r in store.recipes()}
+        rows = [f"{_join(who)} auf {names[rid]}" for rid, who in sorted(got.items(), key=lambda x: -len(x[1])) if rid in names][:5]
+        return f"Lust haben {_join(rows)}." if rows else "Gerade hat sich niemand etwas gewünscht. Sag einfach „ich habe Lust auf Lasagne“ oder tippe es in der App an."
+    if (m := _WISH.match(text)) and (r := _find(m["x"] or m["y"])):
+        if not person:
+            _remember(person, recipe=r["id"], offered=[r["id"]])
+            _show("recipe", r["id"])
+            return f"{r['title']} klingt gut. Sollen wir das kochen?"
+        service.wish(person, r["id"])
+        _remember(person, recipe=r["id"], offered=[r["id"]])
+        return f"Notiert, du hast Lust auf {r['title']}. " + ("Beim nächsten Essensplan denke ich daran. " if service.plus() else "") + "Oder gleich kochen?"
+    if m := _USE_UP.search(text):
+        return _use_up(m["x"] or m["y"], person)
+    if _PREP.search(text):
+        service.need_plus()
+        title, todo = service.prepare_for(service.today() + timedelta(days=1))
+        return f"Morgen gibt es {title}. {todo or 'Dafür ist heute nichts vorzubereiten.'}" if title else "Für morgen ist noch nichts geplant."
+    return None
+
+
+def _use_up(what: str, person: str | None) -> str | None:
+    marks, p = store.docs("mark"), service.prefs()
+    rows = {r["id"]: r for r in store.recipes() if (marks.get(r["id"]) or {}).get("rating") != -1 and not core.avoided(r, p)}
+    found = core.use_up(list(rows.values()), what)[:3]
+    if not found:
+        return None
+    _remember(person, offered=[x["id"] for x in found], words=[], without=[], minutes=None, seen=[x["id"] for x in found], recipe=found[0]["id"] if len(found) == 1 else "")
+    _show("recipe" if len(found) == 1 else "list", found[0]["id"] if len(found) == 1 else "")
+    names = [f"{rows[x['id']]['title']} mit {_join(x['uses'])}" for x in found]
+    return f"Dafür passt {names[0]}. Sollen wir das kochen?" if len(found) == 1 else f"Dafür passen {_join(names)}. Was soll ich zeigen?"
 
 
 def _word_is_diet(what: str) -> bool:
@@ -423,7 +476,7 @@ def _talk(text: str, person: str | None) -> str | None:
         return said
     if _BUY.search(text) and not re.search(r"\b(?:streich|lösch|entfern)\w*\b", text, _I):
         return _buy(text, person)
-    if said := _tastes(text, person) or _plan(text, person):
+    if said := _tastes(text, person) or _plan(text, person) or _extras(text, person):
         return said
     if _SPECIAL.search(text) or re.search(r"\b(?:gestern|letzte[nrs]?|damals|erinner\w*|notier\w*|termin\w*)\b", text, _I):
         return None
@@ -451,6 +504,8 @@ def _talk(text: str, person: str | None) -> str | None:
         found = service.suggest(words, without, minutes)
         if found:
             return _offer(found, person, words, without, minutes, [])
+        if words and len(words) > 1 and not without and not minutes and (said := _use_up(" ".join(words), person)):
+            return "Alles zusammen habe ich nicht. " + said
         if words and len(words) > 1 and (near := service.suggest(words[:1], without, None)):
             return "Genau das habe ich nicht. " + _offer(near, person, words[:1], without, None, [])
     return None

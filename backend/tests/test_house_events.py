@@ -67,6 +67,18 @@ def test_waste_evening_once_after_time(temp_db, monkeypatch):
     assert _run(cfg, _at(20), FakeHA()) == []
 
 
+def test_kitchen_evening_only_when_there_is_something_to_do(temp_db, monkeypatch):
+    from app.modules.kitchen import service
+    todo = {"x": ("Lasagne", "")}
+    monkeypatch.setattr(service, "prepare_for", lambda d: todo["x"])
+    cfg = _cfg(kitchen={"enabled": True})
+    assert _run(cfg, _at(18, 30), FakeHA()) == []
+    todo["x"] = ("Lasagne", "Falls eingefroren, heute herausnehmen: Rinderhack.")                 # erst um halb acht geplant
+    assert _run(cfg, _at(17, 59), FakeHA()) == [] and _run(_cfg(kitchen={"enabled": False}), _at(19, 30), FakeHA()) == []
+    assert _run(cfg, _at(19, 30), FakeHA()) == [("🍳 Morgen gibt es Lasagne", "Falls eingefroren, heute herausnehmen: Rinderhack.", "kitchen")]
+    assert _run(cfg, _at(20), FakeHA()) == []
+
+
 def _match(status, h, a, mid=1):
     return {"id": mid, "status": status, "utcDate": "2026-12-19T14:30:00Z",
             "homeTeam": {"id": 118, "shortName": "Darmstadt"}, "awayTeam": {"id": 9, "shortName": "Hertha"},
@@ -139,3 +151,13 @@ def test_config_roundtrip_via_integration_config(temp_db):
     svc.update_config({"house_events": {"football_goals": False, "waste_time": "18:30"}})
     he_cfg = svc.get_config()["house_events"]
     assert he_cfg["football_goals"] is False and he_cfg["waste_time"] == "18:30" and he_cfg["waste_evening"] is True
+
+
+def test_tapping_the_push_opens_the_right_area(monkeypatch):
+    from app.modules.house_events import service
+    from app.services import push_service
+    sent = []
+    monkeypatch.setattr(push_service, "send_notification", lambda **k: sent.append(k["data"].get("area")) or 1)
+    for channel in ("kitchen", "waste", "events"):
+        service._default_send("Titel", "Text", channel)
+    assert sent == ["kitchen", "waste", None]

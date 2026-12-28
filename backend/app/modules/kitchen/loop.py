@@ -33,13 +33,15 @@ def wanted() -> bool:
 def tick() -> bool:
     """False = Server nicht erreichbar."""
     global _done
-    from . import ideas, service, store
+    from . import ideas, pictures, service, store
     ok = store.sync() if wanted() else True
     # Nicht nur, was dieser Abgleich brachte: Aus dem Heimnetz schreibt das Handy direkt in den Speicher
     if (now := store.version) != _done:
         service.ring()
         _done = now
         threading.Thread(target=ideas.work, name="kitchen-idea", daemon=True).start()      # ein Rezept schreiben dauert, der Abgleich läuft weiter
+    if ok and wanted():
+        threading.Thread(target=pictures.work, name="kitchen-pictures", daemon=True).start()      # Bilder halten den Abgleich nicht auf
     return ok
 
 

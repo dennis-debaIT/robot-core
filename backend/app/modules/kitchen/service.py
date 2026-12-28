@@ -1,6 +1,7 @@
 """Rezepte, Kochstand und Wochenplan: alles, was Display, Sprache und Admin gemeinsam nutzen. Speicher und Abgleich: ``store.py``."""
 from __future__ import annotations
 
+import hashlib
 import secrets
 import threading
 from datetime import date, timedelta
@@ -11,6 +12,7 @@ from . import core, store
 PLAN = "meal_plan"                      # Erika Plus: Wochenplan, Foto und Ideen. Rezepte und Kochen sind frei.
 COOK_ID, PREFS_ID = "now", "household"
 COOK_HOURS = 6
+NO_COOKING = ("Auswärts essen", "Reste")      # Tage ohne Kochen, zum Antippen
 DAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 
 
@@ -40,10 +42,11 @@ def prefs() -> dict[str, Any]:
     p = store.get("prefs", PREFS_ID) or {}
     n = p.get("servings")
     avoid = [{"who": core._s(a.get("who"), 40), "what": core._s(a.get("what"), 40)} for a in p.get("avoid") or [] if isinstance(a, dict) and core._s(a.get("what"), 40)]
-    return {"servings": n if isinstance(n, int) and 1 <= n <= core.MAX_SERVINGS else None, "avoid": avoid[:40]}
+    week = {d: r for d in map(str, range(7)) if any((r := core.day_rule(None, {"0": (p.get("week") or {}).get(d)}, "2027-01-04")).values())} if isinstance(p.get("week"), dict) else {}
+    return {"servings": n if isinstance(n, int) and 1 <= n <= core.MAX_SERVINGS else None, "avoid": avoid[:40], "week": week}
 
 
-def set_prefs(servings: Any = None, avoid: Any = None) -> None:
+def set_prefs(servings: Any = None, avoid: Any = None, week: dict[str, Any] | None = None) -> None:
     p = prefs()
     if servings is not None:
         if not isinstance(servings, (int, float)) or not 1 <= servings <= core.MAX_SERVINGS:
@@ -56,13 +59,49 @@ def set_prefs(servings: Any = None, avoid: Any = None) -> None:
             if row and row["what"] and row not in rows:
                 rows.append(row)
         p["avoid"] = rows[:40]
+    if week is not None:
+        p["week"] = week
     store.save("prefs", PREFS_ID, {k: v for k, v in p.items() if v is not None})
 
 
 def rate(rid: str, rating: Any) -> None:
     if rating not in (-1, 0, 1):
         raise KitchenError("Bewertung unbekannt")
-    store.save("mark", rid, {**(store.get("mark", rid) or {}), "rating": rating})
+    mark(rid, rating=rating)
+
+
+def mark(rid: str, **change: Any) -> None:
+    """Was dieser Haushalt zu einem Rezept festhält: Bewertung, Notiz, eigenes Bild. Das Rezept selbst bleibt, wie es ist."""
+    store.save("mark", rid, {**(store.get("mark", rid) or {}), **change})
+
+
+def note(rid: str, text: Any) -> None:
+    recipe(rid)
+    mark(rid, note=core._s(text, 300))
+
+
+def wish_id(who: str) -> str:
+    """Jede Person hat ein eigenes Dokument, so kommen sich zwei Handys nie in die Quere (die App bildet die Kennung genauso)."""
+    return "w-" + hashlib.sha256(core._s(who, 40).lower().encode()).hexdigest()[:16]
+
+
+def wish(who: str, rid: str, on: bool = True) -> None:
+    recipe(rid)
+    if not core._s(who, 40):
+        raise KitchenError("Dafür muss ich wissen, wer du bist.")
+    old = (store.get("wish", wish_id(who)) or {}).get("likes")
+    since = (today() - timedelta(days=14)).isoformat()
+    likes = {k: v for k, v in (old if isinstance(old, dict) else {}).items() if k != rid and str(v) >= since}
+    store.save("wish", wish_id(who), {"who": core._s(who, 40), "likes": {**likes, **({rid: today().isoformat()} if on else {})}})
+
+
+def wishes(marks: dict[str, Any] | None = None) -> dict[str, list[str]]:
+    return core.wishes(store.docs("wish").values(), store.docs("mark") if marks is None else marks, today().isoformat())
+
+
+def photo(r: dict[str, Any], m: dict[str, Any] | None) -> str:
+    """Das Bild des Haushalts, sonst das mitgelieferte."""
+    return next((str(p) for p in ((m or {}).get("photo"), r.get("photo")) if core.PHOTO.match(str(p or ""))), "")
 
 
 # ── Rezepte ─────────────────────────────────────────────────────────────────
@@ -81,9 +120,10 @@ def servings_for(r: dict[str, Any], wanted: Any = None) -> int:
 
 def overview() -> dict[str, Any]:
     marks, p = store.docs("mark"), prefs()
+    wished = wishes(marks)
     return {"plus": plus(), "tags": list(core.TAGS), "prefs": p, "recipes": [
         {"id": r["id"], "title": r["title"], "minutes": r["minutes"], "tags": r["tags"], "own": r["own"], "rating": (marks.get(r["id"]) or {}).get("rating") or 0,
-         "last": (marks.get(r["id"]) or {}).get("last") or "", "warn": core.avoided(r, p)} for r in store.recipes()],
+         "last": (marks.get(r["id"]) or {}).get("last") or "", "photo": photo(r, marks.get(r["id"])), "wished": wished.get(r["id"], []), "warn": core.avoided(r, p)} for r in store.recipes()],
         "drafts": [{"id": i, **{k: d.get(k) for k in ("state", "wish", "text")}, "title": (d.get("recipe") or {}).get("title") or ""} for i, d in store.docs("draft").items()] if plus() else []}
 
 
@@ -92,11 +132,11 @@ def detail(rid: str, servings: Any = None) -> dict[str, Any]:
 
 
 def shown(r: dict[str, Any], servings: Any = None) -> dict[str, Any]:
-    n = servings_for(r, servings)
-    return {"id": r.get("id") or "", "title": r["title"], "about": r["about"], "minutes": r["minutes"], "tags": r["tags"], "own": r.get("own", True), "servings": n,
+    n, m = servings_for(r, servings), store.get("mark", r.get("id") or "-") or {}
+    return {"id": r.get("id") or "", "title": r["title"], "photo": photo(r, m), "note": core._s(m.get("note"), 300), "about": r["about"], "minutes": r["minutes"], "tags": r["tags"], "own": r.get("own", True), "servings": n,
             "base": r["servings"], "ingredients": [core.line(i, n, r["servings"]) for i in r["ingredients"]],
             "steps": [{"text": s["text"], "minutes": s["minutes"], "times": core.times_in(s["text"], s["minutes"]), "uses": core.used_in(r, k, n)} for k, s in enumerate(r["steps"])],
-            "rating": (store.get("mark", r.get("id") or "-") or {}).get("rating") or 0, "warn": core.avoided(r, prefs()),
+            "rating": m.get("rating") or 0, "warn": core.avoided(r, prefs()),
             "edit": {"ingredients": "\n".join(core.line(i, r["servings"], r["servings"]) for i in r["ingredients"]), "steps": "\n".join(s["text"] for s in r["steps"]), "servings": r["servings"]}}
 
 
@@ -109,6 +149,8 @@ def save_recipe(raw: dict[str, Any], person: str | None = None) -> str:
         raise KitchenError(str(exc)) from exc
     rid = str(raw.get("id") or "")
     old = next((r for r in store.recipes() if r["id"] == rid), None) if rid else None
+    if old and old.get("photo") and not data.get("photo"):
+        data["photo"] = old["photo"]
     if old and old["own"]:
         if old.get("replaces"):
             data["replaces"] = old["replaces"]
@@ -119,6 +161,8 @@ def save_recipe(raw: dict[str, Any], person: str | None = None) -> str:
         rid = "r-" + secrets.token_hex(8)
         if person:
             data["by"] = person
+        if old and (m := store.get("mark", old["id"])):         # Bewertung, Notiz und Bild ziehen mit um
+            store.save("mark", rid, m)
     store.save("recipe", rid, {k: v for k, v in data.items() if v != "" or k in ("about",)})
     return rid
 
@@ -132,11 +176,11 @@ def delete_recipe(rid: str) -> None:
 # ── Einkaufen ───────────────────────────────────────────────────────────────
 
 def shopping(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """parts: [{"id": Rezept, "servings": n}] → Zeilen mit ``there`` (steht schon auf der Liste) und ``staple`` (hat man meist)."""
+    """parts: [{"id": Rezept, "servings": n}] → Zeilen mit ``there`` (steht schon auf der Liste), ``hint``, ``ask`` und ``staple`` (hat man meist)."""
     from app.services.sync_service import list_items
-    have = {str(i.get("text") or "").strip().casefold() for i in list_items() or [] if not i.get("checked")}
+    have = [str(i.get("text") or "") for i in list_items() or [] if not i.get("checked")]
     rows = core.shopping([(r, servings_for(r, p.get("servings"))) for p in parts[:21] if (r := recipe(str(p.get("id") or "")))])
-    return [{"text": r["text"], "staple": r["staple"], "there": r["text"].casefold() in have} for r in rows]
+    return [{k: r[k] for k in ("text", "staple", "there", "hint", "ask")} for r in core.against(rows, have)]
 
 
 def buy(texts: Any) -> int:
@@ -277,7 +321,33 @@ def day_name(d: date) -> str:
 
 
 def planned() -> dict[str, dict[str, Any]]:
-    return store.docs("plan")
+    """Tage, an denen feststeht, was es gibt. Nur Vorgaben ohne Gericht zählen nicht."""
+    return {d: p for d, p in store.docs("plan").items() if p.get("recipe") or p.get("title")}
+
+
+def rule(day: str) -> dict[str, Any]:
+    return core.day_rule(store.get("plan", day), prefs()["week"], day)
+
+
+def set_rule(day: str, max_minutes: Any = 0, servings: Any = 0, title: str = "", every: bool = False) -> None:
+    """Vorgaben für einen Tag oder, mit ``every``, für jeden solchen Wochentag."""
+    new = core.day_rule({"rule": {"max": max_minutes, "servings": servings, "title": title}}, None, day)
+    doc = {k: v for k, v in (store.get("plan", day) or {}).items() if k != "rule"}
+    if not new["title"] and not doc.get("recipe") and doc.get("title") in NO_COOKING:
+        doc.pop("title")
+    usual = prefs()["week"]
+    own = {k: v for k, v in new.items() if k != "title" or not v}
+    if every:
+        week = {k: v for k, v in usual.items() if k != str(date.fromisoformat(day).weekday())}
+        set_prefs(week={**week, **({str(date.fromisoformat(day).weekday()): new} if any(new.values()) else {})})
+    elif core.day_rule({"rule": own}, usual, day) != core.day_rule(None, usual, day):
+        doc["rule"] = own
+    if new["title"]:
+        doc = {**{k: v for k, v in doc.items() if k == "rule"}, "title": new["title"]}
+    if doc:
+        store.save("plan", day, doc)
+    else:
+        store.remove("plan", day)
 
 
 def busy(first: date, days: int) -> dict[str, str]:
@@ -292,14 +362,18 @@ def busy(first: date, days: int) -> dict[str, str]:
 
 def week(days: int = 7, first: date | None = None) -> dict[str, Any]:
     first = first or today()
-    plan, late, by_id = planned(), busy(first, days), {r["id"]: r for r in store.recipes()}
+    plan, late, by_id = store.docs("plan"), busy(first, days), {r["id"]: r for r in store.recipes()}
+    marks, usual = store.docs("mark"), prefs()["week"]
+    wished = wishes(marks)
     out = []
     for i in range(days):
         d = first + timedelta(days=i)
         p = plan.get(d.isoformat())
         r = by_id.get((p or {}).get("recipe") or "")
+        limits = core.day_rule(p, usual, d.isoformat())
         out.append({"day": d.isoformat(), "name": day_name(d), "date": f"{d.day}.{d.month}.", "recipe": r["id"] if r else "", "title": r["title"] if r else (p or {}).get("title") or "",
-                    "minutes": r["minutes"] if r else 0, "servings": servings_for(r, (p or {}).get("servings")) if r else 0, "busy": late.get(d.isoformat(), "")})
+                    "minutes": r["minutes"] if r else 0, "servings": servings_for(r, (p or {}).get("servings") or limits["servings"]) if r else 0, "rule": limits, "every": str(d.weekday()) in usual,
+                    "photo": photo(r, marks.get(r["id"])) if r else "", "wished": wished.get(r["id"], []) if r else [], "busy": late.get(d.isoformat(), "")})
     return {"days": out}
 
 
@@ -310,11 +384,14 @@ def set_day(day: str, rid: str = "", title: str = "", servings: Any = None) -> N
         raise KitchenError("Dieser Tag geht nicht.") from None
     if not -7 <= (d - today()).days <= 60:
         raise KitchenError("Planen kann ich bis zu zwei Monate voraus.")
+    kept = {"rule": r} if isinstance(r := (store.get("plan", day) or {}).get("rule"), dict) else {}
     if rid:
         r = recipe(rid)
-        store.save("plan", day, {"recipe": rid, "title": r["title"], **({"servings": servings_for(r, servings)} if servings else {})})
+        store.save("plan", day, {"recipe": rid, "title": r["title"], **({"servings": servings_for(r, servings)} if servings else {}), **kept})
     elif core._s(title, 80):
-        store.save("plan", day, {"title": core._s(title, 80)})
+        store.save("plan", day, {"title": core._s(title, 80), **kept})
+    elif kept:
+        store.save("plan", day, kept)
     else:
         store.remove("plan", day)
 
@@ -327,10 +404,14 @@ def fill(days: int = 7) -> int:
     """Plant nur freie Tage; was ihr eingetragen habt, bleibt."""
     rows, plan, marks, p = _basis()
     want = [(today() + timedelta(days=i)).isoformat() for i in range(days)]
-    found = core.make_plan(rows, want, plan, marks, p, busy(today(), days))
+    rules = {d: core.day_rule(store.get("plan", d), p["week"], d) for d in want}
+    found = core.make_plan(rows, want, plan, marks, p, busy(today(), days), rules=rules, wished=wishes(marks))
     for day, rid in found.items():
         set_day(day, rid)
-    return len(found)
+    fixed = [d for d in want if d not in plan and rules[d]["title"]]
+    for day in fixed:
+        set_day(day, title=rules[day]["title"])
+    return len(found) + len(fixed)
 
 
 def swap(day: str) -> dict[str, Any]:
@@ -339,10 +420,11 @@ def swap(day: str) -> dict[str, Any]:
     now = store.get("plan", day) or {}
     seen = [x for x in now.get("seen") or [] if isinstance(x, str)] + ([now["recipe"]] if now.get("recipe") else [])
     late = day in busy(date.fromisoformat(day), 1)
-    r = core.choose(rows, day, plan, marks, p, late, len(seen), seen) or core.choose(rows, day, plan, marks, p, late, len(seen), seen[-1:])
+    limit = core.day_rule(now, p["week"], day)["max"]
+    r = next(filter(None, (core.choose(rows, day, plan, marks, p, late, len(seen), skip, limit, wishes(marks)) for skip in (seen, seen[-1:]))), None)
     if not r:
-        raise KitchenError("Dafür finde ich gerade nichts anderes.")
-    set_day(day, r["id"])
+        raise KitchenError(f"In höchstens {limit} Minuten finde ich nichts anderes." if limit else "Dafür finde ich gerade nichts anderes.")
+    set_day(day, r["id"], servings=now.get("servings"))
     store.save("plan", day, {**(store.get("plan", day) or {}), "seen": seen[-20:]})
     return r
 
@@ -355,7 +437,7 @@ def suggest(words: list[str] | None = None, without: list[str] | None = None, mi
     day = today().isoformat()
     while fit and len(out) < count:
         r = core.choose(fit, day, {**{d: i for d, i in plan.items() if d != day}, **({(today() + timedelta(days=1)).isoformat(): out[-1]["id"]} if out else {})}, marks, p, False,
-                        len(out), [*(skip or []), *(x["id"] for x in out)])
+                        len(out), [*(skip or []), *(x["id"] for x in out)], wished=wishes(marks))
         if not r:
             break
         out.append(r)
@@ -369,7 +451,18 @@ def next_meal() -> dict[str, Any] | None:
     from app.services.situation_service import now_local
     d = today() + timedelta(days=1 if now_local().hour >= 21 else 0)
     p = planned().get(d.isoformat()) if plus() else None
-    return {"day": d.isoformat(), "name": day_name(d), "recipe": p.get("recipe") or "", "title": p.get("title") or ""} if p else None
+    if not p:
+        return None
+    r = next((x for x in store.recipes() if x["id"] == p.get("recipe")), None)
+    return {"day": d.isoformat(), "name": day_name(d), "recipe": r["id"] if r else "", "title": r["title"] if r else p.get("title") or "", "photo": photo(r, store.get("mark", r["id"])) if r else "",
+            "servings": servings_for(r, p.get("servings") or rule(d.isoformat())["servings"]) if r else 0}
+
+
+def prepare_for(d: date) -> tuple[str, str]:
+    """(Gericht, was dafür schon am Abend vorher zu tun ist) oder leer."""
+    p = planned().get(d.isoformat()) if plus() else None
+    r = next((x for x in store.recipes() if p and x["id"] == p.get("recipe")), None)
+    return (r["title"], core.prepare_text(r)) if r else ("", "")
 
 
 def state() -> dict[str, Any]:
@@ -379,7 +472,7 @@ def state() -> dict[str, Any]:
 def action(name: str, a: dict[str, Any], person: str | None = None) -> dict[str, Any]:
     """Alle Knöpfe von Display und Admin."""
     rid = str(a.get("id") or "")
-    if name in ("plan_fill", "plan_swap", "plan_set", "idea", "draft_keep", "draft_drop"):
+    if name in ("plan_fill", "plan_swap", "plan_set", "plan_rule", "idea", "draft_keep", "draft_drop"):
         need_plus()
     if name == "start":
         return {"cook": start(rid, a.get("servings"))}
@@ -396,6 +489,8 @@ def action(name: str, a: dict[str, Any], person: str | None = None) -> dict[str,
     elif name == "rate":
         recipe(rid)
         rate(rid, a.get("rating"))
+    elif name == "note":
+        note(rid, a.get("text"))
     elif name == "save":
         return {"id": save_recipe(a, person)}
     elif name == "delete":
@@ -411,6 +506,9 @@ def action(name: str, a: dict[str, Any], person: str | None = None) -> dict[str,
         return week()
     elif name == "plan_set":
         set_day(_checked_day(a.get("day")), rid, str(a.get("title") or ""), a.get("servings"))
+        return week()
+    elif name == "plan_rule":
+        set_rule(_checked_day(a.get("day")), a.get("max"), a.get("servings"), str(a.get("title") or ""), a.get("every") is True)
         return week()
     elif name == "idea":
         from . import ideas
@@ -435,9 +533,11 @@ def _checked_day(value: Any) -> str:
 def clean_up() -> None:
     """Pläne älter als zwei Monate und liegen gebliebene Vorschläge entfernen."""
     old = (today() - timedelta(days=60)).isoformat()
-    for d in planned():
+    for d in store.docs("plan"):
         if d < old:
             store.remove("plan", d)
+    from . import pictures
+    pictures.sweep()
     for i, d in store.docs("draft").items():
         if store.now_ms() - int(d.get("asked") or 0) > 14 * 86400_000:
             store.remove("draft", i)

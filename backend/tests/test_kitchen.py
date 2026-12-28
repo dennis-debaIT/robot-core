@@ -523,3 +523,164 @@ def test_timer_can_run_again_after_ringing(house, monkeypatch):
     later = store.now_ms() + 301_000
     monkeypatch.setattr(store, "now_ms", lambda: later)
     assert talk.talk("Timer starten") == "Timer für 5 Minuten läuft." and len(K.cooking()["timers"]) == 1
+
+
+# ── Bilder, Notizen, Wünsche, Vorgaben ──────────────────────────────────────
+
+JPEG = b"\xff\xd8\xff\xe0" + b"Bild" * 50
+
+
+def pid_of(data):
+    import hashlib
+    return hashlib.sha256(data).hexdigest()[:32]
+
+
+def test_note_and_picture_leave_the_shared_recipe_alone(house):
+    K.note("start-chili", " doppelt  Soße machen ")
+    K.mark("start-chili", photo="a" * 32)
+    d = K.detail("start-chili")
+    assert (d["note"], d["photo"], d["own"]) == ("doppelt Soße machen", "a" * 32, False)
+    K.rate("start-chili", 1)
+    assert K.detail("start-chili")["note"] == "doppelt Soße machen"
+    rid = K.save_recipe({"id": "start-chili", "title": "Unser Chili", "ingredients": "500 g Hack", "steps": "Kochen."})
+    d = K.detail(rid)
+    assert (d["note"], d["photo"], d["rating"], d["own"]) == ("doppelt Soße machen", "a" * 32, 1, True)
+    assert next(r for r in K.overview()["recipes"] if r["id"] == rid)["photo"] == "a" * 32
+    K.save_recipe({**R, "id": rid, "photo": "b" * 32})
+    K.save_recipe({**R, "id": rid})                                                       # Formular am Display kennt das Bild nicht
+    assert K.recipe(rid)["photo"] == "b" * 32 and "photo" not in core.clean_recipe({**R, "photo": "../../etc"})
+
+
+def test_pictures_are_checked_kept_and_swept(house):
+    import os
+    from app.modules.kitchen import pictures
+    pid = pid_of(JPEG)
+    for bad in (b"GIF89a", JPEG + b"x", b"\xff\xd8\xff" + b"0" * 700_000):
+        with pytest.raises(ValueError):
+            pictures.write(pid, "full", bad)
+    with pytest.raises(ValueError):
+        pictures.write("../x", "full", JPEG)
+    pictures.write(pid, "full", JPEG)
+    pictures.write(pid, "thumb", JPEG)
+    assert pictures.read(pid, "full") == JPEG and pictures.read(pid, "riesig") is None
+    os.utime(pictures.path(pid, "full"), (1, 1))
+    K.mark("start-chili", photo=pid)
+    assert pictures.sweep() == 0
+    K.mark("start-chili", photo="")
+    assert pictures.sweep() == 1 and pictures.read(pid, "thumb") == JPEG                   # frisch: das Dokument kommt vielleicht noch
+
+
+def test_pictures_travel_both_ways(house, monkeypatch):
+    from app.modules.kitchen import pictures
+    a, b = JPEG + b"a", JPEG + b"b"
+    there = {f"{pid_of(a)}/{s}": a for s in pictures.LIMIT}
+
+    def http(method, rest, body=None, kind=""):
+        if method == "GET":
+            return there.get(rest.removeprefix("picture/"))
+        if method == "PUT":
+            there[rest.removeprefix("picture/")] = body
+            return b"{}"
+        return json.dumps({"missing": [i for i in json.loads(body)["ids"] if f"{i}/full" not in there]}).encode()
+    monkeypatch.setattr(pictures, "_http", http)
+    K.mark("start-chili", photo=pid_of(a))
+    K.mark("start-pizza", photo=pid_of(b))
+    assert pictures.sync() is False and pictures.read(pid_of(a), "thumb") == a             # b hat noch keiner, a ist trotzdem da
+    for s in pictures.LIMIT:
+        pictures.write(pid_of(b), s, b)
+    assert pictures.sync() is True and there[f"{pid_of(b)}/full"] == b
+
+
+def test_picture_routes(house, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.modules.kitchen import loop
+    from app.modules.kitchen.router import router
+    app = FastAPI()
+    app.include_router(router)
+    c, pid, on = TestClient(app), pid_of(JPEG), {"x": True}
+    monkeypatch.setattr(loop, "wanted", lambda: on["x"])
+    assert c.get(f"/kitchen/picture/{pid}/full").status_code == 404 and c.get("/kitchen/picture/quatsch/full").status_code == 404
+    assert c.put(f"/app/kitchen/picture/{pid}/full", content=JPEG).json() == {"ok": True}
+    assert c.put(f"/app/kitchen/picture/{'0' * 32}/full", content=JPEG).status_code == 400
+    r = c.get(f"/kitchen/picture/{pid}/full")
+    assert r.content == JPEG and r.headers["content-type"] == "image/jpeg" and "immutable" in r.headers["cache-control"]
+    on["x"] = False
+    assert c.put(f"/app/kitchen/picture/{pid}/thumb", content=JPEG).status_code == 403 and c.get(f"/app/kitchen/picture/{pid}/full").status_code == 403
+
+
+def test_only_the_missing_amount_goes_on_the_list(house, say):
+    from app.services.sync_service import create_item
+    create_item("200 g Rinderhack")
+    create_item("Zwiebeln")
+    rows = {r["text"]: r for r in K.shopping([{"id": "start-chili"}])}
+    assert rows["300 g Rinderhack"]["hint"] == "200 g schon auf der Liste" and rows["1 Zwiebel"]["ask"]
+    out = say("Zutaten für Chili auf die Einkaufsliste")
+    assert "300 g Rinderhack" in shop() and "1 Zwiebel" not in shop() and "Wir brauchen 1 Zwiebel" in out
+
+
+def test_rules_of_a_day(house):
+    K.set_rule("2027-01-18", 20, 2, every=True)                                            # montags schnell und zu zweit
+    K.set_rule("2027-01-15", title="Auswärts essen")
+    K.set_rule("2027-01-16", 25)
+    assert "2027-01-16" not in K.planned() and K.next_meal() is None
+    assert K.fill(14) == 13
+    days = {d["day"]: d for d in K.week(14)["days"]}
+    assert days["2027-01-15"]["title"] == "Auswärts essen" and 0 < days["2027-01-16"]["minutes"] <= 25
+    for monday in ("2027-01-18", "2027-01-25"):
+        assert days[monday]["minutes"] <= 20 and days[monday]["servings"] == 2 and days[monday]["every"]
+    K.set_day("2027-01-16", days["2027-01-16"]["recipe"], servings=6)
+    r = K.swap("2027-01-16")
+    d = K.week(14)["days"][2]
+    assert r["minutes"] <= 25 and d["servings"] == 6 and d["rule"]["max"] == 25
+    K.set_day("2027-01-16")
+    assert not K.week(14)["days"][2]["title"] and K.rule("2027-01-16")["max"] == 25        # leeren, die Vorgabe bleibt
+    K.set_rule("2027-01-16")
+    assert store.get("plan", "2027-01-16") is None
+    K.set_rule("2027-01-18", 0, 0)                                                         # diesen einen Montag ohne Vorgabe
+    assert K.rule("2027-01-18")["max"] == 0 and K.rule("2027-01-25")["max"] == 20
+    K.set_rule("2027-01-15")
+    assert "2027-01-15" not in K.planned()
+    K.set_prefs(servings=3)
+    assert K.prefs()["week"]["0"]["max"] == 20
+
+
+def test_wishes(house, say):
+    assert "Lust auf Lasagne" in say("Ich habe Lust auf Lasagne", "Lina") and K.wishes() == {"start-lasagne": ["Lina"]}
+    K.wish("Jonas", "start-lasagne")
+    assert "Jonas und Lina auf Lasagne" in say("Worauf haben alle Lust?")
+    assert next(r for r in K.overview()["recipes"] if r["id"] == "start-lasagne")["wished"] == ["Jonas", "Lina"]
+    K.fill()
+    assert "start-lasagne" in [p["recipe"] for p in K.planned().values()]
+    K.wish("lina", "start-lasagne", False)
+    assert K.wishes() == {"start-lasagne": ["Jonas"]}
+    K.mark("start-lasagne", last=K.today().isoformat())
+    assert K.wishes() == {}
+    assert say("Ich habe Lust auf Urlaub", "Lina") is None and K.wish_id(" LINA ") == K.wish_id("Lina")
+
+
+@pytest.mark.parametrize("text, want", [
+    ("Paprika und Hähnchen müssen weg", "Paprika und Hähnchen"), ("Die Zucchini muss bald weg", "Zucchini"), ("Wir haben noch Zucchini übrig, was können wir kochen?", "Zucchini"),
+    ("Was kann ich mit Lachs und Zucchini kochen?", "Alles zusammen habe ich nicht"), ("Der Müll muss weg", None), ("Der Fleck muss weg", None), ("Ich muss gleich weg", None), ("Wir haben noch Zeit", None)])
+def test_leftovers(house, say, text, want):
+    out = say(text)
+    assert (want in out) if want else out is None
+
+
+def test_voice_note_and_preparing(house, say):
+    say("Zeig mir das Rezept für Chili")
+    assert "Chili" in say("Mach eine Notiz zum Rezept: doppelt Bohnen nehmen.") and K.detail("start-chili")["note"] == "Doppelt Bohnen nehmen"
+    assert "Eure Notiz: Doppelt Bohnen nehmen." in say("los geht's")
+    K.set_day("2027-01-15", "start-lasagne")
+    assert "Rinderhack" in say("Muss ich etwas für morgen auftauen?") and "Falls eingefroren" in K.prepare_for(date(2027, 1, 15))[1]
+    house["plus"] = False
+    assert K.prepare_for(date(2027, 1, 15)) == ("", "")
+
+
+def test_new_kinds_are_fetched_once_after_an_update(house, monkeypatch):
+    s = Server(monkeypatch)
+    store.sync()
+    s.put({"kind": "wish", "id": "w-1", "data": {"who": "Lina", "likes": {}}, "at": 5, "deleted": False})
+    store._set_state({**store._state(), "cursor": s.seq, "kinds": 6})                       # die alte Fassung hat ihn übersprungen
+    store.sync()
+    assert store.get("wish", "w-1")["who"] == "Lina" and store._state()["kinds"] == len(store.KINDS)

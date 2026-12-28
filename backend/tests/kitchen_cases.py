@@ -20,9 +20,17 @@ LINES = ["600 g Hähnchenbrust, gewürfelt", "1 ½ kg Mehl (Typ 405)", "2-3 Möh
 SEARCHES = ["hühnchen schnell", "vegan", "vegetarisch ofen", "bohnen mais", "ei", "nudeln", "reis", "lachs", "pilze", "schokolade", "suppe kinder", "kartoffeln"]
 
 
+LISTS = [(("start-chili", 4), []), (("start-chili", 4), ["200 g Rinderhack", "Salz", "1 Dose Mais", "Zwiebeln", "0,5 kg Mehl"]), (("start-chili", 8), ["1 kg Rinderhack", "2 Zwiebeln", "1 Dose Kidneybohnen"]),
+         (("start-reispfanne", 4), ["Reis", "100 g Reis", "50 g Reis, Basmati"]), (("start-lachs", 4), ["Lachsfilet", "1 Zitrone"])]
+EARLY = ["Kichererbsen über Nacht einweichen.", "Den Teig 5 Stunden ruhen lassen.", "Fleisch 30 Minuten marinieren.", "Den Teig am Vortag ansetzen.", "5 Stunden schmoren."]
+WISHES = [{"who": "Lina", "likes": {"start-chili": "2027-01-12", "start-pizza": "2027-01-10"}}, {"who": "Jonas", "likes": {"start-pizza": "2027-01-13"}}, {"who": "", "likes": {"start-lachs": "2027-01-13"}}, {"who": "Max"}]
+RULED = [f"2027-01-{d}" for d in range(11, 16)]
+
+
 def build():
     c, text = _core()
     book = [{**r, "id": i} for i, r in c.parse_book(text).items()]
+    by = {r["id"]: r for r in book}
     plans = []
     for days, planned, marks, avoid, busy, turn in (
             ([f"2027-01-{d:02}" for d in range(11, 25)], {}, {}, [], [], 0),
@@ -42,6 +50,15 @@ def build():
         "times": [{"in": s, "first": f, "want": c.times_in(s, f)} for s, f in (("5 Minuten anbraten, dann 3 Minuten mitbraten", 5), ("10 bis 12 Minuten backen", 10), ("1 Stunde ruhen, 20 Minuten backen", 20),
                                                                               ("Umrühren", None), ("Umrühren", 7), ("5 Minuten braten, wenden, 5 Minuten braten", 5), ("1 Stunde und 30 Minuten gehen lassen, 20 Minuten backen", 30))],
         "plans": plans,
+        "against": [{"rows": p, "listed": have, "want": [[r["text"], r["there"], r["ask"], r["hint"]] for r in c.against(c.shopping([(by[p[0]], p[1])]), have)]} for p, have in LISTS],
+        "prepare": [{"id": r["id"], "want": c.prepare_text(r)} for r in book] + [{"steps": s, "want": c.prepare_text({"ingredients": [], "steps": [{"text": s}]})} for s in EARLY],
+        "use_up": [{"q": q, "want": c.use_up(book, q)} for q in ("Paprika und Hähnchen müssen weg", "zucchini, tomaten, reis", "schnell Hähnchen Paprika", "vegetarisch mit Paprika", "der Müll muss weg", "Eier")],
+        "rules": [{"doc": d, "week": w, "day": day, "want": c.day_rule(d, w, day)} for d, w, day in (
+            (None, None, "2027-01-13"), (None, {"2": {"max": 20, "servings": 3}}, "2027-01-13"), ({"rule": {"max": 0}}, {"2": {"max": 20, "servings": 3}}, "2027-01-13"),
+            ({"title": "x", "rule": {"servings": 6}}, {"2": {"title": "Reste"}, "3": {"max": 9}}, "2027-01-13"))],
+        "wishes": [{"docs": WISHES, "marks": m, "today": t, "want": c.wishes(WISHES, m, t)} for m, t in (({}, "2027-01-14"), ({"start-chili": {"last": "2027-01-12"}, "start-pizza": {"last": "2027-01-01"}}, "2027-01-14"), ({}, "2027-01-26"))],
+        "ruled": [{"days": RULED, "rules": rules, "wished": wished, "want": c.make_plan(book, RULED, {}, {}, {"avoid": []}, [], 0, rules, wished)} for rules, wished in (
+            ({"2027-01-11": {"max": 20}, "2027-01-12": {"title": "Reste"}}, {"start-lachs": ["Lina", "Jonas"]}), ({"2027-01-13": {"max": 1}}, {}))],
     }
 
 

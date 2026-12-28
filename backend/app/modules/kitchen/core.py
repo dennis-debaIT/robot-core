@@ -14,6 +14,7 @@ from typing import Any, Iterable
 WORDS: dict[str, Any] = json.loads((Path(__file__).with_name("words.json")).read_text(encoding="utf-8"))
 MAX_INGREDIENTS, MAX_STEPS, MAX_SERVINGS = 60, 40, 50
 TAGS = ("schnell", "vegetarisch", "vegan", "kinder", "suppe", "auflauf", "salat", "pasta", "ofen", "eiweißreich", "gäste", "süß")
+PHOTO = re.compile(r"^[0-9a-f]{32}$")          # Kennung eines Bildes: Anfang der SHA-256 seiner Datei
 _FRACTIONS = {"½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3}
 _AMOUNT = re.compile(r"^(?:(?:ca\.?|etwa)\s*)?(\d+(?:[.,]\d+)?\s*[½¼¾⅓⅔]|\d+\s+\d/\d|\d+/\d+|\d+(?:[.,]\d+)?(?:\s*(?:-|–|bis)\s*\d+(?:[.,]\d+)?)?|[½¼¾⅓⅔])\s*(.*)$", re.IGNORECASE)
 
@@ -145,6 +146,41 @@ def shopping(parts: Iterable[tuple[dict[str, Any], int]]) -> list[dict[str, Any]
     return sorted(rows.values(), key=lambda r: r["staple"])
 
 
+def against(rows: list[dict[str, Any]], listed: Iterable[str]) -> list[dict[str, Any]]:
+    """Was die Einkaufsliste schon hergibt: ``there`` = reicht, ``hint`` = ein Teil steht drauf, dann nennt ``text`` nur noch den Rest.
+
+    Zusammengerechnet wird nur bei derselben Zutat und derselben Einheit. Steht sie ohne Menge drauf, entscheidet der Mensch (``ask``)."""
+    have: dict[tuple[str, str], float] = {}
+    names: set[str] = set()
+    bare: set[str] = set()
+    for i in filter(None, map(parse_ingredient, listed)):
+        name, amount, unit = singular(i["name"]).lower(), i["amount"], i["unit"]
+        names.add(name)
+        if amount is None:
+            bare.add(name)
+            continue
+        if unit in ("kg", "l"):
+            amount, unit = amount * 1000, "g" if unit == "kg" else "ml"
+        have[name, unit] = have.get((name, unit), 0) + amount
+    out = []
+    for r in rows:
+        name, need = singular(r["name"]).lower(), r["amount"]
+        got = have.get((name, r["unit"]))
+        r = {**r, "there": need is None and name in names, "hint": "", "ask": False}
+        if need is not None and got is not None:
+            rest = need - got
+            if rest <= need * 0.02:
+                r["there"] = True
+            else:
+                if r["unit"] not in ("g", "ml", "EL", "TL"):
+                    rest = float(math.ceil(rest - 0.1))
+                r.update(text=" ".join((amount_text(rest, r["unit"]), name_for(r["name"], rest, r["unit"]))), hint=f"{amount_text(got, r['unit'])} schon auf der Liste")
+        elif need is not None and name in bare:
+            r.update(ask=True, hint="steht ohne Menge schon auf der Liste")
+        out.append(r)
+    return out
+
+
 # ── Rezept prüfen ───────────────────────────────────────────────────────────
 
 def clean_recipe(raw: Any) -> dict[str, Any]:
@@ -183,6 +219,8 @@ def clean_recipe(raw: Any) -> dict[str, Any]:
         out["replaces"] = _s(raw.get("replaces"), 60)
     if _s(raw.get("by"), 40):
         out["by"] = _s(raw.get("by"), 40)
+    if PHOTO.match(str(raw.get("photo") or "")):
+        out["photo"] = raw["photo"]
     return out
 
 
@@ -242,6 +280,28 @@ def used_in(recipe: dict[str, Any], step: int, servings: int) -> list[str]:
         if key and i.get("amount") and next((n for n, t in enumerate(texts) if (_hit(t, key) if len(key) <= 3 else re.search(rf"(?<![a-zäöüß]){re.escape(key)}", t))), -1) == step:
             out.append(line(i, servings, recipe["servings"], note=False))
     return out
+
+
+# ── Am Vorabend ─────────────────────────────────────────────────────────────
+
+_NIGHT = re.compile(r"über\s+nacht|am\s+(?:vortag|vorabend|abend\s+vorher|tag\s+vorher)", re.IGNORECASE)
+_REST = re.compile(r"ziehen|marinier|einweich|ruhen|quellen|kühl|gehen", re.IGNORECASE)
+
+
+def prepare(recipe: dict[str, Any]) -> dict[str, list[str]]:
+    """Was schon am Vorabend zu tun ist: ``thaw`` liegt oft im Gefrierfach, ``early`` sind Schritte, die viele Stunden brauchen."""
+    thaw = []
+    for i in recipe["ingredients"]:
+        name = i["name"].lower()
+        if i["unit"] not in ("Dose", "Glas", "Scheibe", "Würfel", "EL", "TL") and any(w in name for w in WORDS["thaw"]) and not any(w in name for w in WORDS["no_thaw"]) and i["name"] not in thaw:
+            thaw.append(i["name"])
+    early = [s["text"] for s in recipe["steps"] if _NIGHT.search(s["text"]) or _REST.search(s["text"]) and max(_times(s["text"]), default=0) >= 240]
+    return {"thaw": thaw, "early": early}
+
+
+def prepare_text(recipe: dict[str, Any]) -> str:
+    p = prepare(recipe)
+    return " ".join(x for x in (f"Falls eingefroren, heute herausnehmen: {', '.join(p['thaw'])}." if p["thaw"] else "", f"Schon heute: {' '.join(p['early'])}" if p["early"] else "") if x)
 
 
 # ── Suche und Unverträglichkeiten ───────────────────────────────────────────
@@ -319,6 +379,21 @@ def search(recipes: list[dict[str, Any]], text: str) -> list[dict[str, Any]]:
     return [r for s, r in sorted((x for x in found if x[0]), key=lambda x: (-x[0], x[1]["title"].lower()))]
 
 
+def use_up(recipes: list[dict[str, Any]], text: str) -> list[dict[str, Any]]:
+    """„Paprika und Hähnchen müssen weg“ → [{"id", "uses"}], zuerst was am meisten davon verbraucht, dann was schnell geht."""
+    words = [w for w in dict.fromkeys(re.findall(r"[a-zäöüß]+", text.lower())) if len(w) > 1 and w not in WORDS["fillers"]]
+    fixed = [w for w in words if _word(w) in ("vegetarisch", "vegan", "schnell") or _word(w) in TAGS]
+    found = []
+    for r in recipes:
+        if fixed and not matches(r, fixed):
+            continue
+        fresh = {"ingredients": [i for i in r["ingredients"] if not staple(i["name"])]}      # „Paprika“ meint nicht das Pulver
+        uses = [w[0].upper() + w[1:] for w in words if w not in fixed and contains(r if staple(w) else fresh, w)]
+        if uses:
+            found.append((-len(uses), r["minutes"] or 999, r["title"].lower(), {"id": r["id"], "uses": uses}))
+    return [x[3] for x in sorted(found, key=lambda x: x[:3])]
+
+
 # ── Wochenplan ──────────────────────────────────────────────────────────────
 
 def _dice(text: str) -> int:
@@ -339,9 +414,32 @@ def _kind(recipe: dict[str, Any]) -> str:
     return "anderes"
 
 
+def day_rule(doc: dict[str, Any] | None, week: dict[str, Any] | None, day: str) -> dict[str, Any]:
+    """Vorgaben eines Tages: ``max`` Minuten, ``servings``, ``title`` statt Kochen (Auswärts, Reste). Der einzelne Tag geht vor der Gewohnheit;
+    0 hebt sie für diesen Tag auf."""
+    usual = (week or {}).get(str(date.fromisoformat(day).weekday()))
+    own = (doc or {}).get("rule")
+    r = {**(usual if isinstance(usual, dict) else {}), **(own if isinstance(own, dict) else {})}
+    def whole(key: str, top: int) -> int:
+        v = r.get(key)
+        return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= top else 0
+    return {"max": whole("max", 1440), "servings": whole("servings", MAX_SERVINGS), "title": _s(r.get("title"), 80)}
+
+
+def wishes(docs: Iterable[dict[str, Any]], marks: dict[str, Any], today: str) -> dict[str, list[str]]:
+    """Wer worauf Lust hat: Rezept → Namen. Gilt zwei Wochen oder bis es das gab."""
+    since, out = (date.fromisoformat(today) - timedelta(days=14)).isoformat(), {}
+    for d in docs:
+        who = _s(d.get("who"), 40)
+        for rid, day in (d.get("likes") if isinstance(d.get("likes"), dict) else {}).items():
+            if who and isinstance(day, str) and day >= since and ((marks.get(rid) or {}).get("last") or "") < day:
+                out.setdefault(rid, []).append(who)
+    return {rid: sorted(set(names)) for rid, names in out.items()}
+
+
 def choose(recipes: list[dict[str, Any]], day: str, planned: dict[str, str], marks: dict[str, Any], prefs: dict[str, Any], busy: bool, turn: int = 0,
-           skip: Iterable[str] = ()) -> dict[str, Any] | None:
-    """Das beste Gericht für einen Tag. ``planned``: Tag → Rezept, ``turn``: beim Tauschen hochzählen."""
+           skip: Iterable[str] = (), limit: int = 0, wished: dict[str, list[str]] | None = None) -> dict[str, Any] | None:
+    """Das beste Gericht für einen Tag. ``planned``: Tag → Rezept, ``turn``: beim Tauschen hochzählen, ``limit``: höchstens so viele Minuten."""
     here, by_id = date.fromisoformat(day), {r["id"]: r for r in recipes}
     used = {d: by_id[i] for d, i in planned.items() if d != day and i in by_id}
     near = {off: used.get((here + timedelta(days=off)).isoformat()) for off in (-1, 1)}
@@ -349,9 +447,9 @@ def choose(recipes: list[dict[str, Any]], day: str, planned: dict[str, str], mar
     best: tuple[int, str] | None = None
     for r in recipes:
         m = marks.get(r["id"]) or {}
-        if r["id"] in skip or m.get("rating") == -1 or avoided(r, prefs) or "süß" in r["tags"] or not r["ingredients"]:
+        if r["id"] in skip or m.get("rating") == -1 or avoided(r, prefs) or "süß" in r["tags"] or not r["ingredients"] or limit and not 0 < r["minutes"] <= limit:
             continue
-        points = _dice(f"{day}|{turn}|{r['id']}") // 2 + (25 if m.get("rating") == 1 else 0)
+        points = _dice(f"{day}|{turn}|{r['id']}") // 2 + (25 if m.get("rating") == 1 else 0) + 30 * min(3, len((wished or {}).get(r["id"], ())))
         if m.get("last"):
             ago = (here - date.fromisoformat(m["last"])).days
             points -= 90 if ago < 8 else 40 if ago < 15 else 10 if ago < 22 else 0
@@ -372,13 +470,14 @@ def choose(recipes: list[dict[str, Any]], day: str, planned: dict[str, str], mar
 
 
 def make_plan(recipes: list[dict[str, Any]], days: list[str], planned: dict[str, str], marks: dict[str, Any], prefs: dict[str, Any], busy: Iterable[str],
-              turn: int = 0) -> dict[str, str]:
-    """Füllt nur freie Tage; was schon geplant ist, bleibt."""
+              turn: int = 0, rules: dict[str, dict[str, Any]] | None = None, wished: dict[str, list[str]] | None = None) -> dict[str, str]:
+    """Füllt nur freie Tage; was schon geplant ist, bleibt. ``rules``: Tag → ``day_rule``."""
     busy, out, all_days = set(busy), {}, dict(planned)
     for day in days:
-        if day in all_days:
+        rule = (rules or {}).get(day) or {}
+        if day in all_days or rule.get("title"):
             continue
-        if r := choose(recipes, day, all_days, marks, prefs, day in busy, turn):
+        if r := choose(recipes, day, all_days, marks, prefs, day in busy, turn, limit=rule.get("max") or 0, wished=wished):
             out[day] = all_days[day] = r["id"]
     return out
 

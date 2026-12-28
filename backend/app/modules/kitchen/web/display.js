@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const esc = ErikaDisplay.escapeHtml;
-  const S = { view: '', id: '', servings: 0, tag: '', q: '', list: null, recipe: null, cook: null, plan: null, shop: null, draft: '', day: '', version: -1 };
+  const S = { view: '', id: '', servings: 0, tag: '', q: '', list: null, recipe: null, cook: null, plan: null, shop: null, draft: '', day: '', some: [], version: -1 };
   const BTN = 'background:none;border:1px solid var(--border);border-radius:12px;color:var(--text);font-size:1rem;font-weight:700;cursor:pointer;min-width:52px;min-height:52px;padding:10px 18px;';
   const MAIN = BTN + 'background:var(--accent);border-color:var(--accent);color:#fff;';
   const FIELD = 'width:100%;box-sizing:border-box;background:var(--surface);border:1px solid var(--border);border-radius:12px;color:var(--text);font:inherit;font-size:1rem;padding:12px 14px;';
@@ -15,6 +15,8 @@
   const get = u => fetchJson(u, { cache: 'no-store' });
   const act = (name, data) => fetchJson('/kitchen/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, ...data }) });
   const btn = (label, call, style, more) => `<button style="${style || BTN}" onclick="${call}" ${more || ''}>${label}</button>`;
+  const pic = (id, size, style) => id ? `<img src="/kitchen/picture/${esc(id)}/${size}" alt="" loading="lazy" onerror="this.remove()" style="object-fit:cover;${style}">` : '';
+  const lust = names => names && names.length ? `<div style="font-size:0.85rem;color:var(--accent);margin-top:4px;">Lust darauf: ${esc(names.join(', '))}</div>` : '';
   const time = m => !m ? '' : m < 90 ? `${m} Min.` : `${Math.floor(m / 60)} Std.${m % 60 ? ` ${m % 60} Min.` : ''}`;
   const say = t => { const n = document.getElementById('kitchen-note'); if (n) { n.textContent = t || ''; n.style.display = t ? 'block' : 'none'; if (t) setTimeout(() => { if (n.textContent === t) n.style.display = 'none'; }, 6000); } };
   const run = fn => async (...a) => { touch(); try { return await fn(...a); } catch (e) { say(e.status === 400 || e.status === 404 ? e.message : 'Das hat gerade nicht geklappt. Bitte noch einmal versuchen.'); } };
@@ -73,7 +75,7 @@
 
   function draw(quiet) {
     const at = body().scrollTop;
-    ({ list, recipe, cook, plan, edit, shop, drafts })[S.view]();
+    ({ list, recipe, cook, plan, edit, shop, drafts, rule })[S.view]();
     body().scrollTop = quiet ? at : 0;
     clocks();
   }
@@ -93,12 +95,19 @@
     return S.hits ? S.hits.map(id => all.find(r => r.id === id)).filter(Boolean) : all;
   }
 
-  function cards() {
-    const found = rows();
-    return found.map(r => `<button onclick="ErikaKitchen.recipe('${esc(r.id)}')" style="${CARD}text-align:left;cursor:pointer;color:var(--text);font:inherit;min-height:92px;">
+  function card(r, uses) {
+    return `<button onclick="ErikaKitchen.recipe('${esc(r.id)}')" style="${CARD}text-align:left;cursor:pointer;color:var(--text);font:inherit;min-height:92px;overflow:hidden;display:flex;gap:14px;align-items:center;">
+        ${pic(r.photo, 'thumb', 'width:76px;height:76px;border-radius:12px;flex:none;')}<div style="min-width:0;">
         <div style="font-size:1.05rem;font-weight:800;overflow-wrap:anywhere;">${r.rating > 0 ? '❤️ ' : ''}${esc(r.title)}</div>
         <div style="font-size:0.85rem;color:var(--muted);margin-top:4px;">${[time(r.minutes), r.own ? 'eigenes Rezept' : '', ...r.tags.slice(0, 2).map(t => TAG[t] || t)].filter(Boolean).map(esc).join(', ')}</div>
-        ${r.warn.length ? `<div style="font-size:0.85rem;color:var(--warning);margin-top:4px;">${esc(r.warn.join(', '))}</div>` : ''}</button>`).join('')
+        ${uses ? `<div style="font-size:0.85rem;color:var(--accent);margin-top:4px;">mit ${esc(uses.join(', '))}</div>` : lust(r.wished)}
+        ${r.warn.length ? `<div style="font-size:0.85rem;color:var(--warning);margin-top:4px;">${esc(r.warn.join(', '))}</div>` : ''}</div></button>`;
+  }
+
+  function cards() {
+    const some = S.hits ? S.some.map(x => [S.list.recipes.find(r => r.id === x.id && (!S.tag || (S.tag === 'own' ? r.own : r.tags.includes(S.tag)))), x.uses]).filter(x => x[0]) : [];
+    const found = rows().map(r => card(r)).join('');
+    return found + (some.length ? `${found ? '<b style="grid-column:1/-1;margin-top:8px;">Passt zum Teil</b>' : ''}${some.map(x => card(...x)).join('')}` : '')
       || '<p style="color:var(--muted);">Dazu habe ich kein Rezept.</p>';
   }
 
@@ -108,7 +117,7 @@
       ${d.plus ? btn('Essensplan', 'ErikaKitchen.plan()') : ''}${d.plus ? btn('Neue Idee', 'ErikaKitchen.drafts()') : ''}${btn('Neues Rezept', 'ErikaKitchen.edit()')}`);
     const used = ['schnell', 'vegetarisch', 'vegan', 'eiweißreich', 'kinder', 'gäste', 'ofen', 'auflauf', 'suppe', 'salat', 'süß'].filter(t => d.recipes.some(r => r.tags.includes(t)));
     const chip = (id, label) => `<button onclick="ErikaKitchen.tag('${id}')" aria-pressed="${S.tag === id}" style="${BTN}min-height:44px;padding:6px 16px;font-size:0.92rem;border-radius:22px;${S.tag === id ? 'background:var(--accent);border-color:var(--accent);color:#fff;' : ''}">${label}</button>`;
-    body().innerHTML = `<input id="kitchen-q" class="has-vkb" inputmode="none" type="search" style="${FIELD}" placeholder="Name, Zutat oder zum Beispiel „schnell Hähnchen“" aria-label="Rezepte suchen" value="${esc(S.q)}">
+    body().innerHTML = `<input id="kitchen-q" class="has-vkb" inputmode="none" type="search" style="${FIELD}" placeholder="Name, Zutat oder was weg muss: „Paprika, Hähnchen“" aria-label="Rezepte suchen" value="${esc(S.q)}">
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;">${chip('', 'Alle')}${d.recipes.some(r => r.own) ? chip('own', 'Eigene') : ''}${used.map(t => chip(t, TAG[t])).join('')}</div>
       <div id="kitchen-cards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;">${cards()}</div>`;
     let wait = null;
@@ -118,7 +127,7 @@
       clearTimeout(wait);
       wait = setTimeout(async () => {
         const q = S.q.trim();
-        try { S.hits = q ? (await get('/kitchen/search?q=' + encodeURIComponent(q))).ids : null; } catch { S.hits = null; }
+        try { const f = q ? await get('/kitchen/search?q=' + encodeURIComponent(q)) : null; S.hits = f && f.ids; S.some = f && f.some || []; } catch { S.hits = null; }
         const box = document.getElementById('kitchen-cards');
         if (box && q === S.q.trim()) box.innerHTML = cards();
       }, 250);
@@ -136,13 +145,16 @@
         <div style="margin-top:14px;">${btn('Auf die Einkaufsliste', 'ErikaKitchen.shop()')}</div>
       </section>
       <section style="flex:2 1 380px;">
+        ${pic(r.photo, 'full', 'display:block;width:100%;max-height:300px;border-radius:16px;margin-bottom:14px;')}
+        ${r.note ? `<p style="margin:0 0 12px;${CARD}"><b>Eure Notiz:</b> ${esc(r.note)}</p>` : ''}
         <p style="margin:0 0 6px;color:var(--muted);">${[time(r.minutes), ...r.tags.map(t => TAG[t] || t)].filter(Boolean).map(esc).join(', ')}</p>
         ${r.about ? `<p style="margin:0 0 12px;">${esc(r.about)}</p>` : ''}
         ${r.warn.length ? `<p style="margin:0 0 12px;color:var(--warning);font-weight:700;">Achtung: ${esc(r.warn.join(', '))}</p>` : ''}
         ${r.steps.map((s, i) => `<div style="display:flex;gap:14px;padding:12px 0;border-top:1px solid var(--border);"><b style="min-width:22px;">${i + 1}</b><span>${esc(s.text)}</span></div>`).join('')}
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px;">
           ${btn(r.rating > 0 ? '❤️ Mögen wir' : 'Mögen wir', `ErikaKitchen.rate(${r.rating > 0 ? 0 : 1})`)}${btn(r.rating < 0 ? 'Wird nicht vorgeschlagen' : 'Mögen wir nicht', `ErikaKitchen.rate(${r.rating < 0 ? 0 : -1})`)}
-          ${btn('Ändern', 'ErikaKitchen.edit(true)')}${r.own ? btn('Löschen', 'ErikaKitchen.remove(this)') : ''}</div>
+          ${btn(r.note ? 'Notiz ändern' : 'Notiz', 'ErikaKitchen.note()')}${btn('Ändern', 'ErikaKitchen.edit(true)')}${r.own ? btn('Löschen', 'ErikaKitchen.remove(this)') : ''}</div>
+        <div id="kitchen-memo"></div>
       </section></div>`;
   }
 
@@ -154,6 +166,7 @@
       <div style="color:var(--muted);font-weight:700;">Schritt ${c.step + 1} von ${c.steps.length}, ${c.servings} ${c.servings === 1 ? 'Portion' : 'Portionen'}</div>
       <div style="font-size:clamp(1.5rem,3.4vw,2.3rem);line-height:1.35;font-weight:700;">${esc(s.text)}</div>
       ${s.uses.length ? `<div style="${CARD}font-size:1.15rem;line-height:1.7;">${s.uses.map(esc).join('<br>')}</div>` : ''}
+      ${c.note && !c.step ? `<div style="${CARD}"><b>Eure Notiz:</b> ${esc(c.note)}</div>` : ''}
       ${open.length ? `<div style="display:flex;flex-wrap:wrap;gap:12px;">${open.map(m => btn(`Timer ${m} Min. starten`, `ErikaKitchen.timer(${m})`, BTN + 'font-size:1.1rem;')).join('')}</div>` : ''}
       ${c.timers.map(t => `<div style="${CARD}display:flex;align-items:center;gap:16px;"><span style="flex:1;">Timer Schritt ${(t.step ?? 0) + 1}${t.minutes ? `, ${+t.minutes} Min.` : ''}</span>
         <b data-end="${+t.end}" style="font-size:1.6rem;font-variant-numeric:tabular-nums;"></b>${btn('✕', `ErikaKitchen.drop('${esc(t.id)}')`, BTN, 'aria-label="Timer löschen"')}</div>`).join('')}
@@ -170,14 +183,29 @@
     body().innerHTML = days.map(d => `<div style="${CARD}display:flex;align-items:center;gap:14px;margin-bottom:10px;flex-wrap:wrap;">
       <div style="width:120px;"><b>${esc(d.name[0].toUpperCase() + d.name.slice(1))}</b><div style="color:var(--muted);font-size:0.85rem;">${esc(d.date)}</div></div>
       <div style="flex:1 1 220px;${d.recipe ? 'cursor:pointer;' : ''}" ${d.recipe ? `onclick="ErikaKitchen.recipe('${esc(d.recipe)}', ${+d.servings || 0})"` : ''}><b style="overflow-wrap:anywhere;">${esc(d.title) || '<span style="color:var(--muted);font-weight:400;">noch nichts</span>'}</b>
-        <div style="color:var(--muted);font-size:0.85rem;">${[time(d.minutes), d.busy].filter(Boolean).map(esc).join(', ')}</div></div>
-      ${btn('Tauschen', `ErikaKitchen.swap('${d.day}')`)}${btn('Wählen', `ErikaKitchen.pick('${d.day}')`)}${d.title ? btn('✕', `ErikaKitchen.clear('${d.day}')`, BTN, 'aria-label="Tag leeren"') : ''}</div>`).join('');
+        <div style="color:var(--muted);font-size:0.85rem;">${[time(d.minutes), limits(d), d.busy].filter(Boolean).map(esc).join(', ')}</div>${lust(d.wished)}</div>
+      ${pic(d.photo, 'thumb', 'width:60px;height:60px;border-radius:12px;')}${btn('Vorgaben', `ErikaKitchen.rule('${d.day}')`)}${btn(d.title ? 'Tauschen' : 'Vorschlag', `ErikaKitchen.swap('${d.day}')`)}${btn('Wählen', `ErikaKitchen.pick('${d.day}')`)}${d.title ? btn('✕', `ErikaKitchen.clear('${d.day}')`, BTN, 'aria-label="Tag leeren"') : ''}</div>`).join('');
+  }
+
+  const limits = d => [d.rule.max ? `höchstens ${d.rule.max} Min.` : '', d.rule.servings ? `${d.rule.servings} ${d.rule.servings === 1 ? 'Person' : 'Personen'}` : ''].filter(Boolean).join(', ');
+
+  // Vorgaben für einen Tag: wie lange, für wie viele, oder gar nicht kochen
+  function rule() {
+    const d = S.plan.days.find(x => x.day === S.ruleDay), r = S.rule, wd = new Date(d.day + 'T12:00').toLocaleDateString('de-DE', { weekday: 'long' });
+    head(`Vorgaben, ${d.name} ${d.date}`, 'ErikaKitchen.plan()', btn('Speichern', 'ErikaKitchen.saveRule()', MAIN));
+    const chip = (key, value, label) => `<button onclick="ErikaKitchen.setRule('${key}', ${typeof value === 'string' ? `'${value}'` : value})" aria-pressed="${r[key] === value}" style="${BTN}${r[key] === value ? 'background:var(--accent);border-color:var(--accent);color:#fff;' : ''}">${label}</button>`;
+    const part = (title, chips) => `<section style="${CARD}margin-bottom:14px;"><b>${title}</b><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">${chips}</div></section>`;
+    body().innerHTML = `<div style="max-width:760px;margin:0 auto;">
+      ${part('Was ist an dem Tag?', chip('title', '', 'Wir kochen') + chip('title', 'Auswärts essen', 'Auswärts essen') + chip('title', 'Reste', 'Reste'))}
+      ${r.title ? '' : part('Zeit zum Kochen', chip('max', 0, 'Egal') + [15, 20, 30, 45].map(m => chip('max', m, `Bis ${m} Min.`)).join(''))
+        + part('Personen', chip('servings', 0, 'Wie immer') + [1, 2, 3, 4, 5, 6, 8, 10].map(n => chip('servings', n, n)).join(''))}
+      ${part('Gilt für', chip('every', false, 'Nur diesen Tag') + chip('every', true, `Jeden ${wd}`))}</div>`;
   }
 
   function shop() {
     head('Was fehlt?', S.back === 'plan' ? 'ErikaKitchen.plan()' : `ErikaKitchen.recipe('${esc(S.id)}')`, btn('Auf die Liste', 'ErikaKitchen.buy()', MAIN));
     const line = (r, i) => `<label style="display:flex;align-items:center;gap:14px;min-height:52px;border-bottom:1px solid var(--border);cursor:pointer;${r.there ? 'color:var(--muted);' : ''}">
-      <input type="checkbox" data-i="${i}" style="width:24px;height:24px;" ${r.there ? 'disabled' : r.staple ? '' : 'checked'}><span>${esc(r.text)}${r.there ? ', steht schon drauf' : ''}</span></label>`;
+      <input type="checkbox" data-i="${i}" style="width:24px;height:24px;" ${r.there ? 'disabled' : r.staple || r.ask ? '' : 'checked'}><span>${esc(r.text)}${r.there ? ', steht schon drauf' : r.hint ? `<small style="display:block;color:var(--muted);">${esc(r.hint)}</small>` : ''}</span></label>`;
     const part = (title, want) => { const x = S.shop.map((r, i) => want(r) ? line(r, i) : '').join(''); return x ? `<section style="${CARD}margin-bottom:14px;"><b>${title}</b>${x}</section>` : ''; };
     body().innerHTML = `<div style="max-width:760px;margin:0 auto;">${part('Zutaten', r => !r.staple)}${part('Meist im Haus', r => r.staple)}</div>`;
   }
@@ -209,7 +237,7 @@
   // ── Bedienung ─────────────────────────────────────────────────────────────
   const val = id => document.getElementById('k-' + id).value.trim();
   const K = window.ErikaKitchen = {
-    close() { [poll, tick].forEach(clearInterval); clearTimeout(idle); el()?.remove(); Object.assign(S, { view: '', day: '', q: '', hits: null, tag: '', version: -1 }); },
+    close() { [poll, tick].forEach(clearInterval); clearTimeout(idle); el()?.remove(); Object.assign(S, { view: '', day: '', q: '', hits: null, some: [], tag: '', version: -1 }); },
     list: () => go('list', { day: '' }),
     pick: day => go('list', { day }),
     recipe: (id, servings) => go('recipe', { id, servings: servings || (S.id === id && ['recipe', 'shop'].includes(S.view) ? S.servings : 0) }),
@@ -225,6 +253,15 @@
     drop: run(async timer => { S.cook = (await act('timer_drop', { timer })).cook; draw(); }),
     finish: run(async done => { const id = S.cook.id; await act('finish', { done }); S.cook = null; if (done) { await go('recipe', { id, servings: 0 }); say('Guten Appetit! Hat es geschmeckt?'); } else K.close(); }),
     rate: run(async rating => { await act('rate', { id: S.id, rating }); await load(); draw(true); }),
+    note() {
+      const box = document.getElementById('kitchen-memo');
+      box.innerHTML = box.innerHTML ? '' : `<div style="display:flex;gap:10px;margin-top:14px;"><input id="k-note" class="has-vkb" inputmode="none" maxlength="300" style="${FIELD}flex:1;" placeholder="doppelt Soße machen" aria-label="Notiz" value="${esc(S.recipe.note)}">${btn('Speichern', 'ErikaKitchen.saveNote()', MAIN)}</div>`;
+      document.getElementById('k-note')?.focus();
+    },
+    saveNote: run(async () => { await act('note', { id: S.id, text: val('note') }); await load(); draw(true); }),
+    rule(day) { const d = S.plan.days.find(x => x.day === day); S.ruleDay = day; S.rule = { ...d.rule, title: d.recipe ? '' : ['Auswärts essen', 'Reste'].includes(d.title) ? d.title : d.rule.title, every: d.every }; S.view = 'rule'; touch(); draw(); },
+    setRule(key, value) { S.rule[key] = value; touch(); draw(true); },
+    saveRule: run(async () => { await act('plan_rule', { day: S.ruleDay, ...S.rule }); K.plan(); }),
     remove: run(async b => { if (b.dataset.sure) { await act('delete', { id: S.id }); go('list'); } else { b.dataset.sure = 1; b.textContent = 'Wirklich löschen?'; b.style.color = 'var(--danger)'; } }),
     shop: run(async () => { S.shop = (await post([{ id: S.id, servings: S.servings }])).rows; go('shop', { back: 'recipe' }); }),
     shopWeek: run(async () => {
@@ -273,7 +310,7 @@
     load: () => get('/kitchen/state').catch(() => null),
     render(d) {
       const c = d && d.cook, m = d && d.meal;
-      return `<div onclick="openKitchen()" style="cursor:pointer;"><div style="font-weight:700;overflow-wrap:anywhere;">${esc(c ? c.title : m ? m.title : 'Rezepte ansehen')}</div>
+      return `<div onclick="openKitchen()" style="cursor:pointer;">${pic(c ? c.photo : m && m.photo, 'thumb', 'float:right;width:52px;height:52px;border-radius:10px;margin-left:10px;')}<div style="font-weight:700;overflow-wrap:anywhere;">${esc(c ? c.title : m ? m.title : 'Rezepte ansehen')}</div>
         <div style="font-size:0.76rem;color:var(--muted);margin-top:3px;">${esc(c ? `Schritt ${c.step + 1} von ${c.steps.length}` : m ? m.name[0].toUpperCase() + m.name.slice(1) : 'Was kochen wir heute?')}</div></div>`;
     },
   });

@@ -6,7 +6,8 @@ geändert, bleibt die ältere Fassung als eigenes Rezept erhalten. Dasselbe Form
 (``/app/kitchen``), falls das Internet weg ist.
 
 Arten: ``recipe`` Rezept, ``plan`` Abendessen eines Tages, ``mark`` Bewertung und zuletzt gekocht, ``cook`` Kochstand, ``prefs`` Portionen und
-Unverträglichkeiten, ``draft`` Vorschlag aus Foto oder Idee, der noch bestätigt werden muss."""
+Unverträglichkeiten, ``draft`` Vorschlag aus Foto oder Idee, der noch bestätigt werden muss, ``wish`` worauf eine Person Lust hat.
+Bilder liegen als Dateien daneben (``pictures.py``); im Dokument steht nur ihre Kennung."""
 from __future__ import annotations
 
 import hashlib
@@ -19,7 +20,7 @@ from typing import Any
 
 from . import core
 
-KINDS = ("recipe", "plan", "mark", "cook", "prefs", "draft")
+KINDS = ("recipe", "plan", "mark", "cook", "prefs", "draft", "wish")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 CATALOG_ID = re.compile(r"^(?:start|erika)-")
 PAGE, SEND = 200, 50
@@ -200,8 +201,10 @@ def sync() -> bool:
         if not account:
             return False
         if state.get("account") != account:
-            state = {"account": account, "cursor": 0, "moving": True}
+            state = {"account": account, "cursor": 0, "moving": True, "kinds": len(KINDS)}
             _set_state(state)
+        elif state.get("kinds") != len(KINDS):
+            state = {**state, "cursor": 0, "kinds": len(KINDS)}        # Neue Arten hat die Fassung davor übersprungen: einmal alles ansehen
         if state.get("moving"):
             # Neu gekoppelt: Zuerst zählt, was im Konto schon steht. Danach ziehen Rezepte, Plan und Vorlieben dieser Erika dazu; Kochstand und Entwürfe nicht
             with _lock, _conn() as conn:
@@ -209,7 +212,7 @@ def sync() -> bool:
                 conn.execute("UPDATE kitchen_docs SET dirty=0 WHERE catalog=0")
             if not pull(state):
                 return False
-            _offer_again("AND deleted=0 AND kind IN ('recipe','plan','mark','prefs')")
+            _offer_again("AND deleted=0 AND kind IN ('recipe','plan','mark','prefs','wish')")
             state.pop("moving")
             _set_state(state)
         return push() and pull(state) and push()

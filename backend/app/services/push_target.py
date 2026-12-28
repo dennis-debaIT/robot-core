@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-AREAS = {"waste": "waste", "calendar": "calendar", "chores": "chores", "pv": "pv", "solar_fault": "pv", "fuel": "fuel", "month_report": "report", "receipts": "receipts",
+AREAS = {"waste": "waste", "calendar": "calendar", "chores": "chores", "pv": "pv", "solar_fault": "pv", "fuel": "fuel", "month_report": "report", "receipts": "receipts", "kitchen": "kitchen",
          "weather": "start", "severe_weather": "start"}
 _DOMAINS = {"vacuum": "robots", "lawn_mower": "robots", "light": "lights", "camera": "cameras", "calendar": "calendar"}
 

@@ -177,6 +177,10 @@ def _catalog(cfg: dict[str, Any]) -> list[tuple[str, list[Item]]]:
     if equipment.waste(cfg):
         news += [Item("house_events.waste_evening", "Tonne am Vorabend"),
                  Item("house_events.waste_time", "Uhrzeit für die Tonne", "time", needs="house_events.waste_evening")]
+    if (cfg.get("kitchen") or {}).get("enabled", True):
+        news += [Item("house_events.kitchen_evening", "Essen vorbereiten", feature="meal_plan",
+                      hint="Am Vorabend, wenn für das geplante Essen etwas aufzutauen oder anzusetzen ist."),
+                 Item("house_events.kitchen_time", "Uhrzeit fürs Vorbereiten", "time", feature="meal_plan", needs="house_events.kitchen_evening")]
     if equipment.chores(cfg):
         news += [Item("chores.due_reminder_enabled", "Offene Hausaufgaben"),
                  Item("chores.due_reminder_time", "Uhrzeit für Hausaufgaben", "time", needs="chores.due_reminder_enabled")]

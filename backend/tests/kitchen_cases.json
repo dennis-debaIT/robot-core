@@ -3317,5 +3317,1085 @@
     "2027-02-07": "start-reispfanne"
    }
   }
+ ],
+ "against": [
+  {
+   "rows": [
+    "start-chili",
+    4
+   ],
+   "listed": [],
+   "want": [
+    [
+     "500 g Rinderhack",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 Zwiebel",
+     false,
+     false,
+     ""
+    ],
+    [
+     "2 Zehen Knoblauch",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 Paprika",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 Dose Kidneybohnen",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 Dose Mais",
+     false,
+     false,
+     ""
+    ],
+    [
+     "800 g gehackte Tomaten",
+     false,
+     false,
+     ""
+    ],
+    [
+     "2 EL Tomatenmark",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 Prise Chilipulver",
+     false,
+     false,
+     ""
+    ],
+    [
+     "2 EL Öl",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 TL Kreuzkümmel",
+     false,
+     false,
+     ""
+    ],
+    [
+     "2 TL Paprikapulver",
+     false,
+     false,
+     ""
+    ],
+    [
+     "Salz",
+     false,
+     false,
+     ""
+    ]
+   ]
+  },
+  {
+   "rows": [
+    "start-chili",
+    4
+   ],
+   "listed": [
+    "200 g Rinderhack",
+    "Salz",
+    "1 Dose Mais",
+    "Zwiebeln",
+    "0,5 kg Mehl"
+   ],
+   "want": [
+    [
+     "300 g Rinderhack",
+     false,
+     false,
+     "200 g schon auf der Liste"
+    ],
+    [
+     "1 Zwiebel",
+     false,
+     true,
+     "steht ohne Menge schon auf der Liste"
+    ],
+    [
+     "2 Zehen Knoblauch",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 Paprika",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 Dose Kidneybohnen",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 Dose Mais",
+     true,
+     false,
+     ""
+    ],
+    [
+     "800 g gehackte Tomaten",
+     false,
+     false,
+     ""
+    ],
+    [
+     "2 EL Tomatenmark",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 Prise Chilipulver",
+     false,
+     false,
+     ""
+    ],
+    [
+     "2 EL Öl",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 TL Kreuzkümmel",
+     false,
+     false,
+     ""
+    ],
+    [
+     "2 TL Paprikapulver",
+     false,
+     false,
+     ""
+    ],
+    [
+     "Salz",
+     true,
+     false,
+     ""
+    ]
+   ]
+  },
+  {
+   "rows": [
+    "start-chili",
+    8
+   ],
+   "listed": [
+    "1 kg Rinderhack",
+    "2 Zwiebeln",
+    "1 Dose Kidneybohnen"
+   ],
+   "want": [
+    [
+     "1 kg Rinderhack",
+     true,
+     false,
+     ""
+    ],
+    [
+     "2 Zwiebeln",
+     true,
+     false,
+     ""
+    ],
+    [
+     "4 Zehen Knoblauch",
+     false,
+     false,
+     ""
+    ],
+    [
+     "2 Paprika",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 Dose Kidneybohnen",
+     false,
+     false,
+     "1 Dose schon auf der Liste"
+    ],
+    [
+     "2 Dosen Mais",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1,6 kg gehackte Tomaten",
+     false,
+     false,
+     ""
+    ],
+    [
+     "4 EL Tomatenmark",
+     false,
+     false,
+     ""
+    ],
+    [
+     "2 Prisen Chilipulver",
+     false,
+     false,
+     ""
+    ],
+    [
+     "4 EL Öl",
+     false,
+     false,
+     ""
+    ],
+    [
+     "2 TL Kreuzkümmel",
+     false,
+     false,
+     ""
+    ],
+    [
+     "4 TL Paprikapulver",
+     false,
+     false,
+     ""
+    ],
+    [
+     "Salz",
+     false,
+     false,
+     ""
+    ]
+   ]
+  },
+  {
+   "rows": [
+    "start-reispfanne",
+    4
+   ],
+   "listed": [
+    "Reis",
+    "100 g Reis",
+    "50 g Reis, Basmati"
+   ],
+   "want": [
+    [
+     "150 g Reis",
+     false,
+     false,
+     "150 g schon auf der Liste"
+    ],
+    [
+     "4 Eier",
+     false,
+     false,
+     ""
+    ],
+    [
+     "200 g Erbsen",
+     false,
+     false,
+     ""
+    ],
+    [
+     "2 Karotten",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 Bund Frühlingszwiebeln",
+     false,
+     false,
+     ""
+    ],
+    [
+     "4 EL Sojasauce",
+     false,
+     false,
+     ""
+    ],
+    [
+     "3 EL Öl",
+     false,
+     false,
+     ""
+    ]
+   ]
+  },
+  {
+   "rows": [
+    "start-lachs",
+    4
+   ],
+   "listed": [
+    "Lachsfilet",
+    "1 Zitrone"
+   ],
+   "want": [
+    [
+     "4 Lachsfilets",
+     false,
+     true,
+     "steht ohne Menge schon auf der Liste"
+    ],
+    [
+     "800 g Kartoffeln",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 Brokkoli",
+     false,
+     false,
+     ""
+    ],
+    [
+     "2 Karotten",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 Zitrone",
+     true,
+     false,
+     ""
+    ],
+    [
+     "150 g Joghurt",
+     false,
+     false,
+     ""
+    ],
+    [
+     "3 EL Olivenöl",
+     false,
+     false,
+     ""
+    ],
+    [
+     "1 TL Senf",
+     false,
+     false,
+     ""
+    ],
+    [
+     "Salz",
+     false,
+     false,
+     ""
+    ],
+    [
+     "Pfeffer",
+     false,
+     false,
+     ""
+    ]
+   ]
+  }
+ ],
+ "prepare": [
+  {
+   "id": "start-bolognese",
+   "want": "Falls eingefroren, heute herausnehmen: Rinderhack."
+  },
+  {
+   "id": "start-haehnchen-pfanne",
+   "want": "Falls eingefroren, heute herausnehmen: Hähnchenbrust."
+  },
+  {
+   "id": "start-linsensuppe",
+   "want": ""
+  },
+  {
+   "id": "start-pfannkuchen",
+   "want": ""
+  },
+  {
+   "id": "start-lasagne",
+   "want": "Falls eingefroren, heute herausnehmen: Rinderhack."
+  },
+  {
+   "id": "start-kartoffelsuppe",
+   "want": ""
+  },
+  {
+   "id": "start-chili",
+   "want": "Falls eingefroren, heute herausnehmen: Rinderhack."
+  },
+  {
+   "id": "start-kaesespaetzle",
+   "want": ""
+  },
+  {
+   "id": "start-lachs",
+   "want": "Falls eingefroren, heute herausnehmen: Lachsfilets."
+  },
+  {
+   "id": "start-kartoffelgratin",
+   "want": ""
+  },
+  {
+   "id": "start-wraps",
+   "want": "Falls eingefroren, heute herausnehmen: Hähnchenbrust."
+  },
+  {
+   "id": "start-shakshuka",
+   "want": ""
+  },
+  {
+   "id": "start-kuerbissuppe",
+   "want": ""
+  },
+  {
+   "id": "start-frikadellen",
+   "want": "Falls eingefroren, heute herausnehmen: gemischtes Hack."
+  },
+  {
+   "id": "start-gemuesecurry",
+   "want": ""
+  },
+  {
+   "id": "start-pizza",
+   "want": ""
+  },
+  {
+   "id": "start-nudelauflauf",
+   "want": ""
+  },
+  {
+   "id": "start-gulasch",
+   "want": "Falls eingefroren, heute herausnehmen: Rindergulasch."
+  },
+  {
+   "id": "start-reispfanne",
+   "want": ""
+  },
+  {
+   "id": "start-fischstaebchen",
+   "want": ""
+  },
+  {
+   "id": "start-zucchinipasta",
+   "want": ""
+  },
+  {
+   "id": "start-schnitzel",
+   "want": "Falls eingefroren, heute herausnehmen: Schweineschnitzel."
+  },
+  {
+   "id": "start-tomatensuppe",
+   "want": ""
+  },
+  {
+   "id": "start-gnocchi",
+   "want": ""
+  },
+  {
+   "id": "start-ofenkartoffel",
+   "want": ""
+  },
+  {
+   "id": "start-huehnersuppe",
+   "want": "Falls eingefroren, heute herausnehmen: Hähnchenbrust."
+  },
+  {
+   "id": "start-taboule",
+   "want": ""
+  },
+  {
+   "id": "start-chickencurry",
+   "want": "Falls eingefroren, heute herausnehmen: Hähnchenbrust."
+  },
+  {
+   "id": "start-bohneneintopf",
+   "want": ""
+  },
+  {
+   "id": "start-carbonara",
+   "want": ""
+  },
+  {
+   "id": "start-milchreis",
+   "want": ""
+  },
+  {
+   "id": "start-flammkuchen",
+   "want": ""
+  },
+  {
+   "steps": "Kichererbsen über Nacht einweichen.",
+   "want": "Schon heute: Kichererbsen über Nacht einweichen."
+  },
+  {
+   "steps": "Den Teig 5 Stunden ruhen lassen.",
+   "want": "Schon heute: Den Teig 5 Stunden ruhen lassen."
+  },
+  {
+   "steps": "Fleisch 30 Minuten marinieren.",
+   "want": ""
+  },
+  {
+   "steps": "Den Teig am Vortag ansetzen.",
+   "want": "Schon heute: Den Teig am Vortag ansetzen."
+  },
+  {
+   "steps": "5 Stunden schmoren.",
+   "want": ""
+  }
+ ],
+ "use_up": [
+  {
+   "q": "Paprika und Hähnchen müssen weg",
+   "want": [
+    {
+     "id": "start-haehnchen-pfanne",
+     "uses": [
+      "Paprika",
+      "Hähnchen"
+     ]
+    },
+    {
+     "id": "start-taboule",
+     "uses": [
+      "Paprika"
+     ]
+    },
+    {
+     "id": "start-wraps",
+     "uses": [
+      "Hähnchen"
+     ]
+    },
+    {
+     "id": "start-shakshuka",
+     "uses": [
+      "Paprika"
+     ]
+    },
+    {
+     "id": "start-gemuesecurry",
+     "uses": [
+      "Paprika"
+     ]
+    },
+    {
+     "id": "start-chickencurry",
+     "uses": [
+      "Hähnchen"
+     ]
+    },
+    {
+     "id": "start-pizza",
+     "uses": [
+      "Paprika"
+     ]
+    },
+    {
+     "id": "start-chili",
+     "uses": [
+      "Paprika"
+     ]
+    },
+    {
+     "id": "start-huehnersuppe",
+     "uses": [
+      "Hähnchen"
+     ]
+    },
+    {
+     "id": "start-gulasch",
+     "uses": [
+      "Paprika"
+     ]
+    }
+   ]
+  },
+  {
+   "q": "zucchini, tomaten, reis",
+   "want": [
+    {
+     "id": "start-zucchinipasta",
+     "uses": [
+      "Zucchini",
+      "Tomaten"
+     ]
+    },
+    {
+     "id": "start-haehnchen-pfanne",
+     "uses": [
+      "Zucchini",
+      "Reis"
+     ]
+    },
+    {
+     "id": "start-chickencurry",
+     "uses": [
+      "Tomaten",
+      "Reis"
+     ]
+    },
+    {
+     "id": "start-gnocchi",
+     "uses": [
+      "Tomaten"
+     ]
+    },
+    {
+     "id": "start-taboule",
+     "uses": [
+      "Tomaten"
+     ]
+    },
+    {
+     "id": "start-reispfanne",
+     "uses": [
+      "Reis"
+     ]
+    },
+    {
+     "id": "start-wraps",
+     "uses": [
+      "Tomaten"
+     ]
+    },
+    {
+     "id": "start-linsensuppe",
+     "uses": [
+      "Tomaten"
+     ]
+    },
+    {
+     "id": "start-shakshuka",
+     "uses": [
+      "Tomaten"
+     ]
+    },
+    {
+     "id": "start-tomatensuppe",
+     "uses": [
+      "Tomaten"
+     ]
+    },
+    {
+     "id": "start-gemuesecurry",
+     "uses": [
+      "Reis"
+     ]
+    },
+    {
+     "id": "start-pizza",
+     "uses": [
+      "Tomaten"
+     ]
+    },
+    {
+     "id": "start-milchreis",
+     "uses": [
+      "Reis"
+     ]
+    },
+    {
+     "id": "start-bolognese",
+     "uses": [
+      "Tomaten"
+     ]
+    },
+    {
+     "id": "start-chili",
+     "uses": [
+      "Tomaten"
+     ]
+    },
+    {
+     "id": "start-nudelauflauf",
+     "uses": [
+      "Tomaten"
+     ]
+    },
+    {
+     "id": "start-lasagne",
+     "uses": [
+      "Tomaten"
+     ]
+    },
+    {
+     "id": "start-gulasch",
+     "uses": [
+      "Tomaten"
+     ]
+    }
+   ]
+  },
+  {
+   "q": "schnell Hähnchen Paprika",
+   "want": [
+    {
+     "id": "start-haehnchen-pfanne",
+     "uses": [
+      "Hähnchen",
+      "Paprika"
+     ]
+    },
+    {
+     "id": "start-taboule",
+     "uses": [
+      "Paprika"
+     ]
+    },
+    {
+     "id": "start-wraps",
+     "uses": [
+      "Hähnchen"
+     ]
+    },
+    {
+     "id": "start-shakshuka",
+     "uses": [
+      "Paprika"
+     ]
+    }
+   ]
+  },
+  {
+   "q": "vegetarisch mit Paprika",
+   "want": [
+    {
+     "id": "start-taboule",
+     "uses": [
+      "Paprika"
+     ]
+    },
+    {
+     "id": "start-shakshuka",
+     "uses": [
+      "Paprika"
+     ]
+    },
+    {
+     "id": "start-gemuesecurry",
+     "uses": [
+      "Paprika"
+     ]
+    }
+   ]
+  },
+  {
+   "q": "der Müll muss weg",
+   "want": []
+  },
+  {
+   "q": "Eier",
+   "want": [
+    {
+     "id": "start-reispfanne",
+     "uses": [
+      "Eier"
+     ]
+    },
+    {
+     "id": "start-carbonara",
+     "uses": [
+      "Eier"
+     ]
+    },
+    {
+     "id": "start-kaesespaetzle",
+     "uses": [
+      "Eier"
+     ]
+    },
+    {
+     "id": "start-pfannkuchen",
+     "uses": [
+      "Eier"
+     ]
+    },
+    {
+     "id": "start-shakshuka",
+     "uses": [
+      "Eier"
+     ]
+    },
+    {
+     "id": "start-frikadellen",
+     "uses": [
+      "Eier"
+     ]
+    },
+    {
+     "id": "start-nudelauflauf",
+     "uses": [
+      "Eier"
+     ]
+    },
+    {
+     "id": "start-schnitzel",
+     "uses": [
+      "Eier"
+     ]
+    }
+   ]
+  }
+ ],
+ "rules": [
+  {
+   "doc": null,
+   "week": null,
+   "day": "2027-01-13",
+   "want": {
+    "max": 0,
+    "servings": 0,
+    "title": ""
+   }
+  },
+  {
+   "doc": null,
+   "week": {
+    "2": {
+     "max": 20,
+     "servings": 3
+    }
+   },
+   "day": "2027-01-13",
+   "want": {
+    "max": 20,
+    "servings": 3,
+    "title": ""
+   }
+  },
+  {
+   "doc": {
+    "rule": {
+     "max": 0
+    }
+   },
+   "week": {
+    "2": {
+     "max": 20,
+     "servings": 3
+    }
+   },
+   "day": "2027-01-13",
+   "want": {
+    "max": 0,
+    "servings": 3,
+    "title": ""
+   }
+  },
+  {
+   "doc": {
+    "title": "x",
+    "rule": {
+     "servings": 6
+    }
+   },
+   "week": {
+    "2": {
+     "title": "Reste"
+    },
+    "3": {
+     "max": 9
+    }
+   },
+   "day": "2027-01-13",
+   "want": {
+    "max": 0,
+    "servings": 6,
+    "title": "Reste"
+   }
+  }
+ ],
+ "wishes": [
+  {
+   "docs": [
+    {
+     "who": "Lina",
+     "likes": {
+      "start-chili": "2027-01-12",
+      "start-pizza": "2027-01-10"
+     }
+    },
+    {
+     "who": "Jonas",
+     "likes": {
+      "start-pizza": "2027-01-13"
+     }
+    },
+    {
+     "who": "",
+     "likes": {
+      "start-lachs": "2027-01-13"
+     }
+    },
+    {
+     "who": "Max"
+    }
+   ],
+   "marks": {},
+   "today": "2027-01-14",
+   "want": {
+    "start-chili": [
+     "Lina"
+    ],
+    "start-pizza": [
+     "Jonas",
+     "Lina"
+    ]
+   }
+  },
+  {
+   "docs": [
+    {
+     "who": "Lina",
+     "likes": {
+      "start-chili": "2027-01-12",
+      "start-pizza": "2027-01-10"
+     }
+    },
+    {
+     "who": "Jonas",
+     "likes": {
+      "start-pizza": "2027-01-13"
+     }
+    },
+    {
+     "who": "",
+     "likes": {
+      "start-lachs": "2027-01-13"
+     }
+    },
+    {
+     "who": "Max"
+    }
+   ],
+   "marks": {
+    "start-chili": {
+     "last": "2027-01-12"
+    },
+    "start-pizza": {
+     "last": "2027-01-01"
+    }
+   },
+   "today": "2027-01-14",
+   "want": {
+    "start-pizza": [
+     "Jonas",
+     "Lina"
+    ]
+   }
+  },
+  {
+   "docs": [
+    {
+     "who": "Lina",
+     "likes": {
+      "start-chili": "2027-01-12",
+      "start-pizza": "2027-01-10"
+     }
+    },
+    {
+     "who": "Jonas",
+     "likes": {
+      "start-pizza": "2027-01-13"
+     }
+    },
+    {
+     "who": "",
+     "likes": {
+      "start-lachs": "2027-01-13"
+     }
+    },
+    {
+     "who": "Max"
+    }
+   ],
+   "marks": {},
+   "today": "2027-01-26",
+   "want": {
+    "start-chili": [
+     "Lina"
+    ],
+    "start-pizza": [
+     "Jonas"
+    ]
+   }
+  }
+ ],
+ "ruled": [
+  {
+   "days": [
+    "2027-01-11",
+    "2027-01-12",
+    "2027-01-13",
+    "2027-01-14",
+    "2027-01-15"
+   ],
+   "rules": {
+    "2027-01-11": {
+     "max": 20
+    },
+    "2027-01-12": {
+     "title": "Reste"
+    }
+   },
+   "wished": {
+    "start-lachs": [
+     "Lina",
+     "Jonas"
+    ]
+   },
+   "want": {
+    "2027-01-11": "start-gnocchi",
+    "2027-01-13": "start-lachs",
+    "2027-01-14": "start-carbonara",
+    "2027-01-15": "start-reispfanne"
+   }
+  },
+  {
+   "days": [
+    "2027-01-11",
+    "2027-01-12",
+    "2027-01-13",
+    "2027-01-14",
+    "2027-01-15"
+   ],
+   "rules": {
+    "2027-01-13": {
+     "max": 1
+    }
+   },
+   "wished": {},
+   "want": {
+    "2027-01-11": "start-taboule",
+    "2027-01-12": "start-haehnchen-pfanne",
+    "2027-01-14": "start-carbonara",
+    "2027-01-15": "start-reispfanne"
+   }
+  }
  ]
 }
