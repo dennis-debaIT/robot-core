@@ -97,6 +97,11 @@ def _set_rule(rule_id: int) -> Callable[[Any], None]:
     return write
 
 
+def _holiday() -> Any:
+    from app.modules.plus import holiday
+    return holiday
+
+
 def _own_pc() -> bool:
     from app.brain import home_llm
     return bool(home_llm.load().get("enabled"))
@@ -118,6 +123,11 @@ def _catalog(cfg: dict[str, Any]) -> list[tuple[str, list[Item]]]:
         Item("plus.week_review_time", "Uhrzeit am Sonntag", "time", feature="week_review", needs="plus.week_review"),
         Item("plus.forecast_morning", "Prognose am Morgen", hint="Ein Satz in der Morgensendung, wenn sich heute Waschen oder Laden mit Sonne lohnt.", feature="forecast"),
         Item("plus.habits", "Gewohnheiten erkennen", hint="Erika merkt sich, welche Lichter ihr regelmäßig schaltet, und bietet an, das zu übernehmen.", feature="habits"),
+        Item("holiday.on", "Urlaubsmodus", hint="Erika schaltet abends Licht wie sonst und meldet sich, wenn zu Hause etwas passiert. Mit Enddatum: „Urlaubsmodus bis Sonntag“ schreiben oder sagen.",
+             feature="holiday", read=lambda _c: _holiday().view()["on"], write=lambda v: _holiday().switch(bool(v))),
+        Item("plus.holiday_light", "Im Urlaub: Licht wie sonst", feature="holiday"),
+        Item("plus.holiday_watch", "Im Urlaub: aufpassen und melden", hint="Türen, Fenster, Rauch, Wasser, Klingel und Kameras, soweit vorhanden.", feature="holiday"),
+        Item("plus.holiday_motion", "Im Urlaub: auch Bewegung im Haus", hint="Nicht einschalten, wenn Haustiere zu Hause bleiben.", feature="holiday", needs="plus.holiday_watch"),
         Item("plus.month_report", "Monatsbericht", hint="Am Monatsersten eine kurze Meldung. Der Bericht steht unter „Zuhause“.", feature="month_report"),
         Item("plus.month_report_time", "Uhrzeit am Monatsersten", "time", feature="month_report", needs="plus.month_report"),
     ]

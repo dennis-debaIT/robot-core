@@ -81,6 +81,14 @@ Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladev
 - Übernommen wird als Auftrag (`kind = "habit"`), still und höchstens einmal am Tag. Eingeschaltet wird nicht, wenn sicher niemand zu Hause ist. Fällt die Lizenz weg, ruht er.
 - Ganz ohne Sprachmodell.
 
+## Urlaubsmodus (`app/modules/plus/holiday.py`, `skills/003_holiday.py`)
+
+- Einschalten: Sprache oder App-Gespräch („Urlaubsmodus bis zum 5. Januar“, „Pass auf das Haus auf“), Admin → Erika Plus, Schalter in der App. Am Vorabend einer Reise oder eines mehrtägigen Urlaubstermins fragt Erika von selbst.
+- Licht: Jeden Tag wird ein zurückliegender Werk- oder Wochenendtag aus `habit_log` nachgespielt, um bis zu 12 Minuten verschoben, nur im Dunkeln, höchstens bis kurz vor Mitternacht. Lampen am Bewegungsmelder bleiben außen vor. Ausgeschaltet wird nur, was der Urlaubsmodus selbst eingeschaltet hat.
+- Aufpassen: Türen, Fenster, Rauch, Gas, CO, Wasser, auf Wunsch Bewegung im Haus (nicht, während ein Saugroboter fährt). Kameras: Klingeln, Personen und Fahrzeuge immer, bloße Bewegung höchstens einmal pro Stunde. Kein Ersatz für eine Alarmanlage.
+- Jemand zu Hause (Anwesenheit): Licht und Türmeldungen ruhen, Erika fragt, ob der Urlaub vorbei ist. Anwesenheit unbekannt: Aufpassen beginnt 60 Minuten nach dem Einschalten, bei geplantem Beginn um 18 Uhr.
+- Urlaubstage zählen nicht als Gewohnheit. Beim Beenden gibt es einen kurzen Rückblick. Ganz ohne Sprachmodell.
+
 ## Monatsbericht (`app/modules/plus/month_report.py`)
 
 - Eine Quelle, vier Wege: Display (`web/display.js`, unter „Strom“, als Kachel `plus_month`, am Monatsanfang als Hinweis), Admin → Erika Plus, App → Zuhause → Monatsbericht, Sprache („Zeig mir den Monatsbericht“ öffnet auch die Ansicht).

@@ -47,6 +47,7 @@ FEATURES: dict[str, str] = {
     "presence":        "plus",   # Anwesenheit über das Handy im Heimnetz und Regeln dazu
     "photo_notes":     "plus",   # Brief oder Rechnung fotografieren, Termine und Fristen übernehmen
     "habits":          "plus",   # Gewohnheiten beim Licht erkennen und übernehmen
+    "holiday":         "plus",   # Urlaubsmodus: Licht wie sonst, aufpassen und melden
     "month_report":    "plus",   # Monatsbericht in Euro (Display, Admin, App)
     "admin_members":   "family", # Mitgliederverwaltung (Erika Family)
 }

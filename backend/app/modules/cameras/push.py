@@ -45,6 +45,25 @@ def text(kinds: set[str]) -> str:
     return {"Geklingelt": "Es hat geklingelt.", "Bewegung": "Bewegung erkannt."}.get(t := E.title(kinds)) or f"{t} erkannt."
 
 
+def _holiday(kinds: set[str], camera: str) -> set[str]:
+    try:
+        from app.modules.plus import holiday
+        return holiday.camera_wants(kinds, camera)
+    except Exception:  # noqa: BLE001 — die übrigen Meldungen gehen trotzdem raus
+        return set()
+
+
+def _once(camera: str, event_id: int, hit: set[str]) -> bool:
+    """Für alle Handys gemeinsam: jeder Besuch einmal, Klingeln immer."""
+    with _lock:
+        at, row, told = _sent.get(("*", camera), (0.0, 0, set()))
+        fresh = at and time.monotonic() - at < QUIET_S
+        if row == event_id and not hit - told or fresh and row != event_id and "ring" not in hit:
+            return False
+        _sent[("*", camera)] = (time.monotonic(), event_id, (told if row == event_id else set()) | hit)
+    return True
+
+
 def notify(event_id: int, camera: str, name: str) -> int:
     """Wer das wollte, bekommt eine Meldung je Besuch. Darf mehrfach laufen, etwa wenn die Art erst später feststeht."""
     from app.modules.presence import service as presence
@@ -53,9 +72,12 @@ def notify(event_id: int, camera: str, name: str) -> int:
     kinds = E.kinds_of(event_id)
     if not kinds or not premium.has(E.FEATURE):
         return 0
-    sent = 0
-    for key, who in _load().items():
-        hit = kinds & set((who.get("cameras") or {}).get(camera) or [])
+    sent, extra, people = 0, _holiday(kinds, camera), _load()
+    if extra and not any((who.get("cameras") or {}) for who in people.values()):
+        return send_notification(name, text(extra), channel="notifications", data={"open": "cameras", "camera": camera}) if _once(camera, event_id, extra) else 0
+    for key, who in people.items():
+        # Im Urlaub bekommt alles Wichtige, wer sich überhaupt für Kameras interessiert
+        hit = kinds & set((who.get("cameras") or {}).get(camera) or []) | (extra if who.get("cameras") else set())
         if not hit or who.get("away") and presence.is_home(who.get("name")) is True:
             continue
         with _lock:

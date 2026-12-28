@@ -17,6 +17,13 @@ def _solar() -> None:
     power_check.watch_solar(equipment.config(), now_local())
 
 
+def _holiday() -> None:
+    from app.services import equipment
+    from app.services.situation_service import now_local
+    from . import holiday
+    holiday.tick(equipment.config(), now_local())
+
+
 def _score() -> None:
     from app.services import equipment
     from app.services.situation_service import now_local
@@ -41,7 +48,7 @@ async def week_review_loop() -> None:
             habits.tick(cfg, now_local())
         except Exception as exc:  # noqa: BLE001
             audit.log_error(source="week_review", message=f"{type(exc).__name__}: {exc}")
-        for name, job in (("fuel_history", _fuel), ("forecast", _score), ("solar_watch", _solar)):
+        for name, job in (("fuel_history", _fuel), ("forecast", _score), ("solar_watch", _solar), ("holiday", _holiday)):
             try:
                 job()
             except Exception as exc:  # noqa: BLE001

@@ -85,6 +85,7 @@ def collect(cfg: dict[str, Any], now: datetime) -> bool:
     lamps = {str(x["entity_id"]): str(x["name"]).strip() for x in _lamps(cfg)}
     if not lamps:
         return False
+    from . import holiday
     from app.search.providers.homeassistant import HomeAssistantProvider
     start = datetime.combine(first, datetime.min.time(), now.tzinfo)
     end = datetime.combine(now.date(), datetime.min.time(), now.tzinfo)
@@ -95,6 +96,8 @@ def collect(cfg: dict[str, Any], now: datetime) -> bool:
     for e in found:
         if e.get("entity_id") in lamps and e.get("state") in ("on", "off") and not by_automation(e):
             at = datetime.fromisoformat(str(e["when"]).replace("Z", "+00:00")).astimezone(now.tzinfo)
+            if holiday.covers(at.date()):
+                continue
             rows.append((e["entity_id"], lamps[e["entity_id"]], e["state"], at.replace(tzinfo=None).isoformat(timespec="seconds")))
     with _conn() as conn:
         _table(conn)
@@ -107,6 +110,7 @@ def collect(cfg: dict[str, Any], now: datetime) -> bool:
 
 def _backfill(lamps: dict[str, str], start: datetime, end: datetime) -> None:
     """Abende, an denen Erika noch nicht selbst mitgeschrieben hat: Der Verlauf kennt nur an und aus."""
+    from . import holiday
     from app.search.providers.homeassistant import HomeAssistantProvider
     got = HomeAssistantProvider()._get(f"/history/period/{quote(start.isoformat())}?end_time={quote(end.isoformat())}&filter_entity_id={quote(','.join(lamps))}&minimal_response&no_attributes")
     rows = []
@@ -117,7 +121,7 @@ def _backfill(lamps: dict[str, str], start: datetime, end: datetime) -> None:
         changes = [(datetime.fromisoformat(str(s.get("last_changed") or s.get("last_updated")).replace("Z", "+00:00")).astimezone(start.tzinfo), s.get("state")) for s in series]
         day = start.date()
         while day < end.date():
-            for minute in range(_EVENING, _LAST + 1, 30):
+            for minute in () if holiday.covers(day) else range(_EVENING, _LAST + 1, 30):
                 at = datetime.combine(day, datetime.min.time(), start.tzinfo) + timedelta(minutes=minute)
                 state = next((s for t, s in reversed(changes) if t <= at), None)
                 if state in ("on", "off"):
@@ -320,6 +324,9 @@ def tick(cfg: dict[str, Any], now: datetime, announce: Any = None) -> None:
     if now.hour >= 4 and st.get("logged") != (now.date() - timedelta(days=1)).isoformat() and st.get("tried") != f"{today} {now.hour}":
         _store(tried=f"{today} {now.hour}")
         collect(cfg, now)
+    from . import holiday
+    if holiday.running(now):
+        return                                  # im Urlaub gibt es keine Gewohnheiten
     if _minute(now) >= _EVENING and st.get("sampled") != (spot := f"{today} {_minute(now) // SAMPLE_MIN}"):
         _store(sampled=spot)
         sample(cfg, now)
@@ -370,6 +377,7 @@ def check(w: dict[str, Any], local: datetime) -> int:
     from app.modules.lights.service import LightService
     from app.modules.watches import service as ws
     from app.services import premium
+    from . import holiday
     p, day = w["params"], local.date().isoformat()
     h, m = (int(x) for x in str(p["at"]).split(":"))
     dim, level = p["state"] == "dim", p.get("level") or 0
@@ -386,7 +394,7 @@ def check(w: dict[str, Any], local: datetime) -> int:
         if str(now_is.get("state")) != "on" or bright is not None and float(bright) / 2.55 <= level + 3:
             return 0
         order = {"service": "turn_on", "brightness_pct": level}
-    elif str(now_is.get("state")) == p["state"] or p["state"] == "on" and _nobody_home():
+    elif str(now_is.get("state")) == p["state"] or p["state"] == "on" and (_nobody_home() or holiday.running(local)):
         return 0
     else:
         order = {"service": "turn_on" if p["state"] == "on" else "turn_off"}

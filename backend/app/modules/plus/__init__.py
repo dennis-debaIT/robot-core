@@ -7,6 +7,7 @@
 * ``forecast.py``     – wann die Sonne für Auto und Geräte reicht, wann Tanken meist günstig ist
 * ``month_report.py`` – Monatsbericht in Euro, als Ansicht und kurz gesprochen
 * ``photo_note.py``   – Brief oder Rechnung fotografieren: Termine, Fristen, Betrag (nur Modell auf dem eigenen PC)
+* ``holiday.py``      – Urlaubsmodus: Licht wie sonst, aufpassen und melden
 * ``habits.py``       – Gewohnheiten beim Licht erkennen, vorschlagen, übernehmen
 * ``week_review.py``  – Wochenrückblick, auf Nachfrage und sonntags
 
@@ -45,6 +46,9 @@ def normalize_config(section: dict[str, Any]) -> dict[str, Any]:
         "week_review_time": at if ok else "18:30",
         "forecast_morning": bool(section.get("forecast_morning", True)),
         "habits": bool(section.get("habits", True)),
+        "holiday_light": bool(section.get("holiday_light", True)),
+        "holiday_watch": bool(section.get("holiday_watch", True)),
+        "holiday_motion": bool(section.get("holiday_motion", False)),
         "month_report": bool(section.get("month_report", True)),
         "month_report_time": _hm(section.get("month_report_time"), "10:00"),
     }
@@ -57,6 +61,6 @@ MODULE = ModuleSpec(
     loops=(week_review_loop,),
     display_enabled=lambda cfg: _licensed(),
     widgets=(("plus_month", "Monatsbericht"), ("plus_forecast", "Prognose"), ("plus_power", "Stromcheck")),
-    config_defaults={"character": "normal", "moderation": True, "week_review": True, "week_review_time": "18:30", "month_report": True, "month_report_time": "10:00", "forecast_morning": True, "habits": True},
+    config_defaults={"character": "normal", "moderation": True, "week_review": True, "week_review_time": "18:30", "month_report": True, "month_report_time": "10:00", "forecast_morning": True, "habits": True, "holiday_light": True, "holiday_watch": True, "holiday_motion": False},
     normalize_config=normalize_config,
 )

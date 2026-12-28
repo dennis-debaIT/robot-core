@@ -8,7 +8,7 @@ from app.api.admin_auth import require_admin
 from app.services import premium
 
 router = APIRouter()
-FEATURES = ("character", "moderation", "week_review", "month_report", "forecast", "wishes", "stories", "habits")
+FEATURES = ("character", "moderation", "week_review", "month_report", "forecast", "wishes", "stories", "habits", "holiday")
 
 
 @router.get("/plus/info")
@@ -26,6 +26,22 @@ def _for_house() -> list[dict[str, str]]:
         return discover.for_house()
     except Exception:  # noqa: BLE001 — die Seite soll auch ohne diese Liste gehen
         return []
+
+
+@router.get("/plus/holiday", dependencies=[Depends(require_admin), Depends(premium.require("holiday"))])
+def plus_holiday() -> dict[str, Any]:
+    from .holiday import view
+    return view()
+
+
+@router.post("/plus/holiday", dependencies=[Depends(require_admin), Depends(premium.require("holiday"))])
+def plus_holiday_set(payload: dict[str, Any]) -> dict[str, Any]:
+    from . import holiday
+    try:
+        said = holiday.switch(bool(payload.get("on")), str(payload.get("from") or ""), str(payload.get("until") or ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc) if str(exc).startswith("Bitte") else "Bitte ein gültiges Datum wählen.") from exc
+    return {**holiday.view(), "said": said}
 
 
 @router.get("/plus/forecast", dependencies=[Depends(premium.require("forecast"))])

@@ -73,6 +73,24 @@ ErikaAdmin.registerPage({
           <span>Gewohnheiten erkennen und vorschlagen</span></label>
       </section>
       <section class="module-card">
+        <div class="section-copy"><div class="section-title">Urlaubsmodus</div>
+          <p>Seid ihr weg, schaltet Erika Licht im Dunkeln so, wie es an einem normalen Tag bei euch war, und meldet sich auf dem Handy, wenn zu Hause etwas passiert: Tür oder Fenster geht auf,
+          Rauch, Gas oder Wasser, Klingel und Personen an den Kameras. Es geht nur, was bei euch vorhanden ist. Eine Alarmanlage ersetzt das nicht.
+          Per Sprache: „Urlaubsmodus bis Sonntag“, „Wir sind wieder da“</p></div>
+        ${on.holiday ? `<p id="plus-holiday-text" role="status" style="margin:0 0 10px;font-weight:700;">Lade…</p>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:12px;">
+          <label>Von <input id="plus-holiday-from" type="date" style="width:auto;"></label>
+          <label>bis <input id="plus-holiday-until" type="date" style="width:auto;"></label>
+          <button type="button" class="secondary" id="plus-holiday-on">Einschalten</button>
+          <button type="button" class="secondary" id="plus-holiday-off" hidden>Beenden</button></div>` : ''}
+        <label style="display:flex;align-items:center;gap:10px;"><input id="plus-holiday-light" type="checkbox" style="width:auto;" ${cfg.holiday_light !== false ? 'checked' : ''}${lock('holiday')}>
+          <span>Licht wie sonst auch schalten</span></label>
+        <label style="display:flex;align-items:center;gap:10px;margin-top:8px;"><input id="plus-holiday-watch" type="checkbox" style="width:auto;" ${cfg.holiday_watch !== false ? 'checked' : ''}${lock('holiday')}>
+          <span>Aufpassen und aufs Handy melden</span></label>
+        <label style="display:flex;align-items:center;gap:10px;margin-top:8px;"><input id="plus-holiday-motion" type="checkbox" style="width:auto;" ${cfg.holiday_motion ? 'checked' : ''}${lock('holiday')}>
+          <span>Auch Bewegung im Haus melden (nicht, wenn Haustiere zu Hause bleiben)</span></label>
+      </section>
+      <section class="module-card">
         <div class="section-copy"><div class="section-title">Monatsbericht</div>
           <p>Stromkosten, Ersparnis und was sonst im Monat war. Er steht am Display (unter „Strom“ oder als Kachel) und in der App unter „Zuhause“. Per Sprache: „Zeig mir den Monatsbericht“.</p></div>
         <label style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
@@ -104,12 +122,33 @@ ErikaAdmin.registerPage({
           week_review_time: el.querySelector('#plus-week-time').value || '18:30',
           forecast_morning: el.querySelector('#plus-forecast').checked,
           habits: el.querySelector('#plus-habits').checked,
+          holiday_light: el.querySelector('#plus-holiday-light').checked,
+          holiday_watch: el.querySelector('#plus-holiday-watch').checked,
+          holiday_motion: el.querySelector('#plus-holiday-motion').checked,
           month_report: el.querySelector('#plus-month').checked,
           month_report_time: el.querySelector('#plus-month-time').value || '10:00',
         });
         status.textContent = 'Gespeichert ✓';
       } catch (e) { status.textContent = 'Fehler: ' + e.message; }
     });
+    const holiday = async body => {
+      const text = el.querySelector('#plus-holiday-text');
+      try {
+        const r = await fetch('/plus/holiday', body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.detail || r.status);
+        text.textContent = d.said || d.text;
+        el.querySelector('#plus-holiday-from').value = d.from;
+        el.querySelector('#plus-holiday-until').value = d.until;
+        el.querySelector('#plus-holiday-off').hidden = !d.on;
+        el.querySelector('#plus-holiday-on').textContent = d.on ? 'Ändern' : 'Einschalten';
+      } catch (e) { text.textContent = 'Fehler: ' + e.message; }
+    };
+    if (on.holiday) {
+      el.querySelector('#plus-holiday-on').addEventListener('click', () => holiday({ on: true, from: el.querySelector('#plus-holiday-from').value, until: el.querySelector('#plus-holiday-until').value }));
+      el.querySelector('#plus-holiday-off').addEventListener('click', () => holiday({ on: false }));
+      holiday();
+    }
     const showReport = async month => {
       const box = el.querySelector('#plus-report');
       box.textContent = 'Lade…';

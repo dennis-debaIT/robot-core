@@ -37,6 +37,8 @@ def test_every_example_really_leads_to_that_feature(house):
     assert wishes.mood_of(ex["wishes"]) and stories.wanted(ex["stories"]) and moderation.wanted(ex["moderation"]) and week_review.wanted(ex["week"])
     assert character._SET.search(ex["character"])
     assert habits._LIST.search(ex["habits"])
+    from app.modules.plus import holiday
+    assert holiday._MODE.search(ex["holiday"]) and holiday.span(ex["holiday"], __import__("datetime").date(2027, 5, 19))[1]
     assert "strom" in ex["energy_costs"].lower() and day_review
 
 
