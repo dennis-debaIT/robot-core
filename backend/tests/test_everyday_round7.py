@@ -192,3 +192,41 @@ def test_power_periods(monkeypatch):
     monkeypatch.setattr(C, "_power_history", lambda t: [line])
     assert quick._power("Wie viel Strom haben wir diesen Monat verbraucht?").startswith("Diesen Monat habt ihr 402,6") 
     assert quick._power("Wie viel hat die Solaranlage diesen Monat gebracht?") == "Diesen Monat hat die Solaranlage 35,5 Kilowattstunden geliefert. Daten habe ich nur für 11 von 24 Tagen."
+
+
+@pytest.mark.parametrize("text,service,pct", [("und Wohnzimmer auf 33%. Danke", "turn_on", 33), ("Wohnzimmer auf 33 Prozent", "turn_on", 33), ("stell das Wohnzimmer bitte auf 5 %", "turn_on", 5),
+                                              ("und dann Wohnzimmer auf 0%", "turn_off", None)])
+def test_lamp_by_name_with_percent(core, monkeypatch, text, service, pct):
+    monkeypatch.setattr(never, "last_reply", lambda p: "Lichter gesetzt: Esszimmer aus, Flur aus.")
+    assert "Wohnzimmer" in light._handle(_ctx(core, text))[0]
+    assert [(s, d["entity_id"], d.get("brightness_pct")) for s, d in core.done] == [(service, "light.wohnzimmer", pct)]
+
+
+@pytest.mark.parametrize("last,text", [("Rollladen Küche auf 50 Prozent.", "und Wohnzimmer auf 33%"), ("Hallo.", "Garten auf 33%"), ("Hallo.", "Wohnzimmer auf 21 Grad"), ("Hallo.", "Lade das Auto auf 80%")])
+def test_percent_that_is_no_lamp(core, monkeypatch, last, text):
+    monkeypatch.setattr(never, "last_reply", lambda p: last)
+    assert light._handle(_ctx(core, text))[0] is None and core.done == []
+
+
+@pytest.mark.parametrize("args,text,service,pct,word", [
+    ({"aktion": "umschalten", "helligkeit_prozent": 33}, "und Wohnzimmer auf 33%", "turn_on", 33, "auf 33 Prozent"),
+    ({"aktion": "an", "helligkeit_prozent": 0}, "Wohnzimmer auf null", "turn_off", None, "ausgeschaltet"),
+    ({"aktion": "umschalten"}, "Wohnzimmer Licht umschalten", "toggle", None, "umgeschaltet"),
+    ({"aktion": "umschalten"}, "und Wohnzimmer", None, None, "FEHLER"),
+])
+def test_model_never_toggles_a_lamp_it_should_dim(core, monkeypatch, args, text, service, pct, word):
+    from app.modules.lights import tools
+    from app.modules.lights.service import LightService
+    sent = []
+    monkeypatch.setattr(LightService, "list_lights", lambda self, cfg: [dict(x) for x in LAMPS])
+    monkeypatch.setattr(LightService, "control_light", lambda self, p: sent.append((p["service"], p.get("brightness_pct"))) or {"success": True})
+    said = tools._switch({"lichter": ["Wohnzimmer"], **args}, SimpleNamespace(user_message=text, core=None))
+    assert word in said and sent == ([(service, pct)] if service else [])
+
+
+def test_two_lamps_with_percent_in_one_sentence(core, monkeypatch):
+    monkeypatch.setattr(never, "last_reply", lambda p: "Hallo.")
+    assert light._handle(_ctx(core, "und das Wohnzimmer auf 40% und den Flur aus"))[0]
+    assert sorted((d["entity_id"], s, d.get("brightness_pct")) for s, d in core.done) == [("light.flur", "turn_off", None), ("light.wohnzimmer", "turn_on", 40)]
+    core.done.clear()
+    assert light._handle(_ctx(core, "Wohnzimmer auf 40% und die Heizung aus"))[0] is None and core.done == []

@@ -383,3 +383,10 @@ Bilder gehen nur an dieses Modell, nie an Groq oder das geteilte.
 | Idee könnte eine Unverträglichkeit verletzen | im Prompt genannt, danach prüft Code und fragt einmal neu | `kitchen/ideas.py` |
 | Foto ohne Rezept | Modell antwortet `{}`, Erika sagt, dass sie keines erkennt | `kitchen/ideas.py` |
 | Ohne `reasoning_effort: none` denkt Gemma nach und liefert kein Rezept | läuft über `llm_client`, nie direkt | `brain/llm_client.py` |
+
+## Helligkeit statt Umschalten (28.12.2026)
+
+| Beobachtung | Lösung | Datei |
+|---|---|---|
+| „und Wohnzimmer auf 33%“: Modell rief `umschalten` mit 33 Prozent auf, die Lampe ging aus | mit Helligkeit ist es immer Einschalten; `umschalten` steht dem Modell nicht mehr zur Wahl und gilt nur, wenn die Person es sagt | `lights/tools.py` |
+| Lampe beim Namen mit Prozent, ohne das Wort Licht | fester Code, kein Modell mehr nötig | `skills/034_light_followup.py` |

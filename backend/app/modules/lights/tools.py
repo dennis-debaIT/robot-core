@@ -31,7 +31,19 @@ def _switch(args: dict[str, Any], ctx: ToolContext) -> str:
     action = str(args.get("aktion") or "").strip().lower()
     service = {"an": "turn_on", "ein": "turn_on", "aus": "turn_off", "umschalten": "toggle"}.get(action)
     if not service:
-        return "FEHLER: aktion muss 'an', 'aus' oder 'umschalten' sein."
+        return "FEHLER: aktion muss 'an' oder 'aus' sein."
+    try:
+        brightness = max(0, min(100, int(args["helligkeit_prozent"])))
+    except (KeyError, TypeError, ValueError):
+        brightness = None
+    # „und Wohnzimmer auf 33%“: das Modell rief „umschalten“ mit 33 Prozent auf, die Lampe ging aus (28.12.2026)
+    if service == "toggle":
+        if brightness is not None:
+            service = "turn_on" if brightness else "turn_off"
+        elif ctx.user_message and not re.search(r"\b(?:um(?:schalt|ge)\w*|wechsel\w*|toggle\w*)\b", ctx.user_message, re.IGNORECASE):
+            return "FEHLER: Es ist nicht klar, ob an oder aus gemeint ist, nichts geschaltet. Frag nach."
+    elif service == "turn_on" and brightness == 0:
+        service = "turn_off"
     svc = LightService()
     lights = svc.list_lights(IntegrationConfigService().get_config())
     if not lights:
@@ -65,16 +77,12 @@ def _switch(args: dict[str, Any], ctx: ToolContext) -> str:
                 return (f"FEHLER: Kein Licht passt zu „{w}“. Verfügbar: "
                         + ", ".join(l["name"] for l in lights))
             targets.extend(h for h in hits if h not in targets)
-    brightness = args.get("helligkeit_prozent")
     done, failed = [], []
 
     def switch(light: dict[str, Any]) -> bool:
         payload: dict[str, Any] = {"entity_id": light["entity_id"], "service": service}
         if service == "turn_on" and brightness is not None and light.get("supports_brightness"):
-            try:
-                payload["brightness_pct"] = max(1, min(100, int(brightness)))
-            except (TypeError, ValueError):
-                pass
+            payload["brightness_pct"] = brightness
         try:
             return bool(svc.control_light(payload).get("success"))
         except Exception:  # noqa: BLE001
@@ -89,6 +97,8 @@ def _switch(args: dict[str, Any], ctx: ToolContext) -> str:
     if ctx.core is not None and hasattr(ctx.core, "_set_lights_display_intent"):
         ctx.core._set_lights_display_intent()
     verb = {"turn_on": "eingeschaltet", "turn_off": "ausgeschaltet", "toggle": "umgeschaltet"}[service]
+    if service == "turn_on" and brightness and all(t.get("supports_brightness") for t in targets):
+        verb = f"auf {brightness} Prozent gestellt"
     parts = []
     if done:
         # Es wird vorgelesen: ab fünf Lampen die Anzahl statt aller Namen
@@ -107,8 +117,8 @@ def tools(config: dict[str, Any]) -> list[Tool]:
                      "(z. B. 'Wohnzimmer', 'Küche'), oder 'alle'. Passt kein Name, kommt die Liste der Lichter zurück."),
         parameters={"properties": {
             "lichter": {"type": "array", "items": {"type": "string"}, "description": "Namen der Lichter oder ['alle']"},
-            "aktion": {"type": "string", "enum": ["an", "aus", "umschalten"]},
-            "helligkeit_prozent": {"type": "integer", "description": "Optional 1–100 beim Einschalten"},
+            "aktion": {"type": "string", "enum": ["an", "aus"], "description": "Bei einer Helligkeit immer 'an'"},
+            "helligkeit_prozent": {"type": "integer", "description": "Optional 1–100, auch wenn das Licht schon an ist"},
         }},
         required=("lichter", "aktion"), run=_switch,
     )]

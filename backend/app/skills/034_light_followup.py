@@ -43,6 +43,9 @@ _MAL = r"(?:(?:mir|uns|mal|bitte|jetzt|doch|auch|noch|wieder|gleich|sofort|endli
 _SORRY = r"(?:(?:nein|nee|ne|sorry|entschuldigung|entschuldige|quatsch|ach|oh|also|hey|erika|doch|moment|äh|ich\s+(?:meinte|meine|wollte\s+sagen))\W+)*"
 # „kannst du das Spielzimmer bitte ausschalten“: ohne das Wort Licht, aber eine Lampe heißt genau so
 _BY_NAME = re.compile(rf"^\W*{_SORRY}(?:(?:kannst|könntest|würdest)\s+du\s+|(?:mach|schalt|knips)\w*\s+)?{_MAL}(?:(?:das|den|die|im|in\s+der|in\s+dem)\s+)?(?P<n>[\wäöüß -]{{3,60}}?)\s+{_MAL}(?P<x>aus|an|ein)(?:schalten|machen|knipsen)?(?:\s+bitte)?\W*$", _I)
+# „und Wohnzimmer auf 33%. Danke“: ging ans Sprachmodell, das die Lampe ausschaltete
+_LEVEL = re.compile(rf"^\W*(?:(?:und|dann|bitte|danke)\W+)*{_SORRY}(?:(?:mach|stell|schalt|dimm|dreh|setz)\w*\s+)?{_MAL}(?:(?:das|den|die|im|in\s+der|in\s+dem)\s+)?(?P<n>[\wäöüß -]{{3,60}}?)\s+{_MAL}auf\s+(?P<x>\d{{1,3}})\s*(?:%|prozent\b)(?:\s+(?:stellen|dimmen|setzen|machen))?(?:\W+(?:bitte|danke))*\W*$", _I)
+_NOT_LIGHT = re.compile(r"\b(?:lautstärke|lauter|leiser|radio|musik|rollladen|rollo\w*|jalousie\w*|vorh[aä]ng\w*|heizung|thermostat)\b", _I)
 # „du hast es im Spielzimmer aber noch nicht ausgeschaltet“
 _NOT_DONE = re.compile(r"^\W*(?:(?:nein|nee|aber|erika|hey|hm)\W+)*(?:du\s+hast|hast\s+du)\b(?P<r>.*\bnicht\s+(?:\w+\s+)?)(?P<x>aus|an|ein)ge(?:schaltet|macht|knipst)\W*$", _I)
 _PAST = re.compile(r"\b(?:gestern|vorgestern|letzte\w*|heute\s+(?:nacht|früh|morgen)|damals|immer|wieso|warum|wenn)\b", _I)
@@ -99,8 +102,26 @@ def _names(ha: Any) -> dict[str, str]:
     return {" ".join(str(l["name"]).lower().split()): " ".join(str(l["name"]).split()) for l in ha.get_lights()}
 
 
+def _each(text: str, ha: Any) -> str | None:
+    """„und das Wohnzimmer auf 40% und den Flur aus“: jeder Teil nennt genau eine Lampe und was sie tun soll, sonst nichts."""
+    parts = [p for p in re.split(r"\s*,\s*(?:und\s+)?|\s+und\s+", re.sub(r"^\W*(?:und|dann)\s+", "", text, flags=_I)) if p.strip()]
+    if len(parts) < 2:
+        return None
+    known, said = _names(ha), []
+    for part in parts:
+        m = _LEVEL.match(part) or _BY_NAME.match(part)
+        name = known.get(re.sub(r"^(?:(?:das|den|die|im|in\s+der|auch)\s+)+", "", " ".join(m["n"].lower().split()))) if m else None
+        if not name or m["x"].isdigit() and int(m["x"]) > 100:
+            return None
+        said.append(f"{name} {'auf ' + m['x'] + '%' if m['x'].isdigit() and int(m['x']) else 'an' if m['x'].lower() in ('an', 'ein') else 'aus'}")
+    return ha.execute_light_command("Licht " + " und ".join(said))
+
+
 def _by_name(ctx: SkillContext, text: str) -> str | None:
     from app.search.providers.homeassistant import HomeAssistantProvider
+    if re.search(r"\d\s*(?:%|prozent\b)", text, _I) and not _NOT_LIGHT.search(import_module("app.skills.004_never_mind").last_reply(ctx.person_name)) \
+            and (done := _each(text, HomeAssistantProvider())):
+        return done
     if m := _BY_NAME.match(text):
         ha = HomeAssistantProvider()
         known, found = _names(ha), []
@@ -111,6 +132,12 @@ def _by_name(ctx: SkillContext, text: str) -> str | None:
                 return None
             found.append(name)
         return ha.execute_light_command(f"Licht {' und '.join(found)} {'aus' if m['x'].lower() == 'aus' else 'an'}")
+    if (m := _LEVEL.match(text)) and int(m["x"]) <= 100:
+        if _NOT_LIGHT.search(import_module("app.skills.004_never_mind").last_reply(ctx.person_name)):
+            return None                             # „Rollladen Küche auf 50%“ – „und Wohnzimmer auf 33%“
+        ha = HomeAssistantProvider()
+        name = _names(ha).get(" ".join(m["n"].lower().split()))
+        return ha.execute_light_command(f"Licht {name} {'auf ' + m['x'] + '%' if int(m['x']) else 'aus'}") if name else None
     m = _NOT_DONE.match(text)
     if not m or text.endswith("?") or _PAST.search(text):
         return None

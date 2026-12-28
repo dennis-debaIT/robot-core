@@ -102,7 +102,7 @@ def test_light_tool_resolves_names(T, monkeypatch):
     tools = importlib.import_module("app.modules.lights.tools").tools({"lights": {"enabled": True}})
     ctx = T.ToolContext()
     res = T.execute(_call("licht_schalten", lichter=["wohnzimmer"], aktion="an", helligkeit_prozent=40), ctx, tools)
-    assert res == "OK: eingeschaltet: Wohnzimmer Decke."
+    assert res == "OK: auf 40 Prozent gestellt: Wohnzimmer Decke."
     assert calls[-1] == {"entity_id": "light.wz", "service": "turn_on", "brightness_pct": 40}
     assert T.execute(_call("licht_schalten", lichter=["alle"], aktion="aus"), ctx, tools).startswith(
         "OK: ausgeschaltet: Wohnzimmer Decke, Küche")
