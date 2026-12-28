@@ -17,9 +17,9 @@ from datetime import datetime
 from typing import Any
 
 VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "cameras", "vehicle_details", "settings", "report", "forecast", "power_check",
-         "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search", "camera_log")
+         "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search", "camera_log", "pv_stats")
 CLOUD_VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "vehicle_details", "settings", "report", "forecast", "power_check",
-               "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search", "camera_log")
+               "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search", "camera_log", "pv_stats")
 ACTIONS = ("timer_set", "timer_cancel", "calendar_create", "calendar_save", "calendar_update", "calendar_delete", "setting_set",
            "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do", "camera_push")
 # Ansichten und Aktionen, für die im Heimnetz nur der Geräteschlüssel zählt
@@ -239,6 +239,9 @@ def view(name: str, person: str | None = None, args: dict[str, Any] | None = Non
     if name == "report":
         from app.modules.plus import month_report
         return month_report.report(args.get("month"))
+    if name == "pv_stats":
+        from app.modules.pv import app_view as pv_view
+        return pv_view.report(str(args.get("period") or ""), str(args.get("month") or ""))
     if name == "camera_log":
         from app.modules.cameras import app_view
         try:

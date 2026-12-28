@@ -389,6 +389,14 @@ async def _balance(config: dict, sensors: dict[str, str], start: datetime, end: 
     return (_calc_savings(made, fed, tariffs, charged) if want_savings else None), (_calc_autarkie(made, fed, bought) if want_autarkie else None), since
 
 
+def _after_battery(config: dict, ha: Any, now: datetime) -> bool:
+    from app.modules.pv.today import today_energy
+    try:
+        return bool((today_energy(config, ha, now) or {}).get("pv_after_battery"))
+    except Exception:  # noqa: BLE001 - dann gilt der Ertrag wie bisher
+        return False
+
+
 @router.get("/ha/pv/history", dependencies=[Depends(premium.require("pv_stats"))])
 async def get_pv_history(view: str = Query("today")) -> dict[str, Any]:
     config = IntegrationConfigService().get_config()
@@ -455,6 +463,8 @@ async def get_pv_history(view: str = Query("today")) -> dict[str, Any]:
             if batt_pwr_id:
                 batt_d = _integrate_power_to_daily_kwh_from_history(batt_pwr_id, start_utc, now_utc, ha)
                 batt_charge_kwh = batt_d.get(today_str, 0.0)
+                if batt_charge_kwh > 0 and _after_battery(config, ha, now_utc):      # der Akku steckt dann gar nicht im Ertrag
+                    batt_charge_kwh = 0.0
             if _savings_enabled:
                 savings = _calc_savings(total, feed_in_kwh, tariff_cfg, batt_charge_kwh)
             if _autarkie_enabled:

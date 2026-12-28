@@ -41,6 +41,7 @@ _LAST_ENABLED_KEY = "erika_relay_last_enabled"
 EXECUTED_TTL_S = 600.0
 _executed: dict[str, tuple[float, dict[str, Any]]] = {}
 _executed_lights: dict[str, float] = {}
+_reading: set[str] = set()           # Fotos, die gerade gelesen werden: Das dauert bis zu 45 s und darf den Abruf nicht aufhalten
 _chat_queue: "queue.Queue[dict[str, Any]]" = queue.Queue()
 _chat_worker: threading.Thread | None = None
 _chat_lock = threading.Lock()
@@ -634,6 +635,32 @@ def _enqueue_chat(chat: dict[str, Any]) -> None:
     _chat_queue.put(chat)
 
 
+def _read_photo(cid: str, allowed: bool) -> None:
+    """Foto von unterwegs: einmal vom Sync-Server holen (dort ist es dann weg), lesen lassen, nichts speichern."""
+    import base64
+    result: dict[str, Any] = {"ok": False, "error": "Das Lesen hat nicht geklappt. Versuch es gleich noch einmal."}
+    try:
+        from app.modules.plus import photo_note
+        from app.services import sync_service as _sync
+        got = _sync._sync_request_bytes("GET", f"/erika/photo/{cid}")
+        if not allowed:
+            result = {"ok": False, "error": "Bereich aus"}
+        elif got is None:
+            result = {"ok": False, "error": "Das Foto ist nicht bei mir angekommen. Versuch es gleich noch einmal."}
+        else:
+            result = {"ok": True, **photo_note.read(base64.b64encode(got[0]).decode())}
+    except Exception as exc:  # noqa: BLE001
+        from app.modules.plus.photo_note import PhotoError
+        if isinstance(exc, PhotoError):
+            result = {"ok": False, "error": str(exc)}
+        else:
+            from app.audit.service import AuditService
+            AuditService().log_warn(source="erika_relay", message=f"Foto aus der App fehlgeschlagen: {type(exc).__name__}: {str(exc)[:120]}")
+    finally:
+        _executed[cid] = (time.monotonic(), result)
+        _reading.discard(cid)
+
+
 # ── Abruf (jede Sekunde) ─────────────────────────────────────────────────────
 
 def poll(cfg: dict[str, Any] | None = None) -> int:
@@ -656,12 +683,18 @@ def poll(cfg: dict[str, Any] | None = None) -> int:
         return 0
     now = time.monotonic()
     for store in (_executed, _executed_lights):
-        for key in [k for k, v in store.items() if now - (v[0] if isinstance(v, tuple) else v) > EXECUTED_TTL_S]:
+        for key in [k for k, v in list(store.items()) if now - (v[0] if isinstance(v, tuple) else v) > EXECUTED_TTL_S]:
             store.pop(key, None)
     done_ids: list[str] = []
     results: dict[str, Any] = {}
     for cmd in result.get("commands") or []:
         cid = cmd["id"]
+        if cid in _reading:
+            continue
+        if cmd.get("type") == "photo_read" and cid not in _executed:
+            _reading.add(cid)
+            threading.Thread(target=_read_photo, args=(cid, "chat" in active), name="erika-relay-photo", daemon=True).start()
+            continue                 # das Ergebnis meldet ein späterer Abruf
         if cid in _executed:
             # schon ausgeführt, nur /erika/done ging verloren → nur melden
             results[cid] = _executed[cid][1]

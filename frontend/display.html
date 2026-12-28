@@ -2364,6 +2364,15 @@
       ${yLines}${bars}${lbls}
     </svg>`;
   }
+  // Heute je Stunde (kWh). Was heute noch bei null steht, bekommt kein leeres Diagramm.
+  function _energyHoursHtml(hours) {
+    if (!hours?.labels?.length) return '';
+    return [['netzbezug', '↓ Netzbezug je Stunde', '--warning', '#ffa032'], ['einspeisung', '↑ Einspeisung je Stunde', '--success', '#00ff78']]
+      .filter(([key]) => (hours[key] || []).some(v => v > 0))
+      .map(([key, title, tone, color]) => `<div style="font-size:0.72rem;font-weight:700;color:var(${tone});letter-spacing:0.08em;text-transform:uppercase;margin:16px 0 8px;">${title}</div>
+        ${_svgEnergyBar(hours.labels.map(h => `${h} Uhr`), hours[key], 'kWh', 680, 160, color)}`).join('');
+  }
+  window._energyHoursHtml = _energyHoursHtml; // display-plus.js zeigt dasselbe in der PV-Statistik
   window._svgEnergyBar = _svgEnergyBar; // display-chores.js kann den Renderer mitnutzen
   function _plusRow(line, title, text) {
     return `<button type="button" onclick="_showUpgradePrompt({title:'${title}',text:'${text}'})"
@@ -2390,6 +2399,7 @@
                 <div style="font-size:1.2rem;font-weight:800;color:var(--warning);">${fmtKwh(s.netzbezug)}</div>
               </div>
             </div>
+            ${_energyHoursHtml(s.hours)}
           </div>`;
       }
 

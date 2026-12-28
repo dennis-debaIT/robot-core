@@ -499,6 +499,7 @@
                   ${costs ? `<div style="font-size:0.7rem;color:var(--warning);margin-top:4px;">≈ ${fmtEur(costs.netzbezug_cost)}</div>` : ''}
                 </div>
               </div>
+              ${window._energyHoursHtml?.(gd.hours) || ''}
               ${saldoHtml}
             </div>`;
         } else {

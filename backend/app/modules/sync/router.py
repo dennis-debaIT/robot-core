@@ -342,13 +342,14 @@ def app_chat_history(person_name: str | None = None, limit: int = 60, before: st
 
 @router.get("/app/info/{view}")
 def app_info_view(view: str, person_name: str | None = None, vehicle_id: str | None = None,
-                  entity_id: str | None = None, days: int | None = None, query: str | None = None, month: str | None = None) -> dict[str, Any]:
+                  entity_id: str | None = None, days: int | None = None, query: str | None = None, month: str | None = None,
+                  period: str | None = None) -> dict[str, Any]:
     """Tagesüberblick, Timer, Spritpreise, Kalender, Kameras, Fahrzeug-Details."""
     from app.services import app_info
     try:
         from app.services.app_keys import bound_person, verified_person
         return app_info.view(view, verified_person() if view in app_info.VERIFIED else bound_person(person_name),
-                             {"vehicle_id": vehicle_id or "", "entity_id": entity_id or "", "days": days or 7, "query": query or "", "month": month or ""})
+                             {"vehicle_id": vehicle_id or "", "entity_id": entity_id or "", "days": days or 7, "query": query or "", "month": month or "", "period": period or ""})
     except app_info.AppInfoError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -367,7 +368,7 @@ def app_info_action(body: dict[str, Any]) -> dict[str, Any]:
 
 @router.post("/app/photo")
 def app_photo(body: dict[str, Any]) -> dict[str, Any]:
-    """Foto eines Briefes lesen. Nur im Heimnetz: Bilder gehen nicht über den Sync-Server."""
+    """Foto eines Briefes im Heimnetz lesen. Von unterwegs kommt es über den Sync-Server (erika_relay, ``photo_read``)."""
     from app.modules.plus import photo_note
     try:
         return photo_note.read(body.get("image"))

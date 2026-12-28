@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.admin_auth import require_admin
 from app.search.providers.homeassistant import HomeAssistantProvider
-from app.services import power_history, premium
+from app.services import energy_hours, power_history, premium
 from app.services.integration_config_service import IntegrationConfigService
 
 router = APIRouter()
@@ -375,6 +375,13 @@ async def get_energy_history(view: str = Query("today")) -> dict[str, Any]:
             if signed:
                 entry["einspeisung"] = today["einspeisung"]
                 entry["netzbezug"] = today["netzbezug"]
+                try:
+                    bought, fed = energy_hours.grid(ha, config, sensor["entity_id"], now_utc)
+                    entry["hours"] = {"labels": [str(h) for h in range(now_loc.hour + 1)],
+                                      "netzbezug": energy_hours.series(bought, now_utc), "einspeisung": energy_hours.series(fed, now_utc)}
+                except Exception as exc:  # noqa: BLE001 - die Zahlen des Tages sind wichtiger als das Diagramm
+                    from app.audit.service import AuditService
+                    AuditService().log_warn(source="energy_costs", message=f"Strom je Stunde nicht berechenbar: {type(exc).__name__}: {exc}")
                 if costs_enabled:
                     fixed = _fixed_costs(now_loc, now_loc, annual_fixed_eur)
                     entry["costs"] = _energy_costs(today["einspeisung"], today["netzbezug"], feed_in_ct, grid_price_ct, fixed)

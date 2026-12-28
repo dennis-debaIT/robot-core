@@ -91,7 +91,8 @@ def load(cfg: dict[str, Any], first: date, last: date) -> dict[str, dict[str, fl
     if absent:
         return None
     if box:
-        _cache.clear()
+        for old in [k for k, v in list(_cache.items()) if len(_cache) >= 8 or time.monotonic() - v[0] >= CACHE_S]:
+            _cache.pop(old, None)
         _cache[key] = (time.monotonic(), box)
     return dict(box)
 

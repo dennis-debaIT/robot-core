@@ -163,7 +163,7 @@ def refresh_auto(config: dict[str, Any], ha: Any = None) -> dict[str, str] | Non
     return found
 
 
-def _to_kwh(unit: Any) -> float:
+def to_kwh(unit: Any) -> float:
     return {"wh": 0.001, "mwh": 1000.0}.get(str(unit or "kWh").strip().lower(), 1.0)
 
 
@@ -192,7 +192,7 @@ def counter_today(ha: Any, entity: str, now: datetime | None = None) -> float | 
         values.append(live)
     if len(values) < 1:
         return None
-    factor = _to_kwh((state.get("attributes") or {}).get("unit_of_measurement"))
+    factor = to_kwh((state.get("attributes") or {}).get("unit_of_measurement"))
     steps = [(b - a if b >= a else b) * factor for a, b in zip(values, values[1:])]
     return round(sum(s for s in steps if s <= MAX_KWH_STEP), 2)
 
@@ -202,7 +202,7 @@ def hourly_growth(rows: list[dict[str, Any]], ha: Any, entity: str) -> dict[date
     out: dict[datetime, float] = {}
     if not rows:
         return out
-    factor = _to_kwh(((ha.get_state(entity) or {}).get("attributes") or {}).get("unit_of_measurement"))
+    factor = to_kwh(((ha.get_state(entity) or {}).get("attributes") or {}).get("unit_of_measurement"))
     last: tuple[datetime, float] | None = None
     for r in rows:
         when, total = at(r.get("start")), num(r.get("sum"))
@@ -223,7 +223,7 @@ async def counter_days(ha: Any, entity: str, start: datetime, end: datetime) -> 
     # zehn Tage früher anfangen: Begann ein Ausfall vor dem Zeitraum, fehlte sonst der Stand davor und mit ihm der ganze Zuwachs
     # und zehn Tage weiter lesen: Im November fehlten 10 kWh vom 30., weil der Zähler erst am 2. Dezember wieder da war
     rows = (await ha.get_pv_statistics([entity], start - timedelta(days=10), min(end + timedelta(days=10), max(now, end)), "hour", ["sum", "state"])).get(entity) or []
-    factor = _to_kwh(((ha.get_state(entity) or {}).get("attributes") or {}).get("unit_of_measurement"))
+    factor = to_kwh(((ha.get_state(entity) or {}).get("attributes") or {}).get("unit_of_measurement"))
     last: tuple[datetime, float] | None = None
     for r in rows:
         when, total = at(r.get("start")), num(r.get("sum"))

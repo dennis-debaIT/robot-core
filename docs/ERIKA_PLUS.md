@@ -8,7 +8,7 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Licht, Szenen, Timer, Notizen, Kalender, Wetter, Radio, Roboter | alles | alles |
 | Roboter-Protokoll | heute, wann ein Raum zuletzt dran war, übliche Dauer | jeder Zeitraum: wie oft, wie lange, welche Räume, Störungen |
 | Etagen (Licht und Saugroboter) | alles | alles |
-| Solaranlage | gerade und heute | jeder Zeitraum, Ersparnis, Autarkie, Statistik |
+| Solaranlage | gerade und heute | jeder Zeitraum, Ersparnis, Autarkie, Statistik (Display und App) |
 | Strom | Verbrauch und Netzbezug in kWh | dazu Kosten |
 | Auto | aktueller Stand, Verbrauch, Befehle, Bescheid bei Akkustand oder Ankunft | Lade- und Standortverlauf, gefahrene Kilometer, Ladekosten |
 | Klingel, Kameras und Bewegung | Bilder und was gerade ist | Protokoll je Kamera (Bewegung, Person, Fahrzeug, 14 Tage), Push aufs Handy |
@@ -65,10 +65,16 @@ Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladev
 
 ## Foto zu Termin oder Notiz (`app/modules/plus/photo_note.py`)
 
-- Weg: App → Kalender oder Notizen → Kamera. `POST /app/photo` nur im Heimnetz, nie über den Sync-Server.
+- Weg: App → Kalender oder Notizen → Kamera. Im Heimnetz `POST /app/photo`. Von unterwegs `POST /erika/photo` am Sync-Server: Er hält das Bild nur im Arbeitsspeicher (höchstens zwei Minuten, je Konto eines), Erika holt es genau einmal ab (`erika_relay`, `photo_read`) und liest es in einem eigenen Thread, weil das bis zu 45 Sekunden dauert.
 - Gelesen wird nur mit dem Modell auf dem eigenen PC, nie bei Groq oder über das geteilte Modell. Das Bild wird nicht gespeichert. Ohne eigenes Modell sagt Erika das.
 - Das Modell schlägt vor, fester Code prüft Datum und Uhrzeit: ohne Jahr gilt das nächste Mal, „Dezember 2027“ wird kein Termin, passt der Wochentag nicht zum Datum, kommt ein Hinweis.
 - Eingetragen wird erst, wenn jemand in der App den Termin gesehen und bestätigt hat.
+
+## PV-Statistik in der App (`app/modules/pv/app_view.py`)
+
+- Ansicht `pv_stats` mit `period` (`today`, `7days`, `month`) und `month`. Zahlen, Texte und die Nachbarmonate kommen fertig von Erika, die App zeichnet nur. Ohne Lizenz kommt nur `licensed: false`.
+- Strom je Stunde (`app/services/energy_hours.py`) kommt aus dem Zählerstand, sonst aus der Leistung. Am Display steht er unter Strom → Heute, frei wie die Tageswerte.
+- Manche Hybrid-Wechselrichter zählen den Ertrag hinter dem Hausakku. `pv_after_battery` erkennt das daran, dass zwischen Leistung und Zähler genau die Akkuladung fehlt. Dann wird der Akku beim Hausverbrauch nicht noch einmal abgezogen.
 
 ## Gewohnheiten (`app/modules/plus/habits.py`)
 

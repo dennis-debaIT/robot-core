@@ -180,6 +180,15 @@ def day_bounds(day: date) -> tuple[datetime, datetime]:
     return start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc)
 
 
+def counts_after_battery(ha: Any, power_id: str, pv: float | None, net: float, start: datetime, end: datetime) -> bool:
+    """Misst der Ertragszähler hinter dem Hausakku? Manche Hybrid-Wechselrichter zählen Sonnenstrom erst, wenn er den Akku wieder verlässt.
+    Dann fehlt beim Tagesertrag genau das, was netto in den Akku ging (28.12.2026: 5,5 gezählt, 11,5 vom Dach, 6,0 im Akku), und der
+    Hausverbrauch kam um denselben Betrag zu klein heraus, weil der Akku ein zweites Mal abgezogen wurde."""
+    if pv is None or not power_id or abs(net) < 0.5:
+        return False
+    return abs(_integrate_signed(ha, power_id, start, end)[1] - pv - net) <= max(0.3, 0.35 * abs(net))
+
+
 def energy_for_day(config: dict[str, Any], day: date, ha: Any = None, now: datetime | None = None,
                    states: list[dict] | None = None, pv_only: bool = False) -> dict[str, Any] | None:
     """Strombilanz eines Kalendertags (lokal). Heute: bis jetzt. ``pv_only``: auch ohne Stromzähler,
@@ -215,6 +224,7 @@ def energy_for_day(config: dict[str, Any], day: date, ha: Any = None, now: datet
         from app.services import power_history
         if (eid := power_history.solar_counter(config)) and (total := _counter_delta(ha, eid, start, end, now, _kwh(by_id.get(eid)))) is not None:
             pv = total
+    counted = pv is not None
     if pv is None and sensors.get("power"):
         pv = _integrate_signed(ha, sensors["power"], start, min(end, now))[1]
         result["estimated"] = True
@@ -252,7 +262,10 @@ def energy_for_day(config: dict[str, Any], day: date, ha: Any = None, now: datet
     result["battery_charge_kwh"], result["battery_discharge_kwh"] = charge, discharge
 
     if "house_kwh" not in result and imp is not None:
-        house = (pv or 0.0) + imp - (exp or 0.0) - ((charge or 0.0) - (discharge or 0.0))
+        net = (charge or 0.0) - (discharge or 0.0)
+        if counted and counts_after_battery(ha, sensors.get("power") or "", pv, net, start, min(end, now)):
+            result["pv_after_battery"], net = True, 0.0
+        house = (pv or 0.0) + imp - (exp or 0.0) - net
         result["house_kwh"] = round(max(0.0, house), 2)
     if result.get("house_kwh") is None and not (pv_only and pv is not None):
         return None
