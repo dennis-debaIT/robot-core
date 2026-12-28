@@ -179,7 +179,7 @@ def recap(text: str, parcel: bool = False) -> str | None:
     if not premium.has("camera_events"):
         return premium.refusal("camera_events")
     if parcel and not story.able(cfg):
-        return "Pakete erkenne ich nur, wenn Bilder zum Kameraprotokoll eingeschaltet sind und auf eurem eigenen PC ein Sprachmodell läuft. Deshalb kann ich dir das nicht sagen."
+        return "Pakete erkenne ich nur, wenn Bilder zum Kameraprotokoll eingeschaltet sind und ein Sprachmodell sie ansehen darf. Das geht im Admin-Bereich unter Kameras. Deshalb kann ich dir das nicht sagen."
     back = bool(re.search(r"(?<!vor)gestern", text, _I))
     first = now_local().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1 if back else 0)
     word, cams = "Gestern" if back else "Heute", story._cameras(cfg)

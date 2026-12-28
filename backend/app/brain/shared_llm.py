@@ -117,6 +117,27 @@ def failed(reason: str, seconds: float = FAIL_PAUSE_S) -> None:
     _pause.update(until=time.monotonic() + seconds, reason=reason)
 
 
+def ask_pictures(messages: list[dict[str, Any]], max_tokens: int) -> str:
+    """Frage zu Kamerabildern (``modules/cameras/vision.py``). Eigener Weg und eigenes Tageslimit am Sync-Server, die Pause der Gespräche bleibt unberührt."""
+    conn = _connect(8)
+    try:
+        conn.sock.settimeout(35)                # der Server lässt Gespräche vor
+        conn.request("POST", "/llm/bild", json.dumps({"messages": messages, "temperature": 0, "max_tokens": max_tokens, "stream": False}).encode(), _headers())
+        resp = conn.getresponse()
+        raw = resp.read()
+        if resp.status != 200:
+            raise PictureRefused(resp.status)
+        return str(json.loads(raw)["choices"][0]["message"]["content"] or "")
+    finally:
+        conn.close()
+
+
+class PictureRefused(OSError):
+    def __init__(self, status: int) -> None:
+        super().__init__(f"Status {status}")
+        self.status = status
+
+
 class _Response:
     """Antwort samt Verbindung, damit ``with`` und Zeilenlesen wie bei ``urlopen`` gehen."""
 

@@ -164,7 +164,7 @@ def test_asking_for_parcels(house):
     assert _say("Kam heute ein Paket?") == "Ja, heute war jemand mit einem Paket da: um 10:00 Uhr, Hof."
     assert "kein Paket" in _say("Wurde gestern ein Paket gebracht?")
     house["cfg"]["cameras"]["pictures"] = False
-    assert "eigenen PC" in _say("Ist ein Paket gekommen?")
+    assert "Admin-Bereich unter Kameras" in _say("Ist ein Paket gekommen?")
 
 
 @pytest.mark.parametrize("text", ["Wann kommt mein Paket?", "Wo ist mein Paket von DHL?", "Setz Pakete auf die Liste", "Bring das Paket zur Post", "Was war heute los?", "Wer war gestern Bundeskanzler?",
@@ -178,3 +178,79 @@ def test_jacket_is_no_parcel(house, sure, parcel):
     house["said"], house["parcel"], house["sure"] = ["Eine Person steht da."], ["hand", "hand"], sure
     event = visit()
     assert S.look(event) and ("package" in E.one(event)["kinds"]) is parcel
+
+
+# ── Modell des Betreibers ───────────────────────────────────────────────────
+
+@pytest.fixture()
+def rented(house, monkeypatch):
+    """Kein eigener PC, geteiltes Modell an, nur die Kamera im Hof ist erlaubt."""
+    from app.brain import home_llm, shared_llm
+    monkeypatch.setattr(home_llm, "load", lambda: {"enabled": False})
+    monkeypatch.setattr(shared_llm, "load", lambda: {"use": house.get("use", "zuerst"), "by": ""})
+    house["cfg"]["cameras"]["camera_configs"] = {HOF: {"share_pictures": True}, GARTEN: {"share_pictures": False}}
+    return house
+
+
+def test_shared_model_sees_only_allowed_cameras(rented):
+    rented["said"], rented["parcel"] = ["Eine Person winkt.", "darf nie kommen"], ["nein", "nein"]
+    yard, garden = visit(), visit(camera=GARTEN)
+    assert S.look(yard) and E.one(yard)["note"] == "Eine Person winkt."
+    asked = rented["asked"]
+    assert S.look(garden) is False and rented["asked"] == asked and E.one(garden)["note"] is None
+    assert vision.wanted(rented["cfg"], HOF) and not vision.wanted(rented["cfg"], GARTEN) and vision.wanted(rented["cfg"])
+    cams = {c["entity_id"]: [p["kind"] for p in c["push"]] for c in app_view.view("Tobias")["cameras"]}
+    assert "package" in cams[HOF] and "package" not in cams[GARTEN]
+
+
+def test_catch_up_skips_forbidden_cameras(rented):
+    rented["said"], rented["parcel"] = ["Eine Person winkt."], ["nein", "nein"]
+    old = NOW - timedelta(minutes=20)
+    garden, yard = visit(old, GARTEN), visit(old)
+    assert S.catch_up() == 1 and E.one(yard)["note"] and E.one(garden)["note"] is None
+
+
+@pytest.mark.parametrize("change", ["use", "vision", "deselected", "none"])
+def test_nothing_leaves_the_house_unasked(rented, change):
+    cams = rented["cfg"]["cameras"]
+    if change == "use":
+        rented["use"] = "aus"
+    elif change == "vision":
+        cams["vision"] = False
+    elif change == "deselected":
+        cams["selected_entities"] = [GARTEN]
+    else:
+        cams["camera_configs"] = {}
+    assert not vision.wanted(rented["cfg"]) and S.look(visit()) is False and S.catch_up() == 0 and rented["asked"] == 0
+
+
+def test_own_pc_keeps_the_pictures_at_home(monkeypatch):
+    from app.brain import home_llm, shared_llm
+    monkeypatch.setattr(home_llm, "load", lambda: {"enabled": True, "url": "http://127.0.0.1:9", "model": "x"})
+    monkeypatch.setattr(shared_llm, "ask_pictures", lambda *a: pytest.fail("Bild ging hinaus"))
+    with pytest.raises(OSError):
+        vision.ask([b"x"], "Was ist da?", 5)
+
+
+def test_operator_pc_off_is_no_error(rented, monkeypatch):
+    from app.audit.service import AuditService
+    from app.brain import shared_llm
+    monkeypatch.setattr(AuditService, "log_warn", lambda *a, **k: pytest.fail("kein Fehler dieser Erika"))
+    for status, wait in ((503, 120), (429, 900)):
+        vision.failed(shared_llm.PictureRefused(status))
+        assert wait - 5 < vision._pause["until"] - __import__("time").monotonic() <= wait
+    monkeypatch.setitem(vision._pause, "until", 0.0)
+
+
+def test_share_is_off_until_ticked():
+    from app.modules.cameras import sanitize_camera_configs
+    got = sanitize_camera_configs({HOF: {}, GARTEN: {"share_pictures": "ja"}, "camera.x": {"share_pictures": True}})
+    assert [c["share_pictures"] for c in got.values()] == [False, False, True]
+
+
+def test_privacy_answer_names_the_pictures(rented):
+    from importlib import import_module
+    said = import_module("app.skills.013_privacy").pictures
+    assert "Bilder von einer Kamera" in said()
+    rented["use"] = "aus"
+    assert said() == ""

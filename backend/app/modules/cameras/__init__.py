@@ -2,11 +2,11 @@
 
 * ``router.py`` – ``/ha/cameras*`` (Liste, Snapshot, MJPEG, Streams)
 * ``stream.py`` – ``CameraStreamService`` (go2rtc-Prozess)
-* ``events.py``, ``watch.py`` – Protokoll (Bewegung, Person, Fahrzeug, Klingeln), ``vision.py`` – Bilderkennung auf dem eigenen PC,
+* ``events.py``, ``watch.py`` – Protokoll (Bewegung, Person, Fahrzeug, Klingeln), ``vision.py`` – Bilderkennung (eigener PC oder geteiltes Modell),
   ``pictures.py`` – Bilder zum Protokoll, ``story.py`` – was darauf passiert, Pakete, Tagesrückblick, ``push.py`` – Meldungen je Person, ``app_view.py`` – Ansicht für die App
 
 Konfiguration: ``config["cameras"]`` mit ``selected_entities`` und
-``camera_configs`` (Name, Ring-Gerät, Live-Stream, Klingel-Sensor/-Dauer).
+``camera_configs`` (Name, Ring-Gerät, Live-Stream, Klingel-Sensor/-Dauer, ``share_pictures``).
 """
 from __future__ import annotations
 
@@ -43,6 +43,7 @@ def sanitize_camera_configs(value: Any) -> dict[str, dict[str, Any]]:
             "has_live_stream": bool(cfg.get("has_live_stream", True)),
             "doorbell_sensor": str(cfg.get("doorbell_sensor") or "").strip(),
             "doorbell_duration": duration,
+            "share_pictures": cfg.get("share_pictures") is True,
         }
     return result
 

@@ -35,13 +35,13 @@ def view(person: str | None, camera: str = "", days: Any = 7) -> dict[str, Any]:
     tz = local_tz()
     now = datetime.now(timezone.utc)
     today = now.astimezone(tz).date()
-    wish, see = push.wishes(who), vision.wanted(cfg)
+    wish = push.wishes(who)
     out = []
     for c in cams:
         if camera and c["entity_id"] != camera:
             continue
         got = E.rows(c["entity_id"], limit=1)
-        can = E.possible(c, states, see, story.able(cfg))
+        can = E.possible(c, states, vision.wanted(cfg, c["entity_id"]), story.able(cfg, c["entity_id"]))
         out.append({"entity_id": c["entity_id"], "name": c["name"], "last": E.shown(got[0], tz, today) if got else None,
                     "push": [{"kind": k, "label": {"ring": "Klingeln", "motion": "Jede Bewegung"}.get(k) or E.LABEL[k],
                               "on": k in (wish["cameras"].get(c["entity_id"]) or [])} for k in can]})

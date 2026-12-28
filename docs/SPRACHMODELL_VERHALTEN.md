@@ -296,7 +296,7 @@ Dafür bräuchte man:
   einzelnen Bild war jede Bewegung ein „Fahrzeug“, weil geparkte Autos immer im Bild stehen. Der Vergleich sagt dazu richtig „nichts“, ein neu
   dazugekommenes Auto erkennt er. Für „weggefahren“ wird andersherum noch einmal gefragt.
 * `reasoning_effort: none` ist nötig: Sonst überlegt das Modell 5 Sekunden und braucht 300 Wörter, mit kleinem Limit kommt gar keine Antwort. So sind es 0,3 Sekunden.
-* Die Bilder gehen nie an Groq oder das geteilte Modell. Ohne eigenen PC zählt nur, was die Kamera selbst meldet.
+* Die Bilder gehen nie an Groq. Ohne eigenen PC kann seit dem 28.12.2026 das geteilte Modell sie ansehen, je Kamera einzeln erlaubt (von Haus aus aus). Sonst zählt nur, was die Kamera selbst meldet.
 * „Hat die Kamera jemanden gesehen?“ und „War jemand im Garten?“ antworten aus dem Kameraprotokoll, ohne Modell.
 
 ## Auto und Wetter ohne Modell (27.12.2026)

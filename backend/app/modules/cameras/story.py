@@ -1,6 +1,6 @@
 """Was auf den Kamerabildern passiert: ein Satz je Besuch, ob jemand ein Paket bringt, und der Tagesrückblick.
 
-Angesehen werden die Bilder nur vom Modell auf dem eigenen PC (``vision.py``), nie von einem fremden Dienst. Ist der PC aus, holt
+Angesehen werden die Bilder vom Modell auf dem eigenen PC oder, je Kamera erlaubt, dem des Betreibers (``vision.py``). Ist der PC aus, holt
 ``catch_up`` das nach. Ohne Modell oder ohne Bilder besteht der Rückblick aus Uhrzeiten und dem, was die Kamera selbst meldet.
 
 Pakete: Gefragt wird Bild für Bild, bei mehreren auf einmal übersieht das Modell welche (28.12.2026). Eine leere Hand direkt vor der Linse hielt
@@ -31,8 +31,8 @@ _PLATE = re.compile(r"\b[A-ZÄÖÜ]{1,3}[-\s][A-Z]{1,2}\s?\d{1,4}[EH]?\b")
 _lock = threading.Lock()
 
 
-def able(cfg: dict[str, Any]) -> bool:
-    return pictures.wanted(cfg) and vision.wanted(cfg)
+def able(cfg: dict[str, Any], camera: str = "") -> bool:
+    return pictures.wanted(cfg) and vision.wanted(cfg, camera)
 
 
 # ── Bilder ansehen ──────────────────────────────────────────────────────────
@@ -71,6 +71,8 @@ def look(event_id: int) -> bool:
         event = E.one(event_id)
         if not event:
             return True
+        if not able(cfg, event["camera"]):
+            return False
         if not set(event["kinds"]) - {"motion"}:
             E.describe(event_id, "")            # Wind und Schatten: dafür muss niemand Bilder ansehen
             return True
@@ -94,11 +96,14 @@ def look(event_id: int) -> bool:
 def catch_up() -> int:
     """Alle zwei Minuten: Nicht angesehenes von heute und gestern, sobald der PC wieder da ist."""
     from app.services.integration_config_service import IntegrationConfigService
-    if not able(IntegrationConfigService().get_config()):
+    cfg = IntegrationConfigService().get_config()
+    if not able(cfg):
         return 0
     now, done = datetime.now(timezone.utc), 0
     for r in E.rows(since=now - timedelta(hours=36)):
         if r["note"] is None and r["kinds"] != ["ring"] and now - r["last_at"] > timedelta(minutes=7) and not pictures.busy(r["id"]):
+            if not able(cfg, r["camera"]):
+                continue
             if not pictures.of([r["id"]]) and set(r["kinds"]) != {"motion"}:
                 continue
             if not look(r["id"]):

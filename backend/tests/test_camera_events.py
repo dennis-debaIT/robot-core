@@ -27,7 +27,7 @@ def house(temp_db, monkeypatch):
     from app.services import door_events, integration_config_service as ics
     monkeypatch.setattr(ics.IntegrationConfigService, "get_config", lambda self: CFG)
     monkeypatch.setattr(door_events, "states", lambda: STATES)
-    monkeypatch.setattr(vision, "wanted", lambda cfg: True)
+    monkeypatch.setattr(vision, "wanted", lambda cfg, camera="": True)
     push._sent.clear()
     sent = []
     from app.services import push_service
@@ -174,7 +174,7 @@ def test_live_message_to_push(house, monkeypatch):
         await asyncio.sleep(0.15)
         return {"vehicle"}
     monkeypatch.setattr(watch, "_look", look)
-    setup = {"cams": E.cameras(CFG, STATES), "vision": True}
+    setup = {"cams": E.cameras(CFG, STATES), "vision": [HOF]}
 
     async def run():
         await watch._take(setup, "binary_sensor.hof_motion", "on", NOW, {"lastMotionTime": (NOW - timedelta(hours=1)).isoformat(), "personDetected": True})

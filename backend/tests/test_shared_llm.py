@@ -136,3 +136,17 @@ def test_without_release_the_service_is_no_model(temp_db, monkeypatch):
     shared_llm.failed("nicht freigegeben")
     assert no_llm._detect() is True
     shared_llm._pause.update(until=0.0, reason="")
+
+
+def test_pictures_have_their_own_way(net, monkeypatch):
+    class Sock:
+        def settimeout(self, s):
+            pass
+    real = shared_llm._connect
+    monkeypatch.setattr(shared_llm, "_connect", lambda t: type("C", (), {"sock": Sock(), **{n: staticmethod(getattr(c, n)) for c in [real(t)] for n in ("request", "getresponse", "close")}})())
+    assert shared_llm.ask_pictures([{"role": "user", "content": "x"}], 8) == "vom Dienst"
+    assert net["sent"][-1][1] == "/llm/bild" and net["sent"][-1][2]["stream"] is False
+    net["status"] = 429
+    with pytest.raises(shared_llm.PictureRefused) as e:
+        shared_llm.ask_pictures([], 8)
+    assert e.value.status == 429 and shared_llm._pause["until"] == 0.0          # Gespräche laufen weiter

@@ -23,7 +23,7 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Monatsbericht in Euro (Display, Admin, App, Sprache) | nein | ja |
 | Brief oder Rechnung fotografieren: Termine und Fristen übernehmen (App, eigenes Modell auf dem PC nötig) | nein | ja |
 | Gewohnheiten beim Licht erkennen und übernehmen | nein | ja |
-| Tagesrückblick der Kameras und Pakete erkennen (eigenes Modell auf dem PC nötig, der Rückblick geht auch ohne) | nein | ja |
+| Tagesrückblick der Kameras und Pakete erkennen (eigenes oder geteiltes Modell nötig, der Rückblick geht auch ohne) | nein | ja |
 | Warum ging das Licht an, warum fährt der Roboter? | nein | ja |
 | Belege aufheben, vor Ende der Garantie erinnern | vorhandene ansehen und löschen | ja |
 | Prognose: Sonne für Auto und Geräte, günstige Zeiten zum Tanken | nein | ja |
@@ -157,6 +157,7 @@ Melder gehören zur Kamera, wenn ihr Name mit dem der Kamera beginnt (`camera.ho
 
 - Sobald die Bilder zu einem Eintrag da sind, beschreibt das Modell auf dem eigenen PC sie in einem Satz (`camera_events.note`). War der PC aus, holt Erika bis zu 36 Stunden nach, dann ohne Meldung aufs Handy.
 - Paket: Frage je Bild. Es zählt, wenn eines am Boden steht, das vorher nicht da war, oder jemand auf zwei Bildern eines trägt (mit Klingeln reicht eines). Was außerhalb des Bildes liegt, sieht Erika nicht.
+- Ohne eigenen PC: Admin → Kameras → „Bilder ansehen lassen“, je Kamera. Dann sieht das geteilte Modell die Bilder an (`POST /llm/bild` am Sync-Server, eigenes Tageslimit, Gespräche gehen vor, nichts wird gespeichert). Mit eigenem PC bleiben sie immer im Haus.
 - Rückblick: „Was war heute vor der Tür los?“, App → Kameras → Heute, auf Wunsch um 20 Uhr aufs Handy (je Person, von Haus aus aus). Ohne Modell mit Anzahl und Uhrzeiten.
 
 ## Warum-Fragen (`app/modules/plus/why.py`, `app/services/switch_log.py`)

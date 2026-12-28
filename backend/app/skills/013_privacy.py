@@ -25,6 +25,16 @@ def where() -> str:
     return "Was ich nicht selbst beantworten kann, geht als Text an ein Sprachmodell bei einem Anbieter im Internet."
 
 
+def pictures() -> str:
+    """Nur wenn wirklich Kamerabilder hinausgehen."""
+    from app.modules.cameras import pictures as P, vision
+    from app.brain import home_llm
+    from app.services import equipment
+    cfg = equipment.config()
+    n = len(vision.shared(cfg)) if not home_llm.load().get("enabled") and vision.wanted(cfg) and P.wanted(cfg) else 0
+    return f" Auch Bilder von {'einer Kamera' if n == 1 else f'{n} Kameras'} sieht sich das Modell des Betreibers an, so ist es im Admin-Bereich erlaubt." if n else ""
+
+
 def _handle(ctx: SkillContext):
     text = ctx.message or ""
     if _LISTEN.search(text):
@@ -36,7 +46,7 @@ def _handle(ctx: SkillContext):
                     "Ich reagiere erst nach diesem Wort. Ausschalten kannst du das im Admin."), None
         return "Nein, das Aktivierungswort ist ausgeschaltet. Ich höre nur zu, wenn du das Mikrofon startest.", None
     if _DATA.search(text):
-        return f"Unser Gesprächsverlauf liegt auf meinem Gerät hier im Haus. {where()}", None
+        return f"Unser Gesprächsverlauf liegt auf meinem Gerät hier im Haus. {where()}{pictures()}", None
     return None, None
 
 

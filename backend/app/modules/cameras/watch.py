@@ -32,7 +32,7 @@ def _setup() -> dict[str, Any] | None:
     if not ha.get("token"):
         return None
     cams = [c for c in E.cameras(cfg, HomeAssistantProvider()._get("/states") or []) if c["sensors"]]
-    return {"url": H.build_base_url(ha), "token": ha["token"], "cams": cams, "vision": vision.wanted(cfg), "pictures": pictures.wanted(cfg)} if cams else None
+    return {"url": H.build_base_url(ha), "token": ha["token"], "cams": cams, "vision": [c["entity_id"] for c in cams if vision.wanted(cfg, c["entity_id"])], "pictures": pictures.wanted(cfg)} if cams else None
 
 
 def catch_up(cams: list[dict[str, Any]], now: datetime | None = None) -> int:
@@ -78,7 +78,7 @@ async def _look(setup: dict[str, Any], cam: dict[str, Any], at: datetime) -> set
 
 
 async def _follow(setup: dict[str, Any], cam: dict[str, Any], event_id: int, at: datetime, ring: bool) -> None:
-    look = asyncio.create_task(_look(setup, cam, at)) if setup["vision"] and cam["dated"] and not ring else None
+    look = asyncio.create_task(_look(setup, cam, at)) if cam["entity_id"] in setup["vision"] and cam["dated"] and not ring else None
     if not ring:
         await asyncio.sleep(SETTLE_S)
     await asyncio.to_thread(push.notify, event_id, cam["entity_id"], cam["name"])
