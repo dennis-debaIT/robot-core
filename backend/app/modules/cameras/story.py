@@ -160,7 +160,8 @@ def look(event_id: int) -> bool:
             car = _car(shots[0], shots[-1], (not people[0], not people[-1]))
             sure = [s for s in (parcel, car) if s]
             most = spread(every, SENTENCE_SHOTS)
-            note = " ".join([*sure, *([d] if (d := _doing(event, most, max(people), sure)) else [])])
+            doing, gone = _doing(event, most, max(people), sure), car.endswith("weggefahren.")
+            note = " ".join(s for s in ((parcel, doing, car) if gone else (parcel, car, doing)) if s)       # erst einsteigen, dann wegfahren
         except Exception as exc:  # noqa: BLE001
             vision.failed(exc)
             return False

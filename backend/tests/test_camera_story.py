@@ -94,7 +94,7 @@ def test_car_that_comes_or_goes(house, cars, people, want):
     event = visit()
     assert S.look(event)
     got = E.one(event)
-    assert got["note"].startswith(want) and ("vehicle" in got["kinds"]) is bool(want) and [s[1] for s in house["sent"]] == ([want] if want else [])
+    assert want in got["note"] and got["note"].endswith("weggefahren.") is ("weggefahren" in want) and ("vehicle" in got["kinds"]) is bool(want) and [s[1] for s in house["sent"]] == ([want] if want else [])
 
 
 @pytest.mark.parametrize("people,said,want", [
