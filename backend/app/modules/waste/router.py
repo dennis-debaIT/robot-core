@@ -99,7 +99,7 @@ def test_waste_push(real: bool = False) -> dict[str, Any]:
         title = "🗑 Test-Benachrichtigung"
         body = "Wenn du das liest, funktionieren Push-Benachrichtigungen!"
 
-    sent = push_service.send_notification(title=title, body=body, channel="waste")
+    sent = push_service.send_notification(title=title, body=body, channel="waste", data={"open": "chat", "area": "waste"})
 
     if sent == 0:
         return {

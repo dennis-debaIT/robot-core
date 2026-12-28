@@ -155,15 +155,18 @@ def send_notification(title: str, body: str, channel: str = "reminders",
         tokens = own_tokens(person) if only_own else tokens_for(person)
         if not tokens:
             return 0
+        extra = {str(k): str(v) for k, v in (data or {}).items()}
+        # Mit Antwortknöpfen baut die App die Meldung selbst; was Android allein anzeigt, kann keine Knöpfe haben
+        own = {"title": title, "body": body} if extra.get("say") else {}
         sent = 0
         for token in tokens:
             try:
                 messaging.send(messaging.Message(
-                    notification=messaging.Notification(title=title, body=body),
-                    data={**{str(k): str(v) for k, v in (data or {}).items()}, "channel": channel},
+                    notification=None if own else messaging.Notification(title=title, body=body),
+                    data={**extra, **own, "channel": channel},
                     android=messaging.AndroidConfig(
                         priority="high",
-                        notification=messaging.AndroidNotification(channel_id=channel),
+                        notification=None if own else messaging.AndroidNotification(channel_id=channel),
                     ),
                     token=token,
                 ))

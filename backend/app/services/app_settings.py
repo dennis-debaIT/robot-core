@@ -117,6 +117,7 @@ def _catalog(cfg: dict[str, Any]) -> list[tuple[str, list[Item]]]:
         Item("plus.week_review", "Wochenrückblick", hint="Sonntags ein Rückblick auf die Woche.", feature="week_review"),
         Item("plus.week_review_time", "Uhrzeit am Sonntag", "time", feature="week_review", needs="plus.week_review"),
         Item("plus.forecast_morning", "Prognose am Morgen", hint="Ein Satz in der Morgensendung, wenn sich heute Waschen oder Laden mit Sonne lohnt.", feature="forecast"),
+        Item("plus.habits", "Gewohnheiten erkennen", hint="Erika merkt sich, welche Lichter ihr regelmäßig schaltet, und bietet an, das zu übernehmen.", feature="habits"),
         Item("plus.month_report", "Monatsbericht", hint="Am Monatsersten eine kurze Meldung. Der Bericht steht unter „Zuhause“.", feature="month_report"),
         Item("plus.month_report_time", "Uhrzeit am Monatsersten", "time", feature="month_report", needs="plus.month_report"),
     ]

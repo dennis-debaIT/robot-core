@@ -28,7 +28,7 @@ def test_only_what_the_house_has(house):
 
 def test_every_example_really_leads_to_that_feature(house):
     """Ein Beispiel, das Erika nicht versteht, wäre schlimmer als keins."""
-    from app.modules.plus import character, day_review, moderation, stories, week_review, wishes
+    from app.modules.plus import character, day_review, habits, moderation, stories, week_review, wishes
     from app.services import premium
     ex = {r["key"]: r["example"] for r in d.for_house()}
     for key in ("pv_stats", "vehicle_history", "waste"):
@@ -36,6 +36,7 @@ def test_every_example_really_leads_to_that_feature(house):
     assert import_module("app.skills.161_door_and_cameras")._RING.search(ex["camera_events"])
     assert wishes.mood_of(ex["wishes"]) and stories.wanted(ex["stories"]) and moderation.wanted(ex["moderation"]) and week_review.wanted(ex["week"])
     assert character._SET.search(ex["character"])
+    assert habits._LIST.search(ex["habits"])
     assert "strom" in ex["energy_costs"].lower() and day_review
 
 

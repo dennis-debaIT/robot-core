@@ -9,6 +9,7 @@ Arten:
 * ``time``           – {at: ISO-Zeit}: zu einer Uhrzeit
 * ``presence``       – jemand geht oder kommt heim, siehe ``presence_rule.py`` (Erika Plus)
 * ``car_charge``     – Auto laden, sobald das Kabel steckt, siehe ``car_charge.py``
+* ``habit``          – übernommene Gewohnheit beim Licht, siehe ``plus/habits.py`` (Erika Plus)
 * ``device_online``  – {entity_id, name, action}: Gerät war offline; alle
                        ONLINE_CHECK_S prüfen, dann die Aktion ausführen und
                        kontrollieren, ob es wirklich startet (bis zu 3 Versuche)
@@ -101,6 +102,9 @@ def describe(kind: str, p: dict[str, Any]) -> str:
         return f"{p.get('fuel_label') or p.get('fuel')} kostet höchstens {_euro(float(p['max']))} Euro"
     if kind == "presence":
         from .presence_rule import describe as said
+        return said(p)
+    if kind == "habit":
+        from app.modules.plus.habits import describe as said
         return said(p)
     if kind == "car_charge":
         from .car_charge import describe as said
@@ -498,7 +502,7 @@ def _local_now() -> datetime:
 
 
 def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any = None) -> int:
-    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time", "device_online", "presence", "car_charge")]
+    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time", "device_online", "presence", "car_charge", "habit")]
     if not ws:
         return 0
     if config is None:
@@ -515,6 +519,9 @@ def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any
             if w["kind"] == "presence":
                 from .presence_rule import check
                 fired += check(w, local)
+            elif w["kind"] == "habit":
+                from app.modules.plus.habits import check as habit
+                fired += habit(w, local)
             elif w["kind"] == "car_charge":
                 from .car_charge import check as charge
                 fired += charge(w, config)

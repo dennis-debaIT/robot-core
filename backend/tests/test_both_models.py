@@ -40,7 +40,7 @@ def test_tell_person_is_stored_for_her(temp_db, monkeypatch):
     from app.database.db import get_connection
     from app.services.notification_service import NotificationService
     pushes = []
-    monkeypatch.setattr(NotificationService, "_send_push", lambda self, title, msg, channel="", person=None: pushes.append((title, msg, person)))
+    monkeypatch.setattr(NotificationService, "_send_push", lambda self, title, msg, channel="", person=None, **_k: pushes.append((title, msg, person)))
     tell.deliver("Martina", "Tobias", "Ich komme später.")
     with get_connection() as conn:
         row = conn.execute("SELECT text, person_name, notified FROM reminders").fetchone()

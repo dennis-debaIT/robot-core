@@ -28,7 +28,7 @@ def home(temp_db, monkeypatch):
     monkeypatch.setattr(H, "get_states", lambda self, *a, **k: STATES)
     monkeypatch.setattr(H, "get_state", lambda self, e: next((s for s in STATES if s["entity_id"] == e), None))
     pushed = []
-    monkeypatch.setattr(N, "_send_push", lambda self, title, message, channel="reminders", person=None: pushed.append((title, message, person)))
+    monkeypatch.setattr(N, "_send_push", lambda self, title, message, channel="reminders", person=None, **_k: pushed.append((title, message, person)))
     return pushed
 
 

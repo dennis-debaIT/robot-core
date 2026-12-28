@@ -65,6 +65,14 @@ ErikaAdmin.registerPage({
         ${on.forecast ? '<button type="button" class="secondary" id="plus-forecast-show">Prognose ansehen</button><div id="plus-forecast-box" style="margin-top:14px;"></div>' : ''}
       </section>
       <section class="module-card">
+        <div class="section-copy"><div class="section-title">Gewohnheiten</div>
+          <p>Erika merkt sich sechs Wochen lang, welche Lichter ihr wann schaltet, nur auf diesem Gerät. Wird eines fast jeden Tag zur selben Zeit geschaltet, fragt sie, ob sie das übernehmen soll,
+          höchstens einmal pro Woche. Übernommenes steht in der App unter „Aufträge“ und lässt sich dort löschen. Per Sprache: „Welche Gewohnheiten hast du bemerkt?“, „Vergiss die Gewohnheit Flur“</p></div>
+        <label style="display:flex;align-items:center;gap:10px;">
+          <input id="plus-habits" type="checkbox" style="width:auto;" ${cfg.habits !== false ? 'checked' : ''}${lock('habits')}>
+          <span>Gewohnheiten erkennen und vorschlagen</span></label>
+      </section>
+      <section class="module-card">
         <div class="section-copy"><div class="section-title">Monatsbericht</div>
           <p>Stromkosten, Ersparnis und was sonst im Monat war. Er steht am Display (unter „Strom“ oder als Kachel) und in der App unter „Zuhause“. Per Sprache: „Zeig mir den Monatsbericht“.</p></div>
         <label style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
@@ -95,6 +103,7 @@ ErikaAdmin.registerPage({
           week_review: el.querySelector('#plus-week').checked,
           week_review_time: el.querySelector('#plus-week-time').value || '18:30',
           forecast_morning: el.querySelector('#plus-forecast').checked,
+          habits: el.querySelector('#plus-habits').checked,
           month_report: el.querySelector('#plus-month').checked,
           month_report_time: el.querySelector('#plus-month-time').value || '10:00',
         });

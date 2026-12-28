@@ -8326,6 +8326,7 @@
         const newest = (diff.notifications || [])[0];
         if (newest) {
           if (!newest.silent) _playNotificationTts(newest.message);
+          if (newest.buttons && !_chatBusy) _openNotifOverlay();    // eine Frage: gleich zum Antippen zeigen
           if (btn.animate) btn.animate([{transform:'scale(1)'},{transform:'scale(1.3)'},{transform:'scale(1)'}], {duration:400,iterations:2});
         }
       }
@@ -8390,6 +8391,8 @@
         <div style="flex:1;">
           <div style="font-size:0.84rem;font-weight:${n.read ? '400' : '700'};color:var(--text);">${n.silent ? '🔇 ' : ''}${escapeHTML(n.message)}</div>
           <div style="font-size:0.68rem;color:var(--muted);margin-top:3px;">${t}</div>
+          ${n.buttons ? `<div style="display:flex;gap:10px;margin-top:10px;">${n.buttons.map(b => `<button data-say="${escapeAttr(b.say)}" onclick="_answerNotif(${n.id},this)"
+            style="background:none;border:1px solid var(--accent);border-radius:10px;color:var(--accent);font-size:0.9rem;font-weight:700;padding:9px 26px;cursor:pointer;">${escapeHTML(b.label)}</button>`).join('')}</div>` : ''}
         </div>
         <button onclick="_dismissNotif(${n.id},this)"
           style="background:none;border:1px solid var(--border);border-radius:6px;
@@ -8422,6 +8425,16 @@
     await fetchWithTimeout(`/notifications/${id}`, { method: 'DELETE' }).catch(() => {});
     await _renderNotifOverlay();
     _pollNotifications();
+  }
+
+  // Antwort auf eine Frage von Erika: geht wie gesprochen an sie, die Meldung ist damit erledigt
+  async function _answerNotif(id, btn) {
+    if (_chatBusy) return;
+    const say = btn.dataset.say;
+    _closeNotifOverlay();
+    await fetchWithTimeout(`/notifications/${id}`, { method: 'DELETE' }).catch(() => {});
+    _pollNotifications();
+    sendToDisplay(say);
   }
 
   async function _deleteAllNotifs() {

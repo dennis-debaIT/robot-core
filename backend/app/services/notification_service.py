@@ -117,7 +117,9 @@ class NotificationService:
                 rows = conn.execute(
                     "SELECT * FROM notifications ORDER BY created_at DESC LIMIT 50"
                 ).fetchall()
-        return [dict(r) for r in rows]
+        from app.services.chat_feed_service import buttons_for
+        buttons = buttons_for([r["id"] for r in rows])
+        return [{**dict(r), **({"buttons": buttons[r["id"]]} if buttons.get(r["id"]) else {})} for r in rows]
 
     def unread_count(self) -> int:
         with get_connection() as conn:
@@ -169,12 +171,13 @@ class NotificationService:
         self._relay_changed()
         return cur.lastrowid
 
-    def _send_push(self, title: str, message: str, channel: str = "reminders", person: str | None = None) -> None:
+    def _send_push(self, title: str, message: str, channel: str = "reminders", person: str | None = None,
+                   entity_id: str | None = None, actions: Any = None) -> None:
         try:
+            from app.services import push_target
             from app.services.push_service import send_notification
-            # Tippen auf den Push öffnet in der App den Gesprächsverlauf
             kw = {"person": person} if person else {}
-            send_notification(title=title, body=message, channel=channel, data={"open": "chat"}, **kw)
+            send_notification(title=title, body=message, channel=channel, data=push_target.data(entity_id, actions), **kw)
         except Exception as exc:
             from app.audit.service import AuditService
             AuditService().log_warn(source="push", message=f"Push-Weiterleitung fehlgeschlagen: {type(exc).__name__}: {exc}")
@@ -378,7 +381,7 @@ class NotificationService:
         title = label or "Erika"
         with get_connection() as conn:
             notif_id = self._create_notification(conn, rule_id, msg, entity_id, title=title)
-        self._send_push(title, msg)
+        self._send_push(title, msg, entity_id=rule["entity_id"])
         return {"id": notif_id, "message": msg, "entity_id": entity_id}
 
     def _device_info(self, entity_id: str | None) -> tuple[str, str]:
@@ -445,7 +448,7 @@ class NotificationService:
         with get_connection() as conn:
             notif_id = self._create_notification(conn, None, message, entity_id, title=title, quiet=quiet,
                                                  actions=actions)
-        self._send_push(title, message, channel=channel, person=person)
+        self._send_push(title, message, channel=channel, person=person, entity_id=entity_id, actions=actions)
         return notif_id
 
     def create_quiet_note(self, message: str, entity_id: str | None = None, title: str = "Erika") -> int:

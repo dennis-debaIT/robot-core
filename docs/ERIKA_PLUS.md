@@ -21,6 +21,8 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Stromcheck: Abschlag, Monatsende, Dauerverbrauch, Tagesverlauf, auffällige Tage | nein | ja |
 | Anwesenheit über das Handy, Regeln fürs Gehen und Heimkommen | „Wer ist zu Hause?“ über Home Assistant | ja |
 | Monatsbericht in Euro (Display, Admin, App, Sprache) | nein | ja |
+| Brief oder Rechnung fotografieren: Termine und Fristen übernehmen (App, eigenes Modell auf dem PC nötig) | nein | ja |
+| Gewohnheiten beim Licht erkennen und übernehmen | nein | ja |
 | Prognose: Sonne für Auto und Geräte, günstige Zeiten zum Tanken | nein | ja |
 
 ## Wo gesperrt wird
@@ -60,6 +62,24 @@ Die App zeichnet nur die Liste, die Erika liefert (`/app/info/settings`, `/app/a
 ## Geschlossene Wege (25.12.2026)
 
 Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladeverlauf vergangener Tage in `/ha/energy/history`, Klingelzeitpunkt in `/ha/doorbell` (jetzt eine Kennung statt der Uhrzeit), Kamera-Zeitpunkte in `/ha/debug/ring-entities` (jetzt nur Admin), Ladeverlauf in `/app/info/vehicle_details`, „im Juli erzeugt“ und „Ertrag von gestern“ per Sprache. Der Stromverbrauch bleibt für jeden Zeitraum frei, der Anteil der Solaranlage daran nicht.
+
+## Foto zu Termin oder Notiz (`app/modules/plus/photo_note.py`)
+
+- Weg: App → Kalender oder Notizen → Kamera. `POST /app/photo` nur im Heimnetz, nie über den Sync-Server.
+- Gelesen wird nur mit dem Modell auf dem eigenen PC, nie bei Groq oder über das geteilte Modell. Das Bild wird nicht gespeichert. Ohne eigenes Modell sagt Erika das.
+- Das Modell schlägt vor, fester Code prüft Datum und Uhrzeit: ohne Jahr gilt das nächste Mal, „Dezember 2027“ wird kein Termin, passt der Wochentag nicht zum Datum, kommt ein Hinweis.
+- Eingetragen wird erst, wenn jemand in der App den Termin gesehen und bestätigt hat.
+
+## Gewohnheiten (`app/modules/plus/habits.py`)
+
+- Eigenes Protokoll `habit_log` (Lichter und Lampen-Steckdosen, sechs Wochen, nur auf dem Gerät), einmal am Tag aus dem Verlauf von Home Assistant. Ohne Lizenz oder ausgeschaltet wird nichts mitgeschrieben.
+- Helligkeit: Home Assistant speichert sie nicht im Verlauf. Erika schreibt sie deshalb selbst mit (`habit_level`, 17 bis 24 Uhr, je halbe Stunde). Vorschläge zu gedimmtem Licht brauchen darum nach dem Einschalten mindestens sieben bis zehn Abende.
+- Abendstand: „ab 22 Uhr aus oder nur auf 1 %“ und „ab 20 Uhr auf rund 30 % gedimmt“. Gedimmt wird einmal am Abend, sobald das Licht an ist. Wer es danach heller stellt, behält recht.
+- Antworten: Ja und Nein zum Antippen im Push, im Gespräch der App und am Display, oder sagen.
+- Vorschlag nur, wenn ein Licht an mindestens 70 % der Tage (mindestens 7 von 10) im selben halbstündigen Fenster geschaltet wird und das nicht schon durch häufiges Schalten Zufall sein kann. Automationen zählen nicht.
+- Höchstens ein Vorschlag pro Woche, zwischen 17 und 20 Uhr. Ein Nein gilt für immer.
+- Übernommen wird als Auftrag (`kind = "habit"`), still und höchstens einmal am Tag. Eingeschaltet wird nicht, wenn sicher niemand zu Hause ist. Fällt die Lizenz weg, ruht er.
+- Ganz ohne Sprachmodell.
 
 ## Monatsbericht (`app/modules/plus/month_report.py`)
 

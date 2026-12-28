@@ -78,7 +78,7 @@ def check(config: dict[str, Any], svc: Any = None, announce: Callable[[str, str]
         svc = ChoreService()
     if announce is None:
         from app.services.notification_service import NotificationService
-        announce = lambda title, text: NotificationService().create_manual_notification(text, title=title)  # noqa: E731
+        announce = lambda title, text: NotificationService().create_manual_notification(text, entity_id="chores", title=title)  # noqa: E731
     now_local = (now or datetime.now(timezone.utc)).astimezone(svc._local_tz())
     today = now_local.date().isoformat()
     with get_connection() as conn:

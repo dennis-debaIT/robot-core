@@ -33,11 +33,12 @@ async def week_review_loop() -> None:
         try:
             from app.services.integration_config_service import IntegrationConfigService
             from app.services.situation_service import now_local
-            from . import month_report
+            from . import habits, month_report
             from .week_review import tick
             cfg = IntegrationConfigService().get_config() or {}
             tick(cfg, now_local())
             month_report.tick(cfg, now_local())
+            habits.tick(cfg, now_local())
         except Exception as exc:  # noqa: BLE001
             audit.log_error(source="week_review", message=f"{type(exc).__name__}: {exc}")
         for name, job in (("fuel_history", _fuel), ("forecast", _score), ("solar_watch", _solar)):

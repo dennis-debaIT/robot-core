@@ -33,7 +33,8 @@ def _now() -> datetime:
 
 def clean_actions(actions: Any) -> list[dict[str, str]]:
     """Nur Knöpfe, die die App sicher ausführen kann: HA-Tasten (button.*),
-    die ohnehin über die freigegebenen Fahrzeug-Tasten laufen."""
+    die ohnehin über die freigegebenen Fahrzeug-Tasten laufen, und Antworten
+    („say“): Der Satz geht so an Erika, als hätte die Person ihn gesagt."""
     out: list[dict[str, str]] = []
     for a in actions or []:
         if not isinstance(a, dict):
@@ -42,6 +43,9 @@ def clean_actions(actions: Any) -> list[dict[str, str]]:
         entity = str(a.get("entity_id") or "").strip()
         if a.get("type") == "button" and label and entity.startswith("button."):
             out.append({"type": "button", "label": label, "entity_id": entity})
+        say = str(a.get("say") or "").strip()[:120]
+        if a.get("type") == "say" and label and say:
+            out.append({"type": "say", "label": label, "say": say})
         if len(out) >= MAX_ACTIONS:
             break
     return out
@@ -121,6 +125,16 @@ def history(person_name: str | None, limit: int = 60, before: str | None = None)
     items.sort(key=lambda i: (i["created_at"] or "", i["id"]))
     items = items[-limit:]
     return {"items": items, "has_more": len(conv) >= limit or len(feed) >= limit}
+
+
+def buttons_for(notification_ids: list[int]) -> dict[int, list[dict[str, str]]]:
+    """Antwortknöpfe zu Meldungen in der Glocke am Display."""
+    if not notification_ids:
+        return {}
+    with get_connection() as conn:
+        rows = conn.execute(f"SELECT notification_id, actions FROM chat_feed WHERE actions IS NOT NULL AND notification_id IN ({','.join('?' * len(notification_ids))})",
+                            notification_ids).fetchall()
+    return {r["notification_id"]: [a for a in json.loads(r["actions"]) if a.get("type") == "say"] for r in rows}
 
 
 def _for_whom(names: list[str]) -> str:

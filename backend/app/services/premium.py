@@ -51,6 +51,8 @@ TEXT: dict[str, tuple[str, ...]] = {
     "presence": ("Regeln für Gehen und Heimkommen gibt es mit Erika Plus. Das Licht schalte ich dir gern auch so, sofort oder zu einer Uhrzeit.",),
     "month_report": ("Den Monatsbericht mit Kosten und Ersparnis gibt es mit Erika Plus.",),
     "robot_history": ("Den Rückblick auf vergangene Reinigungen gibt es mit Erika Plus. Was heute geputzt wurde und wann ein Raum zuletzt dran war, sage ich dir gern.",),
+    "photo_notes": ("Briefe und Rechnungen vom Foto lese ich mit Erika Plus.",),
+    "habits": ("Eure Gewohnheiten erkenne und übernehme ich mit Erika Plus. Das Licht schalte ich dir gern auch so, zum Beispiel zu einer Uhrzeit.",),
     "week_review": ("Den Rückblick auf Tag und Woche gibt es mit Erika Plus.",),
 }
 

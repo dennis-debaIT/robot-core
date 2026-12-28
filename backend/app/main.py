@@ -193,7 +193,7 @@ async def _reminder_watcher_loop() -> None:
                     except Exception:
                         pass
                     # persönliche Erinnerung: nur an die Handys dieser Person (falls zugeordnet)
-                    send_notification(title, body, channel="reminders", data={"open": "chat"},
+                    send_notification(title, body, channel="reminders", data={"open": "chat", "area": "reminders"},
                                       person=row["person_name"])
                     _audit.log_info(source="reminder.push", message=f"Erinnerung ausgelöst: {body[:80]}")
                 except Exception as exc:

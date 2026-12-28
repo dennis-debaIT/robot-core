@@ -45,6 +45,8 @@ FEATURES: dict[str, str] = {
     "week_review":     "plus",   # Wochenrückblick
     "forecast":        "plus",   # Prognosen: Sonne für Auto und Geräte, günstige Zeiten zum Tanken
     "presence":        "plus",   # Anwesenheit über das Handy im Heimnetz und Regeln dazu
+    "photo_notes":     "plus",   # Brief oder Rechnung fotografieren, Termine und Fristen übernehmen
+    "habits":          "plus",   # Gewohnheiten beim Licht erkennen und übernehmen
     "month_report":    "plus",   # Monatsbericht in Euro (Display, Admin, App)
     "admin_members":   "family", # Mitgliederverwaltung (Erika Family)
 }

@@ -365,6 +365,16 @@ def app_info_action(body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.post("/app/photo")
+def app_photo(body: dict[str, Any]) -> dict[str, Any]:
+    """Foto eines Briefes lesen. Nur im Heimnetz: Bilder gehen nicht über den Sync-Server."""
+    from app.modules.plus import photo_note
+    try:
+        return photo_note.read(body.get("image"))
+    except photo_note.PhotoError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @router.get("/app/memory")
 def app_memory(person_name: str | None = None) -> dict[str, Any]:
     """„Erika merkt sich“: Steckbrief, Gemerktes, Vorschläge, offene Fäden."""

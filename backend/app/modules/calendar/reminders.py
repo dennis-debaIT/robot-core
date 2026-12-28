@@ -54,7 +54,7 @@ def deliver(people: list[str], title: str, text: str) -> None:
         return
     missed = []
     for person in people:
-        if push_service.own_tokens(person) and push_service.send_notification(title, text, data={"open": "chat"}, person=person):
+        if push_service.own_tokens(person) and push_service.send_notification(title, text, data={"open": "chat", "area": "calendar"}, person=person):
             with get_connection() as conn:
                 chat_feed_service.add(conn, text, title=title, kind="reminder", person=person)
         else:
