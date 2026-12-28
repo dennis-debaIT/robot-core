@@ -356,6 +356,9 @@ def reply(text: str, person: str | None = None, answering: bool = False, core: A
         return "Sorry, I only understand German commands."
     if said := smalltalk(t, person):
         return said
+    from app.modules.kitchen import talk as kitchen
+    if said := kitchen.without_model(t):
+        return said
     from app.brain import command_tool
     from app.brain import tool_select as ts
     if ts._BUY.search(t) and not ts._NOT_BUY.search(t):

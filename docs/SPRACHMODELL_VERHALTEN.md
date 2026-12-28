@@ -372,3 +372,14 @@ Dafür bräuchte man:
 | Bezahlte Rechnung wird als Rechnung erkannt, ohne Zahlungsfrist | Knopf „Als Beleg aufheben“ auch bei Rechnungen | `plus/photo_talk.py` |
 
 Bilder gehen nur an dieses Modell, nie an Groq oder das geteilte.
+
+## Rezepte (28.12.2026, Gemma 4 12B auf dem eigenen PC)
+
+| Beobachtung | Lösung | Datei |
+|---|---|---|
+| Kochen, Mengen, Schritte, Timer und Einkauf brauchen kein Modell | alles fester Code, Antwort in 0,1 Sekunden | `kitchen/talk.py` |
+| Modell nur für neue Ideen und Rezeptfotos (6 bis 8 Sekunden) | JSON mit fester Form, `core.clean_recipe` prüft, Ergebnis ist nur ein Vorschlag | `kitchen/ideas.py` |
+| Idee mit Backofen ohne Temperatur | steht jetzt im Prompt | `kitchen/ideas.py` |
+| Idee könnte eine Unverträglichkeit verletzen | im Prompt genannt, danach prüft Code und fragt einmal neu | `kitchen/ideas.py` |
+| Foto ohne Rezept | Modell antwortet `{}`, Erika sagt, dass sie keines erkennt | `kitchen/ideas.py` |
+| Ohne `reasoning_effort: none` denkt Gemma nach und liefert kein Rezept | läuft über `llm_client`, nie direkt | `brain/llm_client.py` |

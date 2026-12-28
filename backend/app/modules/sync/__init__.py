@@ -21,7 +21,7 @@ from .router import router
 
 # Bereich → Standardwert
 SYNC_AREAS = {
-    "shopping": True, "notes": False, "reminders": False, "chores": True, "waste": False,
+    "shopping": True, "notes": False, "reminders": False, "chores": True, "recipes": True, "waste": False,
     "news": False, "pv": False, "calendar": False, "lights": False,
     # Erika-Relay für die App unterwegs (modules/sync/erika_relay.py) — opt-in
     "notifications": False, "vehicles": False, "robots": False, "chat": False,

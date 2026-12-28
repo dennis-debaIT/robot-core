@@ -56,6 +56,7 @@ TEXT: dict[str, tuple[str, ...]] = {
     "receipts": ("Belege hebe ich mit Erika Plus auf und erinnere, bevor die Garantie endet.",),
     "why": ("Warum Licht oder Roboter angesprungen sind, erkläre ich mit Erika Plus. Was gerade an ist, sage ich dir gern.",),
     "holiday": ("Den Urlaubsmodus gibt es mit Erika Plus. Einzelne Lichter schalte ich dir gern auch so zu einer Uhrzeit.",),
+    "meal_plan": ("Den Essensplan für die Woche und neue Rezeptideen gibt es mit Erika Plus. Rezepte zeigen und mit dir kochen kann ich auch so.",),
     "week_review": ("Den Rückblick auf Tag und Woche gibt es mit Erika Plus.",),
 }
 

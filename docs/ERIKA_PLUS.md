@@ -25,6 +25,8 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Gewohnheiten beim Licht erkennen und übernehmen | nein | ja |
 | Tagesrückblick der Kameras und Pakete erkennen (eigenes oder geteiltes Modell nötig, der Rückblick geht auch ohne) | nein | ja |
 | Warum ging das Licht an, warum fährt der Roboter? | nein | ja |
+| Rezepte suchen, eigene anlegen, Schritt für Schritt kochen, Zutaten auf die Einkaufsliste (Sprache und Display) | alles | dazu in der App, auch ohne Netz |
+| Essensplan, neue Rezeptideen, Rezept abfotografieren (eigenes Modell auf dem PC nötig) | nein | ja |
 | Belege aufheben, vor Ende der Garantie erinnern | vorhandene ansehen und löschen | ja |
 | Prognose: Sonne für Auto und Geräte, günstige Zeiten zum Tanken | nein | ja |
 
@@ -171,3 +173,12 @@ Melder gehören zur Kamera, wenn ihr Name mit dem der Kamera beginnt (`camera.ho
 - Weg: App → Belege → Fotografieren, oder ein Foto im Gespräch. Das Bild liegt klein gerechnet in der Datenbank, damit es im Backup ist, zusammen höchstens 25 MB.
 - Ohne Angabe auf dem Beleg gelten bei langlebigen Dingen zwei Jahre gesetzliche Gewährleistung. Das Ende rechnet fester Code. Erinnerung vier Wochen vorher, einmal.
 - Ohne eigenes Modell füllt man das Formular selbst aus. Läuft Plus aus, bleiben vorhandene Belege lesbar und löschbar.
+
+## Rezepte und Essensplan (`app/modules/kitchen`)
+
+- **Wo die Daten liegen:** Der Sync-Server führt. Gemeinsame Rezepte gehen an alle Erikas, eigene Rezepte, Plan, Vorlieben und Kochstand nur an den eigenen Haushalt. Erika und jedes Handy halten eine vollständige Kopie.
+- **Ausfälle:** Ohne Erika gleicht die App mit dem Server ab, ohne Internet im Heimnetz direkt mit Erika (`/app/kitchen`), ganz ohne Netz arbeitet sie mit ihrer Kopie. Änderungen warten und gehen später hinaus. Ohne Plus oder ohne Sync läuft Erika mit den mitgelieferten Rezepten für sich allein.
+- **Regeln:** Dokumente mit `kind`, `id`, `data`, `at` (ms), `base`. Der neuere Stand gewinnt. Haben zwei dasselbe Rezept unabhängig geändert, bleibt die ältere Fassung als „(andere Fassung)“. Kommt der Server aus einer Sicherung zurück, bieten Erika und Handys ihren Stand neu an.
+- **Gleich rechnen:** `core.py` und `Kitchen.kt` in der App müssen dasselbe liefern. Gemeinsame Beispiele: `tests/kitchen_cases.json`, neu erzeugen mit `python -X utf8 backend/tests/kitchen_cases.py` und in die App kopieren.
+- **Sperre:** Feature `meal_plan` für Plan, Ideen und Foto. Schalter: Admin → Küche, Abgleich in Admin → Companion-App.
+- Unverträglichkeiten prüft fester Code an den Namen der Zutaten. Das ist eine Hilfe, keine Zusage bei Allergien, und so steht es auch in der App.

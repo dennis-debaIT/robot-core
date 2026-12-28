@@ -459,6 +459,10 @@
     <span class="nav-icon">📅</span>
     <span class="nav-label">Kalender</span>
   </button>
+  <button class="nav-btn" id="nav-kitchen" onclick="window.openKitchen && openKitchen()" hidden>
+    <span class="nav-icon">🍳</span>
+    <span class="nav-label">Kochen</span>
+  </button>
   <button class="nav-btn" id="nav-sync" onclick="navTo('sync')">
     <span class="nav-icon">🛒</span>
     <span class="nav-label">Einkauf</span>
@@ -3219,6 +3223,7 @@
   let _lightsAutoReturnTimer = null;
   let _camerasAutoReturnTimer = null;
   let _lastStateMode = null;
+  let _kitchenNonce = null;
   let _backendOffline = false;
 
   function _setOffline(offline) {
@@ -3244,6 +3249,8 @@
         if (_modeChanged) _openPowerCheck();
       } else if (state.mode === 'month_report') {
         if (_modeChanged && window.openMonthReport) window.openMonthReport(state.month || '');
+      } else if (state.mode === 'kitchen') {
+        if (state.nonce !== _kitchenNonce && window.kitchenIntent) { _kitchenNonce = state.nonce; kitchenIntent(state); }
       } else if (state.mode === 'notes') {
         if (_modeChanged && !document.getElementById('notes-overlay')) toggleNotesOverlay();
       } else if (state.mode === 'shopping') {
@@ -4381,6 +4388,8 @@
     const choresBtn = document.getElementById('nav-chores');
     const shoppingBtn = document.getElementById('nav-sync');
     const messagesBtn = document.getElementById('nav-messages');
+    const kitchenBtn = document.getElementById('nav-kitchen');
+    if (kitchenBtn) kitchenBtn.hidden = !_enabledModules.kitchen;
     if (lightsBtn) lightsBtn.hidden = !_enabledModules.lights;
     if (vehiclesBtn) vehiclesBtn.hidden = !_enabledModules.vehicles;
     if (robotsBtn) robotsBtn.hidden = !_enabledModules.robots;

@@ -50,6 +50,7 @@ FEATURES: dict[str, str] = {
     "why":             "plus",   # „Warum ging das Licht an?“
     "habits":          "plus",   # Gewohnheiten beim Licht erkennen und übernehmen
     "holiday":         "plus",   # Urlaubsmodus: Licht wie sonst, aufpassen und melden
+    "meal_plan":       "plus",   # Wochenplan fürs Essen, Rezept vom Foto, neue Ideen (Rezepte und Kochen bleiben frei)
     "month_report":    "plus",   # Monatsbericht in Euro (Display, Admin, App)
     "admin_members":   "family", # Mitgliederverwaltung (Erika Family)
 }

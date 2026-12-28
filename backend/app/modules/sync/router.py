@@ -374,6 +374,11 @@ def app_photo(body: dict[str, Any]) -> dict[str, Any]:
     from app.modules.plus import photo_note, photo_talk
     from app.services.app_keys import bound_person
     try:
+        if body.get("recipe"):                  # Rezept abfotografieren: kommt als Vorschlag zurück
+            from app.modules.kitchen import ideas, loop
+            got = ideas.read_photo(body.get("image"))
+            loop.nudge()
+            return got
         if body.get("receipt"):                 # „Beleg fotografieren“: Formular ausfüllen, gespeichert wird später
             from app.modules.plus import receipts
             return receipts.draft(body.get("image"), bound_person(str(body.get("person_name") or "") or None))

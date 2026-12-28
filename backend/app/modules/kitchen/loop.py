@@ -1,0 +1,65 @@
+"""Abgleich der Küche: alle fünf Sekunden Neues holen, eigene Änderungen sofort. Ohne Server still und immer seltener."""
+from __future__ import annotations
+
+import asyncio
+import threading
+import time
+from typing import Any
+
+EVERY_S = 5.0
+_wake: asyncio.Event | None = None
+_loop: Any = None
+
+
+def nudge() -> None:
+    """Gleich abgleichen, nicht erst im nächsten Takt (darf aus jedem Thread kommen)."""
+    if _wake is not None and _loop is not None:
+        try:
+            _loop.call_soon_threadsafe(_wake.set)
+        except RuntimeError:
+            pass
+
+
+def wanted() -> bool:
+    from app.services import premium
+    from app.services.integration_config_service import IntegrationConfigService
+    cfg = IntegrationConfigService().get_config()
+    sync = cfg.get("sync") or {}
+    return (premium.has("sync") and bool(sync.get("enabled")) and bool((sync.get("modules") or {}).get("recipes", True))
+            and bool((cfg.get("kitchen") or {}).get("enabled", True)))
+
+
+def tick() -> bool:
+    """False = Server nicht erreichbar."""
+    from . import ideas, service, store
+    before = store.version
+    ok = store.sync() if wanted() else True
+    if store.version != before:
+        service.ring()
+        threading.Thread(target=ideas.work, name="kitchen-idea", daemon=True).start()      # ein Rezept schreiben dauert, der Abgleich läuft weiter
+    return ok
+
+
+async def kitchen_loop() -> None:
+    global _wake, _loop
+    from app.audit.service import AuditService
+    from app.modules.sync.loop import Backoff
+    from . import service
+    _wake, _loop = asyncio.Event(), asyncio.get_running_loop()
+    backoff, cleaned = Backoff(EVERY_S), 0.0
+    await asyncio.sleep(15)
+    while True:
+        ok = True
+        try:
+            ok = await asyncio.to_thread(tick)
+            if time.monotonic() - cleaned > 86400 or not cleaned:
+                cleaned = time.monotonic()
+                await asyncio.to_thread(service.clean_up)
+        except Exception as exc:  # noqa: BLE001
+            ok = False
+            AuditService().log_warn(source="kitchen", message=f"Abgleich fehlgeschlagen: {type(exc).__name__}: {str(exc)[:160]}")
+        try:
+            await asyncio.wait_for(_wake.wait(), backoff.success() if ok else backoff.failure())
+        except asyncio.TimeoutError:
+            pass
+        _wake.clear()

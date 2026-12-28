@@ -1,0 +1,412 @@
+"""Rezepte, Kochstand und Wochenplan: alles, was Display, Sprache und Admin gemeinsam nutzen. Speicher und Abgleich: ``store.py``."""
+from __future__ import annotations
+
+import secrets
+from datetime import date, timedelta
+from typing import Any
+
+from . import core, store
+
+PLAN = "meal_plan"                      # Erika Plus: Wochenplan, Foto und Ideen. Rezepte und Kochen sind frei.
+COOK_ID, PREFS_ID = "now", "household"
+COOK_HOURS = 6
+DAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+
+
+class KitchenError(ValueError):
+    pass
+
+
+def today() -> date:
+    from app.services.situation_service import now_local
+    return now_local().date()
+
+
+def plus() -> bool:
+    from app.services import premium
+    return premium.has(PLAN)
+
+
+def need_plus() -> None:
+    from app.services import premium
+    if not premium.has(PLAN):
+        raise KitchenError(premium.refusal(PLAN))
+
+
+# ── Vorlieben und Bewertung ─────────────────────────────────────────────────
+
+def prefs() -> dict[str, Any]:
+    p = store.get("prefs", PREFS_ID) or {}
+    n = p.get("servings")
+    avoid = [{"who": core._s(a.get("who"), 40), "what": core._s(a.get("what"), 40)} for a in p.get("avoid") or [] if isinstance(a, dict) and core._s(a.get("what"), 40)]
+    return {"servings": n if isinstance(n, int) and 1 <= n <= core.MAX_SERVINGS else None, "avoid": avoid[:40]}
+
+
+def set_prefs(servings: Any = None, avoid: Any = None) -> None:
+    p = prefs()
+    if servings is not None:
+        if not isinstance(servings, (int, float)) or not 1 <= servings <= core.MAX_SERVINGS:
+            raise KitchenError("Bitte 1 bis 50 Personen angeben.")
+        p["servings"] = int(servings)
+    if avoid is not None:
+        rows = []
+        for a in avoid if isinstance(avoid, list) else []:
+            row = {"who": core._s((a or {}).get("who"), 40), "what": core._s((a or {}).get("what"), 40)} if isinstance(a, dict) else None
+            if row and row["what"] and row not in rows:
+                rows.append(row)
+        p["avoid"] = rows[:40]
+    store.save("prefs", PREFS_ID, {k: v for k, v in p.items() if v is not None})
+
+
+def rate(rid: str, rating: Any) -> None:
+    if rating not in (-1, 0, 1):
+        raise KitchenError("Bewertung unbekannt")
+    store.save("mark", rid, {**(store.get("mark", rid) or {}), "rating": rating})
+
+
+# ── Rezepte ─────────────────────────────────────────────────────────────────
+
+def recipe(rid: str) -> dict[str, Any]:
+    r = next((r for r in store.recipes() if r["id"] == rid), None)
+    if not r:
+        raise KitchenError("Dieses Rezept gibt es nicht mehr.")
+    return r
+
+
+def servings_for(r: dict[str, Any], wanted: Any = None) -> int:
+    n = int(wanted) if isinstance(wanted, (int, float)) and not isinstance(wanted, bool) else 0
+    return n if 1 <= n <= core.MAX_SERVINGS else prefs()["servings"] or r["servings"]
+
+
+def overview() -> dict[str, Any]:
+    marks, p = store.docs("mark"), prefs()
+    return {"plus": plus(), "tags": list(core.TAGS), "prefs": p, "recipes": [
+        {"id": r["id"], "title": r["title"], "minutes": r["minutes"], "tags": r["tags"], "own": r["own"], "rating": (marks.get(r["id"]) or {}).get("rating") or 0,
+         "last": (marks.get(r["id"]) or {}).get("last") or "", "warn": core.avoided(r, p)} for r in store.recipes()],
+        "drafts": [{"id": i, **{k: d.get(k) for k in ("state", "wish", "text")}, "title": (d.get("recipe") or {}).get("title") or ""} for i, d in store.docs("draft").items()] if plus() else []}
+
+
+def detail(rid: str, servings: Any = None) -> dict[str, Any]:
+    return shown(recipe(rid), servings)
+
+
+def shown(r: dict[str, Any], servings: Any = None) -> dict[str, Any]:
+    n = servings_for(r, servings)
+    return {"id": r.get("id") or "", "title": r["title"], "about": r["about"], "minutes": r["minutes"], "tags": r["tags"], "own": r.get("own", True), "servings": n,
+            "base": r["servings"], "ingredients": [core.line(i, n, r["servings"]) for i in r["ingredients"]],
+            "steps": [{"text": s["text"], "minutes": s["minutes"], "uses": core.used_in(r, k, n)} for k, s in enumerate(r["steps"])],
+            "rating": (store.get("mark", r.get("id") or "-") or {}).get("rating") or 0, "warn": core.avoided(r, prefs()),
+            "edit": {"ingredients": "\n".join(core.line(i, r["servings"], r["servings"]) for i in r["ingredients"]), "steps": "\n".join(s["text"] for s in r["steps"]), "servings": r["servings"]}}
+
+
+def save_recipe(raw: dict[str, Any], person: str | None = None) -> str:
+    """Neu oder geändert. Wer ein gemeinsames Rezept ändert, bekommt eine eigene Fassung, die Vorlage verschwindet nur hier."""
+    rows = lambda v: [x for x in v.splitlines() if x.strip()] if isinstance(v, str) else v  # noqa: E731
+    try:
+        data = core.clean_recipe({**raw, "ingredients": rows(raw.get("ingredients")), "steps": rows(raw.get("steps")), "replaces": None})
+    except ValueError as exc:
+        raise KitchenError(str(exc)) from exc
+    rid = str(raw.get("id") or "")
+    old = next((r for r in store.recipes() if r["id"] == rid), None) if rid else None
+    if old and old["own"]:
+        if old.get("replaces"):
+            data["replaces"] = old["replaces"]
+        data["by"] = old.get("by") or data.get("by") or ""
+    else:
+        if old:
+            data["replaces"] = rid
+        rid = "r-" + secrets.token_hex(8)
+        if person:
+            data["by"] = person
+    store.save("recipe", rid, {k: v for k, v in data.items() if v != "" or k in ("about",)})
+    return rid
+
+
+def delete_recipe(rid: str) -> None:
+    if not recipe(rid)["own"]:
+        raise KitchenError("Dieses Rezept kommt von Erika. Blende es mit „mögen wir nicht“ aus dem Plan aus.")
+    store.remove("recipe", rid)
+
+
+# ── Einkaufen ───────────────────────────────────────────────────────────────
+
+def shopping(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """parts: [{"id": Rezept, "servings": n}] → Zeilen mit ``there`` (steht schon auf der Liste) und ``staple`` (hat man meist)."""
+    from app.services.sync_service import list_items
+    have = {str(i.get("text") or "").strip().casefold() for i in list_items() or [] if not i.get("checked")}
+    rows = core.shopping([(r, servings_for(r, p.get("servings"))) for p in parts[:21] if (r := recipe(str(p.get("id") or "")))])
+    return [{"text": r["text"], "staple": r["staple"], "there": r["text"].casefold() in have} for r in rows]
+
+
+def buy(texts: Any) -> int:
+    from app.services.sync_service import create_item, list_items
+    have = {str(i.get("text") or "").strip().casefold() for i in list_items() or [] if not i.get("checked")}
+    n = 0
+    for t in texts[:200] if isinstance(texts, list) else []:
+        t = core._s(t, 160)
+        if t and t.casefold() not in have:          # zweimal getippt schreibt nichts doppelt auf
+            create_item(t)
+            have.add(t.casefold())
+            n += 1
+    return n
+
+
+# ── Kochen ──────────────────────────────────────────────────────────────────
+
+def cooking() -> dict[str, Any] | None:
+    c = store.get("cook", COOK_ID)
+    if not c or c.get("state") != "on" or store.now_ms() - int(c.get("touched") or 0) > COOK_HOURS * 3600_000:
+        return None
+    r = next((r for r in store.recipes() if r["id"] == c.get("recipe")), None)
+    if not r or not r["steps"]:
+        return None
+    n = servings_for(r, c.get("servings"))
+    step = min(max(0, int(c.get("step") or 0)), len(r["steps"]) - 1)
+    return {**shown(r, n), "step": step, "touched": c.get("touched"), "timers": [t for t in c.get("timers") or [] if isinstance(t, dict) and int(t.get("end") or 0) > store.now_ms() - 600_000]}
+
+
+def _cook(**change: Any) -> None:
+    store.save("cook", COOK_ID, {**(store.get("cook", COOK_ID) or {}), "touched": store.now_ms(), **change})
+
+
+def start(rid: str, servings: Any = None) -> dict[str, Any]:
+    r = recipe(rid)
+    if not r["steps"]:
+        raise KitchenError("In diesem Rezept stehen noch keine Schritte.")
+    _cook(recipe=rid, title=r["title"], servings=servings_for(r, servings), step=0, state="on", timers=[])
+    ring()
+    return cooking() or {}
+
+
+def step(to: Any) -> dict[str, Any]:
+    if not (c := cooking()):
+        raise KitchenError("Gerade wird nichts gekocht.")
+    _cook(step=min(max(0, int(to)), len(c["steps"]) - 1))
+    return cooking() or {}
+
+
+def finish(done: bool) -> None:
+    c = cooking()
+    if not c:
+        return
+    _cook(state="done" if done else "off", timers=[])
+    if done:
+        m = store.get("mark", c["id"]) or {}
+        store.save("mark", c["id"], {**m, "last": today().isoformat(), "times": int(m.get("times") or 0) + 1})
+    ring()
+
+
+def timer(minutes: Any = None) -> int:
+    c = cooking()
+    if not c:
+        raise KitchenError("Gerade wird nichts gekocht.")
+    mins = int(minutes) if isinstance(minutes, (int, float)) and 0 < minutes <= 1440 else c["steps"][c["step"]]["minutes"]
+    if not mins:
+        raise KitchenError("In diesem Schritt steht keine Zeit.")
+    rows = [t for t in c["timers"] if t.get("step") != c["step"]]
+    _cook(timers=[*rows, {"id": secrets.token_hex(4), "step": c["step"], "label": f"{c['title']}, Schritt {c['step'] + 1}"[:60], "end": store.now_ms() + mins * 60_000}])
+    ring()
+    return mins
+
+
+def drop_timer(tid: str) -> None:
+    if c := cooking():
+        _cook(timers=[t for t in c["timers"] if t.get("id") != tid])
+        ring()
+
+
+def ring() -> None:
+    """Timer aus dem Kochstand auf dieser Erika klingeln lassen, auch wenn sie am Handy gestellt wurden."""
+    from app.api.routers.timer import cancel_timer_by_id, set_timer
+    from app.database.db import read_state, write_state
+    with store._conn() as conn:
+        known = read_state(conn, "kitchen_timers", {}) or {}
+    want = {t["id"]: t for t in (cooking() or {}).get("timers", []) if t.get("id")}
+    keep = {}
+    for tid, local in known.items():
+        if tid in want:
+            keep[tid] = local
+        elif local:
+            cancel_timer_by_id(local)
+    for tid, t in want.items():
+        left = (int(t["end"]) - store.now_ms()) // 1000
+        if tid not in keep:
+            res = set_timer({"duration_seconds": left, "label": t.get("label") or "Kochen"}) if left > 0 else {}
+            keep[tid] = res.get("id") or 0
+    if keep != known:
+        with store._conn() as conn:
+            write_state(conn, "kitchen_timers", keep)
+
+
+# ── Wochenplan ──────────────────────────────────────────────────────────────
+
+def day_name(d: date) -> str:
+    n = (d - today()).days
+    return {0: "heute", 1: "morgen"}.get(n, DAYS[d.weekday()])
+
+
+def planned() -> dict[str, dict[str, Any]]:
+    return store.docs("plan")
+
+
+def busy(first: date, days: int) -> dict[str, str]:
+    """Tage mit Terminen zwischen 16 und 21 Uhr: Dann soll es schnell gehen. Ohne Kalender leer."""
+    from app.services.household_plans import calendar_events
+    try:
+        events, _ok = calendar_events(first, first + timedelta(days=days - 1), today())
+    except Exception:  # noqa: BLE001 — der Plan geht auch ohne Kalender
+        return {}
+    return {b.isoformat(): title for b, _e, clock, title in reversed(events) if clock and "16:00" <= clock <= "21:00"}
+
+
+def week(days: int = 7, first: date | None = None) -> dict[str, Any]:
+    first = first or today()
+    plan, late, by_id = planned(), busy(first, days), {r["id"]: r for r in store.recipes()}
+    out = []
+    for i in range(days):
+        d = first + timedelta(days=i)
+        p = plan.get(d.isoformat())
+        r = by_id.get((p or {}).get("recipe") or "")
+        out.append({"day": d.isoformat(), "name": day_name(d), "date": f"{d.day}.{d.month}.", "recipe": r["id"] if r else "", "title": r["title"] if r else (p or {}).get("title") or "",
+                    "minutes": r["minutes"] if r else 0, "servings": servings_for(r, (p or {}).get("servings")) if r else 0, "busy": late.get(d.isoformat(), "")})
+    return {"days": out}
+
+
+def set_day(day: str, rid: str = "", title: str = "", servings: Any = None) -> None:
+    try:
+        d = date.fromisoformat(day)
+    except (TypeError, ValueError):
+        raise KitchenError("Dieser Tag geht nicht.") from None
+    if not -7 <= (d - today()).days <= 60:
+        raise KitchenError("Planen kann ich bis zu zwei Monate voraus.")
+    if rid:
+        r = recipe(rid)
+        store.save("plan", day, {"recipe": rid, "title": r["title"], **({"servings": servings_for(r, servings)} if servings else {})})
+    elif core._s(title, 80):
+        store.save("plan", day, {"title": core._s(title, 80)})
+    else:
+        store.remove("plan", day)
+
+
+def _basis() -> tuple[list[dict[str, Any]], dict[str, str], dict[str, Any], dict[str, Any]]:
+    return store.recipes(), {d: p.get("recipe") or "frei" for d, p in planned().items()}, store.docs("mark"), prefs()
+
+
+def fill(days: int = 7) -> int:
+    """Plant nur freie Tage; was ihr eingetragen habt, bleibt."""
+    rows, plan, marks, p = _basis()
+    want = [(today() + timedelta(days=i)).isoformat() for i in range(days)]
+    found = core.make_plan(rows, want, plan, marks, p, busy(today(), days))
+    for day, rid in found.items():
+        set_day(day, rid)
+    return len(found)
+
+
+def swap(day: str) -> dict[str, Any]:
+    """Etwas anderes für diesen Tag, bei jedem Mal etwas Neues."""
+    rows, plan, marks, p = _basis()
+    now = store.get("plan", day) or {}
+    seen = [x for x in now.get("seen") or [] if isinstance(x, str)] + ([now["recipe"]] if now.get("recipe") else [])
+    late = day in busy(date.fromisoformat(day), 1)
+    r = core.choose(rows, day, plan, marks, p, late, len(seen), seen) or core.choose(rows, day, plan, marks, p, late, len(seen), seen[-1:])
+    if not r:
+        raise KitchenError("Dafür finde ich gerade nichts anderes.")
+    set_day(day, r["id"])
+    store.save("plan", day, {**(store.get("plan", day) or {}), "seen": seen[-20:]})
+    return r
+
+
+def suggest(words: list[str] | None = None, without: list[str] | None = None, minutes: int | None = None, skip: list[str] | None = None, count: int = 3) -> list[dict[str, Any]]:
+    """Bis zu drei Vorschläge für heute, passend zu Vorlieben und dem, was zuletzt gekocht wurde."""
+    rows, plan, marks, p = _basis()
+    fit = [r for r in rows if core.matches(r, words or [], without, minutes)]
+    out: list[dict[str, Any]] = []
+    day = today().isoformat()
+    while fit and len(out) < count:
+        r = core.choose(fit, day, {**{d: i for d, i in plan.items() if d != day}, **({(today() + timedelta(days=1)).isoformat(): out[-1]["id"]} if out else {})}, marks, p, False,
+                        len(out), [*(skip or []), *(x["id"] for x in out)])
+        if not r:
+            break
+        out.append(r)
+    if not out and words:                       # ausdrücklich gefragt: dann auch Süßes oder etwas, das jemand nicht mag
+        out = [r for r in sorted(fit, key=lambda r: -core.matches(r, words, without, minutes)) if r["id"] not in (skip or [])][:count]
+    return out
+
+
+def next_meal() -> dict[str, Any] | None:
+    """Heute, ab 21 Uhr morgen."""
+    from app.services.situation_service import now_local
+    d = today() + timedelta(days=1 if now_local().hour >= 21 else 0)
+    p = planned().get(d.isoformat()) if plus() else None
+    return {"day": d.isoformat(), "name": day_name(d), "recipe": p.get("recipe") or "", "title": p.get("title") or ""} if p else None
+
+
+def state() -> dict[str, Any]:
+    return {"cook": cooking(), "meal": next_meal(), "plus": plus(), "now": store.now_ms(), "version": store.version}
+
+
+def action(name: str, a: dict[str, Any], person: str | None = None) -> dict[str, Any]:
+    """Alle Knöpfe von Display und Admin."""
+    rid = str(a.get("id") or "")
+    if name in ("plan_fill", "plan_swap", "plan_set", "idea", "draft_keep", "draft_drop"):
+        need_plus()
+    if name == "start":
+        return {"cook": start(rid, a.get("servings"))}
+    if name == "step":
+        return {"cook": step(a.get("to") if isinstance(a.get("to"), (int, float)) else 0)}
+    if name == "finish":
+        finish(bool(a.get("done")))
+    elif name == "timer":
+        timer(a.get("minutes"))
+        return {"cook": cooking()}
+    elif name == "timer_drop":
+        drop_timer(str(a.get("timer") or ""))
+        return {"cook": cooking()}
+    elif name == "rate":
+        recipe(rid)
+        rate(rid, a.get("rating"))
+    elif name == "save":
+        return {"id": save_recipe(a, person)}
+    elif name == "delete":
+        delete_recipe(rid)
+    elif name == "buy":
+        return {"count": buy(a.get("texts"))}
+    elif name == "prefs":
+        set_prefs(a.get("servings"), a.get("avoid"))
+    elif name == "plan_fill":
+        return {"count": fill(), **week()}
+    elif name == "plan_swap":
+        swap(_checked_day(a.get("day")))
+        return week()
+    elif name == "plan_set":
+        set_day(_checked_day(a.get("day")), rid, str(a.get("title") or ""), a.get("servings"))
+        return week()
+    elif name == "idea":
+        from . import ideas
+        return {"id": ideas.ask(str(a.get("wish") or ""))}
+    elif name == "draft_keep":
+        from . import ideas
+        return {"id": ideas.keep(rid)}
+    elif name == "draft_drop":
+        store.remove("draft", rid)
+    else:
+        raise KitchenError("Das kenne ich nicht.")
+    return {"ok": True}
+
+
+def _checked_day(value: Any) -> str:
+    try:
+        return date.fromisoformat(str(value)).isoformat()
+    except ValueError:
+        raise KitchenError("Dieser Tag geht nicht.") from None
+
+
+def clean_up() -> None:
+    """Pläne älter als zwei Monate und liegen gebliebene Vorschläge entfernen."""
+    old = (today() - timedelta(days=60)).isoformat()
+    for d in planned():
+        if d < old:
+            store.remove("plan", d)
+    for i, d in store.docs("draft").items():
+        if store.now_ms() - int(d.get("asked") or 0) > 14 * 86400_000:
+            store.remove("draft", i)

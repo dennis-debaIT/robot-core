@@ -1,0 +1,3241 @@
+{
+ "lines": [
+  {
+   "in": "600 g Hähnchenbrust, gewürfelt",
+   "want": {
+    "name": "Hähnchenbrust",
+    "amount": 600.0,
+    "unit": "g",
+    "note": "gewürfelt"
+   }
+  },
+  {
+   "in": "1 ½ kg Mehl (Typ 405)",
+   "want": {
+    "name": "Mehl",
+    "amount": 1.5,
+    "unit": "kg",
+    "note": "Typ 405"
+   }
+  },
+  {
+   "in": "2-3 Möhren",
+   "want": {
+    "name": "Möhren",
+    "amount": 3.0,
+    "unit": "",
+    "note": ""
+   }
+  },
+  {
+   "in": "½ Bund Petersilie",
+   "want": {
+    "name": "Petersilie",
+    "amount": 0.5,
+    "unit": "Bund",
+    "note": ""
+   }
+  },
+  {
+   "in": "1/2 l Milch",
+   "want": {
+    "name": "Milch",
+    "amount": 0.5,
+    "unit": "l",
+    "note": ""
+   }
+  },
+  {
+   "in": "Salz",
+   "want": {
+    "name": "Salz",
+    "amount": null,
+    "unit": "",
+    "note": ""
+   }
+  },
+  {
+   "in": "- 200g Reis",
+   "want": {
+    "name": "Reis",
+    "amount": 200.0,
+    "unit": "g",
+    "note": ""
+   }
+  },
+  {
+   "in": "2 EL Öl",
+   "want": {
+    "name": "Öl",
+    "amount": 2.0,
+    "unit": "EL",
+    "note": ""
+   }
+  },
+  {
+   "in": "1 Glas",
+   "want": {
+    "name": "Glas",
+    "amount": 1.0,
+    "unit": "",
+    "note": ""
+   }
+  },
+  {
+   "in": "ca. 3 Eier",
+   "want": {
+    "name": "Eier",
+    "amount": 3.0,
+    "unit": "",
+    "note": ""
+   }
+  },
+  {
+   "in": "0 g Luft",
+   "want": {
+    "name": "Luft",
+    "amount": null,
+    "unit": "",
+    "note": ""
+   }
+  },
+  {
+   "in": "1 1/2 Tassen Zucker",
+   "want": {
+    "name": "Zucker",
+    "amount": 1.5,
+    "unit": "Tasse",
+    "note": ""
+   }
+  },
+  {
+   "in": "1,5 l Wasser",
+   "want": {
+    "name": "Wasser",
+    "amount": 1.5,
+    "unit": "l",
+    "note": ""
+   }
+  },
+  {
+   "in": "10 bis 12 Kirschtomaten",
+   "want": {
+    "name": "Kirschtomaten",
+    "amount": 12.0,
+    "unit": "",
+    "note": ""
+   }
+  },
+  {
+   "in": "2 Pck. Vanillezucker",
+   "want": {
+    "name": "Vanillezucker",
+    "amount": 2.0,
+    "unit": "Packung",
+    "note": ""
+   }
+  },
+  {
+   "in": "4 große Kartoffeln",
+   "want": {
+    "name": "große Kartoffeln",
+    "amount": 4.0,
+    "unit": "",
+    "note": ""
+   }
+  },
+  {
+   "in": "",
+   "want": null
+  },
+  {
+   "in": "7 Zwerge",
+   "want": {
+    "name": "Zwerge",
+    "amount": 7.0,
+    "unit": "",
+    "note": ""
+   }
+  },
+  {
+   "in": "3 Zehen Knoblauch, fein gehackt",
+   "want": {
+    "name": "Knoblauch",
+    "amount": 3.0,
+    "unit": "Zehe",
+    "note": "fein gehackt"
+   }
+  }
+ ],
+ "scaled": [
+  {
+   "id": "start-bolognese",
+   "servings": 1,
+   "want": [
+    "125 g Spaghetti",
+    "125 g Rinderhack",
+    "¼ Zwiebel",
+    "½ Zehe Knoblauch",
+    "½ Karotte",
+    "200 g gehackte Tomaten, Dose",
+    "½ EL Tomatenmark",
+    "½ EL Olivenöl",
+    "¼ TL Oregano",
+    "Salz",
+    "Pfeffer",
+    "13 g Parmesan, gerieben"
+   ]
+  },
+  {
+   "id": "start-bolognese",
+   "servings": 3,
+   "want": [
+    "375 g Spaghetti",
+    "375 g Rinderhack",
+    "¾ Zwiebel",
+    "1½ Zehen Knoblauch",
+    "1½ Karotten",
+    "600 g gehackte Tomaten, Dose",
+    "1½ EL Tomatenmark",
+    "1½ EL Olivenöl",
+    "¾ TL Oregano",
+    "Salz",
+    "Pfeffer",
+    "38 g Parmesan, gerieben"
+   ]
+  },
+  {
+   "id": "start-bolognese",
+   "servings": 9,
+   "want": [
+    "1,15 kg Spaghetti",
+    "1,15 kg Rinderhack",
+    "2¼ Zwiebeln",
+    "4½ Zehen Knoblauch",
+    "4½ Karotten",
+    "1,8 kg gehackte Tomaten, Dose",
+    "4½ EL Tomatenmark",
+    "4½ EL Olivenöl",
+    "2¼ TL Oregano",
+    "Salz",
+    "Pfeffer",
+    "115 g Parmesan, gerieben"
+   ]
+  },
+  {
+   "id": "start-haehnchen-pfanne",
+   "servings": 1,
+   "want": [
+    "75 g Reis",
+    "150 g Hähnchenbrust",
+    "½ Paprika",
+    "¼ Zucchini",
+    "¼ Zwiebel",
+    "¾ EL Sojasauce",
+    "¼ EL Honig",
+    "½ EL Öl",
+    "¼ TL Paprikapulver",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-haehnchen-pfanne",
+   "servings": 3,
+   "want": [
+    "225 g Reis",
+    "450 g Hähnchenbrust",
+    "1½ Paprika",
+    "¾ Zucchini",
+    "¾ Zwiebel",
+    "2¼ EL Sojasauce",
+    "¾ EL Honig",
+    "1½ EL Öl",
+    "¾ TL Paprikapulver",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-haehnchen-pfanne",
+   "servings": 9,
+   "want": [
+    "675 g Reis",
+    "1,35 kg Hähnchenbrust",
+    "4½ Paprika",
+    "2¼ Zucchini",
+    "2¼ Zwiebeln",
+    "6¾ EL Sojasauce",
+    "2¼ EL Honig",
+    "4½ EL Öl",
+    "2¼ TL Paprikapulver",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-linsensuppe",
+   "servings": 1,
+   "want": [
+    "75 g rote Linsen",
+    "¼ Zwiebel",
+    "½ Zehe Knoblauch",
+    "¾ Karotte",
+    "100 g gehackte Tomaten, Dose",
+    "100 ml Kokosmilch",
+    "200 ml Gemüsebrühe",
+    "¼ EL Öl",
+    "½ TL Currypulver",
+    "¼ TL Kreuzkümmel",
+    "¼ Zitrone, Saft",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-linsensuppe",
+   "servings": 3,
+   "want": [
+    "225 g rote Linsen",
+    "¾ Zwiebel",
+    "1½ Zehen Knoblauch",
+    "2¼ Karotten",
+    "300 g gehackte Tomaten, Dose",
+    "300 ml Kokosmilch",
+    "600 ml Gemüsebrühe",
+    "¾ EL Öl",
+    "1½ TL Currypulver",
+    "¾ TL Kreuzkümmel",
+    "¾ Zitrone, Saft",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-linsensuppe",
+   "servings": 9,
+   "want": [
+    "675 g rote Linsen",
+    "2¼ Zwiebeln",
+    "4½ Zehen Knoblauch",
+    "6¾ Karotten",
+    "900 g gehackte Tomaten, Dose",
+    "900 ml Kokosmilch",
+    "1,8 l Gemüsebrühe",
+    "2¼ EL Öl",
+    "4½ TL Currypulver",
+    "2¼ TL Kreuzkümmel",
+    "2¼ Zitronen, Saft",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-pfannkuchen",
+   "servings": 1,
+   "want": [
+    "75 g Mehl",
+    "1 Ei",
+    "150 ml Milch",
+    "¼ Prise Salz",
+    "¾ EL Öl, zum Braten",
+    "¼ Glas Apfelmus"
+   ]
+  },
+  {
+   "id": "start-pfannkuchen",
+   "servings": 3,
+   "want": [
+    "225 g Mehl",
+    "3 Eier",
+    "450 ml Milch",
+    "¾ Prise Salz",
+    "2¼ EL Öl, zum Braten",
+    "¾ Glas Apfelmus"
+   ]
+  },
+  {
+   "id": "start-pfannkuchen",
+   "servings": 9,
+   "want": [
+    "675 g Mehl",
+    "9 Eier",
+    "1,35 l Milch",
+    "2¼ Prisen Salz",
+    "6¾ EL Öl, zum Braten",
+    "2¼ Gläser Apfelmus"
+   ]
+  },
+  {
+   "id": "start-lasagne",
+   "servings": 1,
+   "want": [
+    "2 Lasagneplatten",
+    "100 g Rinderhack",
+    "¼ Zwiebel",
+    "⅓ Zehe Knoblauch",
+    "135 g gehackte Tomaten, Dose",
+    "⅓ EL Tomatenmark",
+    "8 g Butter",
+    "8 g Mehl",
+    "100 ml Milch",
+    "33 g geriebener Käse",
+    "⅓ EL Olivenöl",
+    "¼ TL Oregano",
+    "Muskat",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-lasagne",
+   "servings": 3,
+   "want": [
+    "6 Lasagneplatten",
+    "300 g Rinderhack",
+    "½ Zwiebel",
+    "1 Zehe Knoblauch",
+    "400 g gehackte Tomaten, Dose",
+    "1 EL Tomatenmark",
+    "25 g Butter",
+    "25 g Mehl",
+    "300 ml Milch",
+    "100 g geriebener Käse",
+    "1 EL Olivenöl",
+    "½ TL Oregano",
+    "Muskat",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-lasagne",
+   "servings": 9,
+   "want": [
+    "18 Lasagneplatten",
+    "900 g Rinderhack",
+    "1½ Zwiebeln",
+    "3 Zehen Knoblauch",
+    "1,2 kg gehackte Tomaten, Dose",
+    "3 EL Tomatenmark",
+    "75 g Butter",
+    "75 g Mehl",
+    "900 ml Milch",
+    "300 g geriebener Käse",
+    "3 EL Olivenöl",
+    "1½ TL Oregano",
+    "Muskat",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-kartoffelsuppe",
+   "servings": 1,
+   "want": [
+    "250 g Kartoffeln",
+    "¾ Karotte",
+    "¼ Stange Lauch",
+    "¼ Zwiebel",
+    "300 ml Gemüsebrühe",
+    "1 Wiener Würstchen",
+    "25 ml Sahne",
+    "¼ EL Butter",
+    "Muskat",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-kartoffelsuppe",
+   "servings": 3,
+   "want": [
+    "750 g Kartoffeln",
+    "2¼ Karotten",
+    "¾ Stange Lauch",
+    "¾ Zwiebel",
+    "900 ml Gemüsebrühe",
+    "3 Wiener Würstchen",
+    "75 ml Sahne",
+    "¾ EL Butter",
+    "Muskat",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-kartoffelsuppe",
+   "servings": 9,
+   "want": [
+    "2,25 kg Kartoffeln",
+    "6¾ Karotten",
+    "2¼ Stangen Lauch",
+    "2¼ Zwiebeln",
+    "2,7 l Gemüsebrühe",
+    "9 Wiener Würstchen",
+    "225 ml Sahne",
+    "2¼ EL Butter",
+    "Muskat",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-chili",
+   "servings": 1,
+   "want": [
+    "125 g Rinderhack",
+    "¼ Zwiebel",
+    "½ Zehe Knoblauch",
+    "¼ Paprika",
+    "¼ Dose Kidneybohnen",
+    "¼ Dose Mais",
+    "200 g gehackte Tomaten, Dose",
+    "½ EL Tomatenmark",
+    "½ EL Öl",
+    "¼ TL Kreuzkümmel",
+    "½ TL Paprikapulver",
+    "¼ Prise Chilipulver",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-chili",
+   "servings": 3,
+   "want": [
+    "375 g Rinderhack",
+    "¾ Zwiebel",
+    "1½ Zehen Knoblauch",
+    "¾ Paprika",
+    "¾ Dose Kidneybohnen",
+    "¾ Dose Mais",
+    "600 g gehackte Tomaten, Dose",
+    "1½ EL Tomatenmark",
+    "1½ EL Öl",
+    "¾ TL Kreuzkümmel",
+    "1½ TL Paprikapulver",
+    "¾ Prise Chilipulver",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-chili",
+   "servings": 9,
+   "want": [
+    "1,15 kg Rinderhack",
+    "2¼ Zwiebeln",
+    "4½ Zehen Knoblauch",
+    "2¼ Paprika",
+    "2¼ Dosen Kidneybohnen",
+    "2¼ Dosen Mais",
+    "1,8 kg gehackte Tomaten, Dose",
+    "4½ EL Tomatenmark",
+    "4½ EL Öl",
+    "2¼ TL Kreuzkümmel",
+    "4½ TL Paprikapulver",
+    "2¼ Prisen Chilipulver",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-kaesespaetzle",
+   "servings": 1,
+   "want": [
+    "200 g frische Spätzle, Kühlregal",
+    "65 g Bergkäse, gerieben",
+    "¾ Zwiebel",
+    "¾ EL Butter",
+    "25 ml Milch",
+    "¼ Bund Schnittlauch",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-kaesespaetzle",
+   "servings": 3,
+   "want": [
+    "600 g frische Spätzle, Kühlregal",
+    "190 g Bergkäse, gerieben",
+    "2¼ Zwiebeln",
+    "2¼ EL Butter",
+    "75 ml Milch",
+    "¾ Bund Schnittlauch",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-kaesespaetzle",
+   "servings": 9,
+   "want": [
+    "1,8 kg frische Spätzle, Kühlregal",
+    "565 g Bergkäse, gerieben",
+    "6¾ Zwiebeln",
+    "6¾ EL Butter",
+    "225 ml Milch",
+    "2¼ Bund Schnittlauch",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-lachs",
+   "servings": 1,
+   "want": [
+    "1 Lachsfilet",
+    "200 g Kartoffeln",
+    "¼ Brokkoli",
+    "½ Karotte",
+    "¾ EL Olivenöl",
+    "¼ Zitrone",
+    "38 g Joghurt",
+    "¼ TL Senf",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-lachs",
+   "servings": 3,
+   "want": [
+    "3 Lachsfilets",
+    "600 g Kartoffeln",
+    "¾ Brokkoli",
+    "1½ Karotten",
+    "2¼ EL Olivenöl",
+    "¾ Zitrone",
+    "115 g Joghurt",
+    "¾ TL Senf",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-lachs",
+   "servings": 9,
+   "want": [
+    "9 Lachsfilets",
+    "1,8 kg Kartoffeln",
+    "2¼ Brokkoli",
+    "4½ Karotten",
+    "6¾ EL Olivenöl",
+    "2¼ Zitronen",
+    "340 g Joghurt",
+    "2¼ TL Senf",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-kartoffelgratin",
+   "servings": 1,
+   "want": [
+    "250 g Kartoffeln, festkochend",
+    "75 ml Sahne",
+    "50 ml Milch",
+    "¼ Zehe Knoblauch",
+    "38 g geriebener Käse",
+    "¼ EL Butter",
+    "Muskat",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-kartoffelgratin",
+   "servings": 3,
+   "want": [
+    "750 g Kartoffeln, festkochend",
+    "225 ml Sahne",
+    "150 ml Milch",
+    "¾ Zehe Knoblauch",
+    "115 g geriebener Käse",
+    "¾ EL Butter",
+    "Muskat",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-kartoffelgratin",
+   "servings": 9,
+   "want": [
+    "2,25 kg Kartoffeln, festkochend",
+    "675 ml Sahne",
+    "450 ml Milch",
+    "2¼ Zehen Knoblauch",
+    "340 g geriebener Käse",
+    "2¼ EL Butter",
+    "Muskat",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-wraps",
+   "servings": 1,
+   "want": [
+    "2 Tortilla-Wraps",
+    "125 g Hähnchenbrust",
+    "¼ Kopf Salat",
+    "½ Tomate",
+    "¼ Gurke",
+    "¼ Dose Mais",
+    "50 g Joghurt",
+    "¼ TL Paprikapulver",
+    "¼ EL Öl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-wraps",
+   "servings": 3,
+   "want": [
+    "6 Tortilla-Wraps",
+    "375 g Hähnchenbrust",
+    "¾ Kopf Salat",
+    "1½ Tomaten",
+    "¾ Gurke",
+    "¾ Dose Mais",
+    "150 g Joghurt",
+    "¾ TL Paprikapulver",
+    "¾ EL Öl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-wraps",
+   "servings": 9,
+   "want": [
+    "18 Tortilla-Wraps",
+    "1,15 kg Hähnchenbrust",
+    "2¼ Köpfe Salat",
+    "4½ Tomaten",
+    "2¼ Gurken",
+    "2¼ Dosen Mais",
+    "450 g Joghurt",
+    "2¼ TL Paprikapulver",
+    "2¼ EL Öl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-shakshuka",
+   "servings": 1,
+   "want": [
+    "2 Eier",
+    "½ Zwiebel",
+    "½ Paprika",
+    "½ Zehe Knoblauch",
+    "200 g gehackte Tomaten, Dose",
+    "1 EL Olivenöl",
+    "½ TL Kreuzkümmel",
+    "½ TL Paprikapulver",
+    "Salz",
+    "2 Scheiben Brot"
+   ]
+  },
+  {
+   "id": "start-shakshuka",
+   "servings": 3,
+   "want": [
+    "6 Eier",
+    "1½ Zwiebeln",
+    "1½ Paprika",
+    "1½ Zehen Knoblauch",
+    "600 g gehackte Tomaten, Dose",
+    "3 EL Olivenöl",
+    "1½ TL Kreuzkümmel",
+    "1½ TL Paprikapulver",
+    "Salz",
+    "6 Scheiben Brot"
+   ]
+  },
+  {
+   "id": "start-shakshuka",
+   "servings": 9,
+   "want": [
+    "18 Eier",
+    "4½ Zwiebeln",
+    "4½ Paprika",
+    "4½ Zehen Knoblauch",
+    "1,8 kg gehackte Tomaten, Dose",
+    "9 EL Olivenöl",
+    "4½ TL Kreuzkümmel",
+    "4½ TL Paprikapulver",
+    "Salz",
+    "18 Scheiben Brot"
+   ]
+  },
+  {
+   "id": "start-kuerbissuppe",
+   "servings": 1,
+   "want": [
+    "¼ Hokkaido-Kürbis",
+    "½ Kartoffel",
+    "¼ Zwiebel",
+    "¼ Stück Ingwer, daumengroß",
+    "225 ml Gemüsebrühe",
+    "50 ml Sahne",
+    "½ EL Öl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-kuerbissuppe",
+   "servings": 3,
+   "want": [
+    "¾ Hokkaido-Kürbis",
+    "1½ Kartoffeln",
+    "¾ Zwiebel",
+    "¾ Stück Ingwer, daumengroß",
+    "675 ml Gemüsebrühe",
+    "150 ml Sahne",
+    "1½ EL Öl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-kuerbissuppe",
+   "servings": 9,
+   "want": [
+    "2¼ Hokkaido-Kürbisse",
+    "4½ Kartoffeln",
+    "2¼ Zwiebeln",
+    "2¼ Stück Ingwer, daumengroß",
+    "2,05 l Gemüsebrühe",
+    "450 ml Sahne",
+    "4½ EL Öl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-frikadellen",
+   "servings": 1,
+   "want": [
+    "125 g gemischtes Hack",
+    "¼ Brötchen, vom Vortag",
+    "¼ Ei",
+    "¼ Zwiebel",
+    "¼ TL Senf",
+    "250 g Kartoffeln, mehlig",
+    "50 ml Milch",
+    "½ EL Butter",
+    "¾ EL Öl",
+    "Muskat",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-frikadellen",
+   "servings": 3,
+   "want": [
+    "375 g gemischtes Hack",
+    "¾ Brötchen, vom Vortag",
+    "¾ Ei",
+    "¾ Zwiebel",
+    "¾ TL Senf",
+    "750 g Kartoffeln, mehlig",
+    "150 ml Milch",
+    "1½ EL Butter",
+    "2¼ EL Öl",
+    "Muskat",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-frikadellen",
+   "servings": 9,
+   "want": [
+    "1,15 kg gemischtes Hack",
+    "2¼ Brötchen, vom Vortag",
+    "2¼ Eier",
+    "2¼ Zwiebeln",
+    "2¼ TL Senf",
+    "2,25 kg Kartoffeln, mehlig",
+    "450 ml Milch",
+    "4½ EL Butter",
+    "6¾ EL Öl",
+    "Muskat",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-gemuesecurry",
+   "servings": 1,
+   "want": [
+    "75 g Reis",
+    "¼ Dose Kichererbsen",
+    "¼ Brokkoli",
+    "½ Karotte",
+    "¼ Paprika",
+    "¼ Zwiebel",
+    "100 ml Kokosmilch",
+    "½ EL Currypulver",
+    "½ EL Öl",
+    "¼ Limette",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-gemuesecurry",
+   "servings": 3,
+   "want": [
+    "225 g Reis",
+    "¾ Dose Kichererbsen",
+    "¾ Brokkoli",
+    "1½ Karotten",
+    "¾ Paprika",
+    "¾ Zwiebel",
+    "300 ml Kokosmilch",
+    "1½ EL Currypulver",
+    "1½ EL Öl",
+    "¾ Limette",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-gemuesecurry",
+   "servings": 9,
+   "want": [
+    "675 g Reis",
+    "2¼ Dosen Kichererbsen",
+    "2¼ Brokkoli",
+    "4½ Karotten",
+    "2¼ Paprika",
+    "2¼ Zwiebeln",
+    "900 ml Kokosmilch",
+    "4½ EL Currypulver",
+    "4½ EL Öl",
+    "2¼ Limetten",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-pizza",
+   "servings": 1,
+   "want": [
+    "½ Rolle Pizzateig, Kühlregal",
+    "100 g passierte Tomaten",
+    "65 g Mozzarella",
+    "25 g geriebener Käse",
+    "38 g Champignons",
+    "¼ Paprika",
+    "25 g Schinken",
+    "¼ TL Oregano",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-pizza",
+   "servings": 3,
+   "want": [
+    "1½ Rollen Pizzateig, Kühlregal",
+    "300 g passierte Tomaten",
+    "190 g Mozzarella",
+    "75 g geriebener Käse",
+    "115 g Champignons",
+    "¾ Paprika",
+    "75 g Schinken",
+    "¾ TL Oregano",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-pizza",
+   "servings": 9,
+   "want": [
+    "4½ Rollen Pizzateig, Kühlregal",
+    "900 g passierte Tomaten",
+    "565 g Mozzarella",
+    "225 g geriebener Käse",
+    "340 g Champignons",
+    "2¼ Paprika",
+    "225 g Schinken",
+    "2¼ TL Oregano",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-nudelauflauf",
+   "servings": 1,
+   "want": [
+    "100 g Penne",
+    "¼ Brokkoli",
+    "50 g Kirschtomaten",
+    "50 ml Sahne",
+    "50 ml Milch",
+    "¾ Ei",
+    "38 g geriebener Käse",
+    "Muskat",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-nudelauflauf",
+   "servings": 3,
+   "want": [
+    "300 g Penne",
+    "¾ Brokkoli",
+    "150 g Kirschtomaten",
+    "150 ml Sahne",
+    "150 ml Milch",
+    "2¼ Eier",
+    "115 g geriebener Käse",
+    "Muskat",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-nudelauflauf",
+   "servings": 9,
+   "want": [
+    "900 g Penne",
+    "2¼ Brokkoli",
+    "450 g Kirschtomaten",
+    "450 ml Sahne",
+    "450 ml Milch",
+    "6¾ Eier",
+    "340 g geriebener Käse",
+    "Muskat",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-gulasch",
+   "servings": 1,
+   "want": [
+    "200 g Rindergulasch",
+    "1 Zwiebel",
+    "½ Paprika",
+    "½ EL Tomatenmark",
+    "175 ml Rinderbrühe",
+    "½ EL Öl",
+    "¼ EL Paprikapulver",
+    "¼ Lorbeerblatt",
+    "200 g Kartoffeln",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-gulasch",
+   "servings": 3,
+   "want": [
+    "600 g Rindergulasch",
+    "3 Zwiebeln",
+    "1½ Paprika",
+    "1½ EL Tomatenmark",
+    "525 ml Rinderbrühe",
+    "1½ EL Öl",
+    "¾ EL Paprikapulver",
+    "¾ Lorbeerblatt",
+    "600 g Kartoffeln",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-gulasch",
+   "servings": 9,
+   "want": [
+    "1,8 kg Rindergulasch",
+    "9 Zwiebeln",
+    "4½ Paprika",
+    "4½ EL Tomatenmark",
+    "1,6 l Rinderbrühe",
+    "4½ EL Öl",
+    "2¼ EL Paprikapulver",
+    "2¼ Lorbeerblätter",
+    "1,8 kg Kartoffeln",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-reispfanne",
+   "servings": 1,
+   "want": [
+    "75 g Reis",
+    "1 Ei",
+    "50 g Erbsen, tiefgekühlt",
+    "½ Karotte",
+    "¼ Bund Frühlingszwiebeln",
+    "1 EL Sojasauce",
+    "¾ EL Öl"
+   ]
+  },
+  {
+   "id": "start-reispfanne",
+   "servings": 3,
+   "want": [
+    "225 g Reis",
+    "3 Eier",
+    "150 g Erbsen, tiefgekühlt",
+    "1½ Karotten",
+    "¾ Bund Frühlingszwiebeln",
+    "3 EL Sojasauce",
+    "2¼ EL Öl"
+   ]
+  },
+  {
+   "id": "start-reispfanne",
+   "servings": 9,
+   "want": [
+    "675 g Reis",
+    "9 Eier",
+    "450 g Erbsen, tiefgekühlt",
+    "4½ Karotten",
+    "2¼ Bund Frühlingszwiebeln",
+    "9 EL Sojasauce",
+    "6¾ EL Öl"
+   ]
+  },
+  {
+   "id": "start-fischstaebchen",
+   "servings": 1,
+   "want": [
+    "5 Fischstäbchen",
+    "250 g Kartoffeln, mehlig",
+    "150 g Rahmspinat, tiefgekühlt",
+    "50 ml Milch",
+    "½ EL Butter",
+    "Muskat",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-fischstaebchen",
+   "servings": 3,
+   "want": [
+    "15 Fischstäbchen",
+    "750 g Kartoffeln, mehlig",
+    "450 g Rahmspinat, tiefgekühlt",
+    "150 ml Milch",
+    "1½ EL Butter",
+    "Muskat",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-fischstaebchen",
+   "servings": 9,
+   "want": [
+    "45 Fischstäbchen",
+    "2,25 kg Kartoffeln, mehlig",
+    "1,35 kg Rahmspinat, tiefgekühlt",
+    "450 ml Milch",
+    "4½ EL Butter",
+    "Muskat",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-zucchinipasta",
+   "servings": 1,
+   "want": [
+    "125 g Penne",
+    "¾ Zucchini",
+    "65 g Kirschtomaten",
+    "50 g Feta",
+    "½ Zehe Knoblauch",
+    "¾ EL Olivenöl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-zucchinipasta",
+   "servings": 3,
+   "want": [
+    "375 g Penne",
+    "2¼ Zucchini",
+    "190 g Kirschtomaten",
+    "150 g Feta",
+    "1½ Zehen Knoblauch",
+    "2¼ EL Olivenöl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-zucchinipasta",
+   "servings": 9,
+   "want": [
+    "1,15 kg Penne",
+    "6¾ Zucchini",
+    "565 g Kirschtomaten",
+    "450 g Feta",
+    "4½ Zehen Knoblauch",
+    "6¾ EL Olivenöl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-schnitzel",
+   "servings": 1,
+   "want": [
+    "1 Schweineschnitzel",
+    "½ Ei",
+    "20 g Mehl",
+    "38 g Paniermehl",
+    "250 g Kartoffeln, festkochend",
+    "¼ Zwiebel",
+    "¼ Zitrone",
+    "50 ml Öl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-schnitzel",
+   "servings": 3,
+   "want": [
+    "3 Schweineschnitzel",
+    "1½ Eier",
+    "60 g Mehl",
+    "115 g Paniermehl",
+    "750 g Kartoffeln, festkochend",
+    "¾ Zwiebel",
+    "¾ Zitrone",
+    "150 ml Öl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-schnitzel",
+   "servings": 9,
+   "want": [
+    "9 Schweineschnitzel",
+    "4½ Eier",
+    "180 g Mehl",
+    "340 g Paniermehl",
+    "2,25 kg Kartoffeln, festkochend",
+    "2¼ Zwiebeln",
+    "2¼ Zitronen",
+    "450 ml Öl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-tomatensuppe",
+   "servings": 1,
+   "want": [
+    "200 g gehackte Tomaten, Dose",
+    "¼ Zwiebel",
+    "½ Zehe Knoblauch",
+    "125 ml Gemüsebrühe",
+    "25 ml Sahne",
+    "½ EL Olivenöl",
+    "¼ TL Zucker",
+    "¼ TL Oregano",
+    "2 Scheiben Brot",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-tomatensuppe",
+   "servings": 3,
+   "want": [
+    "600 g gehackte Tomaten, Dose",
+    "¾ Zwiebel",
+    "1½ Zehen Knoblauch",
+    "375 ml Gemüsebrühe",
+    "75 ml Sahne",
+    "1½ EL Olivenöl",
+    "¾ TL Zucker",
+    "¾ TL Oregano",
+    "6 Scheiben Brot",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-tomatensuppe",
+   "servings": 9,
+   "want": [
+    "1,8 kg gehackte Tomaten, Dose",
+    "2¼ Zwiebeln",
+    "4½ Zehen Knoblauch",
+    "1,15 l Gemüsebrühe",
+    "225 ml Sahne",
+    "4½ EL Olivenöl",
+    "2¼ TL Zucker",
+    "2¼ TL Oregano",
+    "18 Scheiben Brot",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-gnocchi",
+   "servings": 1,
+   "want": [
+    "200 g Gnocchi, Kühlregal",
+    "65 g Blattspinat",
+    "65 g Kirschtomaten",
+    "50 g Frischkäse",
+    "¼ Zehe Knoblauch",
+    "½ EL Olivenöl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-gnocchi",
+   "servings": 3,
+   "want": [
+    "600 g Gnocchi, Kühlregal",
+    "190 g Blattspinat",
+    "190 g Kirschtomaten",
+    "150 g Frischkäse",
+    "¾ Zehe Knoblauch",
+    "1½ EL Olivenöl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-gnocchi",
+   "servings": 9,
+   "want": [
+    "1,8 kg Gnocchi, Kühlregal",
+    "565 g Blattspinat",
+    "565 g Kirschtomaten",
+    "450 g Frischkäse",
+    "2¼ Zehen Knoblauch",
+    "4½ EL Olivenöl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-ofenkartoffel",
+   "servings": 1,
+   "want": [
+    "2 große Kartoffeln",
+    "125 g Quark",
+    "25 ml Milch",
+    "¼ Bund Schnittlauch",
+    "¼ Gurke",
+    "½ EL Olivenöl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-ofenkartoffel",
+   "servings": 3,
+   "want": [
+    "6 große Kartoffeln",
+    "375 g Quark",
+    "75 ml Milch",
+    "¾ Bund Schnittlauch",
+    "¾ Gurke",
+    "1½ EL Olivenöl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-ofenkartoffel",
+   "servings": 9,
+   "want": [
+    "18 große Kartoffeln",
+    "1,15 kg Quark",
+    "225 ml Milch",
+    "2¼ Bund Schnittlauch",
+    "2¼ Gurken",
+    "4½ EL Olivenöl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-huehnersuppe",
+   "servings": 1,
+   "want": [
+    "125 g Hähnchenbrust",
+    "¾ Karotte",
+    "¼ Stange Lauch",
+    "¼ Stück Sellerie",
+    "38 g Suppennudeln",
+    "375 ml Hühnerbrühe",
+    "¼ Bund Petersilie",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-huehnersuppe",
+   "servings": 3,
+   "want": [
+    "375 g Hähnchenbrust",
+    "2¼ Karotten",
+    "¾ Stange Lauch",
+    "¾ Stück Sellerie",
+    "115 g Suppennudeln",
+    "1,15 l Hühnerbrühe",
+    "¾ Bund Petersilie",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-huehnersuppe",
+   "servings": 9,
+   "want": [
+    "1,15 kg Hähnchenbrust",
+    "6¾ Karotten",
+    "2¼ Stangen Lauch",
+    "2¼ Stück Sellerie",
+    "340 g Suppennudeln",
+    "3,4 l Hühnerbrühe",
+    "2¼ Bund Petersilie",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-taboule",
+   "servings": 1,
+   "want": [
+    "65 g Couscous",
+    "75 ml Gemüsebrühe",
+    "¼ Gurke",
+    "¼ Paprika",
+    "65 g Kirschtomaten",
+    "¼ Dose Kichererbsen",
+    "¼ Bund Petersilie",
+    "¼ Zitrone",
+    "1 EL Olivenöl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-taboule",
+   "servings": 3,
+   "want": [
+    "190 g Couscous",
+    "225 ml Gemüsebrühe",
+    "¾ Gurke",
+    "¾ Paprika",
+    "190 g Kirschtomaten",
+    "¾ Dose Kichererbsen",
+    "¾ Bund Petersilie",
+    "¾ Zitrone",
+    "3 EL Olivenöl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-taboule",
+   "servings": 9,
+   "want": [
+    "565 g Couscous",
+    "675 ml Gemüsebrühe",
+    "2¼ Gurken",
+    "2¼ Paprika",
+    "565 g Kirschtomaten",
+    "2¼ Dosen Kichererbsen",
+    "2¼ Bund Petersilie",
+    "2¼ Zitronen",
+    "9 EL Olivenöl",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-chickencurry",
+   "servings": 1,
+   "want": [
+    "75 g Reis",
+    "150 g Hähnchenbrust",
+    "¼ Zwiebel",
+    "½ Zehe Knoblauch",
+    "100 ml Kokosmilch",
+    "50 g passierte Tomaten",
+    "½ EL Currypulver",
+    "½ EL Öl",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-chickencurry",
+   "servings": 3,
+   "want": [
+    "225 g Reis",
+    "450 g Hähnchenbrust",
+    "¾ Zwiebel",
+    "1½ Zehen Knoblauch",
+    "300 ml Kokosmilch",
+    "150 g passierte Tomaten",
+    "1½ EL Currypulver",
+    "1½ EL Öl",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-chickencurry",
+   "servings": 9,
+   "want": [
+    "675 g Reis",
+    "1,35 kg Hähnchenbrust",
+    "2¼ Zwiebeln",
+    "4½ Zehen Knoblauch",
+    "900 ml Kokosmilch",
+    "450 g passierte Tomaten",
+    "4½ EL Currypulver",
+    "4½ EL Öl",
+    "Salz"
+   ]
+  },
+  {
+   "id": "start-bohneneintopf",
+   "servings": 1,
+   "want": [
+    "125 g grüne Bohnen",
+    "150 g Kartoffeln",
+    "½ Karotte",
+    "¼ Zwiebel",
+    "¼ Dose weiße Bohnen",
+    "300 ml Gemüsebrühe",
+    "½ EL Öl",
+    "¼ TL Bohnenkraut",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-bohneneintopf",
+   "servings": 3,
+   "want": [
+    "375 g grüne Bohnen",
+    "450 g Kartoffeln",
+    "1½ Karotten",
+    "¾ Zwiebel",
+    "¾ Dose weiße Bohnen",
+    "900 ml Gemüsebrühe",
+    "1½ EL Öl",
+    "¾ TL Bohnenkraut",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-bohneneintopf",
+   "servings": 9,
+   "want": [
+    "1,15 kg grüne Bohnen",
+    "1,35 kg Kartoffeln",
+    "4½ Karotten",
+    "2¼ Zwiebeln",
+    "2¼ Dosen weiße Bohnen",
+    "2,7 l Gemüsebrühe",
+    "4½ EL Öl",
+    "2¼ TL Bohnenkraut",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-carbonara",
+   "servings": 1,
+   "want": [
+    "125 g Spaghetti",
+    "38 g Speck, gewürfelt",
+    "1 Ei",
+    "25 g Parmesan, gerieben",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-carbonara",
+   "servings": 3,
+   "want": [
+    "375 g Spaghetti",
+    "115 g Speck, gewürfelt",
+    "3 Eier",
+    "75 g Parmesan, gerieben",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-carbonara",
+   "servings": 9,
+   "want": [
+    "1,15 kg Spaghetti",
+    "340 g Speck, gewürfelt",
+    "9 Eier",
+    "225 g Parmesan, gerieben",
+    "Salz",
+    "Pfeffer"
+   ]
+  },
+  {
+   "id": "start-milchreis",
+   "servings": 1,
+   "want": [
+    "65 g Milchreis",
+    "250 ml Milch",
+    "¾ EL Zucker",
+    "¼ Prise Salz",
+    "¼ TL Zimt",
+    "¼ Glas Kirschen"
+   ]
+  },
+  {
+   "id": "start-milchreis",
+   "servings": 3,
+   "want": [
+    "190 g Milchreis",
+    "750 ml Milch",
+    "2¼ EL Zucker",
+    "¾ Prise Salz",
+    "¾ TL Zimt",
+    "¾ Glas Kirschen"
+   ]
+  },
+  {
+   "id": "start-milchreis",
+   "servings": 9,
+   "want": [
+    "565 g Milchreis",
+    "2,25 l Milch",
+    "6¾ EL Zucker",
+    "2¼ Prisen Salz",
+    "2¼ TL Zimt",
+    "2¼ Gläser Kirschen"
+   ]
+  },
+  {
+   "id": "start-flammkuchen",
+   "servings": 1,
+   "want": [
+    "½ Rolle Flammkuchenteig, Kühlregal",
+    "50 g Schmand",
+    "38 g Speck, gewürfelt",
+    "½ Zwiebel",
+    "Salz",
+    "Pfeffer",
+    "Muskat"
+   ]
+  },
+  {
+   "id": "start-flammkuchen",
+   "servings": 3,
+   "want": [
+    "1½ Rollen Flammkuchenteig, Kühlregal",
+    "150 g Schmand",
+    "115 g Speck, gewürfelt",
+    "1½ Zwiebeln",
+    "Salz",
+    "Pfeffer",
+    "Muskat"
+   ]
+  },
+  {
+   "id": "start-flammkuchen",
+   "servings": 9,
+   "want": [
+    "4½ Rollen Flammkuchenteig, Kühlregal",
+    "450 g Schmand",
+    "340 g Speck, gewürfelt",
+    "4½ Zwiebeln",
+    "Salz",
+    "Pfeffer",
+    "Muskat"
+   ]
+  }
+ ],
+ "uses": [
+  {
+   "id": "start-bolognese",
+   "want": [
+    [
+     "1¼ Zwiebeln",
+     "2½ Zehen Knoblauch",
+     "2½ Karotten"
+    ],
+    [
+     "625 g Rinderhack",
+     "2½ EL Olivenöl"
+    ],
+    [
+     "1 kg gehackte Tomaten",
+     "2½ EL Tomatenmark"
+    ],
+    [
+     "1¼ TL Oregano"
+    ],
+    [
+     "625 g Spaghetti"
+    ],
+    [
+     "65 g Parmesan"
+    ]
+   ]
+  },
+  {
+   "id": "start-haehnchen-pfanne",
+   "want": [
+    [
+     "375 g Reis"
+    ],
+    [
+     "750 g Hähnchenbrust",
+     "2½ Paprika",
+     "1¼ Zucchini",
+     "1¼ Zwiebeln"
+    ],
+    [
+     "2½ EL Öl",
+     "1¼ TL Paprikapulver"
+    ],
+    [],
+    [
+     "3¾ EL Sojasauce",
+     "1¼ EL Honig"
+    ]
+   ]
+  },
+  {
+   "id": "start-linsensuppe",
+   "want": [
+    [
+     "1¼ Zwiebeln",
+     "2½ Zehen Knoblauch",
+     "3¾ Karotten"
+    ],
+    [
+     "1¼ EL Öl",
+     "2½ TL Currypulver",
+     "1¼ TL Kreuzkümmel"
+    ],
+    [
+     "375 g rote Linsen",
+     "500 g gehackte Tomaten",
+     "1 l Gemüsebrühe"
+    ],
+    [
+     "500 ml Kokosmilch",
+     "1¼ Zitronen"
+    ]
+   ]
+  },
+  {
+   "id": "start-pfannkuchen",
+   "want": [
+    [
+     "375 g Mehl",
+     "5 Eier",
+     "750 ml Milch",
+     "1¼ Prisen Salz"
+    ],
+    [],
+    [
+     "3¾ EL Öl"
+    ],
+    [],
+    [
+     "1¼ Gläser Apfelmus"
+    ]
+   ]
+  },
+  {
+   "id": "start-lasagne",
+   "want": [
+    [
+     "500 g Rinderhack",
+     "¾ Zwiebel",
+     "1⅔ Zehen Knoblauch",
+     "1⅔ EL Olivenöl"
+    ],
+    [
+     "665 g gehackte Tomaten",
+     "1⅔ EL Tomatenmark",
+     "¾ TL Oregano"
+    ],
+    [
+     "42 g Butter",
+     "42 g Mehl",
+     "500 ml Milch"
+    ],
+    [],
+    [
+     "10 Lasagneplatten",
+     "165 g geriebener Käse"
+    ],
+    []
+   ]
+  },
+  {
+   "id": "start-kartoffelsuppe",
+   "want": [
+    [
+     "1,25 kg Kartoffeln",
+     "3¾ Karotten",
+     "1¼ Stangen Lauch",
+     "1¼ Zwiebeln"
+    ],
+    [
+     "1¼ EL Butter"
+    ],
+    [
+     "1,5 l Gemüsebrühe"
+    ],
+    [
+     "125 ml Sahne"
+    ],
+    [
+     "5 Wiener Würstchen"
+    ]
+   ]
+  },
+  {
+   "id": "start-chili",
+   "want": [
+    [
+     "1¼ Zwiebeln",
+     "2½ Zehen Knoblauch",
+     "1¼ Paprika",
+     "1¼ Dosen Kidneybohnen",
+     "1¼ Dosen Mais"
+    ],
+    [
+     "625 g Rinderhack",
+     "2½ EL Öl"
+    ],
+    [
+     "1 kg gehackte Tomaten",
+     "2½ EL Tomatenmark",
+     "1¼ TL Kreuzkümmel",
+     "2½ TL Paprikapulver"
+    ],
+    [],
+    [
+     "1¼ Prisen Chilipulver"
+    ]
+   ]
+  },
+  {
+   "id": "start-kaesespaetzle",
+   "want": [
+    [
+     "3¾ Zwiebeln",
+     "3¾ EL Butter"
+    ],
+    [
+     "1 kg frische Spätzle"
+    ],
+    [
+     "315 g Bergkäse",
+     "125 ml Milch"
+    ],
+    [
+     "1¼ Bund Schnittlauch"
+    ]
+   ]
+  },
+  {
+   "id": "start-lachs",
+   "want": [
+    [
+     "1 kg Kartoffeln",
+     "2½ Karotten",
+     "3¾ EL Olivenöl"
+    ],
+    [],
+    [
+     "5 Lachsfilets",
+     "1¼ Brokkoli",
+     "1¼ Zitronen"
+    ],
+    [],
+    [
+     "190 g Joghurt",
+     "1¼ TL Senf"
+    ]
+   ]
+  },
+  {
+   "id": "start-kartoffelgratin",
+   "want": [
+    [
+     "1¼ Zehen Knoblauch",
+     "1¼ EL Butter"
+    ],
+    [
+     "1,25 kg Kartoffeln"
+    ],
+    [
+     "375 ml Sahne",
+     "250 ml Milch"
+    ],
+    [],
+    [
+     "190 g geriebener Käse"
+    ],
+    []
+   ]
+  },
+  {
+   "id": "start-wraps",
+   "want": [
+    [
+     "1¼ Köpfe Salat",
+     "2½ Tomaten",
+     "1¼ Gurken",
+     "1¼ Dosen Mais"
+    ],
+    [
+     "250 g Joghurt"
+    ],
+    [
+     "625 g Hähnchenbrust",
+     "1¼ TL Paprikapulver",
+     "1¼ EL Öl"
+    ],
+    [
+     "10 Tortilla-Wraps"
+    ]
+   ]
+  },
+  {
+   "id": "start-shakshuka",
+   "want": [
+    [
+     "2½ Zwiebeln",
+     "2½ Paprika",
+     "2½ Zehen Knoblauch",
+     "5 EL Olivenöl"
+    ],
+    [
+     "1 kg gehackte Tomaten",
+     "2½ TL Kreuzkümmel",
+     "2½ TL Paprikapulver"
+    ],
+    [
+     "10 Eier"
+    ],
+    [
+     "10 Scheiben Brot"
+    ]
+   ]
+  },
+  {
+   "id": "start-kuerbissuppe",
+   "want": [
+    [
+     "1¼ Hokkaido-Kürbisse",
+     "2½ Kartoffeln",
+     "1¼ Zwiebeln",
+     "1¼ Stück Ingwer"
+    ],
+    [
+     "2½ EL Öl"
+    ],
+    [
+     "1,15 l Gemüsebrühe"
+    ],
+    [
+     "250 ml Sahne"
+    ]
+   ]
+  },
+  {
+   "id": "start-frikadellen",
+   "want": [
+    [
+     "1,25 kg Kartoffeln"
+    ],
+    [
+     "625 g gemischtes Hack",
+     "1¼ Brötchen",
+     "1¼ Eier",
+     "1¼ Zwiebeln",
+     "1¼ TL Senf"
+    ],
+    [
+     "3¾ EL Öl"
+    ],
+    [
+     "250 ml Milch",
+     "2½ EL Butter"
+    ]
+   ]
+  },
+  {
+   "id": "start-gemuesecurry",
+   "want": [
+    [
+     "375 g Reis"
+    ],
+    [
+     "1¼ Dosen Kichererbsen",
+     "1¼ Brokkoli",
+     "2½ Karotten",
+     "1¼ Paprika",
+     "1¼ Zwiebeln"
+    ],
+    [
+     "2½ EL Currypulver",
+     "2½ EL Öl"
+    ],
+    [
+     "500 ml Kokosmilch"
+    ],
+    [
+     "1¼ Limetten"
+    ]
+   ]
+  },
+  {
+   "id": "start-pizza",
+   "want": [
+    [
+     "2½ Rollen Pizzateig"
+    ],
+    [
+     "500 g passierte Tomaten",
+     "1¼ TL Oregano"
+    ],
+    [
+     "315 g Mozzarella",
+     "125 g geriebener Käse",
+     "190 g Champignons",
+     "1¼ Paprika",
+     "125 g Schinken"
+    ],
+    []
+   ]
+  },
+  {
+   "id": "start-nudelauflauf",
+   "want": [
+    [
+     "500 g Penne"
+    ],
+    [
+     "1¼ Brokkoli"
+    ],
+    [
+     "250 ml Sahne",
+     "250 ml Milch",
+     "3¾ Eier"
+    ],
+    [
+     "250 g Kirschtomaten",
+     "190 g geriebener Käse"
+    ],
+    []
+   ]
+  },
+  {
+   "id": "start-gulasch",
+   "want": [
+    [
+     "5 Zwiebeln",
+     "2½ Paprika"
+    ],
+    [
+     "1 kg Rindergulasch",
+     "2½ EL Öl"
+    ],
+    [
+     "2½ EL Tomatenmark",
+     "1¼ EL Paprikapulver"
+    ],
+    [
+     "875 ml Rinderbrühe",
+     "1¼ Lorbeerblätter"
+    ],
+    [],
+    [
+     "1 kg Kartoffeln"
+    ]
+   ]
+  },
+  {
+   "id": "start-reispfanne",
+   "want": [
+    [
+     "375 g Reis"
+    ],
+    [
+     "5 Eier",
+     "2½ Karotten",
+     "1¼ Bund Frühlingszwiebeln"
+    ],
+    [
+     "3¾ EL Öl"
+    ],
+    [
+     "250 g Erbsen"
+    ],
+    [
+     "5 EL Sojasauce"
+    ]
+   ]
+  },
+  {
+   "id": "start-fischstaebchen",
+   "want": [
+    [
+     "1,25 kg Kartoffeln"
+    ],
+    [
+     "25 Fischstäbchen"
+    ],
+    [
+     "750 g Rahmspinat"
+    ],
+    [
+     "250 ml Milch",
+     "2½ EL Butter"
+    ]
+   ]
+  },
+  {
+   "id": "start-zucchinipasta",
+   "want": [
+    [
+     "625 g Penne"
+    ],
+    [
+     "3¾ Zucchini",
+     "315 g Kirschtomaten",
+     "2½ Zehen Knoblauch"
+    ],
+    [
+     "3¾ EL Olivenöl"
+    ],
+    [
+     "250 g Feta"
+    ]
+   ]
+  },
+  {
+   "id": "start-schnitzel",
+   "want": [
+    [
+     "1,25 kg Kartoffeln"
+    ],
+    [
+     "5 Schweineschnitzel",
+     "2½ Eier",
+     "100 g Mehl",
+     "190 g Paniermehl"
+    ],
+    [
+     "1¼ Zwiebeln",
+     "250 ml Öl"
+    ],
+    [],
+    [
+     "1¼ Zitronen"
+    ]
+   ]
+  },
+  {
+   "id": "start-tomatensuppe",
+   "want": [
+    [
+     "1¼ Zwiebeln",
+     "2½ Zehen Knoblauch",
+     "2½ EL Olivenöl"
+    ],
+    [
+     "1 kg gehackte Tomaten",
+     "625 ml Gemüsebrühe",
+     "1¼ TL Zucker",
+     "1¼ TL Oregano"
+    ],
+    [
+     "125 ml Sahne"
+    ],
+    [
+     "10 Scheiben Brot"
+    ]
+   ]
+  },
+  {
+   "id": "start-gnocchi",
+   "want": [
+    [
+     "1 kg Gnocchi",
+     "2½ EL Olivenöl"
+    ],
+    [
+     "315 g Kirschtomaten",
+     "1¼ Zehen Knoblauch"
+    ],
+    [
+     "315 g Blattspinat"
+    ],
+    [
+     "250 g Frischkäse"
+    ]
+   ]
+  },
+  {
+   "id": "start-ofenkartoffel",
+   "want": [
+    [
+     "10 große Kartoffeln",
+     "2½ EL Olivenöl"
+    ],
+    [],
+    [
+     "625 g Quark",
+     "125 ml Milch",
+     "1¼ Bund Schnittlauch",
+     "1¼ Gurken"
+    ],
+    []
+   ]
+  },
+  {
+   "id": "start-huehnersuppe",
+   "want": [
+    [
+     "3¾ Karotten",
+     "1¼ Stangen Lauch",
+     "1¼ Stück Sellerie"
+    ],
+    [
+     "625 g Hähnchenbrust",
+     "1,9 l Hühnerbrühe"
+    ],
+    [
+     "190 g Suppennudeln"
+    ],
+    [
+     "1¼ Bund Petersilie"
+    ]
+   ]
+  },
+  {
+   "id": "start-taboule",
+   "want": [
+    [
+     "315 g Couscous",
+     "375 ml Gemüsebrühe"
+    ],
+    [
+     "1¼ Gurken",
+     "1¼ Paprika",
+     "315 g Kirschtomaten",
+     "1¼ Dosen Kichererbsen",
+     "1¼ Bund Petersilie"
+    ],
+    [
+     "1¼ Zitronen",
+     "5 EL Olivenöl"
+    ],
+    []
+   ]
+  },
+  {
+   "id": "start-chickencurry",
+   "want": [
+    [
+     "375 g Reis"
+    ],
+    [
+     "750 g Hähnchenbrust",
+     "1¼ Zwiebeln",
+     "2½ Zehen Knoblauch"
+    ],
+    [
+     "2½ EL Currypulver",
+     "2½ EL Öl"
+    ],
+    [
+     "500 ml Kokosmilch",
+     "250 g passierte Tomaten"
+    ]
+   ]
+  },
+  {
+   "id": "start-bohneneintopf",
+   "want": [
+    [
+     "625 g grüne Bohnen",
+     "750 g Kartoffeln",
+     "2½ Karotten",
+     "1¼ Zwiebeln",
+     "1¼ Dosen weiße Bohnen"
+    ],
+    [
+     "2½ EL Öl"
+    ],
+    [
+     "1,5 l Gemüsebrühe",
+     "1¼ TL Bohnenkraut"
+    ],
+    []
+   ]
+  },
+  {
+   "id": "start-carbonara",
+   "want": [
+    [
+     "625 g Spaghetti"
+    ],
+    [
+     "190 g Speck"
+    ],
+    [
+     "5 Eier",
+     "125 g Parmesan"
+    ],
+    []
+   ]
+  },
+  {
+   "id": "start-milchreis",
+   "want": [
+    [
+     "1,25 l Milch",
+     "3¾ EL Zucker",
+     "1¼ Prisen Salz"
+    ],
+    [
+     "315 g Milchreis"
+    ],
+    [
+     "1¼ TL Zimt",
+     "1¼ Gläser Kirschen"
+    ]
+   ]
+  },
+  {
+   "id": "start-flammkuchen",
+   "want": [
+    [
+     "2½ Rollen Flammkuchenteig"
+    ],
+    [
+     "250 g Schmand"
+    ],
+    [
+     "190 g Speck",
+     "2½ Zwiebeln"
+    ],
+    []
+   ]
+  }
+ ],
+ "shopping": [
+  {
+   "parts": [
+    [
+     "start-bolognese",
+     2
+    ],
+    [
+     "start-chili",
+     6
+    ]
+   ],
+   "want": [
+    [
+     "250 g Spaghetti",
+     false
+    ],
+    [
+     "1 kg Rinderhack",
+     false
+    ],
+    [
+     "2 Zwiebeln",
+     false
+    ],
+    [
+     "4 Zehen Knoblauch",
+     false
+    ],
+    [
+     "1 Karotte",
+     false
+    ],
+    [
+     "1,6 kg gehackte Tomaten",
+     false
+    ],
+    [
+     "4 EL Tomatenmark",
+     false
+    ],
+    [
+     "25 g Parmesan",
+     false
+    ],
+    [
+     "2 Paprika",
+     false
+    ],
+    [
+     "2 Dosen Kidneybohnen",
+     false
+    ],
+    [
+     "2 Dosen Mais",
+     false
+    ],
+    [
+     "2 Prisen Chilipulver",
+     false
+    ],
+    [
+     "1 EL Olivenöl",
+     true
+    ],
+    [
+     "½ TL Oregano",
+     true
+    ],
+    [
+     "Salz",
+     true
+    ],
+    [
+     "Pfeffer",
+     true
+    ],
+    [
+     "3 EL Öl",
+     true
+    ],
+    [
+     "1½ TL Kreuzkümmel",
+     true
+    ],
+    [
+     "3 TL Paprikapulver",
+     true
+    ]
+   ]
+  },
+  {
+   "parts": [
+    [
+     "start-pfannkuchen",
+     3
+    ]
+   ],
+   "want": [
+    [
+     "3 Eier",
+     false
+    ],
+    [
+     "450 ml Milch",
+     false
+    ],
+    [
+     "1 Glas Apfelmus",
+     false
+    ],
+    [
+     "225 g Mehl",
+     true
+    ],
+    [
+     "1 Prise Salz",
+     true
+    ],
+    [
+     "2¼ EL Öl",
+     true
+    ]
+   ]
+  },
+  {
+   "parts": [
+    [
+     "start-bolognese",
+     4
+    ],
+    [
+     "start-haehnchen-pfanne",
+     4
+    ],
+    [
+     "start-linsensuppe",
+     4
+    ],
+    [
+     "start-pfannkuchen",
+     4
+    ],
+    [
+     "start-lasagne",
+     4
+    ],
+    [
+     "start-kartoffelsuppe",
+     4
+    ],
+    [
+     "start-chili",
+     4
+    ],
+    [
+     "start-kaesespaetzle",
+     4
+    ],
+    [
+     "start-lachs",
+     4
+    ],
+    [
+     "start-kartoffelgratin",
+     4
+    ],
+    [
+     "start-wraps",
+     4
+    ],
+    [
+     "start-shakshuka",
+     4
+    ]
+   ],
+   "want": [
+    [
+     "500 g Spaghetti",
+     false
+    ],
+    [
+     "1,4 kg Rinderhack",
+     false
+    ],
+    [
+     "11 Zwiebeln",
+     false
+    ],
+    [
+     "11 Zehen Knoblauch",
+     false
+    ],
+    [
+     "10 Karotten",
+     false
+    ],
+    [
+     "3,35 kg gehackte Tomaten",
+     false
+    ],
+    [
+     "5⅓ EL Tomatenmark",
+     false
+    ],
+    [
+     "50 g Parmesan",
+     false
+    ],
+    [
+     "300 g Reis",
+     false
+    ],
+    [
+     "1,1 kg Hähnchenbrust",
+     false
+    ],
+    [
+     "5 Paprika",
+     false
+    ],
+    [
+     "1 Zucchini",
+     false
+    ],
+    [
+     "3 EL Sojasauce",
+     false
+    ],
+    [
+     "1 EL Honig",
+     false
+    ],
+    [
+     "300 g rote Linsen",
+     false
+    ],
+    [
+     "400 ml Kokosmilch",
+     false
+    ],
+    [
+     "2 Zitronen",
+     false
+    ],
+    [
+     "12 Eier",
+     false
+    ],
+    [
+     "1,3 l Milch",
+     false
+    ],
+    [
+     "1 Glas Apfelmus",
+     false
+    ],
+    [
+     "8 Lasagneplatten",
+     false
+    ],
+    [
+     "33 g Butter",
+     false
+    ],
+    [
+     "285 g geriebener Käse",
+     false
+    ],
+    [
+     "2,8 kg Kartoffeln",
+     false
+    ],
+    [
+     "1 Stange Lauch",
+     false
+    ],
+    [
+     "4 Wiener Würstchen",
+     false
+    ],
+    [
+     "400 ml Sahne",
+     false
+    ],
+    [
+     "5 EL Butter",
+     false
+    ],
+    [
+     "1 Dose Kidneybohnen",
+     false
+    ],
+    [
+     "2 Dosen Mais",
+     false
+    ],
+    [
+     "1 Prise Chilipulver",
+     false
+    ],
+    [
+     "800 g frische Spätzle",
+     false
+    ],
+    [
+     "250 g Bergkäse",
+     false
+    ],
+    [
+     "1 Bund Schnittlauch",
+     false
+    ],
+    [
+     "4 Lachsfilets",
+     false
+    ],
+    [
+     "1 Brokkoli",
+     false
+    ],
+    [
+     "350 g Joghurt",
+     false
+    ],
+    [
+     "8 Tortilla-Wraps",
+     false
+    ],
+    [
+     "1 Kopf Salat",
+     false
+    ],
+    [
+     "2 Tomaten",
+     false
+    ],
+    [
+     "1 Gurke",
+     false
+    ],
+    [
+     "8 Scheiben Brot",
+     false
+    ],
+    [
+     "10⅓ EL Olivenöl",
+     true
+    ],
+    [
+     "1⅔ TL Oregano",
+     true
+    ],
+    [
+     "Salz",
+     true
+    ],
+    [
+     "Pfeffer",
+     true
+    ],
+    [
+     "9 EL Öl",
+     true
+    ],
+    [
+     "6 TL Paprikapulver",
+     true
+    ],
+    [
+     "2 l Gemüsebrühe",
+     true
+    ],
+    [
+     "2 TL Currypulver",
+     true
+    ],
+    [
+     "4 TL Kreuzkümmel",
+     true
+    ],
+    [
+     "335 g Mehl",
+     true
+    ],
+    [
+     "1 Prise Salz",
+     true
+    ],
+    [
+     "Muskat",
+     true
+    ],
+    [
+     "1 TL Senf",
+     true
+    ]
+   ]
+  }
+ ],
+ "contains": [
+  {
+   "id": "start-bolognese",
+   "want": [
+    "fleisch",
+    "laktose",
+    "gluten"
+   ]
+  },
+  {
+   "id": "start-haehnchen-pfanne",
+   "want": [
+    "fleisch",
+    "gluten",
+    "Reis",
+    "Paprika"
+   ]
+  },
+  {
+   "id": "start-linsensuppe",
+   "want": []
+  },
+  {
+   "id": "start-pfannkuchen",
+   "want": [
+    "laktose",
+    "ei",
+    "gluten"
+   ]
+  },
+  {
+   "id": "start-lasagne",
+   "want": [
+    "fleisch",
+    "laktose",
+    "gluten"
+   ]
+  },
+  {
+   "id": "start-kartoffelsuppe",
+   "want": [
+    "fleisch",
+    "schwein",
+    "laktose"
+   ]
+  },
+  {
+   "id": "start-chili",
+   "want": [
+    "fleisch",
+    "Paprika"
+   ]
+  },
+  {
+   "id": "start-kaesespaetzle",
+   "want": [
+    "laktose",
+    "ei",
+    "gluten"
+   ]
+  },
+  {
+   "id": "start-lachs",
+   "want": [
+    "fisch",
+    "laktose"
+   ]
+  },
+  {
+   "id": "start-kartoffelgratin",
+   "want": [
+    "laktose"
+   ]
+  },
+  {
+   "id": "start-wraps",
+   "want": [
+    "fleisch",
+    "laktose",
+    "gluten",
+    "Paprika"
+   ]
+  },
+  {
+   "id": "start-shakshuka",
+   "want": [
+    "ei",
+    "gluten",
+    "Paprika"
+   ]
+  },
+  {
+   "id": "start-kuerbissuppe",
+   "want": [
+    "laktose"
+   ]
+  },
+  {
+   "id": "start-frikadellen",
+   "want": [
+    "fleisch",
+    "schwein",
+    "laktose",
+    "ei",
+    "gluten"
+   ]
+  },
+  {
+   "id": "start-gemuesecurry",
+   "want": [
+    "Reis",
+    "Paprika"
+   ]
+  },
+  {
+   "id": "start-pizza",
+   "want": [
+    "fleisch",
+    "schwein",
+    "laktose",
+    "gluten",
+    "Pilze",
+    "Paprika"
+   ]
+  },
+  {
+   "id": "start-nudelauflauf",
+   "want": [
+    "laktose",
+    "ei",
+    "gluten"
+   ]
+  },
+  {
+   "id": "start-gulasch",
+   "want": [
+    "fleisch",
+    "Paprika"
+   ]
+  },
+  {
+   "id": "start-reispfanne",
+   "want": [
+    "ei",
+    "gluten",
+    "Reis"
+   ]
+  },
+  {
+   "id": "start-fischstaebchen",
+   "want": [
+    "fisch",
+    "laktose",
+    "gluten"
+   ]
+  },
+  {
+   "id": "start-zucchinipasta",
+   "want": [
+    "laktose",
+    "gluten"
+   ]
+  },
+  {
+   "id": "start-schnitzel",
+   "want": [
+    "fleisch",
+    "schwein",
+    "ei",
+    "gluten"
+   ]
+  },
+  {
+   "id": "start-tomatensuppe",
+   "want": [
+    "laktose",
+    "gluten"
+   ]
+  },
+  {
+   "id": "start-gnocchi",
+   "want": [
+    "laktose",
+    "gluten"
+   ]
+  },
+  {
+   "id": "start-ofenkartoffel",
+   "want": [
+    "laktose"
+   ]
+  },
+  {
+   "id": "start-huehnersuppe",
+   "want": [
+    "fleisch",
+    "gluten"
+   ]
+  },
+  {
+   "id": "start-taboule",
+   "want": [
+    "gluten",
+    "Paprika"
+   ]
+  },
+  {
+   "id": "start-chickencurry",
+   "want": [
+    "fleisch",
+    "Reis"
+   ]
+  },
+  {
+   "id": "start-bohneneintopf",
+   "want": []
+  },
+  {
+   "id": "start-carbonara",
+   "want": [
+    "fleisch",
+    "schwein",
+    "laktose",
+    "ei",
+    "gluten"
+   ]
+  },
+  {
+   "id": "start-milchreis",
+   "want": [
+    "laktose",
+    "Reis"
+   ]
+  },
+  {
+   "id": "start-flammkuchen",
+   "want": [
+    "fleisch",
+    "schwein",
+    "laktose",
+    "gluten"
+   ]
+  }
+ ],
+ "search": [
+  {
+   "q": "hühnchen schnell",
+   "want": [
+    "start-haehnchen-pfanne",
+    "start-wraps"
+   ]
+  },
+  {
+   "q": "vegan",
+   "want": [
+    "start-bohneneintopf",
+    "start-taboule",
+    "start-gemuesecurry",
+    "start-linsensuppe"
+   ]
+  },
+  {
+   "q": "vegetarisch ofen",
+   "want": [
+    "start-kartoffelgratin",
+    "start-nudelauflauf",
+    "start-ofenkartoffel"
+   ]
+  },
+  {
+   "q": "bohnen mais",
+   "want": [
+    "start-chili"
+   ]
+  },
+  {
+   "q": "ei",
+   "want": [
+    "start-reispfanne",
+    "start-frikadellen",
+    "start-kaesespaetzle",
+    "start-nudelauflauf",
+    "start-pfannkuchen",
+    "start-schnitzel",
+    "start-shakshuka",
+    "start-carbonara"
+   ]
+  },
+  {
+   "q": "nudeln",
+   "want": [
+    "start-huehnersuppe",
+    "start-nudelauflauf"
+   ]
+  },
+  {
+   "q": "reis",
+   "want": [
+    "start-reispfanne",
+    "start-haehnchen-pfanne",
+    "start-milchreis",
+    "start-gemuesecurry",
+    "start-chickencurry"
+   ]
+  },
+  {
+   "q": "lachs",
+   "want": [
+    "start-lachs"
+   ]
+  },
+  {
+   "q": "pilze",
+   "want": [
+    "start-pizza"
+   ]
+  },
+  {
+   "q": "schokolade",
+   "want": []
+  },
+  {
+   "q": "suppe kinder",
+   "want": [
+    "start-kartoffelsuppe"
+   ]
+  },
+  {
+   "q": "kartoffeln",
+   "want": [
+    "start-fischstaebchen",
+    "start-frikadellen",
+    "start-kartoffelgratin",
+    "start-kartoffelsuppe",
+    "start-ofenkartoffel",
+    "start-schnitzel",
+    "start-bohneneintopf",
+    "start-kuerbissuppe",
+    "start-lachs",
+    "start-gulasch"
+   ]
+  }
+ ],
+ "minutes": [
+  {
+   "in": "20 Minuten köcheln",
+   "want": 20
+  },
+  {
+   "in": "10 bis 12 Minuten",
+   "want": 10
+  },
+  {
+   "in": "zwei Minuten",
+   "want": null
+  },
+  {
+   "in": "1 Stunde",
+   "want": 60
+  },
+  {
+   "in": "2-3 Stunden",
+   "want": 120
+  },
+  {
+   "in": "5 min rühren",
+   "want": 5
+  },
+  {
+   "in": "200 Grad",
+   "want": null
+  },
+  {
+   "in": "0 Minuten",
+   "want": null
+  }
+ ],
+ "plans": [
+  {
+   "days": [
+    "2027-01-11",
+    "2027-01-12",
+    "2027-01-13",
+    "2027-01-14",
+    "2027-01-15",
+    "2027-01-16",
+    "2027-01-17",
+    "2027-01-18",
+    "2027-01-19",
+    "2027-01-20",
+    "2027-01-21",
+    "2027-01-22",
+    "2027-01-23",
+    "2027-01-24"
+   ],
+   "planned": {},
+   "marks": {},
+   "avoid": [],
+   "busy": [],
+   "turn": 0,
+   "want": {
+    "2027-01-11": "start-taboule",
+    "2027-01-12": "start-haehnchen-pfanne",
+    "2027-01-13": "start-fischstaebchen",
+    "2027-01-14": "start-carbonara",
+    "2027-01-15": "start-reispfanne",
+    "2027-01-16": "start-schnitzel",
+    "2027-01-17": "start-shakshuka",
+    "2027-01-18": "start-gnocchi",
+    "2027-01-19": "start-pfannkuchen",
+    "2027-01-20": "start-nudelauflauf",
+    "2027-01-21": "start-frikadellen",
+    "2027-01-22": "start-flammkuchen",
+    "2027-01-23": "start-chickencurry",
+    "2027-01-24": "start-linsensuppe"
+   }
+  },
+  {
+   "days": [
+    "2027-01-11",
+    "2027-01-12",
+    "2027-01-13",
+    "2027-01-14",
+    "2027-01-15",
+    "2027-01-16",
+    "2027-01-17"
+   ],
+   "planned": {
+    "2027-01-13": "start-pizza"
+   },
+   "marks": {
+    "start-chili": {
+     "rating": -1
+    },
+    "start-lachs": {
+     "rating": 1,
+     "last": "2027-01-05"
+    }
+   },
+   "avoid": [
+    {
+     "who": "Lina",
+     "what": "Pilze"
+    }
+   ],
+   "busy": [
+    "2027-01-12",
+    "2027-01-14"
+   ],
+   "turn": 0,
+   "want": {
+    "2027-01-11": "start-taboule",
+    "2027-01-12": "start-haehnchen-pfanne",
+    "2027-01-14": "start-carbonara",
+    "2027-01-15": "start-reispfanne",
+    "2027-01-16": "start-kaesespaetzle",
+    "2027-01-17": "start-shakshuka"
+   }
+  },
+  {
+   "days": [
+    "2027-02-01",
+    "2027-02-02",
+    "2027-02-03",
+    "2027-02-04",
+    "2027-02-05",
+    "2027-02-06",
+    "2027-02-07"
+   ],
+   "planned": {},
+   "marks": {},
+   "avoid": [
+    {
+     "who": "",
+     "what": "vegetarisch"
+    },
+    {
+     "who": "",
+     "what": "Laktose"
+    }
+   ],
+   "busy": [
+    "2027-02-03"
+   ],
+   "turn": 2,
+   "want": {
+    "2027-02-01": "start-bohneneintopf",
+    "2027-02-02": "start-reispfanne",
+    "2027-02-03": "start-linsensuppe",
+    "2027-02-04": "start-shakshuka",
+    "2027-02-05": "start-gemuesecurry",
+    "2027-02-06": "start-taboule",
+    "2027-02-07": "start-reispfanne"
+   }
+  }
+ ]
+}

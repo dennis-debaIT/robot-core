@@ -2498,6 +2498,14 @@
                 </span>
               </label>
               <label class="switch-card" style="padding:10px 14px;">
+                <input id="sync-module-recipes" type="checkbox">
+                <span class="switch-slider" aria-hidden="true"></span>
+                <span class="switch-copy">
+                  <span class="switch-title">Rezepte</span>
+                  <span class="switch-text">Rezepte, Essensplan und Kochstand in der App, auch ohne Erika. Eigene Rezepte sind damit gesichert.</span>
+                </span>
+              </label>
+              <label class="switch-card" style="padding:10px 14px;">
                 <input id="sync-module-waste" type="checkbox">
                 <span class="switch-slider" aria-hidden="true"></span>
                 <span class="switch-copy">
@@ -3295,7 +3303,7 @@
       ['ha', 'Home Assistant', 'i-plug', [['tab-ha', 'Verbindung'], ['tab-integrations', 'Integrationen'], ['tab-addon-ha_watchdog', 'HA-Wächter']]],
       ['devices', 'Geräte', 'i-bulb', [['tab-lights', 'Lichter'], ['tab-robots', 'Roboter'], ['tab-addon-floors', 'Etagen'], ['tab-cameras', 'Kameras'], ['tab-printer', '3D-Drucker']]],
       ['energy', 'Energie und Auto', 'i-zap', [['tab-pv', 'Energie'], ['tab-vehicles', 'Fahrzeuge und Tanken']]],
-      ['daily', 'Alltag', 'i-calendar', [['tab-calendar', 'Kalender'], ['tab-waste', 'Abfall'], ['tab-chores', 'Hausaufgaben'], ['tab-schedules', 'Zeitpläne']]],
+      ['daily', 'Alltag', 'i-calendar', [['tab-calendar', 'Kalender'], ['tab-waste', 'Abfall'], ['tab-addon-kitchen', 'Küche'], ['tab-chores', 'Hausaufgaben'], ['tab-schedules', 'Zeitpläne']]],
       ['notify', 'Benachrichtigungen', 'i-bell', [['tab-notifications', 'Benachrichtigungen']]],
       ['infos', 'Infos', 'i-news', [['tab-news', 'News'], ['tab-weather', 'Wetter'], ['tab-liga', 'Fußball']]],
       ['display', 'Display', 'i-grid', [['tab-tiles', 'Kacheln'], ['tab-design', 'Design']]],
@@ -5557,6 +5565,8 @@
         if (mp)  mp.checked   = mods.pv === true;
         if (mcal) mcal.checked = mods.calendar === true;
         if (mli) mli.checked  = mods.lights === true;
+        const mre = document.getElementById('sync-module-recipes');
+        if (mre) mre.checked = mods.recipes !== false;
         for (const k of ['notifications', 'vehicles', 'robots', 'chat']) {
           const box = document.getElementById('sync-module-' + k);
           if (box) box.checked = mods[k] === true;
@@ -5587,6 +5597,7 @@
                 notes:     mn?.checked || false,
                 reminders: mr?.checked || false,
                 chores:    mc?.checked || false,
+                recipes:   document.getElementById('sync-module-recipes')?.checked !== false,
                 waste:     mw?.checked || false,
                 news:      mne?.checked || false,
                 pv:        mp?.checked || false,
@@ -6118,6 +6129,7 @@
     document.getElementById('sync-module-notes')?.addEventListener('change', saveSyncConfig);
     document.getElementById('sync-module-reminders')?.addEventListener('change', saveSyncConfig);
     document.getElementById('sync-module-chores')?.addEventListener('change', saveSyncConfig);
+    document.getElementById('sync-module-recipes')?.addEventListener('change', saveSyncConfig);
     document.getElementById('sync-module-waste')?.addEventListener('change', saveSyncConfig);
     document.getElementById('sync-module-news')?.addEventListener('change', saveSyncConfig);
     document.getElementById('sync-module-pv')?.addEventListener('change', saveSyncConfig);
