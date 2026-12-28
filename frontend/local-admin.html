@@ -2448,7 +2448,7 @@
               <span class="switch-slider" aria-hidden="true"></span>
               <span class="switch-copy">
                 <span class="switch-title">Modul aktiv</span>
-                <span class="switch-text">Einkaufsliste im Display anzeigen</span>
+                <span class="switch-text">Module mit der App abgleichen</span>
               </span>
             </label>
           </header>
@@ -5545,9 +5545,8 @@
       const mli  = document.getElementById('sync-module-lights');
       const res  = document.getElementById('sync-result');
       try {
-        await fetch('/local-admin/integrations/config', {
+        await fetchJson('/local-admin/integrations/config', {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             sync: {
               enabled: el?.checked || false,
@@ -5571,7 +5570,8 @@
         });
         if (res) { res.textContent = 'Gespeichert ✓'; setTimeout(() => res.textContent = '', 2500); }
       } catch (e) {
-        if (res) res.textContent = 'Fehler: ' + e.message;
+        if (res) res.textContent = 'Nicht gespeichert: ' + e.message;
+        _loadSyncConfig();                       // Schalter zeigen, was wirklich gilt
       }
     }
 
@@ -6091,6 +6091,7 @@
     document.getElementById('sync-module-pv')?.addEventListener('change', saveSyncConfig);
     document.getElementById('sync-module-calendar')?.addEventListener('change', saveSyncConfig);
     document.getElementById('sync-module-lights')?.addEventListener('change', saveSyncConfig);
+    for (const k of ['notifications', 'vehicles', 'robots', 'chat']) document.getElementById('sync-module-' + k)?.addEventListener('change', saveSyncConfig);
     onTabOpen('tab-messages', _loadMessagesConfig);
     onTabOpen('tab-liga', _loadFootballConfig);
     pvProviderEl.addEventListener('change', applyPvProviderDefaults);
