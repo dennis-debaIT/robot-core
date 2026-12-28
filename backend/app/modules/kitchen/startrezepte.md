@@ -340,8 +340,9 @@ Perfekt für Reis vom Vortag.
 1. Reis kochen, abgießen und ausdampfen lassen. Reis vom Vortag geht noch besser, wenn er im Kühlschrank stand.
 2. Karotten fein würfeln, Frühlingszwiebeln in Ringe schneiden. Eier verquirlen.
 3. Einen Esslöffel Öl erhitzen, Eier darin stocken lassen und in Stücke zerteilen. Herausnehmen.
-4. Restliches Öl erhitzen, Karotten und Erbsen 4 Minuten braten. Reis dazugeben und 5 Minuten kräftig mitbraten.
-5. Eier, Frühlingszwiebeln und Sojasauce unterrühren und heiß servieren.
+4. Restliches Öl erhitzen, Karotten und Erbsen 4 Minuten braten.
+5. Reis dazugeben und 5 Minuten kräftig mitbraten.
+6. Eier, Frühlingszwiebeln und Sojasauce unterrühren und heiß servieren.
 
 # start-fischstaebchen | Fischstäbchen mit Kartoffelpüree und Spinat | 4 | 35 | kinder
 Das Lieblingsessen aus der Kindheit.
@@ -369,8 +370,9 @@ Eine Pfanne, ein Topf, fertig.
 - Pfeffer
 1. Penne in reichlich Salzwasser bissfest kochen. Eine Tasse Nudelwasser aufheben.
 2. Zucchini in Scheiben schneiden, Kirschtomaten halbieren, Knoblauch hacken.
-3. Olivenöl erhitzen und Zucchini darin 7 Minuten braten. Knoblauch und Kirschtomaten 3 Minuten mitbraten.
-4. Penne und einen Schluck Nudelwasser unterheben, Feta darüberbröseln, salzen und pfeffern.
+3. Olivenöl erhitzen und Zucchini darin 7 Minuten braten.
+4. Knoblauch und Kirschtomaten dazugeben und 3 Minuten mitbraten.
+5. Penne und einen Schluck Nudelwasser unterheben, Feta darüberbröseln, salzen und pfeffern.
 
 # start-schnitzel | Schnitzel mit Bratkartoffeln | 4 | 50 | gäste, kinder
 Knusprig paniert, mit einem Spritzer Zitrone.
@@ -485,8 +487,9 @@ Cremig, mild und kindertauglich, wenn man Chili weglässt.
 - Salz
 1. Reis nach Packungsangabe kochen.
 2. Hähnchenbrust in Würfel schneiden, Zwiebel und Knoblauch hacken.
-3. Öl erhitzen und Hähnchenbrust 5 Minuten anbraten. Zwiebel, Knoblauch und Currypulver 3 Minuten mitbraten.
-4. Kokosmilch und Tomaten angießen und 12 Minuten köcheln lassen, bis das Fleisch ganz durch ist. Salzen und mit Reis servieren.
+3. Öl erhitzen und Hähnchenbrust 5 Minuten anbraten.
+4. Zwiebel, Knoblauch und Currypulver dazugeben und 3 Minuten mitbraten.
+5. Kokosmilch und Tomaten angießen und 12 Minuten köcheln lassen, bis das Fleisch ganz durch ist. Salzen und mit Reis servieren.
 
 # start-bohneneintopf | Bohneneintopf | 4 | 45 | suppe, vegetarisch, vegan
 Deftig auch ohne Fleisch.

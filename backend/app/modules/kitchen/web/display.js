@@ -149,13 +149,13 @@
   function cook() {
     const c = S.cook, s = c.steps[c.step], last = c.step === c.steps.length - 1;
     head(c.title, '', btn('Alle Rezepte', 'ErikaKitchen.list()') + btn('Beenden', 'ErikaKitchen.finish(false)'));
-    const own = c.timers.find(t => t.step === c.step);
+    const first = (s.times || [])[0], ran = c.timers.filter(t => t.step === c.step).map(t => t.minutes || first), open = (s.times || []).filter(m => !ran.includes(m));
     body().innerHTML = `<div style="max-width:1000px;margin:0 auto;display:flex;flex-direction:column;gap:18px;min-height:100%;">
       <div style="color:var(--muted);font-weight:700;">Schritt ${c.step + 1} von ${c.steps.length}, ${c.servings} ${c.servings === 1 ? 'Portion' : 'Portionen'}</div>
       <div style="font-size:clamp(1.5rem,3.4vw,2.3rem);line-height:1.35;font-weight:700;">${esc(s.text)}</div>
       ${s.uses.length ? `<div style="${CARD}font-size:1.15rem;line-height:1.7;">${s.uses.map(esc).join('<br>')}</div>` : ''}
-      ${s.minutes && !own ? `<div>${btn(`Timer ${s.minutes} Min. starten`, 'ErikaKitchen.timer()', BTN + 'font-size:1.1rem;')}</div>` : ''}
-      ${c.timers.map(t => `<div style="${CARD}display:flex;align-items:center;gap:16px;"><span style="flex:1;">Timer Schritt ${(t.step ?? 0) + 1}</span>
+      ${open.length ? `<div style="display:flex;flex-wrap:wrap;gap:12px;">${open.map(m => btn(`Timer ${m} Min. starten`, `ErikaKitchen.timer(${m})`, BTN + 'font-size:1.1rem;')).join('')}</div>` : ''}
+      ${c.timers.map(t => `<div style="${CARD}display:flex;align-items:center;gap:16px;"><span style="flex:1;">Timer Schritt ${(t.step ?? 0) + 1}${t.minutes ? `, ${+t.minutes} Min.` : ''}</span>
         <b data-end="${+t.end}" style="font-size:1.6rem;font-variant-numeric:tabular-nums;"></b>${btn('✕', `ErikaKitchen.drop('${esc(t.id)}')`, BTN, 'aria-label="Timer löschen"')}</div>`).join('')}
       <details style="${CARD}"><summary style="cursor:pointer;font-weight:700;min-height:32px;">Alle Zutaten</summary><div style="margin-top:8px;line-height:1.8;">${c.ingredients.map(esc).join('<br>')}</div></details>
       <div style="display:flex;gap:14px;margin-top:auto;">
@@ -221,7 +221,7 @@
     portions: run(async n => { S.servings = Math.min(50, Math.max(1, S.servings + n)); await load(); draw(true); }),
     start: run(async () => { S.cook = (await act('start', { id: S.id, servings: S.servings })).cook; go('cook'); }),
     step: run(async to => { S.cook = (await act('step', { to })).cook; draw(); }),
-    timer: run(async () => { S.cook = (await act('timer', {})).cook; draw(); }),
+    timer: run(async minutes => { S.cook = (await act('timer', { minutes })).cook; draw(); }),
     drop: run(async timer => { S.cook = (await act('timer_drop', { timer })).cook; draw(); }),
     finish: run(async done => { const id = S.cook.id; await act('finish', { done }); S.cook = null; if (done) { await go('recipe', { id, servings: 0 }); say('Guten Appetit! Hat es geschmeckt?'); } else K.close(); }),
     rate: run(async rating => { await act('rate', { id: S.id, rating }); await load(); draw(true); }),

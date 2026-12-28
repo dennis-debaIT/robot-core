@@ -94,7 +94,7 @@ def shown(r: dict[str, Any], servings: Any = None) -> dict[str, Any]:
     n = servings_for(r, servings)
     return {"id": r.get("id") or "", "title": r["title"], "about": r["about"], "minutes": r["minutes"], "tags": r["tags"], "own": r.get("own", True), "servings": n,
             "base": r["servings"], "ingredients": [core.line(i, n, r["servings"]) for i in r["ingredients"]],
-            "steps": [{"text": s["text"], "minutes": s["minutes"], "uses": core.used_in(r, k, n)} for k, s in enumerate(r["steps"])],
+            "steps": [{"text": s["text"], "minutes": s["minutes"], "times": core.times_in(s["text"], s["minutes"]), "uses": core.used_in(r, k, n)} for k, s in enumerate(r["steps"])],
             "rating": (store.get("mark", r.get("id") or "-") or {}).get("rating") or 0, "warn": core.avoided(r, prefs()),
             "edit": {"ingredients": "\n".join(core.line(i, r["servings"], r["servings"]) for i in r["ingredients"]), "steps": "\n".join(s["text"] for s in r["steps"]), "servings": r["servings"]}}
 
@@ -153,11 +153,24 @@ def buy(texts: Any) -> int:
 
 # ── Kochen ──────────────────────────────────────────────────────────────────
 
+def cooking_recipe(c: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Die Fassung, mit der das Kochen begann. Wer das Rezept nebenbei ändert oder löscht, stört niemanden am Herd."""
+    c = c or store.get("cook", COOK_ID) or {}
+    live = next((r for r in store.recipes() if r["id"] == c.get("recipe")), None)
+    kept = c.get("fixed")
+    if isinstance(kept, dict) and kept.get("id") == c.get("recipe"):
+        try:
+            return {**core.clean_recipe(kept), "id": kept["id"], "own": live.get("own", True) if live else True}
+        except ValueError:
+            pass
+    return live                                 # von einer älteren App oder Erika begonnen
+
+
 def cooking() -> dict[str, Any] | None:
     c = store.get("cook", COOK_ID)
     if not c or c.get("state") != "on" or store.now_ms() - int(c.get("touched") or 0) > COOK_HOURS * 3600_000:
         return None
-    r = next((r for r in store.recipes() if r["id"] == c.get("recipe")), None)
+    r = cooking_recipe(c)
     if not r or not r["steps"]:
         return None
     n = servings_for(r, c.get("servings"))
@@ -173,7 +186,7 @@ def start(rid: str, servings: Any = None) -> dict[str, Any]:
     r = recipe(rid)
     if not r["steps"]:
         raise KitchenError("In diesem Rezept stehen noch keine Schritte.")
-    _cook(recipe=rid, title=r["title"], servings=servings_for(r, servings), step=0, state="on", timers=[])
+    _cook(recipe=rid, title=r["title"], servings=servings_for(r, servings), step=0, state="on", timers=[], fixed={**core.clean_recipe(r), "id": rid})
     ring()
     return cooking() or {}
 
@@ -189,22 +202,31 @@ def finish(done: bool) -> None:
     c = cooking()
     if not c:
         return
-    _cook(state="done" if done else "off", timers=[])
+    _cook(state="done" if done else "off", timers=[], fixed=None)
     if done:
         m = store.get("mark", c["id"]) or {}
         store.save("mark", c["id"], {**m, "last": today().isoformat(), "times": int(m.get("times") or 0) + 1})
     ring()
 
 
+def open_times(c: dict[str, Any]) -> list[int]:
+    """Zeiten des Schritts, für die noch kein Timer lief."""
+    times = c["steps"][c["step"]]["times"]
+    ran = [t.get("minutes") or times[0] for t in c["timers"] if times and t.get("step") == c["step"]]
+    return [m for m in times if m not in ran]
+
+
 def timer(minutes: Any = None) -> int:
     c = cooking()
     if not c:
         raise KitchenError("Gerade wird nichts gekocht.")
-    mins = int(minutes) if isinstance(minutes, (int, float)) and 0 < minutes <= 1440 else c["steps"][c["step"]]["minutes"]
+    times = c["steps"][c["step"]]["times"]
+    mins = int(minutes) if isinstance(minutes, (int, float)) and 0 < minutes <= 1440 else next(iter(open_times(c)), times[0] if times else None)
     if not mins:
         raise KitchenError("In diesem Schritt steht keine Zeit.")
-    rows = [t for t in c["timers"] if t.get("step") != c["step"]]
-    _cook(timers=[*rows, {"id": secrets.token_hex(4), "step": c["step"], "label": f"{c['title']}, Schritt {c['step'] + 1}"[:60], "end": store.now_ms() + mins * 60_000}])
+    rows = [t for t in c["timers"] if t.get("step") != c["step"] or t.get("minutes", times[0] if times else mins) != mins]
+    label = f"{c['title'][:36]}, Schritt {c['step'] + 1}" + (f", {mins} Min." if len(times) > 1 else "")
+    _cook(timers=[*rows, {"id": secrets.token_hex(4), "step": c["step"], "minutes": mins, "label": label, "end": store.now_ms() + mins * 60_000}])
     ring()
     return mins
 

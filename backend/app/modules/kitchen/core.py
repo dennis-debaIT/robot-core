@@ -195,6 +195,18 @@ def minutes_in(text: str) -> int | None:
     return int(m[1]) * 60 or None if m else None
 
 
+def times_in(text: str, first: int | None) -> list[int]:
+    """Alle Zeiten eines Schritts für die Timer: „5 Minuten anbraten, 3 Minuten mitbraten“ → 5 und 3. ``first`` ist die beim Rezept gespeicherte Zeit, ohne sie gibt es keinen Timer."""
+    if not first:
+        return []
+    out = []
+    for m in re.finditer(r"(\d{1,3})(?:\s*(?:-|–|bis)\s*\d{1,3})?\s*(min\b|minuten?\b|stunden?\b)", text, re.IGNORECASE):
+        n = int(m[1]) * (60 if m[2].lower().startswith("st") else 1)
+        if 0 < n <= 1440 and n not in out:
+            out.append(n)
+    return (out if first in out else [first, *out])[:4]
+
+
 def used_in(recipe: dict[str, Any], step: int, servings: int) -> list[str]:
     """Zutaten mit Menge, die in diesem Schritt vorkommen (nur beim ersten Mal)."""
     texts = [s["text"].lower() for s in recipe["steps"]]

@@ -431,3 +431,33 @@ def test_recipe_question_in_a_house_without_a_model(house, q, want):
 def test_tomorrow_without_plus_still_gets_ideas(house, monkeypatch):
     monkeypatch.setattr(K, "plus", lambda: False)
     assert "Geplant ist noch nichts" in talk.talk("Was gibt es morgen zu essen?")
+
+
+def test_cooking_keeps_the_version_it_began_with(house):
+    rid = K.save_recipe(R)
+    c = K.start(rid, 2)
+    before = [s["text"] for s in c["steps"]]
+    K.save_recipe({**R, "id": rid, "title": "Ganz anders", "steps": ["Nur ein Schritt."]})
+    assert [s["text"] for s in K.cooking()["steps"]] == before and K.cooking()["title"] == c["title"]
+    K.delete_recipe(rid)
+    assert [s["text"] for s in K.cooking()["steps"]] == before
+    assert talk.talk("weiter") and K.cooking()["step"] == 1
+    K.finish(True)
+    assert K.cooking() is None and not store.get("cook", K.COOK_ID).get("fixed")
+
+
+def test_leftover_version_of_another_recipe_is_ignored(house):
+    a, b = K.save_recipe(R), K.save_recipe({**R, "title": "Anderes"})
+    K.start(a, 2)
+    store.save("cook", K.COOK_ID, {**store.get("cook", K.COOK_ID), "recipe": b})          # so schreibt es eine ältere Erika
+    assert K.cooking()["title"] == "Anderes"
+
+
+def test_two_times_in_one_step(house):
+    rid = K.save_recipe({**R, "steps": ["5 Minuten anbraten, dann 3 Minuten mitbraten.", "Servieren."]})
+    K.start(rid, 2)
+    assert "Für die 3 Minuten danach" in talk.talk("Timer starten")
+    assert talk.talk("Timer starten") == "Timer für 3 Minuten läuft."
+    assert sorted(t["minutes"] for t in K.cooking()["timers"]) == [3, 5]
+    K.timer(3)
+    assert len(K.cooking()["timers"]) == 2

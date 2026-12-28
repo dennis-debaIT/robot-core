@@ -227,9 +227,10 @@ def _cooking(text: str, person: str | None) -> str | None:
         if not c["steps"][c["step"]]["minutes"]:
             return None                         # „Wie lange soll der Timer laufen?“ fragt der Timer selbst
         mins = service.timer()
-        return f"Timer für {mins} {'Minute' if mins == 1 else 'Minuten'} läuft."
+        left = service.open_times(service.cooking() or c)
+        return f"Timer für {mins} {'Minute' if mins == 1 else 'Minuten'} läuft." + (f" Für die {left[0]} Minuten danach sag noch einmal „Timer starten“." if left else "")
     if m := _AMOUNT.search(text):
-        r = service.recipe(c["id"])
+        r = service.cooking_recipe() or c
         key = m["x"].strip().lower()
         for i in r["ingredients"]:
             if key and (key in i["name"].lower() or core.singular(key) in i["name"].lower() or core._word(key) in i["name"].lower()):

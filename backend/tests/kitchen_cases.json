@@ -2088,6 +2088,7 @@
     [
      "250 g Erbsen"
     ],
+    [],
     [
      "5 EL Sojasauce"
     ]
@@ -2125,6 +2126,7 @@
     [
      "3¾ EL Olivenöl"
     ],
+    [],
     [
      "250 g Feta"
     ]
@@ -2263,8 +2265,10 @@
      "2½ Zehen Knoblauch"
     ],
     [
-     "2½ EL Currypulver",
      "2½ EL Öl"
+    ],
+    [
+     "2½ EL Currypulver"
     ],
     [
      "500 ml Kokosmilch",
@@ -3117,6 +3121,50 @@
   {
    "in": "0 Minuten",
    "want": null
+  }
+ ],
+ "times": [
+  {
+   "in": "5 Minuten anbraten, dann 3 Minuten mitbraten",
+   "first": 5,
+   "want": [
+    5,
+    3
+   ]
+  },
+  {
+   "in": "10 bis 12 Minuten backen",
+   "first": 10,
+   "want": [
+    10
+   ]
+  },
+  {
+   "in": "1 Stunde ruhen, 20 Minuten backen",
+   "first": 20,
+   "want": [
+    60,
+    20
+   ]
+  },
+  {
+   "in": "Umrühren",
+   "first": null,
+   "want": []
+  },
+  {
+   "in": "Umrühren",
+   "first": 7,
+   "want": [
+    7
+   ]
+  },
+  {
+   "in": "5 Minuten braten, wenden, 5 Minuten braten",
+   "first": 5,
+   "want": [
+    5
+   ]
   }
  ],
  "plans": [

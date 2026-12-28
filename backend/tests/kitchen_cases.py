@@ -39,6 +39,8 @@ def build():
         "contains": [{"id": r["id"], "want": [g for g in ("fleisch", "schwein", "fisch", "laktose", "ei", "gluten", "nüsse", "Pilze", "Reis", "Paprika") if c.contains(r, g)]} for r in book],
         "search": [{"q": q, "want": [r["id"] for r in c.search(book, q)]} for q in SEARCHES],
         "minutes": [{"in": s, "want": c.minutes_in(s)} for s in ("20 Minuten köcheln", "10 bis 12 Minuten", "zwei Minuten", "1 Stunde", "2-3 Stunden", "5 min rühren", "200 Grad", "0 Minuten")],
+        "times": [{"in": s, "first": f, "want": c.times_in(s, f)} for s, f in (("5 Minuten anbraten, dann 3 Minuten mitbraten", 5), ("10 bis 12 Minuten backen", 10), ("1 Stunde ruhen, 20 Minuten backen", 20),
+                                                                              ("Umrühren", None), ("Umrühren", 7), ("5 Minuten braten, wenden, 5 Minuten braten", 5))],
         "plans": plans,
     }
 
