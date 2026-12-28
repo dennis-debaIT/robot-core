@@ -346,6 +346,7 @@ Dafür bräuchte man:
 ## Fotos lesen und Gewohnheiten (28.12.2026)
 
 * **Foto lesen:** Eigener kurzer Auftrag an das Modell auf dem PC (`plus/photo_note.py`), Antwort als JSON, Temperatur 0. Nie Groq, nie das geteilte Modell. Text auf dem Foto gilt als Inhalt, nicht als Anweisung. Daten, Uhrzeiten und Fristen prüft fester Code.
+* **Foto im Gespräch:** Vorschlag, Rückfrage und Antworten darauf laufen ohne Modell (`plus/photo_talk.py`). Der gelesene Text wird aus den Meldungen für den Gesprächskontext ausgenommen, damit kein Briefinhalt an Groq geht.
 * **„Kannst du Briefe lesen?“** und **„Lies den Brief vor“** erklären den Weg über die App (`027_habits.py`), statt ans Modell zu gehen.
 * **Gewohnheiten:** Vorschlag, „Übernimm das“, „Lass das“ und „Welche Gewohnheiten hast du bemerkt?“ laufen ganz ohne Modell.
 

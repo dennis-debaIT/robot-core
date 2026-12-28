@@ -177,7 +177,9 @@ def test_skill_not_running_and_unrelated_questions(temp_db, fake_robots):
 def test_situation_line_for_cleaning_robot(temp_db, fake_robots, monkeypatch):
     from app.services import robot_service
     from app.modules.robots.context import situation_line
+    from app.services import robot_status
 
+    monkeypatch.setattr(robot_status, "room", lambda robot: "Flur")      # sonst fragt der Test das echte Home Assistant
     monkeypatch.setattr(robot_service.RobotService, "list_robots_with_config", lambda self, cfg=None: [
         {"entity_id": "vacuum.krumel_knecht", "domain": "vacuum", "name": "Krümel Knecht",
          "state": "cleaning", "attributes": {}},

@@ -69,6 +69,8 @@ Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladev
 - Gelesen wird nur mit dem Modell auf dem eigenen PC, nie bei Groq oder über das geteilte Modell. Das Bild wird nicht gespeichert. Ohne eigenes Modell sagt Erika das.
 - Das Modell schlägt vor, fester Code prüft Datum und Uhrzeit: ohne Jahr gilt das nächste Mal, „Dezember 2027“ wird kein Termin, passt der Wochentag nicht zum Datum, kommt ein Hinweis.
 - Eingetragen wird erst, wenn jemand in der App den Termin gesehen und bestätigt hat.
+- Im Gespräch (`photo_talk.py`, App ab 1.10.0): Kamera neben dem Textfeld, mitgeschickt wird `talk`. Erika nennt, was sie gelesen hat, schlägt Einträge vor und fragt nach. Antworten wie „Ja“, „nur den ersten“, „alles außer dem Ausflug“, „der Elternabend ist um 18 Uhr“ oder „als Notiz“ versteht `003_photo_offer.py` ohne Modell. Was schon im Kalender steht oder vorbei ist, lässt sie weg. An Fristen erinnert sie am Tag vorher.
+- Der offene Vorschlag liegt 20 Minuten im Arbeitsspeicher. Im Verlauf steht der Text 30 Tage nur für die eine Person und geht nie in das Gesprächsgedächtnis fürs Sprachmodell.
 
 ## PV-Statistik in der App (`app/modules/pv/app_view.py`)
 

@@ -1,0 +1,316 @@
+"""Foto im Gespräch: Erika sagt, was sie gelesen hat, schlägt Einträge vor und fragt nach.
+
+Der Vorschlag wartet nur im Arbeitsspeicher. Im Verlauf steht er als Meldung an die eine Person (``chat_feed``, Art ``photo``), nicht im
+Gesprächsgedächtnis: Sonst ginge der Inhalt eines Briefes mit der nächsten Frage an ein fremdes Sprachmodell. Antworten versteht fester Code."""
+from __future__ import annotations
+
+import re
+import threading
+import time
+from datetime import date, timedelta
+from typing import Any
+
+TTL_S = 20 * 60
+ALL, NONE, NOTE = "Trag alles vom Foto ein", "Nein, nichts vom Foto eintragen", "Speichere das Foto als Notiz"
+ASK_ALL, ASK_ONE, ASK_NOTE = "Soll ich alles eintragen?", "Soll ich das eintragen?", "Soll ich das als Notiz speichern?"
+_I = re.IGNORECASE
+_open: dict[str, dict[str, Any]] = {}
+_lock = threading.Lock()
+
+_YES = {"ja", "jo", "jap", "jep", "klar", "gern", "gerne", "ok", "okay", "passt", "genau", "richtig", "mach", "trag", "trage", "eintragen", "übernimm", "übernehmen", "stimmt",
+        "perfekt", "alles", "alle", "beide", "beides"}
+_SMALL = _YES | {"bitte", "das", "so", "ein", "es", "sie", "mal", "erika", "sehr", "gut", "super", "danke", "die", "den", "der", "dem", "termine", "termin", "fristen", "vom", "foto", "in",
+                 "meinen", "unseren", "kalender", "speichern", "und", "zwei", "drei", "vier", "auch", "doch", "dann", "aber", "erst", "schon", "nur", "ist", "sind", "beginnt", "geht", "los",
+                 "um", "am", "statt", "nicht", "nein", "nee", "draus", "daraus", "eintrag", "änder", "ändere", "auf", "soll", "sein", "falsch", "von", "bis", "uhr"}
+_CLEAR = {"trag", "trage", "eintragen", "foto", "übernimm", "übernehmen"}
+_NO = re.compile(r"^\W*(?:erika\W+)?(?:nein|nee|nö|ne|nichts|lass|abbrechen|vergiss|brauchst\s+du\s+nicht)\b(?:\W+(?:danke|bitte|nichts|vom|foto|eintragen|lass|es|das|mal|sein|gut|nicht|nötig|brauchst\s+du|doch|erstmal))*\W*$", _I)
+_NOTE = re.compile(r"\b(?:als|eine|ne|zur)\s+notiz\b|\bnotier\w*\s+(?:dir\s+|mir\s+)?(?:das|es)\b", _I)
+_WHAT = re.compile(r"\b(?:steht|stand)\b.*\b(?:drauf|drin|darauf|darin|foto|brief|zettel|blatt)\b|\blies\b.*\b(?:foto|brief|zettel|blatt)\b", _I)
+_NAME = re.compile(r"^\W*(?:nein\W+)?(?:nenn\w*\s+(?P<e>es|ihn|sie|das|den\s+\w+)\s+(?:bitte\s+)?(?P<x>.+?)|(?:der|das|es|er)\s+(?:termin\s+)?(?:soll\s+(?P<y>.+?)\s+heißen|heißt\s+(?P<z>.+?)))\W*$", _I)
+_ORDINAL = (r"erste\w*", r"zweite\w*", r"dritte\w*", r"vierte\w*", r"fünfte\w*", r"sechste\w*")
+_WHICH = "Welchen Eintrag meinst du? Sag zum Beispiel: nur den ersten."
+_GONE = "Dieses Foto habe ich nicht mehr im Kopf. Schick es mir bitte noch einmal."
+
+
+def _key(person: str | None) -> str:
+    from app.services.person_resolve import resolve_person_name
+    return (resolve_person_name(person) or "").strip().lower()
+
+
+def line(e: dict[str, Any]) -> str:
+    from app.services import date_de
+    day = date.fromisoformat(e["date"])
+    clock = f", {e['start']} bis {e['end']} Uhr" if e["start"] and e["end"] else f", {e['start']} Uhr" if e["start"] else ""
+    return f"{e['title']}, {date_de.spoken(day, day)}{clock}" + (f", {e['location']}" if e["location"] else "")
+
+
+def _lookup(entries: list[dict[str, Any]], entity: str) -> None:
+    """Was schon im Kalender steht (``known``) und was sich überschneidet (``clash``). Ohne Antwort von Home Assistant fehlt nur der Hinweis."""
+    from app.modules.calendar import extras, overlap
+    for e in entries:
+        try:
+            day = date.fromisoformat(e["date"])
+            words = {w for w in re.findall(r"[a-zäöüß]{4,}", e["title"].lower())} - {"frist"}
+            for ev in overlap.between(day, day) or []:
+                have = {w for w in re.findall(r"[a-zäöüß]{4,}", str(ev.get("summary") or "").lower())} - {"frist"}
+                begin = overlap.local(ev)
+                if extras.start_of(ev)[:10] == e["date"] and have and words and len(have & words) * 2 >= min(len(have), len(words)) and (not e["start"] or not begin or f"{begin:%H:%M}" == e["start"]):
+                    e["known"] = True
+            if e["start"] and not e.get("known"):
+                hits = overlap.find({"summary": e["title"], "dtstart": _iso(e), "dtend": _iso(e, True)}, entity, [])
+                e["clash"] = ", ".join(f"{h['title']} von {h['when']}" for h in hits[:2])
+        except Exception as exc:  # noqa: BLE001
+            from app.audit.service import AuditService
+            AuditService().log_warn(source="photo_talk", message=f"Kalender nicht geprüft: {type(exc).__name__}: {str(exc)[:120]}")
+            return
+
+
+def _iso(e: dict[str, Any], end: bool = False) -> str:
+    from datetime import datetime
+    begin = datetime.fromisoformat(f"{e['date']}T{e['start']}")
+    if not end:
+        return begin.isoformat()
+    return f"{e['date']}T{e['end']}:00" if e["end"] else (begin + timedelta(hours=1)).isoformat()
+
+
+def _proposal(o: dict[str, Any], again: bool = False) -> str:
+    out, entries = [], o["entries"]
+    if not again:
+        out.append(f"Gelesen: {o['title']}." if o["title"] else "Ich habe das Blatt gelesen.")
+        if o["note"]:
+            out.append(o["note"])
+        if o["amount"] and o["amount"] not in o["note"] and not any(o["amount"] in e["title"] for e in entries):
+            out.append(f"Betrag: {o['amount']}.")
+        for e in o["left"]:
+            out.append(f"{line(e)}: {'steht schon im Kalender' if e.get('known') else 'ist schon vorbei'}.")
+    if not entries:
+        return "\n".join([*out, *([] if o["left"] else ["Einen Termin habe ich darauf nicht gefunden."]), ASK_NOTE])
+    if len(entries) > 1:
+        out.append("Ich würde eintragen:")
+    for n, e in enumerate(entries, 1):
+        more = "".join(f" ⚠️ {x}" for x in (e.get("hint"), f"Da steht schon {e['clash']}." if e.get("clash") else "") if x)
+        out.append((f"{n}. {line(e)}" if len(entries) > 1 else f"Mein Vorschlag: {line(e)}") + more)
+    if any(_remind(e) for e in entries):
+        out.append("An die Frist erinnere ich dich am Tag vorher." if sum(1 for e in entries if _remind(e)) == 1 else "An die Fristen erinnere ich dich jeweils am Tag vorher.")
+    return "\n".join([*out, ASK_ALL if len(entries) > 1 else ASK_ONE])
+
+
+def _remind(e: dict[str, Any]) -> bool:
+    from app.services.situation_service import now_local
+    return bool(e["deadline"]) and date.fromisoformat(e["date"]) > now_local().date() + timedelta(days=1)
+
+
+def offer(result: dict[str, Any], person: str) -> dict[str, Any]:
+    """Vorschlag merken, in den Verlauf der Person schreiben und an die App geben."""
+    from app.database.db import get_connection
+    from app.modules.calendar.service import CalendarWriteService
+    from app.services import chat_feed_service
+    from app.services.person_resolve import resolve_person_name
+    name = resolve_person_name(person) or person
+    entity = CalendarWriteService().resolve_entity(name) or ""
+    entries = [dict(e) for e in result["entries"]]
+    _lookup([e for e in entries if not e["past"]], entity)
+    o = {"at": time.monotonic(), "title": result["title"].rstrip(" ."), "note": result["note"], "amount": result["amount"], "all": entries, "entity": entity, "aside": False,
+         "entries": [e for e in entries if not e["past"] and not e.get("known")] if entity else [], "left": [e for e in entries if e["past"] or e.get("known")]}
+    text = _proposal(o)
+    if not entity and any(not e["past"] for e in entries):
+        text = "\n".join([f"Gelesen: {o['title']}.", *(line(e) for e in entries if not e["past"]), "Eintragen kann ich das nicht, es ist kein Kalender eingerichtet.", ASK_NOTE])
+    actions = [{"type": "say", "label": "Eintragen" if len(o["entries"]) == 1 else "Alles eintragen", "say": ALL}] if o["entries"] else []
+    actions += [{"type": "say", "label": "Als Notiz", "say": NOTE}, {"type": "say", "label": "Nein", "say": NONE}]
+    with _lock:
+        _open[_key(name)] = o
+    with get_connection() as conn:
+        chat_feed_service.add(conn, "📷 Foto", kind="photo_sent", person=name)
+        chat_feed_service.add(conn, text, title="Dein Foto", kind="photo", actions=actions, person=name)
+    return {**result, "reply": text, "actions": actions}
+
+
+def read(data: Any, person: str | None) -> dict[str, Any]:
+    from . import photo_note
+    if not (person or "").strip():
+        raise photo_note.PhotoError("Dafür muss ich wissen, wer du bist. Ordne dein Konto in der Verwaltung einer Person zu.")
+    return offer(photo_note.read(data), person or "")
+
+
+def _pick(text: str, entries: list[dict[str, Any]]) -> set[int]:
+    got: set[int] = set()
+    for i, e in enumerate(entries):
+        if re.search(rf"\b(?:{_ORDINAL[i]}|(?:nummer\s+)?{i + 1}(?:\.|\b)(?!\s*uhr))" if i < len(_ORDINAL) else r"(?!)", text, _I) or i == len(entries) - 1 and re.search(r"\bletzte\w*", text, _I):
+            got.add(i)
+        if re.search(r"\bfrist(?:en)?\b", text, _I) and e["deadline"] or re.search(r"\btermine?\b", text, _I) and not e["deadline"]:
+            got.add(i)
+    if not got:
+        got = {i for i, e in enumerate(entries) if _title_words(e) & set(re.findall(r"[a-zäöüß]{4,}", text.lower()))}
+    return got
+
+
+def _title_words(e: dict[str, Any]) -> set[str]:
+    return set(re.findall(r"[a-zäöüß]{4,}", e["title"].lower())) - {"frist", "eine", "einen", "nicht", "oder"}
+
+
+def _chosen(text: str, entries: list[dict[str, Any]]) -> set[int] | None:
+    """„nur den ersten“, „alles außer der Frist“, „trag den Elternabend ein“; None, wenn es keine Auswahl ist."""
+    if re.search(r"\buhr\b|\bum\s+\d|\d:\d\d", text, _I) or not re.match(r"^\W*(?:ja\b|nur\b|bloß\b|bitte\b|alles?\b|trag\w*\b|nimm\b|d(?:en|ie|as)\b)", text, _I):
+        return None
+    parts = re.split(r"\b(?:außer|ohne|bis\s+auf|aber\s+nicht|nur\s+nicht|nicht)\b", text, maxsplit=1, flags=_I)
+    if len(parts) == 2:
+        out = _pick(parts[1], entries)
+        return (_pick(parts[0], entries) or set(range(len(entries)))) - out if out else set()
+    got = _pick(text, entries)
+    known = _SMALL | {"nimm", "bloß", "nummer", "letzten", "letzte"} | {w for e in entries for w in re.findall(r"[a-zäöüß]+", e["title"].lower())}
+    rest = [w for w in re.findall(r"[a-zäöüß]+", text.lower()) if w not in known and not any(re.fullmatch(o, w) for o in _ORDINAL)]
+    return got if got and not rest else None
+
+
+def _corrected(text: str, o: dict[str, Any]) -> str | None:
+    """„Der Elternabend ist um 18 Uhr“, „am 22. Januar“, „nenn ihn Elternabend“ ändert den Vorschlag, nicht den Kalender."""
+    from app.modules.calendar import speech
+    from app.services import date_de, time_parse_de as T
+    entries = o["entries"]
+    if m := _NAME.match(text):
+        at = _pick(m["e"] or "", entries) or (set(range(len(entries))) if len(entries) == 1 else set())
+        if len(at) != 1:
+            return _WHICH
+        new = (m["x"] or m["y"] or m["z"]).strip(" „“\"'")
+        entries[at.pop()]["title"] = new[:1].upper() + new[1:100]
+        return _proposal(o, again=True)
+    today = T.now_local().date()
+    plain = date_de.plain(text, today)
+    day = None
+    if hit := date_de.find(plain, today):
+        day, plain = hit[0], f"{plain[:hit[2][0]]} {plain[hit[2][1]:]}"
+    span = speech._SPAN.search(plain)
+    begin = end = None
+    if span:
+        begin, end = speech._clock(span["a"] or span["c"]), speech._clock(span["b"] or span["d"])
+        plain = f"{plain[:span.start()]} {plain[span.end():]}"
+    else:
+        when = T.parse_when(f"übermorgen {plain}")
+        if when.at is not None and not when.unsupported:
+            begin = (when.at.hour, when.at.minute)
+    if not day and not begin:
+        return None
+    said = set(re.findall(r"[a-zäöüß]+", T.strip_time_expressions(plain).lower()))
+    names = {w for e in entries for w in re.findall(r"[a-zäöüß]+", e["title"].lower())}
+    if [w for w in said - _SMALL - names if not any(re.fullmatch(x, w) for x in _ORDINAL)]:
+        return None                                     # „Trag morgen um 9 Zahnarzt ein“ ist ein neuer Auftrag
+    at = _pick(" ".join(said), entries) if said - _SMALL or len(entries) > 1 else {0}
+    if len(at) != 1:
+        return _WHICH
+    e = entries[at.pop()]
+    if day:
+        e.update(date=day.isoformat(), hint="")
+    if begin:
+        from datetime import datetime
+        length = None if not e["start"] or not e["end"] else datetime.fromisoformat(f"2000-01-01T{e['end']}") - datetime.fromisoformat(f"2000-01-01T{e['start']}")
+        e["start"], e["end"] = f"{begin[0]:02}:{begin[1]:02}", f"{end[0]:02}:{end[1]:02}" if end and end > begin else ""
+        if length and not end:
+            stop = datetime(2000, 1, 1, *begin) + length
+            e["end"] = f"{stop:%H:%M}" if stop.day == 1 else ""
+    e.pop("clash", None)
+    _lookup([e], o["entity"])
+    e.pop("known", None)
+    return _proposal(o, again=True)
+
+
+def _enter(o: dict[str, Any], which: set[int], person: str | None) -> str:
+    from app.modules.calendar import change, events
+    from app.modules.calendar.service import CalendarWriteService
+    entity, done, failed = o["entity"], [], []
+    own = CalendarWriteService().write_entity_for_person(person)
+    for i in sorted(which):
+        e = o["entries"][i]
+        data: dict[str, Any] = {"entity_id": entity, "title": e["title"], "all_day": not e["start"], "start": _iso(e) if e["start"] else e["date"],
+                                "end": _iso(e, True) if e["start"] else e["date"], "location": e["location"]}
+        if _remind(e):
+            data["remind"] = 1440
+        if person and own and own != entity:
+            data["people"] = [person]                   # steht im gemeinsamen Kalender, gehört aber dieser Person
+        try:
+            events.create(data, f"Foto, {person or '?'}")
+            done.append((e, data["start"]))
+            change.note(person, entity, e["title"], data["start"], False)
+        except events.CalendarError as exc:
+            failed.append(f"{e['title']}: {exc}")
+    if done:
+        threading.Thread(target=events.push_now, daemon=True).start()
+        change._remember(person, lambda: _undo(entity, done, person))
+    said = f"Eingetragen: {'; '.join(line(e) for e, _ in done)}." if done else ""
+    return " ".join(x for x in (said, f"Nicht geklappt hat {'; '.join(failed)}" if failed else "") if x)
+
+
+def _undo(entity: str, done: list[tuple[dict[str, Any], str]], person: str | None) -> str:
+    from app.modules.calendar import change, events
+    gone = []
+    for e, start in done:
+        ev = change._later({"_entity_id": entity}, {"start": start, "title": e["title"]})
+        if ev and ev.get("uid"):
+            events.delete({**change._ref(ev), "scope": "one"}, f"Foto, {person or '?'}, zurück")
+            change._track(ev, None)
+            gone.append(e["title"])
+    change._push()
+    return f"Okay, wieder aus dem Kalender genommen: {'; '.join(gone)}." if gone else "Ich finde die Einträge nicht mehr im Kalender."
+
+
+def _save_note(o: dict[str, Any], person: str | None) -> str:
+    from app.database.db import get_connection
+    from app.services.note_service import NoteService
+    text = "\n".join([*([o["note"]] if o["note"] else []), *([f"Betrag: {o['amount']}"] if o["amount"] and o["amount"] not in o["note"] else []), *(f"• {line(e)}" for e in o["all"])])
+    title = o["title"] or "Notiz vom Foto"
+    with get_connection() as conn:
+        row = conn.execute("SELECT id FROM persons WHERE lower(name)=?", (_key(person),)).fetchone()
+    NoteService().create(title, text or title, row["id"] if row else None)
+    return f"Als Notiz gespeichert: {title}."
+
+
+def handle(text: str, person: str | None) -> str | None:
+    """Antwort auf den Vorschlag; None, wenn der Satz nichts damit zu tun hat."""
+    said, key = " ".join((text or "").split()), _key(person)
+    with _lock:
+        o = _open.get(key)
+        if o and time.monotonic() - o["at"] > TTL_S:
+            _open.pop(key, None)
+            o = None
+    if not o:
+        return _GONE if said.rstrip(" .!") in (ALL, NOTE) else None
+    if len(said) > 160 or said.endswith("?") and not _WHAT.search(said):
+        o["aside"] = True
+        return None
+
+    def close(reply: str) -> str:
+        with _lock:
+            _open.pop(key, None)
+        return reply
+    words = re.findall(r"[a-zäöüß]+", said.lower())
+    clear = bool(_CLEAR & set(words))
+    fresh = clear or not o["aside"]                     # nach einem anderen Thema zählt ein bloßes „Ja“ nicht mehr
+    if fresh and _NO.match(said):
+        return close("Okay, dann trage ich nichts ein." if o["entries"] else "Okay.")
+    if _NOTE.search(said) and (fresh or "foto" in words):
+        reply = _save_note(o, person)
+        if not o["entries"]:
+            return close(reply)
+        o.update(note="", amount="", at=time.monotonic(), aside=False)
+        return f"{reply} {ASK_ALL if len(o['entries']) > 1 else ASK_ONE}"
+    if _WHAT.search(said):
+        o["at"] = time.monotonic()
+        return f"Das steht oben in meiner Nachricht zum Foto. {'' if o['entries'] else ASK_NOTE}".strip()
+    if fresh and words and set(words) <= _SMALL - {"nur", "nicht", "nein", "nee", "falsch", "statt"} and _YES & set(words) and not re.search(r"\d", said):
+        if not o["entries"]:
+            return close(_save_note(o, person))
+        which: set[int] | None = set(range(len(o["entries"])))
+    else:
+        which = _chosen(said, o["entries"]) if fresh and o["entries"] else None
+    if which is not None:
+        if not which:
+            return _WHICH
+        reply = _enter(o, which, person)
+        if o["note"] and reply.startswith("Eingetragen"):
+            o.update(entries=[], at=time.monotonic(), aside=False)
+            return f"{reply} Soll ich den Rest vom Blatt als Notiz speichern?"
+        return close(reply)
+    if o["entries"] and fresh and (new := _corrected(said, o)):
+        o["at"] = time.monotonic()
+        return new
+    o["aside"] = True
+    return None

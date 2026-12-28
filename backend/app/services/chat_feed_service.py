@@ -75,6 +75,8 @@ def _feed_item(row: Any) -> dict[str, Any]:
         actions = json.loads(row["actions"]) if row["actions"] else []
     except (TypeError, ValueError):
         actions = []
+    if row["kind"] == "photo_sent":         # die Person hat ein Foto geschickt
+        return {"id": f"f{row['id']}", "role": "user", "kind": "chat", "title": "", "text": row["message"], "created_at": row["created_at"], "actions": []}
     return {
         "id": f"f{row['id']}", "role": "assistant", "kind": "proactive",
         "title": row["title"] or "", "text": row["message"],
@@ -144,12 +146,12 @@ def _for_whom(names: list[str]) -> str:
 
 
 def recent_for_prompt(minutes: int = 120, max_items: int = 2, person: str | None = None) -> list[dict[str, str]]:
-    """Frische Meldungen (für den Gesprächskontext), älteste zuerst."""
+    """Frische Meldungen (für den Gesprächskontext), älteste zuerst. Der Inhalt fotografierter Briefe gehört nicht dazu."""
     cutoff = (_now() - timedelta(minutes=minutes)).isoformat()
     names = [person.strip().lower()] if person and person.strip() else []
     with get_connection() as conn:
         rows = conn.execute(
-            f"SELECT title, message, created_at FROM chat_feed WHERE created_at >= ? AND {_for_whom(names)} ORDER BY id DESC LIMIT ?",
+            f"SELECT title, message, created_at FROM chat_feed WHERE created_at >= ? AND kind NOT IN ('photo', 'photo_sent') AND {_for_whom(names)} ORDER BY id DESC LIMIT ?",
             (cutoff, *names, max_items),
         ).fetchall()
     return [

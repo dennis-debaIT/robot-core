@@ -369,8 +369,11 @@ def app_info_action(body: dict[str, Any]) -> dict[str, Any]:
 @router.post("/app/photo")
 def app_photo(body: dict[str, Any]) -> dict[str, Any]:
     """Foto eines Briefes im Heimnetz lesen. Von unterwegs kommt es über den Sync-Server (erika_relay, ``photo_read``)."""
-    from app.modules.plus import photo_note
+    from app.modules.plus import photo_note, photo_talk
+    from app.services.app_keys import bound_person
     try:
+        if body.get("talk"):                    # aus dem Gespräch: Erika schlägt vor und fragt nach
+            return photo_talk.read(body.get("image"), bound_person(str(body.get("person_name") or "") or None))
         return photo_note.read(body.get("image"))
     except photo_note.PhotoError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
