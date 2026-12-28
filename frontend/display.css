@@ -1184,7 +1184,7 @@
     .cam-event-time { color: var(--muted); font-size: 0.68rem; }
     .cam-event-item.has-picture { cursor: pointer; }
     .cam-event-thumb { width: 74px; height: 42px; object-fit: cover; border-radius: 6px; flex-shrink: 0; background: var(--border); }
-    #cam-pictures { display: none; position: fixed; inset: 0; z-index: 8000; background: rgba(0,0,0,0.93); color: #fff; flex-direction: column; touch-action: none; user-select: none; }
+    #cam-pictures { display: none; position: fixed; inset: 0; z-index: 8000; background: #000; color: #fff; flex-direction: column; touch-action: none; user-select: none; }
     #cam-pictures.active { display: flex; }
     #cam-pictures button { background: rgba(255,255,255,0.14); color: #fff; border: 0; border-radius: 50%; width: 56px; height: 56px; font-size: 1.6rem; cursor: pointer; flex-shrink: 0; }
     .cam-pic-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 20px; }
