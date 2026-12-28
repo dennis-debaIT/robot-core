@@ -31,6 +31,8 @@ def house(temp_db, monkeypatch):
 
     def ask(parts, question, n):
         box["asked"] += 1
+        if question == S._SURE:
+            return box.get("sure", "Karton.")
         return box["said"].pop(0) if len(parts) > 1 or "Paket" not in question else box["parcel"].pop(0)
     monkeypatch.setattr(vision, "ask", ask)
     push._sent.clear(), P._busy.clear()
@@ -169,3 +171,10 @@ def test_asking_for_parcels(house):
                                   "Wer war heute Morgen Einkaufen da oder nicht mein Freund?"])
 def test_other_questions_go_elsewhere(house, text):
     assert _say(text) is None
+
+
+@pytest.mark.parametrize("sure,parcel", [("jacke", False), ("Tasche", False), ("nichts", False), ("Karton.", True), ("versandtasche", True)])
+def test_jacket_is_no_parcel(house, sure, parcel):
+    house["said"], house["parcel"], house["sure"] = ["Eine Person steht da."], ["hand", "hand"], sure
+    event = visit()
+    assert S.look(event) and ("package" in E.one(event)["kinds"]) is parcel

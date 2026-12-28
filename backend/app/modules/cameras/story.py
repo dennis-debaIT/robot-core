@@ -24,6 +24,8 @@ _SENTENCE = ("Das sind Bilder einer Überwachungskamera vom selben Besuch, in ze
 _PARCEL = ("Siehst du auf diesem Bild ein Paket, einen Versandkarton oder eine Versandtasche? Antworte nur mit einem Wort: \"hand\", wenn eine Person es in den Händen "
            "oder unter dem Arm hält; \"boden\", wenn es abgestellt am Boden liegt; \"nein\", wenn keins zu sehen ist oder du nicht sicher bist. Mülltonnen, "
            "Einkaufstüten, Rucksäcke, Laub, Steine und Autos zählen nicht.")
+_SURE = ("Welcher Gegenstand ist hier am ehesten zu sehen, den jemand trägt: \"jacke\" (Kleidung, helle Ärmel), \"tasche\" (Handtasche, Beutel, Rucksack), "
+         "\"versandtasche\", \"karton\" (eckig, gerade Kanten, vier Ecken erkennbar), \"anderes\" oder \"nichts\"? Antworte nur mit einem Wort.")
 _EMPTY = re.compile(r"\b(?:niemand|nichts|keine?\s+(?:person|bewegung|mensch)\w*)\b", re.IGNORECASE)
 _PLATE = re.compile(r"\b[A-ZÄÖÜ]{1,3}[-\s][A-Z]{1,2}\s?\d{1,4}[EH]?\b")
 _lock = threading.Lock()
@@ -45,8 +47,14 @@ def _rang(camera: str, at: datetime) -> bool:
     return any("ring" in r["kinds"] and abs(r["at"] - at) <= RUNG_NEAR for r in E.rows(camera, at - RUNG_NEAR))
 
 
+def _word(shot: bytes, question: str) -> str:
+    return re.sub(r"\W", "", vision.ask([shot], question, 8).lower())
+
+
 def _parcel(event: dict[str, Any], shots: list[bytes]) -> bool:
-    said = [re.sub(r"\W", "", vision.ask([s], _PARCEL, 8).lower()) for s in shots]
+    said = [_word(s, _PARCEL) for s in shots]
+    # Eine helle Jacke im Nachtbild galt schon als Paket (28.12.2026): bei jedem Treffer noch einmal anders fragen
+    said = ["nein" if w == "hand" and _word(s, _SURE) not in ("karton", "versandtasche") else w for s, w in zip(shots, said)]
     if "boden" in said:                     # dasselbe Paket liegt beim nächsten Besuch noch da
         return not any("package" in r["kinds"] and r["id"] != event["id"] and r["at"] <= event["at"] for r in E.rows(event["camera"], event["at"] - SAME_PARCEL))
     return said.count("hand") >= 2 or "hand" in said and _rang(event["camera"], event["at"])
