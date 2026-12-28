@@ -37,9 +37,12 @@ def test_tidy_checks_everything():
     assert out["note"] == "Bitte Geld mitgeben."
 
 
-def test_invoice_becomes_a_payment():
-    e = P.tidy({"art": "rechnung", "titel": "Stadtwerke", "betrag": "205,28 €", "eintraege": [{"was": "Fällig", "datum": "02.06.2027", "frist": True}]}, TODAY)["entries"][0]
-    assert e["title"] == "Stadtwerke bezahlen (205,28 €)" and e["deadline"]
+@pytest.mark.parametrize("extra,day", [
+    ({"zahlbar_bis": "02.06.2027"}, "2027-06-02"), ({"zahlbar_bis": "", "briefdatum": "12.05.2027", "zahlbar_tage": "14 Tage"}, "2027-05-26"),
+    ({"eintraege": [{"was": "Fällig", "datum": "02.06.2027", "frist": True}]}, "2027-06-02"), ({"zahlbar_tage": 14}, None), ({"eintraege": 5, "zahlbar_bis": "bald"}, None)])
+def test_invoice_becomes_a_payment(extra, day):
+    out = P.tidy({"art": "rechnung", "titel": "Stadtwerke", "betrag": "205,28 €", "eintraege": [{"was": "Wartung", "datum": "10.05.2027"}], **extra}, TODAY)["entries"]
+    assert [(e["title"], e["date"], e["deadline"]) for e in out] == ([("Stadtwerke bezahlen (205,28 €)", day, True)] if day else [])
 
 
 @pytest.fixture()
