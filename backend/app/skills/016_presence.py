@@ -39,6 +39,34 @@ def ha_people() -> dict[str, bool | None]:
     return out
 
 
+_OUT = r"(?:unterwegs|weg|außer\s+haus|draußen|nicht\s+(?:zu\s?hause|daheim|da))"
+_ME = re.compile(rf"^\W*(?:erika\W+)?(?:(?:weißt|siehst|merkst)\s+du\W+(?:{_FILL})ob\s+ich\s+{_FILL}(?P<p1>{_OUT}|{_HOME})\s+bin|bin\s+ich\s+{_FILL}(?P<p2>{_OUT}|{_HOME})(?:\s+oder\s+(?:nicht|{_OUT}|{_HOME}))?"
+                 rf"|(?P<long>seit\s+wann|wie\s+lange)\s+bin\s+ich\s+{_FILL}(?P<p3>{_OUT}|{_HOME})|(?P<where>wo\s+bin\s+ich)(?:\s+(?:gerade|jetzt|eigentlich))*)\W*$", _I)
+
+
+def _me(person: str | None, m: re.Match[str]) -> str:
+    """Das Modell antwortete „ich habe keine Augen“, obwohl das Handy seit einer halben Stunde nicht im Heimnetz war (29.12.2026)."""
+    from app.brain.tools import local_tz
+    from app.modules.presence import service as phones
+    if not person:
+        return "Ich weiß gerade nicht, wer fragt. In der App mit deinem Handy kann ich es dir sagen."
+    got = phones.current(person)
+    home = got[0] if got else people().get(person.split()[0].lower())
+    if home is None:
+        return "Das weiß ich nicht, von dir bekomme ich keinen Standort." + (" Du kannst mir das in der App erlauben, unter Einstellungen, Für dich." if phones.available() and not got else "")
+    start = ""
+    if got:
+        at, now = got[1].astimezone(local_tz()), datetime.now(local_tz())
+        days = (now.date() - at.date()).days
+        start = f" seit {'' if not days else 'gestern ' if days == 1 else f'dem {at.day}.{at.month}. '}{at:%H:%M} Uhr"
+    asked = m["p1"] or m["p2"]
+    begin = "" if not asked else "Ja, d" if bool(re.fullmatch(_OUT, asked, _I)) != home else "Nein, d"
+    said = f"{begin or 'D'}u bist{start} {'zu Hause' if home else 'unterwegs'}."
+    if m["where"] and not home:
+        said += " Wo genau, weiß ich nicht."
+    return said
+
+
 _WHEN_ME = re.compile(rf"^\W*(?:erika\W+)?(?:wann|von\s+wann\s+bis\s+wann)\s+war\s+ich\s+(?P<d>heute|gestern|vorgestern)\s+{_HOME}\W*$", _I)
 
 
@@ -111,6 +139,8 @@ def _handle(ctx: SkillContext):
     names = ctx.core._person_names()
     if m := _WHEN_ME.match(text):
         return _my_day(m["d"].lower(), ctx.person_name), None
+    if m := _ME.match(text):
+        return _me(ctx.person_name, m), None
     where = _WHERE.match(text)
     one = where or _ONE.match(text)
     name = next((n for n in names if one and n.lower() == one["n"].lower()), None)

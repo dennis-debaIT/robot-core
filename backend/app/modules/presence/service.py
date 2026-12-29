@@ -206,6 +206,14 @@ def is_home(person: str | None) -> bool | None:
     return people().get(str(person or "").lower())
 
 
+def current(person: str | None) -> tuple[bool, datetime] | None:
+    """(zu Hause?, seit wann) aus dem Handy der Person."""
+    key = str(person or "").lower()
+    d = _load() if key and available() else {}
+    now = d["people"].get(key) if d and key in d["consent"] else None
+    return (bool(now["home"]), datetime.fromisoformat(now["since"])) if now else None
+
+
 def since(person: str) -> datetime | None:
     c = _load()["consent"].get(person.lower())
     return datetime.fromisoformat(c["since"]) if c else None

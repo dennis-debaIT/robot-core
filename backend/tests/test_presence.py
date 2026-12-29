@@ -253,6 +253,35 @@ def test_everyone_switches_only_themselves_in_the_app(house, monkeypatch):
         A.change("Tobias", "plus.moderation", False)
 
 
+@pytest.mark.parametrize("text,home,want", [
+    ("bin ich zu Hause?", False, "Nein, du bist seit 12:11 Uhr unterwegs."), ("Bin ich gerade zuhause", True, "Ja, du bist seit 12:11 Uhr zu Hause."),
+    ("Erika, bin ich unterwegs?", False, "Ja, du bist seit 12:11 Uhr unterwegs."), ("Weißt du, ob ich zu Hause bin?", False, "Nein, du bist seit 12:11 Uhr unterwegs."),
+    ("bin ich zu Hause oder unterwegs?", True, "Ja, du bist seit 12:11 Uhr zu Hause."), ("Seit wann bin ich schon weg?", False, "Du bist seit 12:11 Uhr unterwegs."),
+    ("Wo bin ich gerade?", False, "Du bist seit 12:11 Uhr unterwegs. Wo genau, weiß ich nicht."), ("bin ich nicht zu Hause?", True, "Nein, du bist seit 12:11 Uhr zu Hause.")])
+def test_am_i_at_home(house, core, monkeypatch, text, home, want):
+    K = import_module("app.skills.016_presence")
+    from app.brain.tools import local_tz
+    at = datetime(2027, 3, 4, 12, 11, tzinfo=local_tz())
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at.astimezone(tz) + timedelta(minutes=27)
+    monkeypatch.setattr(K, "datetime", Clock)
+    P.set_consent("Tobias", True)
+    P._set(P._load(), "Tobias", home, at.astimezone(timezone.utc))
+    ask = lambda who, t=text: K._handle(SkillContext(message=t, captured=t, person_name=who, core=core))[0]  # noqa: E731
+    assert ask("Tobias") == want
+    assert "wer fragt" in ask(None) and ask("Lina").startswith("Das weiß ich nicht")
+    assert "erlauben" not in ask("Lina", "Wann war ich gestern zu Hause?")
+
+
+@pytest.mark.parametrize("text", ["bin ich zu dick?", "Wenn ich weg bin, mach das Licht aus", "Wo bin ich geboren?", "Bin ich da eigentlich falsch?", "Wie lange bin ich krank?"])
+def test_other_questions_about_me_go_on(house, core, text):
+    K = import_module("app.skills.016_presence")
+    assert K._handle(SkillContext(message=text, captured=text, person_name="Tobias", core=core)) == (None, None)
+
+
 def test_yesterday_comes_from_the_phone(house):
     K = import_module("app.skills.016_presence")
     from app.brain.tools import local_tz
