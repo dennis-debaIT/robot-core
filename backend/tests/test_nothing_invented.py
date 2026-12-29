@@ -159,3 +159,40 @@ def test_yesterday_is_not_made_up(cal):
     assert say(cal, "Wie war mein Tag gestern?").startswith("Gestern stand im Kalender: 10:00 Uhr Friseur. Wie der Tag")
     cal.plan.clear()
     assert say(cal, "Was haben wir gestern gemacht?").startswith("Gestern stand nichts im Kalender.")
+
+
+def test_new_year_is_not_tomorrow_on_the_29th():
+    from datetime import date
+    from app.brain.reply_guard import right_dates
+    t = date(2026, 12, 29)
+    for said, want in (
+            ("Morgen ist der 1. Januar und damit Neujahr.", "Am Freitag ist der 1. Januar und damit Neujahr."),
+            ("Genieß es, denn morgen ist ja schon Silvester.", "Genieß es, denn übermorgen ist ja schon Silvester."),
+            ("Morgen ist der 31. Dezember.", "Morgen ist der 30. Dezember."),
+            ("Heute haben wir den 28. Dezember.", "Heute haben wir den 29. Dezember.")):
+        assert right_dates(said, "", t) == want
+    assert right_dates("Morgen ist Heiligabend.", "", date(2026, 12, 10)) == "In 14 Tagen ist Heiligabend."
+    assert right_dates("Morgen ist Neujahr.", "", date(2026, 12, 31)) == "Morgen ist Neujahr."
+    for ok in ("Übermorgen ist Silvester.", "Morgen ist der 30. Dezember.", "Am 1. Januar ist Neujahr.", "Morgen ist der 1. Termin im Januar."):
+        assert right_dates(ok, "", t) == ok
+
+
+def test_new_year_is_corrected_while_streaming(monkeypatch):
+    from datetime import datetime
+    from app.brain import reply_guard as G
+    from app.services import time_parse_de
+    monkeypatch.setattr(time_parse_de, "now_local", lambda: datetime(2026, 12, 29, 2, 57))
+    g = G.Gate()
+    out = "".join(g.push(x) for x in ("Morgen ist", " der 1", ". Januar", " und damit Neujahr.", " Schön.")) + g.finish()
+    assert out.startswith("Am Freitag ist der 1. Januar und damit Neujahr.")
+
+
+def test_which_holiday_needs_no_model():
+    from datetime import date
+    from importlib import import_module
+    A = import_module("app.skills.011_straight_answers")
+    for q in ("welchen großen Feiertag?", "Welcher Feiertag", "was für ein Feiertag denn?", "welchen Feiertag meinst du?"):
+        assert A._calendar(q, date(2026, 12, 29)) or A._WHAT_FEAST.search(q), q
+    assert A._this_feast("", date(2026, 12, 29)) == "Der nächste bundesweite Feiertag ist Neujahr, am Freitag, 1. Januar."
+    assert A._this_feast("", date(2027, 1, 1)) == "Heute ist Neujahr."
+    assert not A._WHAT_FEAST.search("welcher Feiertag war gestern?")

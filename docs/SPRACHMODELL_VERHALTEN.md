@@ -390,3 +390,10 @@ Bilder gehen nur an dieses Modell, nie an Groq oder das geteilte.
 |---|---|---|
 | „und Wohnzimmer auf 33%“: Modell rief `umschalten` mit 33 Prozent auf, die Lampe ging aus | mit Helligkeit ist es immer Einschalten; `umschalten` steht dem Modell nicht mehr zur Wahl und gilt nur, wenn die Person es sagt | `lights/tools.py` |
 | Lampe beim Namen mit Prozent, ohne das Wort Licht | fester Code, kein Modell mehr nötig | `skills/034_light_followup.py` |
+
+## Falscher Feiertag (29.12.2026, Gemma 4 12B)
+
+| Beobachtung | Lösung | Datei |
+|---|---|---|
+| „Morgen ist der 1. Januar und damit Neujahr“ am 29. Dezember, obwohl das Datum im Prompt stand | „heute/morgen/übermorgen ist …“ wird nachgerechnet: Bei Neujahr, Silvester und Heiligabend wird der Tag berichtigt, sonst das Datum | `brain/reply_guard.py` |
+| „Welchen Feiertag?“ ging ans Modell | fester Code nennt den nächsten bundesweiten Feiertag | `skills/011_straight_answers.py` |

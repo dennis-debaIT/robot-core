@@ -227,11 +227,35 @@ _MON = ("januar", "februar", "märz", "april", "mai", "juni", "juli", "august", 
 _DATED = re.compile(rf"\b(?P<w>{'|'.join(_WD)})(?P<mid>\s*,?\s+(?:(?:der|den|dem)\s+)?)(?P<d>\d{{1,2}})(?P<sep>\.\s*)(?P<m>{'|'.join(_MON)})(?P<y>\s+(?:19|20)\d\d)?\b", re.IGNORECASE)
 _NEAR = re.compile(rf"\b(?P<a>(?P<n>heute|morgen|übermorgen)\s+(?:ist\s+(?:ja\s+|doch\s+|schon\s+|erst\s+)?(?:ein\s+)?|am\s+|\())(?P<w>{'|'.join(_WD)})\b", re.IGNORECASE)
 
+# „Morgen ist der 1. Januar und damit Neujahr“, gesagt am 29. Dezember, obwohl das Datum im Prompt stand (Gemma, 29.12.2026)
+_FEASTS = ((r"neujahr(?:stag)?", 1, 1), (r"silvester", 31, 12), (r"heilig\s?abend", 24, 12))
+_DAY_IS = re.compile(rf"\b(?P<n>heute|morgen|übermorgen)(?P<v>\s+(?:ist|haben\s+wir|feiern\s+wir)\s+(?:(?:ja|doch|schon|auch|dann|bereits|wieder|endlich|nämlich)\s+)*)"
+                     rf"(?:(?P<a>(?:der|den)\s+)(?P<d>\d{{1,2}})\.\s*(?P<m>{'|'.join(_MON)})|(?P<f>{'|'.join(f[0] for f in _FEASTS)}))\b", re.IGNORECASE)
+
+
+def _right_day(text: str, today: Any) -> str:
+    """Nennt der Satz ein Fest, stimmt das Fest und der Tag war falsch, sonst stimmt der Tag und das Datum war falsch."""
+    from datetime import date, timedelta
+
+    def fix(m: re.Match[str]) -> str:
+        said = today + timedelta(days={"heute": 0, "morgen": 1, "übermorgen": 2}[m["n"].lower()])
+        feast = next(((d, mon) for rx, d, mon in _FEASTS if re.search(rf"\b(?:{rx})\b", text, re.IGNORECASE)), None)
+        d, mon = (int(m["d"]), _MON.index(m["m"].lower()) + 1) if m["d"] else feast
+        if (said.day, said.month) == (d, mon):
+            return m[0]
+        if feast != (d, mon):
+            return f"{m['n']}{m['v']}{m['a']}{said.day}. {_MON[said.month - 1].capitalize()}"
+        day = date(today.year, mon, d)
+        ahead = ((day if day >= today else date(today.year + 1, mon, d)) - today).days
+        word = ("heute", "morgen", "übermorgen")[ahead] if ahead < 3 else f"am {_WD[(today.weekday() + ahead) % 7].capitalize()}" if ahead < 7 else f"in {ahead} Tagen"
+        return (word[0].upper() + word[1:] if m["n"][0].isupper() else word) + m[0][len(m["n"]):]
+    return _DAY_IS.sub(fix, text)
+
 
 def right_dates(text: str, known: str = "", today: Any = None) -> str:
     """Wochentag und Datum müssen zusammenpassen. Hat die Person oder der Kalender den Wochentag genannt, gilt er, sonst das Datum."""
     from datetime import date, timedelta
-    if not _DATED.search(text) and not _NEAR.search(text):
+    if not _DATED.search(text) and not _NEAR.search(text) and not _DAY_IS.search(text):
         return text
     if today is None:
         from app.services.time_parse_de import now_local
@@ -253,7 +277,7 @@ def right_dates(text: str, known: str = "", today: Any = None) -> str:
     def close(m: re.Match[str]) -> str:
         day = today + timedelta(days={"heute": 0, "morgen": 1, "übermorgen": 2}[m["n"].lower()])
         return m["a"] + _WD[day.weekday()].capitalize()
-    return _NEAR.sub(close, _DATED.sub(dated, text))
+    return _right_day(_NEAR.sub(close, _DATED.sub(dated, text)), today)
 
 
 # „Morgen triffst du dich um 14 Uhr mit dem Hitquiz“: aus einer Radiosendung wurde eine Verabredung

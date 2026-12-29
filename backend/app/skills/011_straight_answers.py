@@ -45,6 +45,8 @@ def _clock(at: datetime) -> str:
 
 _WEEK_NO = _rx(r"\b(?:welche|die\s+wievielte|was\s+für\s+eine)\s+(?:kalenderwoche|kw)\b|\bin\s+welcher\s+(?:kalenderwoche|kw)\b")
 _NEXT_FEAST = _rx(r"\b(?:welcher|wann|was)\b.*\bnächste[rn]?\s+feiertag\b|\bwelcher\s+feiertag\b.*\b(?:als\s+nächste[sr]?|nächste[rs]?)\b|\bwann\s+(?:ist|haben\s+wir)\s+(?:wieder\s+)?(?:ein(?:en)?\s+)?feiertag\W*$")
+# „welchen großen Feiertag?“, nachdem Erika einen erwähnt hat: Das Modell verlegte Neujahr auf morgen
+_WHAT_FEAST = _rx(r"^\W*(?:(?:und|ach|äh|hä|wie|moment)\W+)*(?:welche[rnm]?|was\s+(?:denn\s+)?für\s+(?:ein(?:en|em)?\s+)?)\s*(?:(?:denn|großen?|großer|nächsten?)\s+)*feiertag(?:\s+(?:denn|meinst\s+du|ist\s+(?:das|denn)|denn\s+das))*\W*$")
 _WHICH_DAY = _rx(r"\b(?:welcher|was\s+für\s+ein)\s+(?:wochen)?tag\s+(?:ist|war|wird)\b|\bauf\s+(?:welchen|was\s+für\s+einen)\s+(?:wochen)?tag\s+fällt\b")
 _ORDER = _rx(r"\b(?:trag\w*|eintragen|erinner\w*|weck\w*|wecker|termin\w*|stell\w*|leg\w*|erstell\w*)\b")
 _BAD_CLOCK = _rx(r"\bum\s+(?P<h>\d{1,3})(?:[:.](?P<m>\d{2}))?\s*uhr\b|\b(?P<h2>\d{1,2})[:.](?P<m2>\d{2})\s*uhr\b")
@@ -63,6 +65,11 @@ def _feast(text: str, today: date) -> str:
             d = today + timedelta(days=k)
             return f"Der nächste bundesweite Feiertag ist {name}, am {_WD[d.weekday()].capitalize()}, {d.day}. {_MONTHS[d.month - 1]}."
     return ""
+
+
+def _this_feast(text: str, today: date) -> str:
+    name = import_module("app.skills.054_everyday").holiday(today)
+    return f"Heute ist {name}." if name else _feast(text, today)
 
 
 def _weekday(text: str, today: date) -> str | None:
@@ -277,7 +284,7 @@ def answer(text: str, person: str | None, core: Any = None) -> str | None:
         return said
     if said := _calendar(text, today):
         return said
-    for rx, make in ((_WEEK_NO, _week), (_NEXT_FEAST, _feast), (_WHICH_DAY, _weekday)):
+    for rx, make in ((_WEEK_NO, _week), (_NEXT_FEAST, _feast), (_WHAT_FEAST, _this_feast), (_WHICH_DAY, _weekday)):
         if rx.search(text) and (said := make(text, today)):
             return said
     if _SURE.search(text):
