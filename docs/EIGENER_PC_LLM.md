@@ -55,7 +55,7 @@ Der Anschluss (`tools/modell-anschluss`) baut die Verbindung selbst auf, der PC 
   es aus. Ist das Gerät offline oder veraltet, wird es nachgeholt. „Sperren und ausschalten“ macht es rückgängig.
 - Alle anhalten: Support-Übersicht → Feld „Sprachmodell-Dienst“ ganz oben → „Dienst für alle anhalten“.
 - Wer den Dienst selbst einschaltet, erscheint in der Übersicht als „möchte Sprachmodell“.
-- 300 Anfragen pro Tag und Gerät. Auf der Karte läuft immer nur eine fremde Anfrage; ist sie nach
+- Kein Tageslimit, gezählt wird trotzdem. Auf der Karte läuft immer nur eine fremde Anfrage; ist sie nach
   5 Sekunden nicht frei, antwortet das externe Modell der anfragenden Erika.
 - Ist der PC aus, übernimmt ebenfalls das externe Modell; nach 60 Sekunden wird wieder gefragt.
 - Gesprächstexte gehen an den Sync-Server und an diesen PC. Gespeichert wird nur die Zahl der Anfragen.
