@@ -254,10 +254,12 @@ def test_everyone_switches_only_themselves_in_the_app(house, monkeypatch):
 
 
 @pytest.mark.parametrize("text,home,want", [
-    ("bin ich zu Hause?", False, "Nein, du bist seit 12:11 Uhr unterwegs."), ("Bin ich gerade zuhause", True, "Ja, du bist seit 12:11 Uhr zu Hause."),
-    ("Erika, bin ich unterwegs?", False, "Ja, du bist seit 12:11 Uhr unterwegs."), ("Weißt du, ob ich zu Hause bin?", False, "Nein, du bist seit 12:11 Uhr unterwegs."),
+    ("bin ich zu Hause?", False, "Nein, du bist seit 12:11 Uhr unterwegs, zumindest ist dein Handy seitdem nicht im WLAN."), ("Bin ich gerade zuhause", True, "Ja, du bist seit 12:11 Uhr zu Hause."),
+    ("Erika, bin ich unterwegs?", False, "Ja, du bist seit 12:11 Uhr unterwegs."), ("Weißt du, ob ich zu Hause bin?", False, "Nein, du bist seit 12:11 Uhr unterwegs, zumindest ist dein Handy seitdem nicht im WLAN."),
     ("bin ich zu Hause oder unterwegs?", True, "Ja, du bist seit 12:11 Uhr zu Hause."), ("Seit wann bin ich schon weg?", False, "Du bist seit 12:11 Uhr unterwegs."),
-    ("Wo bin ich gerade?", False, "Du bist seit 12:11 Uhr unterwegs. Wo genau, weiß ich nicht."), ("bin ich nicht zu Hause?", True, "Nein, du bist seit 12:11 Uhr zu Hause.")])
+    ("Wo bin ich gerade?", False, "Du bist seit 12:11 Uhr unterwegs. Wo genau, weiß ich nicht."), ("bin ich nicht zu Hause?", True, "Nein, du bist seit 12:11 Uhr zu Hause."),
+    ("seit wann bin ich wieder zu Hause", True, "Du bist seit 12:11 Uhr zu Hause."), ("Bin ich wieder da?", True, "Ja, du bist seit 12:11 Uhr zu Hause."),
+    ("seit wann bin ich wieder zu Hause", False, "Dein Handy ist seit 12:11 Uhr nicht im WLAN, deshalb habe ich dich noch als unterwegs. Schau mal, ob das WLAN am Handy an ist.")])
 def test_am_i_at_home(house, core, monkeypatch, text, home, want):
     K = import_module("app.skills.016_presence")
     from app.brain.tools import local_tz
@@ -276,7 +278,42 @@ def test_am_i_at_home(house, core, monkeypatch, text, home, want):
     assert "erlauben" not in ask("Lina", "Wann war ich gestern zu Hause?")
 
 
-@pytest.mark.parametrize("text", ["bin ich zu dick?", "Wenn ich weg bin, mach das Licht aus", "Wo bin ich geboren?", "Bin ich da eigentlich falsch?", "Wie lange bin ich krank?"])
+HOME_DAY = [(8, 0, False), (9, 0, True), (14, 1, False), (16, 53, True)]
+
+
+@pytest.mark.parametrize("text,extra,want", [
+    ("Wann bin ich nach Hause gekommen?", None, "Du bist heute um 16:53 Uhr nach Hause gekommen."), ("wann war ich wieder zu Hause", None, "Du bist heute um 16:53 Uhr nach Hause gekommen."),
+    ("Wann bin ich heute losgefahren?", None, "Du bist heute um 14:01 Uhr losgegangen."),
+    ("War ich heute unterwegs?", None, "Ja, heute warst du von 08:00 bis 09:00 Uhr und von 14:01 bis 16:53 Uhr unterwegs. Zusammen sind das 3 Stunden und 52 Minuten."),
+    ("weißt du, dass ich unterwegs war?", None, "Ja, heute warst du von 08:00 bis 09:00 Uhr und von 14:01 bis 16:53 Uhr unterwegs. Zusammen sind das 3 Stunden und 52 Minuten."),
+    ("wie lange war ich weg", None, "Zuletzt warst du 2 Stunden und 52 Minuten unterwegs, bis 16:53 Uhr."),
+    ("Wie lange war ich weg?", (20, 4), "Du bist seit 20:04 Uhr unterwegs, das sind 1 Stunde und 2 Minuten."),
+    ("Wann war ich heute unterwegs?", (20, 4), "Heute warst du von 08:00 bis 09:00 Uhr, von 14:01 bis 16:53 Uhr und ab 20:04 Uhr unterwegs. Zusammen sind das 4 Stunden und 54 Minuten."),
+    ("seit wann bin ich wieder zu Hause", (20, 4), "Dein Handy ist seit 20:04 Uhr nicht im WLAN, deshalb habe ich dich noch als unterwegs. Davor warst du ab 16:53 Uhr zu Hause. Schau mal, ob das WLAN am Handy an ist."),
+    ("Wann bin ich gestern nach Hause gekommen?", None, "Dass du gestern nach Hause gekommen bist, habe ich nicht mitbekommen."), ("War ich gestern unterwegs?", None, "Nein, gestern warst du die ganze Zeit zu Hause.")])
+def test_when_was_i_out(house, core, monkeypatch, text, extra, want):
+    """„Seit wann bin ich wieder zu Hause?“ landete bei den Reisen: „Von einer Reise weiß ich gerade nichts.“ """
+    K = import_module("app.skills.016_presence")
+    from app.brain.tools import local_tz
+    day = datetime(2027, 3, 4, tzinfo=local_tz())
+    now = day.replace(hour=21, minute=6)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+    monkeypatch.setattr(K, "datetime", Clock)
+    monkeypatch.setattr(P, "_now", lambda: now.astimezone(timezone.utc))
+    P.set_consent("Tobias", True)
+    P._set(P._load(), "Tobias", True, (day - timedelta(days=2)).astimezone(timezone.utc))
+    for h, m, home in HOME_DAY + ([(*extra, False)] if extra else []):
+        P._set(P._load(), "Tobias", home, day.replace(hour=h, minute=m).astimezone(timezone.utc))
+    ask = lambda who: K._handle(SkillContext(message=text, captured=text, person_name=who, core=core))[0]  # noqa: E731
+    assert ask("Tobias") == want
+    assert "gestern" in text or ask("Lina").startswith("Das weiß ich nicht")
+
+
+@pytest.mark.parametrize("text", ["Wann bin ich wieder zu Hause?", "Wann war ich beim Arzt?", "Wie lange war ich krank?", "Wann bin ich dran?", "bin ich zu dick?", "Wenn ich weg bin, mach das Licht aus", "Wo bin ich geboren?", "Bin ich da eigentlich falsch?", "Wie lange bin ich krank?"])
 def test_other_questions_about_me_go_on(house, core, text):
     K = import_module("app.skills.016_presence")
     assert K._handle(SkillContext(message=text, captured=text, person_name="Tobias", core=core)) == (None, None)
