@@ -397,3 +397,13 @@ Bilder gehen nur an dieses Modell, nie an Groq oder das geteilte.
 |---|---|---|
 | „Morgen ist der 1. Januar und damit Neujahr“ am 29. Dezember, obwohl das Datum im Prompt stand | „heute/morgen/übermorgen ist …“ wird nachgerechnet: Bei Neujahr, Silvester und Heiligabend wird der Tag berichtigt, sonst das Datum | `brain/reply_guard.py` |
 | „Welchen Feiertag?“ ging ans Modell | fester Code nennt den nächsten bundesweiten Feiertag | `skills/011_straight_answers.py` |
+
+## Lange Kassenbons (29.12.2026, Gemma 4 12B auf dem eigenen PC)
+
+| Beobachtung | Lösung | Datei |
+|---|---|---|
+| Bon mit 1200 × 6667 Pixeln: Datum und Betrag erfunden, weil jedes Bild auf dieselbe Größe schrumpft | Fotos, die höher als das 1,6-Fache der Breite sind, gehen in überlappenden Stücken ans Modell (höchstens 8), alle in einer Frage | `plus/photo_note.py` |
+| Kaufdatum „26.10.2023“ statt 03.10.26, auch auf kurzem Bon | eigene Frage „schreibe jedes Datum ab“, fester Code zählt aus: deutsches Datum doppelt, Zukunft (Verfall der Punkte) zählt nicht | `plus/receipts.py` |
+| Brokkoli für die Garantie angeboten | Modell nennt nur langlebige Dinge mit Art und Preis, Code prüft Art und Mindestpreis | `plus/receipts.py` |
+
+Gemessen an vier langen Bons eines Supermarkts, fünf nachgebauten (zwei Märkte, Baumarkt, Elektro, Kleidung) und schiefen, unscharfen Fassungen. Zwei Fragen, zusammen rund 5 bis 8 Sekunden.

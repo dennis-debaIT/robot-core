@@ -128,6 +128,8 @@ def _catalog(cfg: dict[str, Any]) -> list[tuple[str, list[Item]]]:
         Item("plus.holiday_light", "Im Urlaub: Licht wie sonst", feature="holiday"),
         Item("plus.holiday_watch", "Im Urlaub: aufpassen und melden", hint="Türen, Fenster, Rauch, Wasser, Klingel und Kameras, soweit vorhanden.", feature="holiday"),
         Item("plus.holiday_motion", "Im Urlaub: auch Bewegung im Haus", hint="Nicht einschalten, wenn Haustiere zu Hause bleiben.", feature="holiday", needs="plus.holiday_watch"),
+        Item("plus.warranty_months", "Garantie ohne Angabe", "number", "So viele Monate trägt Erika ein, wenn auf dem Beleg nichts steht. 24 ist die gesetzliche Gewährleistung, 0 heißt keine.",
+             lo=0, hi=120, step=6, unit="Monate", feature="receipts"),
         Item("plus.month_report", "Monatsbericht", hint="Am Monatsersten eine kurze Meldung. Der Bericht steht unter „Zuhause“.", feature="month_report"),
         Item("plus.month_report_time", "Uhrzeit am Monatsersten", "time", feature="month_report", needs="plus.month_report"),
     ]

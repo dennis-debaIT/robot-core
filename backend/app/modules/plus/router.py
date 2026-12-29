@@ -8,7 +8,7 @@ from app.api.admin_auth import require_admin
 from app.services import premium
 
 router = APIRouter()
-FEATURES = ("character", "moderation", "week_review", "month_report", "forecast", "wishes", "stories", "habits", "holiday")
+FEATURES = ("character", "moderation", "week_review", "month_report", "forecast", "wishes", "stories", "habits", "holiday", "receipts")
 
 
 @router.get("/plus/info")

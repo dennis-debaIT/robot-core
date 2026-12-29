@@ -100,6 +100,13 @@ ErikaAdmin.registerPage({
         ${on.month_report ? '<button type="button" class="secondary" id="plus-report-show">Bericht ansehen</button><div id="plus-report" style="margin-top:14px;"></div>' : ''}
       </section>
       <section class="module-card">
+        <div class="section-copy"><div class="section-title">Belege und Garantien</div>
+          <p>Kassenbon in der App fotografieren: Erika sucht die Dinge mit Garantie heraus, lässt Lebensmittel weg und erinnert vier Wochen vor Ablauf. Steht keine Dauer auf dem Bon, gilt diese hier.
+          24 Monate sind die gesetzliche Gewährleistung, 0 heißt keine. Bei jedem Beleg lässt sie sich einzeln ändern, auch per Sprache: „Der Toaster hat 5 Jahre Garantie“</p></div>
+        <label style="display:flex;align-items:center;gap:10px;"><span>Garantie ohne Angabe</span>
+          <input id="plus-warranty" type="number" min="0" max="120" step="1" style="width:90px;" value="${Number(cfg.warranty_months ?? 24)}"${lock('receipts')}><span>Monate</span></label>
+      </section>
+      <section class="module-card">
         <div class="section-copy"><div class="section-title">Das geht einfach per Sprache</div>
           <p><strong>Freie Wünsche:</strong> „Mach es gemütlich“, „Wir schauen einen Film“, „Mach eine Stimmung wie am Strand“. Erika schlägt etwas vor und wartet auf dein Ja.
           Nach dem dritten Ja zur selben Stimmung macht sie es gleich. „Mach es wieder wie vorher“ stellt das Licht zurück.</p>
@@ -127,6 +134,7 @@ ErikaAdmin.registerPage({
           holiday_motion: el.querySelector('#plus-holiday-motion').checked,
           month_report: el.querySelector('#plus-month').checked,
           month_report_time: el.querySelector('#plus-month-time').value || '10:00',
+          warranty_months: Math.min(120, Math.max(0, Math.round(Number(el.querySelector('#plus-warranty').value || 24)))),
         });
         status.textContent = 'Gespeichert ✓';
       } catch (e) { status.textContent = 'Fehler: ' + e.message; }

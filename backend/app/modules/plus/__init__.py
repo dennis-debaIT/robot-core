@@ -38,6 +38,15 @@ def _hm(value: Any, default: str) -> str:
     return at if re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", at) else default
 
 
+def warranty_months(section: dict[str, Any]) -> int:
+    """Garantie, wenn auf dem Beleg nichts steht. 24 Monate sind die gesetzliche Gewährleistung."""
+    try:
+        n = int(section.get("warranty_months", 24))
+    except (TypeError, ValueError):
+        return 24
+    return n if 0 <= n <= 120 else 24
+
+
 def normalize_config(section: dict[str, Any]) -> dict[str, Any]:
     who = str(section.get("character") or "normal")
     at = str(section.get("week_review_time") or "18:30")
@@ -53,6 +62,7 @@ def normalize_config(section: dict[str, Any]) -> dict[str, Any]:
         "holiday_watch": bool(section.get("holiday_watch", True)),
         "holiday_motion": bool(section.get("holiday_motion", False)),
         "month_report": bool(section.get("month_report", True)),
+        "warranty_months": warranty_months(section),
         "month_report_time": _hm(section.get("month_report_time"), "10:00"),
     }
 
@@ -64,6 +74,6 @@ MODULE = ModuleSpec(
     loops=(week_review_loop,),
     display_enabled=lambda cfg: _licensed(),
     widgets=(("plus_month", "Monatsbericht"), ("plus_forecast", "Prognose"), ("plus_power", "Stromcheck")),
-    config_defaults={"character": "normal", "moderation": True, "week_review": True, "week_review_time": "18:30", "month_report": True, "month_report_time": "10:00", "forecast_morning": True, "habits": True, "holiday_light": True, "holiday_watch": True, "holiday_motion": False},
+    config_defaults={"character": "normal", "moderation": True, "week_review": True, "week_review_time": "18:30", "month_report": True, "month_report_time": "10:00", "forecast_morning": True, "habits": True, "holiday_light": True, "holiday_watch": True, "holiday_motion": False, "warranty_months": 24},
     normalize_config=normalize_config,
 )

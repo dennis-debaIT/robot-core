@@ -10,7 +10,15 @@ from app.modules.plus import photo_note, photo_talk, receipts as R
 
 TODAY = date(2027, 3, 4)
 JPG = b"\xff\xd8\xff" + b"0" * 50
-RAW = {"laden": "Elektro Muster", "kaufdatum": "02.03.2027", "artikel": "kaffeemaschine Modell 5", "betrag": "89,99 €", "garantie_monate": "", "langlebig": True}
+MACHINE = {"artikel": "kaffeemaschine Modell 5", "preis": "89,99", "art": "haushaltsgeraet", "garantie_monate": ""}
+RAW = {"laden": "Elektro Muster", "kaufdatum": "02.03.2027", "betrag": "95,48", "dinge": [MACHINE], "daten": ["02.03.27", "2027-03-02T17:03:31.000Z"]}
+
+
+def _things(*rows):
+    return [{"artikel": n, "preis": p, "art": a, "garantie_monate": g} for n, p, a, g in rows]
+
+
+MANY = {**RAW, "laden": "Markti", "dinge": _things(("PARKSIDE Akkuschr.12V", "39,99", "werkzeug", ""), ("SILVERCREST Toaster", "24,99", "haushaltsgeraet", "36"), ("Stirnlampe LED", "7,99", "elektro", ""))}
 
 
 @pytest.fixture()
@@ -26,7 +34,9 @@ def house(temp_db, monkeypatch):
     monkeypatch.setattr(home_llm, "load", lambda: {"enabled": box["model"]})
     monkeypatch.setattr(home_llm, "status", lambda *a: (True, ""))
     monkeypatch.setattr(R, "_shrink", lambda image: (b"\xff\xd8gross", b"\xff\xd8klein"))
-    monkeypatch.setattr(photo_note, "ask_model", lambda image, prompt, n: __import__("json").dumps(box["raw"]))
+    monkeypatch.setattr(photo_note, "ask_model", lambda image, prompt, n, parts=None: __import__("json").dumps(box["raw"]))
+    monkeypatch.setattr(photo_note, "slices", lambda image: [image])
+    monkeypatch.setattr(R, "default_months", lambda: box.get("months", 24))
     monkeypatch.setattr(NotificationService, "create_manual_notification", lambda self, t, **k: box["sent"].append((t, k)))
     monkeypatch.setattr(CalendarWriteService, "resolve_entity", lambda self, *a, **k: "calendar.x")
     monkeypatch.setattr(photo_talk, "_lookup", lambda *a: None)
@@ -39,9 +49,10 @@ def _bon(kind="beleg", entries=()):
 
 
 @pytest.mark.parametrize("raw,until,note", [
-    ({}, "2029-03-02", True), ({"garantie_monate": "60 Monate"}, "2032-03-02", False), ({"langlebig": False}, "", False), ({"kaufdatum": "02.03.2031"}, "", True), ({"kaufdatum": ""}, "", True)])
-def test_end_of_the_warranty_is_calculated_by_code(raw, until, note):
-    got = R.tidy({**RAW, **raw}, TODAY)
+    ({}, "2029-03-02", True), ({"dinge": [{**MACHINE, "garantie_monate": "60 Monate"}]}, "2032-03-02", False), ({"kaufdatum": "02.03.2031"}, "2029-03-02", True), ({"daten": []}, "", True)])
+def test_end_of_the_warranty_is_calculated_by_code(house, raw, until, note):
+    raw = {**RAW, **raw}
+    got = R.entries(R.tidy(raw, raw["daten"], TODAY))[0]
     assert got["until"] == until and got["note"].startswith("Gesetzliche") is note and got["title"] == "Kaffeemaschine Modell 5"
 
 
@@ -173,3 +184,111 @@ def test_other_questions_go_elsewhere(full, text):
 
 def test_without_receipts_it_explains_how(house):
     assert "Foto vom Kassenbon" in R.talk("Welche Garantien laufen bald ab?")
+
+
+@pytest.mark.parametrize("main,dates,want", [
+    ("26.10.2023", ["2026-10-03T17:43:31.000Z", "03.10.26"], "2026-10-03"),                       # das Modell hatte sich das erste ausgedacht
+    ("", ["28.12.26", "2026-12-28T17:03:31.000Z", "2026-12-28T17:04:16.000Z", "27.12.2028"], "2026-12-28"),      # Verfall der Punkte
+    ("", ["21.12.26", "2026-12-27T19:11:25.000Z", "2026-12-21T19:12:10.000Z", "20:11"], "2026-12-21"),            # eine Signaturzeile verlesen
+    ("05.12.2026", ["01.12.2026", "05.12.2026", "01.12.2026"], "2026-12-05"), ("05.12.2026", [], ""), ("", None, "")])
+def test_date_comes_from_what_is_printed(main, dates, want):
+    day = R._bought(main, dates, date(2026, 12, 29))
+    assert (day.isoformat() if day else "") == want
+
+
+def test_food_and_small_stuff_have_no_warranty(house):
+    house["raw"] = {**RAW, "laden": "Lidl", "betrag": "39,63", "dinge": _things(("Broccoli", "1,49", "lebensmittel", ""), ("Tischdekorat", "1,00", "moebel", ""), ("Entkalker", "9,99", "", ""),
+                                                                               ("Socken 5er", "4,99", "kleidung", ""), ("Batterien", "6,99", "verbrauch", ""))}
+    got = _bon()
+    assert "Broccoli" not in got["reply"] and "Einkauf bei Lidl" in got["reply"] and "trotzdem aufheben?" in got["reply"] and [a["label"] for a in got["actions"]] == ["Trotzdem aufheben", "Nein"]
+    photo_talk.handle("ja", "Tobias")
+    assert (R.rows()[0]["title"], R.rows()[0]["until"], R.rows()[0]["amount"]) == ("Einkauf bei Lidl", "", "39,63 €")
+
+
+def test_a_thing_erika_missed_can_be_named(house):
+    house["raw"] = {**RAW, "dinge": []}
+    _bon()
+    assert "Kaffeemaschine" in photo_talk.handle("Das ist für die Kaffeemaschine", "Tobias")
+    photo_talk.handle("ja", "Tobias")
+    assert (R.rows()[0]["title"], R.rows()[0]["until"]) == ("Kaffeemaschine", "2029-03-02")
+
+
+def test_several_things_get_their_own_entry_and_share_the_photo(house):
+    house["raw"] = MANY
+    got = _bon()
+    assert "1. PARKSIDE Akkuschr.12V, 39,99 €" in got["reply"] and "2. SILVERCREST Toaster" in got["reply"] and got["actions"][0]["label"] == "Alles aufheben"
+    assert photo_talk.handle("ja, alles", "Tobias").startswith("Aufgehoben: PARKSIDE")
+    rows = {r["title"].split()[0]: r for r in R.rows()}
+    assert [rows[n]["until"] for n in ("PARKSIDE", "SILVERCREST", "Stirnlampe")] == ["2029-03-02", "2030-03-02", "2029-03-02"]
+    first = rows["PARKSIDE"]["id"]
+    assert {r["picture"] for r in rows.values()} == {first}
+    R.delete(first)                                      # das Foto wandert zum nächsten Teil
+    left = {r["picture"] for r in R.rows()}
+    assert len(left) == 1 and R.picture(R.PICTURE_BASE + left.pop(), False) == b"\xff\xd8gross"
+    for r in R.rows():
+        R.delete(r["id"])
+    assert R.rows() == []
+
+
+@pytest.mark.parametrize("said,want", [
+    ("nur den Akkuschrauber", {"PARKSIDE": 24}), ("Nur 1 und 3", {"PARKSIDE": 24, "Stirnlampe": 24}), ("alles außer dem Toaster", {"PARKSIDE": 24, "Stirnlampe": 24}), ("die Stirnlampe nicht", {"PARKSIDE": 24, "SILVERCREST": 36}),
+    ("Fünf Jahre Garantie auf den Akkuschrauber", {"PARKSIDE": 60, "SILVERCREST": 36, "Stirnlampe": 24}), ("3 Jahre auf den zweiten", {"PARKSIDE": 24, "SILVERCREST": 36, "Stirnlampe": 24}),
+    ("ohne Garantie", {"PARKSIDE": 0, "SILVERCREST": 0, "Stirnlampe": 0}), ("Die Stirnlampe ohne Garantie", {"PARKSIDE": 24, "SILVERCREST": 36, "Stirnlampe": 0})])
+def test_choosing_and_changing_among_several(house, said, want):
+    house["raw"] = MANY
+    _bon()
+    assert "aufheben?" in photo_talk.handle(said, "Tobias")
+    photo_talk.handle("ja", "Tobias")
+    assert {r["title"].split()[0]: r["until"] for r in R.rows()} == {k: R.add_months(date(2027, 3, 2), n).isoformat() if n else "" for k, n in want.items()}
+
+
+def test_app_saves_the_chosen_things(house):
+    house["raw"], house["months"] = MANY, 36
+    d = R.draft(base64.b64encode(JPG).decode(), "Tobias")
+    assert len(d["items"]) == 3 and d["months"] == 36 and d["bought"] == "2027-03-02" and "Toaster" in d["fields"]["title"]
+    assert d["items"][0]["until"] == "2030-03-02" and d["items"][0]["note"] == "Eure Vorgabe, 3 Jahre"
+    import json
+    keep = [{**d["items"][0], "until": "2032-03-02"}, d["items"][2]]
+    seen = R.action("receipt_save", "Tobias", {"token": d["token"], "shop": d["shop"], "bought": d["bought"], **{f"item{n}": json.dumps(x) for n, x in enumerate(keep, 1)}})
+    assert {i["title"]: i["until"] for i in seen["items"]} == {"PARKSIDE Akkuschr.12V": "2032-03-02", "Stirnlampe LED": "2030-03-02"} and all(i["picture"] and i["shop"] == "Markti" for i in seen["items"])
+
+
+def test_old_table_gets_the_new_column(house):
+    with R._conn() as conn:
+        conn.execute("CREATE TABLE receipts (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, shop TEXT NOT NULL, bought TEXT NOT NULL, amount TEXT NOT NULL, until TEXT NOT NULL, note TEXT NOT NULL, "
+                     "person TEXT NOT NULL, created_at TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0, big BLOB, small BLOB)")
+        conn.execute("INSERT INTO receipts(title, shop, bought, amount, until, note, person, created_at, big, small) VALUES ('Alt','','','','','','','',x'01',x'02')")
+    assert R.rows()[0]["picture"] == R.rows()[0]["id"]
+
+
+def test_warranty_can_be_changed_by_voice(full):
+    assert "2031" in R.talk("Die Kaffeemaschine hat 5 Jahre Garantie") or "Dezember" in R.talk("Die Kaffeemaschine hat 5 Jahre Garantie")
+    assert next(r for r in R.rows() if r["title"] == "Kaffeemaschine")["until"] == "2031-12-01"
+    for other in ("Der Toaster hat 5 Jahre Garantie", "Erinnere mich in 2 Jahren an die Garantie der Kaffeemaschine", "Früher hatte die Kaffeemaschine 3 Jahre Garantie"):
+        assert R.talk(other) is None
+
+
+@pytest.mark.parametrize("value,want", [(24, 24), (0, 0), ("36", 36), (500, 24), (None, 24)])
+def test_default_warranty_is_a_setting(value, want):
+    from app.modules import plus
+    assert plus.normalize_config({"warranty_months": value})["warranty_months"] == want and plus.normalize_config({})["warranty_months"] == 24
+
+
+@pytest.mark.parametrize("size,parts", [("1200,1700", 1), ("360,2000", 5), ("600,4797", 7), ("1000,20000", 8)])
+def test_long_receipts_are_cut(monkeypatch, size, parts):
+    from types import SimpleNamespace
+    monkeypatch.setattr(photo_note.subprocess, "run", lambda cmd, **k: SimpleNamespace(stdout=size.encode() if "ffprobe" in cmd else b"\xff\xd8" + cmd[cmd.index("-vf") + 1].encode()))
+    got = photo_note.slices(JPG)
+    assert len(got) == parts
+    if parts > 1:                                         # lückenlos bis zum unteren Rand
+        cuts = [tuple(map(int, x[2:].decode().split(",")[0][5:].split(":"))) for x in got]
+        assert cuts[0][3] == 0 and cuts[-1][1] + cuts[-1][3] == int(size.split(",")[1]) and all(b[3] < a[1] + a[3] for a, b in zip(cuts, cuts[1:]))
+
+
+def test_broken_answers_of_the_model_are_repaired(house, monkeypatch):
+    said = ['{"laden":"Lidl","kaufdatum":"","betrag":"52,10","dinge[]}', '{"daten":["21.12.26"]}']
+    monkeypatch.setattr(photo_note, "ask_model", lambda *a: said.pop(0))
+    got = R.extract(JPG, date(2026, 12, 29))
+    assert (got["shop"], got["bought"], got["total"], got["items"]) == ("Lidl", "2026-12-21", "52,10 €", [])
+    said[:] = ['{"laden":"Li', '{"laden":"Lidl","dinge":[}', '{"laden":"Lidl","betrag":"1,00","dinge":[]}', '{"daten":[]}']
+    assert R.extract(JPG, date(2026, 12, 29))["shop"] in ("Lidl", "")

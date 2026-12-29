@@ -172,7 +172,8 @@ Melder gehören zur Kamera, wenn ihr Name mit dem der Kamera beginnt (`camera.ho
 ## Belege und Garantien (`app/modules/plus/receipts.py`)
 
 - Weg: App → Belege → Fotografieren, oder ein Foto im Gespräch. Das Bild liegt klein gerechnet in der Datenbank, damit es im Backup ist, zusammen höchstens 25 MB.
-- Ohne Angabe auf dem Beleg gelten bei langlebigen Dingen zwei Jahre gesetzliche Gewährleistung. Das Ende rechnet fester Code. Erinnerung vier Wochen vorher, einmal.
+- Mehrere Dinge auf einem Bon bekommen je einen Eintrag mit eigener Frist, das Foto liegt nur einmal da (`pic`). Lebensmittel, Verbrauchsmaterial, alles unter 5 € und Kleidung unter 30 € bleiben draußen. Ist nichts mit Garantie dabei, bietet Erika nur an, den Bon als „Einkauf bei …“ aufzuheben.
+- Ohne Angabe auf dem Beleg gelten bei langlebigen Dingen 24 Monate gesetzliche Gewährleistung (`plus.warranty_months`, im Admin und in der App änderbar), je Beleg im Formular oder per Sprache „Der Toaster hat 5 Jahre Garantie“. Das Ende rechnet fester Code. Erinnerung vier Wochen vorher, einmal.
 - Ohne eigenes Modell füllt man das Formular selbst aus. Läuft Plus aus, bleiben vorhandene Belege lesbar und löschbar.
 
 ## Rezepte und Essensplan (`app/modules/kitchen`)

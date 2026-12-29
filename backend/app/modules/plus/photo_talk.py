@@ -129,7 +129,7 @@ def offer(result: dict[str, Any], person: str, image: bytes | None = None) -> di
         o["image"] = image                              # bleibt mit dem Vorschlag im Arbeitsspeicher, höchstens 20 Minuten
         if result["kind"] == "beleg":
             o.update(receipt=receipts.extract(image), receipt_asked=True)
-            text, actions = receipts.proposal(o["receipt"]), [*receipts.buttons(True), {"type": "say", "label": "Nein", "say": NONE}]
+            text, actions = receipts.proposal(o["receipt"]), [*receipts.buttons(True, o["receipt"]), {"type": "say", "label": "Nein", "say": NONE}]
         else:
             actions[-1:-1] = receipts.buttons(False)
     with _lock:
