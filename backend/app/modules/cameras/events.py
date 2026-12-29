@@ -3,6 +3,7 @@
 * Welche Melder zu einer Kamera gehören, ergibt sich aus dem Namen: ``camera.hof_live_ansicht`` → ``binary_sensor.hof_motion``.
 * Ein Besuch ist ein Eintrag: Meldungen mit weniger als ``VISIT`` Abstand werden zusammengefasst. Klingeln steht immer einzeln.
 * ring-mqtt meldet erst nur Bewegung und reicht „Person erkannt“ als Attribut nach, deshalb zählt ``lastMotionTime``.
+* Ring meldet nur, wofür es auch benachrichtigt. „Nur aufnehmen“ steht allein in ``sensor.…_letzte_aktivitat`` (rund eine Minute später).
 * Nur mit Erika Plus wird etwas gemerkt, nach ``KEEP_DAYS`` ist es wieder weg. Bilder dazu nur, wenn eingeschaltet (``pictures.py``)."""
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ _AFTER = r"(?:_?(?:erkennung|detection))?(?:_(?:detected|detection|erkannt|erken
 _WORDS = (("ring", r"ding|chime|klingel|klingeln|doorbell|visitor|besucher|turklingel"), ("person", r"person(?:en)?|people|human|mensch|menschen"),
           ("vehicle", r"vehicle|fahrzeug|car|auto"), ("animal", r"animal|pet|tier|haustier|dog|cat|hund|katze"),
           ("motion", r"motion|bewegungs?|bewegungsmelder|cell_motion|pir|line_crossing|linienuberschreitung|field|felder|intrusion"))
+_ACTIVITY = re.compile(r"(?:letzte_aktivitat|last_activity)")
 _SETTING = ("_detection", "erkennung")
 _KIND = [(k, re.compile(rf"(?:smart_)?(?:{w}){_AFTER}")) for k, w in _WORDS]
 
@@ -51,6 +53,28 @@ def _name(entity_id: str, wanted: str, state: dict[str, Any] | None) -> str:
     return wanted or stem(entity_id).replace("_", " ").title()
 
 
+def _sensors(base: str, known: dict[str, dict[str, Any]]) -> dict[str, str]:
+    sensors: dict[str, str] = {}
+    for other, state in known.items():
+        domain, _, obj = other.partition(".")
+        if not obj.startswith(f"{base}_"):
+            continue
+        rest = obj[len(base) + 1:]
+        if domain in ("binary_sensor", "event"):
+            kind = next((k for k, rx in _KIND if rx.fullmatch(rest)), None)
+            if kind:
+                sensors[other] = kind
+        elif domain == "sensor" and _ACTIVITY.fullmatch(rest) and (state.get("attributes") or {}).get("device_class") == "timestamp":
+            sensors[other] = "motion"
+    return sensors
+
+
+def _renamed(state: dict[str, Any] | None) -> str:
+    """In Home Assistant umbenannt: ``camera.garten_live_ansicht_2`` heißt „Einfahrt“, die Melder dazu ``binary_sensor.einfahrt_motion``."""
+    name = str(((state or {}).get("attributes") or {}).get("friendly_name") or "")
+    return stem("camera." + re.sub(r"[^a-z0-9]+", "_", _plain(name)).strip("_"))
+
+
 def cameras(cfg: dict[str, Any], states: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Die ausgewählten Kameras mit Namen, Standbild und Meldern (``sensors``: Entität → Art)."""
     section = cfg.get("cameras") or {}
@@ -61,15 +85,11 @@ def cameras(cfg: dict[str, Any], states: list[dict[str, Any]]) -> list[dict[str,
     for eid in section.get("selected_entities") or []:
         own = (section.get("camera_configs") or {}).get(eid) or {}
         base = stem(eid)
+        sensors = _sensors(base, known)
+        if not sensors and (other_base := _renamed(known.get(eid))) and (found := _sensors(other_base, known)):
+            base, sensors = other_base, found
         if any(c["stem"] == base for c in out):
             continue                        # Live- und Standbild derselben Kamera
-        sensors: dict[str, str] = {}
-        for other in known:
-            domain, _, obj = other.partition(".")
-            if domain in ("binary_sensor", "event") and obj.startswith(f"{base}_"):
-                kind = next((k for k, rx in _KIND if rx.fullmatch(obj[len(base) + 1:])), None)
-                if kind:
-                    sensors[other] = kind
         for s in [s for s in sensors if s.startswith("binary_sensor.") and s.endswith(_SETTING) and not s.endswith(("field_detection", "felderkennung"))]:
             if any(o != s and k == sensors[s] and not o.endswith(_SETTING) for o, k in sensors.items()):
                 del sensors[s]              # UniFi: „… detection“ sagt nur, ob die Erkennung eingeschaltet ist
@@ -79,7 +99,7 @@ def cameras(cfg: dict[str, Any], states: list[dict[str, Any]]) -> list[dict[str,
         out.append({"entity_id": eid, "stem": base, "name": _name(eid, str(own.get("name") or ""), known.get(eid)),
                     "image_entity": snap if snap in known else eid, "sensors": sensors,
                     # woher Bilder zum Eintrag kommen können (pictures.py)
-                    "clips": sorted(e for e, s in known.items() if e.partition(".")[2].startswith(f"{base}_") and e.startswith(("camera.", "select."))
+                    "clips": sorted(e for e, s in known.items() if (e == eid or e.partition(".")[2].startswith(f"{base}_")) and e.startswith(("camera.", "select."))
                                     and {"video_url", "recordingUrl"} & set(s.get("attributes") or {})),
                     "images": sorted(e for e in known if e.startswith(f"image.{base}_") and not re.search(r"_(?:map|karte|qr_?code|latest|birdseye)$", e)),
                     "dated": bool(((known.get(snap) or {}).get("attributes") or {}).get("timestamp"))})
@@ -116,6 +136,9 @@ def read(entity_id: str, kind: str, state: str, changed: datetime | None, attrs:
     if entity_id.startswith("event."):
         at = parse_time(state)
         return [(at, kind)] if at else []
+    if entity_id.startswith("sensor."):
+        at, what = parse_time(state), {"motion": "motion", "ding": "ring"}.get(str(attrs.get("category")))
+        return [(at, what)] if at and what else []          # „on_demand“: jemand hat nur live geschaut
     out = [(changed, kind)] if state == "on" and changed else []
     if kind == "motion" and (at := parse_time(attrs.get("lastMotionTime"))):
         out.append((at, "motion"))

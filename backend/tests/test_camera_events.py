@@ -255,3 +255,57 @@ def test_voice_uses_the_log(house, monkeypatch):
     monkeypatch.setattr(door_events, "last", lambda rows: (NOW - timedelta(minutes=5), True))
     E.add(HOF, "person", NOW - timedelta(minutes=5))
     assert "Person erkannt" in M.motion("hof") and "Wer es war" in M.seen()
+
+
+RECORD = "sensor.haustur_letzte_aktivitat"
+
+
+def _door():
+    return E.cameras(CFG, STATES + [st(RECORD, device_class="timestamp", category="motion"), st("sensor.hof_last_activity", device_class="timestamp"), st("sensor.haustur_letzte_aktivitat_text")])
+
+
+def test_record_only_is_a_source_too():
+    """Ring schickt für „nur aufnehmen“ keine Meldung, die Aufnahme steht nur in der letzten Aktivität."""
+    hof, door = _door()
+    assert RECORD in door["sensors"] and "sensor.hof_last_activity" in hof["sensors"]
+    at = NOW - timedelta(seconds=70)
+    assert [E.read(RECORD, "motion", at.isoformat(), NOW, {"category": c}) for c in ("motion", "ding", "on_demand", None)] == [[(at, "motion")], [(at, "ring")], [], []]
+    assert E.read(RECORD, "motion", "unavailable", NOW, {}) == []
+
+
+def test_late_recording_is_logged_once(house, monkeypatch):
+    monkeypatch.setattr(watch, "SETTLE_S", 0)
+    push.change("Tobias", TUR, "motion", True)
+    setup = {"cams": _door(), "vision": []}
+
+    async def run():
+        for sec, what in ((70, "motion"), (70, "motion"), (3 * 3600, "motion"), (9 * 86400, "motion"), (60, "on_demand")):
+            await watch._take(setup, RECORD, (NOW - timedelta(seconds=sec)).isoformat(), NOW, {"category": what})
+        while watch._running:
+            await asyncio.gather(*watch._running)
+    asyncio.run(run())
+    assert [r["at"] for r in E.rows(TUR)] == [NOW - timedelta(seconds=70), NOW - timedelta(hours=3)]
+    assert len(house) == 1                              # die alte Aufnahme kommt still dazu
+
+
+def test_same_ring_from_both_sources_is_one(temp_db):
+    E.add(TUR, "ring", NOW)
+    assert not E.add(TUR, "ring", NOW - timedelta(seconds=12))[1]
+
+
+def test_gap_before_the_newest_entry_is_filled(house, monkeypatch):
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    E.add(TUR, "ring", NOW - timedelta(hours=1))
+    old = st(RECORD, (NOW - timedelta(hours=9)).isoformat(), category="motion")
+    monkeypatch.setattr(HomeAssistantProvider, "_get", lambda self, path: [[old]] if RECORD in path else [[]])
+    assert watch.catch_up(_door(), NOW) == 1 and watch.catch_up(_door(), NOW) == 0 and house == []
+
+
+def test_renamed_camera_finds_its_sensors():
+    """Zwei Kameras hießen einmal gleich, danach wurde eine umbenannt."""
+    a, b = "camera.garten_live_ansicht", "camera.garten_live_ansicht_2"
+    states = [st(a, friendly_name="Garten Live-Ansicht"), st(b, friendly_name="Einfahrt Süd Live-Ansicht", video_url="https://x"), st("binary_sensor.garten_motion"),
+              st("binary_sensor.einfahrt_sud_motion"), st("camera.einfahrt_sud_snapshot", timestamp=1)]
+    one, two = E.cameras({"cameras": {"selected_entities": [a, b]}}, states)
+    assert list(one["sensors"]) == ["binary_sensor.garten_motion"] and list(two["sensors"]) == ["binary_sensor.einfahrt_sud_motion"]
+    assert two["entity_id"] == b and two["image_entity"] == "camera.einfahrt_sud_snapshot" and two["clips"] == [b]

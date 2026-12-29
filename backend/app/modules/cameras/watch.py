@@ -16,6 +16,8 @@ from . import events as E, pictures, push, story, vision
 
 SETTLE_S = 4                # so lange auf „Person erkannt“ warten, bevor die Meldung rausgeht
 FRESH = timedelta(minutes=2)
+LATE = timedelta(minutes=10)    # so alt darf eine nachgereichte Aufnahme sein, um noch gemeldet zu werden
+BACK = timedelta(days=7)
 _running: set[asyncio.Task] = set()
 
 
@@ -40,13 +42,14 @@ def catch_up(cams: list[dict[str, Any]], now: datetime | None = None) -> int:
     from app.search.providers.homeassistant import HomeAssistantProvider
     now, count = now or datetime.now(timezone.utc), 0
     for cam in cams:
-        start = max(E.newest(cam["entity_id"]) or now - timedelta(days=7), now - timedelta(days=7))
+        start = max(E.newest(cam["entity_id"]) or now - BACK, now - BACK)
         found = []
         for eid, kind in cam["sensors"].items():
-            got = HomeAssistantProvider()._get(f"/history/period/{urllib.parse.quote(start.isoformat())}?filter_entity_id={eid}&end_time={urllib.parse.quote(now.isoformat())}")
+            begin = now - BACK if eid.startswith("sensor.") else start      # kommt spät, die Lücke kann vor dem neuesten Eintrag liegen
+            got = HomeAssistantProvider()._get(f"/history/period/{urllib.parse.quote(begin.isoformat())}?filter_entity_id={eid}&end_time={urllib.parse.quote(now.isoformat())}")
             for s in (got[0] if isinstance(got, list) and got else []):
-                found += E.read(eid, kind, str(s.get("state")), E.parse_time(s.get("last_changed")), s.get("attributes") or {})
-        for at, kind in sorted({f for f in found if f[0] >= start}, key=lambda f: f[0]):
+                found += [f for f in E.read(eid, kind, str(s.get("state")), E.parse_time(s.get("last_changed")), s.get("attributes") or {}) if f[0] >= begin]
+        for at, kind in sorted(set(found), key=lambda f: f[0]):
             count += E.add(cam["entity_id"], kind, at)[1]
     return count
 
@@ -101,7 +104,10 @@ async def _take(setup: dict[str, Any], entity_id: str, state: str, changed: date
         if not kind:
             continue
         for at, what in E.read(entity_id, kind, state, changed, attrs):
-            if now - at > FRESH:
+            late = entity_id.startswith("sensor.")
+            if now - at > (LATE if late else FRESH):
+                if late and now - at < BACK:
+                    await asyncio.to_thread(E.add, cam["entity_id"], what, at)      # steht dann wenigstens im Protokoll
                 continue                    # Älteres holt catch_up
             event_id, new, more = await asyncio.to_thread(E.add, cam["entity_id"], what, at)
             if what != "person":
