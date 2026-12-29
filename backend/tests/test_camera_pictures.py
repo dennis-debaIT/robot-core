@@ -138,6 +138,20 @@ def test_ring_recording_of_this_visit(fake):
     assert fake["big"]() == [b"\xff\xd8clip"]
 
 
+def test_the_same_recording_is_kept_once(fake):
+    """Die zweite Quelle meldet dieselbe Aufnahme später noch einmal; vorher füllte sie die zehn Plätze mit Doppelten."""
+    fake["states"] = {"select.hof_event_select": lambda t: st("x", recordingUrl="https://x/y", eventId=str(int(NOW.timestamp()) << 32))}
+    c = {**cam(), "clips": ["select.hof_event_select"]}
+    for sec in (0, 90, 0, 8):
+        fake["run"](c, NOW + timedelta(seconds=sec))
+    P._last.clear()                                     # auch nach einem Neustart
+    fake["run"](c)
+    assert fake["big"]() == [b"\xff\xd8clip"]
+    from app.database.db import get_connection
+    with get_connection() as conn:
+        assert conn.execute("SELECT COUNT(*) c FROM camera_pictures").fetchone()["c"] == 1
+
+
 def test_foreign_recording_is_ignored(fake):
     fake["states"] = {"select.hof_event_select": lambda t: st("x", recordingUrl="https://x/y", eventId=str(int((NOW - timedelta(minutes=5)).timestamp()) << 32))}
     fake["run"]({**cam(), "clips": ["select.hof_event_select"]})

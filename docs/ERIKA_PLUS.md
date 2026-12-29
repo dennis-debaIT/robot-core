@@ -95,6 +95,8 @@ Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladev
 
 Melder gehören zur Kamera, wenn ihr Name mit dem der Kamera beginnt (`camera.hof_live` → `binary_sensor.hof_person`).
 
+Einträge und Push: Bei Kameras mit eigenen Aufnahmen (Ring) ist jede Aufnahme ein Eintrag, sonst werden Meldungen unter zwei Minuten Abstand zusammengefasst. Jeder Eintrag meldet sich auf dem Handy, eine Sperrzeit gibt es nicht. Derselbe Eintrag noch einmal nur, wenn etwas Neues erkannt wurde.
+
 ## PV-Statistik in der App (`app/modules/pv/app_view.py`)
 
 - Ansicht `pv_stats` mit `period` (`today`, `7days`, `month`) und `month`. Zahlen, Texte und die Nachbarmonate kommen fertig von Erika, die App zeichnet nur. Ohne Lizenz kommt nur `licensed: false`.

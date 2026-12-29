@@ -2,15 +2,13 @@
 from __future__ import annotations
 
 import threading
-import time
 from typing import Any
 
 from . import events as E
 
 KEY = "camera_push"
-QUIET_S = 300               # je Person und Kamera, damit Kinder im Garten kein Dauerfeuer auslösen
 _lock = threading.RLock()
-_sent: dict[tuple[str, str], tuple[float, int, set[str]]] = {}     # (Person, Kamera) → (wann, Eintrag, gemeldete Arten)
+_sent: dict[tuple[str, int], set[str]] = {}      # (Person, Eintrag) → gemeldete Arten
 
 
 def _load() -> dict[str, Any]:
@@ -62,14 +60,17 @@ def _holiday(kinds: set[str], camera: str) -> set[str]:
         return set()
 
 
-def _once(camera: str, event_id: int, hit: set[str]) -> bool:
-    """Für alle Handys gemeinsam: jeder Besuch einmal, Klingeln immer."""
+def _due(who: str, event_id: int, hit: set[str], kinds: set[str]) -> bool:
+    """Jeder Besuch meldet sich, eine Sperrzeit gibt es nicht (29.12.2026: sonst fehlt zu viel). Derselbe Besuch noch einmal nur für etwas Neues,
+    erst Bewegung, dann Person. ``who``: Person oder ``*`` für alle Handys gemeinsam."""
     with _lock:
-        at, row, told = _sent.get(("*", camera), (0.0, 0, set()))
-        fresh = at and time.monotonic() - at < QUIET_S
-        if row == event_id and not hit - told or fresh and row != event_id and "ring" not in hit:
+        told = _sent.get((who, event_id), set())
+        if told and not hit - told - {"motion"}:
             return False
-        _sent[("*", camera)] = (time.monotonic(), event_id, (told if row == event_id else set()) | hit)
+        if len(_sent) > 500:
+            for old in list(_sent)[:250]:
+                del _sent[old]
+        _sent[(who, event_id)] = told | kinds
     return True
 
 
@@ -83,21 +84,14 @@ def notify(event_id: int, camera: str, name: str, said: str = "") -> int:
         return 0
     sent, extra, people = 0, _holiday(kinds, camera), _load()
     if extra and not any((who.get("cameras") or {}) for who in people.values()):
-        return send_notification(name, text(extra), channel="notifications", data={"open": "cameras", "camera": camera, "event": str(event_id)}) if _once(camera, event_id, extra) else 0
+        return send_notification(name, text(extra), channel="notifications", data={"open": "cameras", "camera": camera, "event": str(event_id)}) if _due("*", event_id, extra, extra) else 0
     for key, who in people.items():
         # Im Urlaub bekommt alles Wichtige, wer sich überhaupt für Kameras interessiert
         hit = kinds & set((who.get("cameras") or {}).get(camera) or []) | (extra if who.get("cameras") else set())
         if not hit or who.get("away") and presence.is_home(who.get("name")) is True:
             continue
-        with _lock:
-            at, row, told = _sent.get((key, camera), (0.0, 0, set()))
-            fresh = at and time.monotonic() - at < QUIET_S
-            if "ring" in hit:
-                if row == event_id and "ring" in told:
-                    continue
-            elif (fresh or row == event_id) and not (hit - told - {"motion"}):
-                continue
-            _sent[(key, camera)] = (time.monotonic(), event_id, (told if fresh or row == event_id else set()) | kinds)
+        if not _due(key, event_id, hit, kinds):
+            continue
         sent += send_notification(name, said or text(kinds), channel="notifications", person=who.get("name"), only_own=True,
                                   data={"open": "cameras", "camera": camera, "event": str(event_id)})
     return sent

@@ -2,6 +2,7 @@
 
 * Welche Melder zu einer Kamera gehören, ergibt sich aus dem Namen: ``camera.hof_live_ansicht`` → ``binary_sensor.hof_motion``.
 * Ein Besuch ist ein Eintrag: Meldungen mit weniger als ``VISIT`` Abstand werden zusammengefasst. Klingeln steht immer einzeln.
+* Nimmt die Kamera Filme auf (Ring), ist jede Aufnahme ein Eintrag (``RECORDING``): Wer nach anderthalb Minuten zurückkommt, steht zweimal da.
 * ring-mqtt meldet erst nur Bewegung und reicht „Person erkannt“ als Attribut nach, deshalb zählt ``lastMotionTime``.
 * Ring meldet nur, wofür es auch benachrichtigt. „Nur aufnehmen“ steht allein in ``sensor.…_letzte_aktivitat`` (rund eine Minute später).
 * Nur mit Erika Plus wird etwas gemerkt, nach ``KEEP_DAYS`` ist es wieder weg. Bilder dazu nur, wenn eingeschaltet (``pictures.py``)."""
@@ -14,6 +15,7 @@ from typing import Any
 FEATURE = "camera_events"
 KEEP_DAYS = 14
 VISIT = timedelta(minutes=2)
+RECORDING = timedelta(seconds=45)       # Ring meldet eine Aufnahme mehrfach, bis zu zehn Sekunden versetzt
 KINDS = ("ring", "package", "person", "vehicle", "animal", "motion")
 LABEL = {"ring": "Geklingelt", "package": "Paket", "person": "Person", "vehicle": "Fahrzeug", "animal": "Tier", "motion": "Bewegung"}
 
@@ -96,11 +98,12 @@ def cameras(cfg: dict[str, Any], states: list[dict[str, Any]]) -> list[dict[str,
         if own.get("doorbell_sensor"):
             sensors[str(own["doorbell_sensor"])] = "ring"
         snap = f"camera.{base}_snapshot"
+        clips = sorted(e for e, s in known.items() if (e == eid or e.partition(".")[2].startswith(f"{base}_")) and e.startswith(("camera.", "select."))
+                       and {"video_url", "recordingUrl"} & set(s.get("attributes") or {}))
         out.append({"entity_id": eid, "stem": base, "name": _name(eid, str(own.get("name") or ""), known.get(eid)),
                     "image_entity": snap if snap in known else eid, "sensors": sensors,
                     # woher Bilder zum Eintrag kommen können (pictures.py)
-                    "clips": sorted(e for e, s in known.items() if (e == eid or e.partition(".")[2].startswith(f"{base}_")) and e.startswith(("camera.", "select."))
-                                    and {"video_url", "recordingUrl"} & set(s.get("attributes") or {})),
+                    "clips": clips, "near": RECORDING if clips or any(s.startswith("sensor.") for s in sensors) else VISIT,
                     "images": sorted(e for e in known if e.startswith(f"image.{base}_") and not re.search(r"_(?:map|karte|qr_?code|latest|birdseye)$", e)),
                     "dated": bool(((known.get(snap) or {}).get("attributes") or {}).get("timestamp"))})
     return out
@@ -164,11 +167,11 @@ def _join(kinds: set[str]) -> str:
     return ",".join(k for k in KINDS if k in kinds)
 
 
-def add(camera: str, kind: str, at: datetime) -> tuple[int, bool, bool]:
+def add(camera: str, kind: str, at: datetime, visit: timedelta = VISIT) -> tuple[int, bool, bool]:
     """Eintragen oder zum laufenden Besuch dazulegen: (Eintrag, ist neu, Art kam dazu)."""
     from app.database.db import get_connection
     ring = kind == "ring"
-    near = timedelta(seconds=30) if ring else VISIT
+    near = timedelta(seconds=30) if ring else visit
     with get_connection() as conn:
         _table(conn)
         rows = conn.execute("SELECT id, kinds, at, last_at FROM camera_events WHERE camera=? AND at<=? AND last_at>=? AND (kinds='ring')=? ORDER BY at DESC LIMIT 1",

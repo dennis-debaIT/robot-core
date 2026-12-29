@@ -35,7 +35,7 @@ STILLS_AT = (2, 5, 10)              # Sekunden nach dem ersten Bild
 RANK = {"still": 0, "event": 1, "clip": 2}
 _work = threading.Lock()            # nur eine Umrechnung zur Zeit, Erika läuft auch auf kleinen Rechnern
 _busy: dict[int, int] = {}          # Einträge, zu denen noch Bilder kommen
-_last: dict[int, float] = {}        # Eintrag → Zeitpunkt der letzten gesuchten Aufnahme
+_last: dict[int, list[float]] = {}  # Eintrag → Zeitpunkte der schon gesuchten Aufnahmen
 _swept = {"at": -1e9}
 
 
@@ -69,15 +69,18 @@ def _drop(conn: Any, ids: list[int]) -> None:
 
 
 def save(event_id: int, source: str, shots: list[tuple[datetime, bytes, bytes, bool]]) -> int:
-    """(Aufnahmezeit, groß, klein, bestes Bild). Eine bessere Quelle ersetzt die schlechtere."""
+    """(Aufnahmezeit, groß, klein, bestes Bild). Eine bessere Quelle ersetzt die schlechtere, dieselbe Aufnahme zählt nur einmal."""
     from app.database.db import get_connection
     with get_connection() as conn:
         _table(conn)
         if not shots or not conn.execute("SELECT 1 FROM camera_events WHERE id=?", (event_id,)).fetchone():
             return 0
-        have = conn.execute("SELECT id, source FROM camera_pictures WHERE event_id=?", (event_id,)).fetchall()
+        have = conn.execute("SELECT id, source, taken_at FROM camera_pictures WHERE event_id=?", (event_id,)).fetchall()
         if any(RANK.get(r["source"], 0) > RANK[source] for r in have):
             return 0
+        known = {r["taken_at"] for r in have if r["source"] == source}
+        if source == "clip" and all(E._iso(s[0]) in known for s in shots):
+            return len(shots)
         worse = [r["id"] for r in have if RANK.get(r["source"], 0) < RANK[source]]
         room = MAX_PER_EVENT - (len(have) - len(worse))
         folder().mkdir(parents=True, exist_ok=True)
@@ -97,11 +100,15 @@ def of(event_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
     """Bilder je Eintrag in der Reihenfolge der Aufnahme."""
     from app.database.db import get_connection
     out: dict[int, list[dict[str, Any]]] = {}
+    seen: set[tuple[int, str, str]] = set()
     with get_connection() as conn:
         _table(conn)
         for start in range(0, len(event_ids), 400):
             part = event_ids[start:start + 400]
-            for r in conn.execute(f"SELECT id, event_id, taken_at, main FROM camera_pictures WHERE event_id IN ({','.join('?' * len(part))}) ORDER BY taken_at, id", part):
+            for r in conn.execute(f"SELECT id, event_id, taken_at, source, main FROM camera_pictures WHERE event_id IN ({','.join('?' * len(part))}) ORDER BY taken_at, id", part):
+                if (r["event_id"], r["source"], r["taken_at"]) in seen and r["source"] == "clip":
+                    continue                # am 29.12.2026 mehrfach gespeichert
+                seen.add((r["event_id"], r["source"], r["taken_at"]))
                 out.setdefault(r["event_id"], []).append({"id": r["id"], "at": E.parse_time(r["taken_at"]), "main": bool(r["main"])})
     return out
 
@@ -360,11 +367,12 @@ def _complain(what: str, exc: Exception) -> None:
 
 async def collect(setup: dict[str, Any], cam: dict[str, Any], event_id: int, at: datetime) -> None:
     """Alle Quellen gleichzeitig. Bei einem langen Besuch darf das mehrfach laufen, aber nicht für jede Meldung."""
-    if not setup.get("pictures") or abs(at.timestamp() - _last.get(event_id, 0.0)) < 45:
+    if not setup.get("pictures") or any(abs(at.timestamp() - t) < 45 for t in _last.get(event_id, ())):
         return
     if len(_last) > 200:
         _last.clear()
-    first, _last[event_id] = event_id not in _last, at.timestamp()
+    first = event_id not in _last
+    _last.setdefault(event_id, []).append(at.timestamp())
     _busy[event_id] = _busy.get(event_id, 0) + 1
     try:
         await asyncio.gather(_clip(setup, cam, event_id, at), *([_event_images(setup, cam, event_id, at), _stills(setup, cam, event_id, at)] if first else []))

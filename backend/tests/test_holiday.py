@@ -260,7 +260,6 @@ def test_cameras_tell_more_during_the_holiday(house, monkeypatch):
     H.handle("Urlaubsmodus bis Sonntag", None)
     for i in (1, 1, 2, 3, 4, 4):
         push.notify(i, "camera.hof", "Hof")
-        push._sent = {k: (v[0] - 400, *v[1:]) for k, v in push._sent.items()}
     assert sent == [("Bewegung erkannt.", None), ("Person erkannt.", None), ("Es hat geklingelt.", None)]
     push.change("Alex", "camera.garten", "person", True)
     sent.clear()

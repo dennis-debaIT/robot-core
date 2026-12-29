@@ -147,15 +147,21 @@ def look(event_id: int) -> bool:
             return True
         if not able(cfg, event["camera"]):
             return False
-        if not set(event["kinds"]) - {"motion"}:
-            E.describe(event_id, "")            # Wind und Schatten: dafür muss niemand Bilder ansehen
-            return True
+        bare = not set(event["kinds"]) - {"motion"}
         every = [b for p in pictures.of([event_id]).get(event_id, [])[:pictures.MAX_PER_EVENT] if (b := pictures.load(p["id"]))]
         shots = spread(every, pictures.PER_CLIP)
+        if bare and not shots:
+            E.describe(event_id, "")
+            return True
         if not shots or not vision.ready():
             return False
         try:
             people = [_people(s) for s in shots]
+            if bare:                            # Wer Kisten trägt, ist für Ring manchmal keine Person. Ein einzelner Treffer kann ein Schatten sein
+                if sum(map(bool, people)) < min(2, len(shots)):
+                    E.describe(event_id, "")
+                    return True
+                event = {**event, "kinds": ["person", "motion"]}
             parcel = _parcel(event, shots)
             car = _car(shots[0], shots[-1], (not people[0], not people[-1]))
             sure = [s for s in (parcel, car) if s]
@@ -165,8 +171,8 @@ def look(event_id: int) -> bool:
         except Exception as exc:  # noqa: BLE001
             vision.failed(exc)
             return False
-        E.describe(event_id, note, "package" if parcel else "", "vehicle" if car else "")
-    if sure and datetime.now(timezone.utc) - event["last_at"] < TELL_WITHIN:
+        E.describe(event_id, note, "package" if parcel else "", "vehicle" if car else "", "person" if bare else "")
+    if (sure or bare) and datetime.now(timezone.utc) - event["last_at"] < TELL_WITHIN:
         cam = next((c for c in _cameras(cfg) if c["entity_id"] == event["camera"]), None)
         if cam:
             push.notify(event_id, cam["entity_id"], cam["name"], " ".join(sure))

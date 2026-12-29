@@ -105,15 +105,15 @@ def test_push_once_per_visit_and_only_to_this_person(house):
     assert len(house) == 1
 
 
-def test_no_flood_but_every_ring(house):
+def test_every_visit_and_every_ring(house):
     for k in ("motion", "ring"):
         push.change("Tobias", TUR, k, True)
-    for m in (9, 6, 3):
+    for m in (9, 6, 3, 3):
         push.notify(E.add(TUR, "motion", NOW - timedelta(minutes=m))[0], TUR, "Haustür")
-    assert len(house) == 1
+    assert len(house) == 3                              # keine Sperrzeit, aber derselbe Besuch nur einmal
     for m in (8, 5):
         push.notify(E.add(TUR, "ring", NOW - timedelta(minutes=m))[0], TUR, "Haustür")
-    assert [b for _, b, _ in house] == ["Bewegung erkannt.", "Es hat geklingelt.", "Es hat geklingelt."]
+    assert [b for _, b, _ in house] == ["Bewegung erkannt."] * 3 + ["Es hat geklingelt."] * 2
 
 
 @pytest.mark.parametrize("home,count", [(True, 0), (False, 1), (None, 1)])
@@ -286,6 +286,27 @@ def test_late_recording_is_logged_once(house, monkeypatch):
     asyncio.run(run())
     assert [r["at"] for r in E.rows(TUR)] == [NOW - timedelta(seconds=70), NOW - timedelta(hours=3)]
     assert len(house) == 1                              # die alte Aufnahme kommt still dazu
+
+
+def test_second_recording_soon_after_counts_again(house, monkeypatch):
+    """Einmal durchgelaufen, anderthalb Minuten später noch einmal mit Kisten: zwei Einträge, zwei Meldungen. Beide Quellen nennen jede Aufnahme."""
+    monkeypatch.setattr(watch, "SETTLE_S", 0)
+    monkeypatch.setattr(watch, "_look", lambda *a: asyncio.sleep(0, set()))
+    push.change("Tobias", TUR, "motion", True)
+    setup = {"cams": _door(), "vision": []}
+    first, second = NOW - timedelta(seconds=104), NOW - timedelta(seconds=10)
+
+    async def run():
+        for sensor, at, late in (("binary_sensor.haustur_motion", first, 8), ("binary_sensor.haustur_motion", second, 9), (RECORD, first, 0), (RECORD, second, 0)):
+            at += timedelta(seconds=late)
+            if sensor == RECORD:
+                await watch._take(setup, sensor, at.isoformat(), NOW, {"category": "motion"})
+            else:
+                await watch._take(setup, sensor, "on", first, {"lastMotionTime": at.isoformat(), "personDetected": False})
+        while watch._running:
+            await asyncio.gather(*watch._running)
+    asyncio.run(run())
+    assert [r["at"] for r in E.rows(TUR)] == [second, first] and len(house) == 2
 
 
 def test_same_ring_from_both_sources_is_one(temp_db):

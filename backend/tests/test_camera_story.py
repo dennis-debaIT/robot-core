@@ -125,13 +125,23 @@ def test_catch_up_waits_for_the_pc_and_skips_mere_motion(house, monkeypatch):
     S.catch_up()
     assert E.one(person)["note"] is None and house["asked"] == 0
     monkeypatch.setattr(vision, "ready", lambda: True)
-    house["said"], house["parcel"] = ["Eine Person winkt."], ["hand", "hand"]
+    house["people"], house["said"], house["parcel"] = ["0", "1"], ["Eine Person winkt."], ["hand", "hand"]
     push.change("Tobias", HOF, "package", True)
     S.catch_up()
     assert E.one(person)["note"].endswith("Eine Person winkt.") and E.one(wind)["note"] == "" and E.one(bare)["note"] is None
-    assert house["asked"] == 9 and house["sent"] == []              # je Bild Personen und Paket, je Treffer noch einmal, Firma, Auto, Satz. 20 Minuten später klingelt kein Handy mehr
+    assert house["asked"] == 11 and house["sent"] == []              # je Bild Personen und Paket, je Treffer noch einmal, Firma, Auto, Satz. 20 Minuten später klingelt kein Handy mehr
     S.catch_up()
-    assert house["asked"] == 9
+    assert house["asked"] == 11
+
+
+def test_person_the_camera_did_not_recognise(house):
+    """Mit Kisten auf dem Arm meldet Ring nur Bewegung. Auf zwei Bildern muss jemand zu sehen sein."""
+    push.change("Tobias", HOF, "person", True)
+    house["people"], house["said"], house["parcel"] = ["1", "1"], ["Die Person trägt Kisten ins Haus."], ["nein", "nein"]
+    event = visit(kinds=("motion",))
+    assert S.look(event)
+    assert set(E.one(event)["kinds"]) == {"person", "motion"} and E.one(event)["note"] == "Eine Person trägt Kisten ins Haus."
+    assert [b for _, b, _ in house["sent"]] == ["Person erkannt."]
 
 
 def test_model_failure_leaves_the_entry_for_later(house, monkeypatch):

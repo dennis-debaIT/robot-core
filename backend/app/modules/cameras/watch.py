@@ -50,7 +50,7 @@ def catch_up(cams: list[dict[str, Any]], now: datetime | None = None) -> int:
             for s in (got[0] if isinstance(got, list) and got else []):
                 found += [f for f in E.read(eid, kind, str(s.get("state")), E.parse_time(s.get("last_changed")), s.get("attributes") or {}) if f[0] >= begin]
         for at, kind in sorted(set(found), key=lambda f: f[0]):
-            count += E.add(cam["entity_id"], kind, at)[1]
+            count += E.add(cam["entity_id"], kind, at, cam["near"])[1]
     return count
 
 
@@ -87,7 +87,7 @@ async def _follow(setup: dict[str, Any], cam: dict[str, Any], event_id: int, at:
     await asyncio.to_thread(push.notify, event_id, cam["entity_id"], cam["name"])
     if look and (seen := await look):
         for kind in seen:
-            await asyncio.to_thread(E.add, cam["entity_id"], kind, at)
+            await asyncio.to_thread(E.add, cam["entity_id"], kind, at, cam["near"])
         await asyncio.to_thread(push.notify, event_id, cam["entity_id"], cam["name"])
 
 
@@ -107,9 +107,9 @@ async def _take(setup: dict[str, Any], entity_id: str, state: str, changed: date
             late = entity_id.startswith("sensor.")
             if now - at > (LATE if late else FRESH):
                 if late and now - at < BACK:
-                    await asyncio.to_thread(E.add, cam["entity_id"], what, at)      # steht dann wenigstens im Protokoll
+                    await asyncio.to_thread(E.add, cam["entity_id"], what, at, cam["near"])      # steht dann wenigstens im Protokoll
                 continue                    # Älteres holt catch_up
-            event_id, new, more = await asyncio.to_thread(E.add, cam["entity_id"], what, at)
+            event_id, new, more = await asyncio.to_thread(E.add, cam["entity_id"], what, at, cam["near"])
             if what != "person":
                 _spawn(pictures.collect(setup, cam, event_id, at))
             if new:
