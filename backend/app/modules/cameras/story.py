@@ -38,6 +38,11 @@ _ANYONE = "Ist auf diesem Bild ein Mensch zu sehen, auch teilweise, von hinten o
 _CARS = ("Zwei Bilder derselben Kamera, das erste vom Anfang, das zweite vom Ende eines Besuchs. Vergleiche nur die Autos. Antworte in einer Zeile: \"neu: Farbe\", wenn im "
          "zweiten Bild ein Auto steht, das im ersten fehlt; \"weg: Farbe\", wenn ein Auto aus dem ersten Bild im zweiten fehlt; \"gleich\", wenn dieselben Autos da sind; "
          "\"keins\", wenn auf keinem Bild ein Auto ist. Bei Schwarzweißbildern statt der Farbe \"hell\" oder \"dunkel\".")
+_MOVED = ("Zwei Bilder derselben Kamera kurz nacheinander. Vergleiche jedes Auto: Ist eines im zweiten Bild an einer anderen Stelle? Antworte in einer Zeile: \"näher: Farbe\", wenn "
+          "es im zweiten Bild größer oder weiter vorn ist; \"weiter: Farbe\", wenn es kleiner oder weiter hinten ist; \"gleich\", wenn alle Autos unverändert dastehen; "
+          "\"keins\", wenn kein Auto da ist.")
+_SIDE = ("Siehst du bei dem {colour} Auto die Rückseite (rote Rücklichter, Heckklappe) oder die Vorderseite (Scheinwerfer, Kühler)? Antworte nur mit: hinten, vorne oder "
+         "unklar.")
 _COLOURS = {"silber": "silbernes", "weiß": "weißes", "schwarz": "schwarzes", "grau": "graues", "rot": "rotes", "blau": "blaues", "grün": "grünes", "gelb": "gelbes",
             "braun": "braunes", "beige": "beiges", "orange": "orangefarbenes", "hell": "helles", "dunkel": "dunkles"}
 _DOING = ("Das sind Bilder einer Überwachungskamera vom selben Besuch, in zeitlicher Reihenfolge. Das steht schon fest: {facts} Beschreibe in einem kurzen Satz mit höchstens "
@@ -100,6 +105,25 @@ def _car(first: bytes, last: bytes, alone: tuple[bool, bool]) -> str:
     return f"Ein {word + ' ' if word else ''}Auto ist {'angekommen' if way == 'neu' else 'weggefahren'}."
 
 
+def _driving(shots: list[bytes]) -> str:
+    """Ein Auto, das auf allen Bildern ist und näher kommt oder sich entfernt. Auch hier müssen beide Richtungen zusammenpassen: Einzeln gefragt
+    „fuhr“ ständig das geparkte Auto (15 Einträge vom 28. und 29.12.2026, so nur noch das richtige)."""
+    def said(a: bytes, b: bytes) -> dict[str, str]:
+        found = re.findall(r"(näher|weiter)\W+(\w+)", vision.ask(["Bild 1:", a, "Bild 2:", b], _MOVED, 20).lower())
+        return {next((c for c in _COLOURS if colour.startswith(c)), ""): way for way, colour in found}
+    first, last = shots[0], shots[-1]
+    if first == last or not (there := said(first, last)):
+        return ""
+    back = said(last, first)
+    colour = next((c for c, way in there.items() if c and {way, back.get(c)} == {"näher", "weiter"}), "")
+    if not colour:
+        return ""
+    closer, word = there[colour] == "näher", _COLOURS[colour]
+    side = _word(last if closer else first, _SIDE.format(colour=word.removesuffix("s") + "n"))
+    reverse = "rückwärts " if side == ("hinten" if closer else "vorne") else ""
+    return f"Ein {word} Auto kommt {reverse}angefahren." if closer else f"Ein {word} Auto fährt {reverse}weg."
+
+
 def _firm(shot: bytes) -> str:
     said = _word(shot, _FIRM)
     return next((f for f in _FIRMS if f.lower() in said), "")
@@ -158,18 +182,19 @@ def look(event_id: int) -> bool:
             return False
         try:
             people = [_people(s) for s in shots]
+            car = _car(shots[0], shots[-1], (not people[0], not people[-1])) or _driving(shots)
             if bare:                            # Wer Kisten trägt, ist für Ring manchmal keine Person
                 hits = [s for s, n in zip(shots, people) if n]
                 # Wer schnell vorbeigeht, ist nur auf einem Bild: dann anders gefragt noch einmal, es könnte ein Schatten sein
-                if not hits or len(hits) == 1 and _word(hits[0], _ANYONE) != "ja":
+                bare = bool(hits) and (len(hits) > 1 or _word(hits[0], _ANYONE) == "ja")
+                if not bare and not car:
                     E.describe(event_id, "")
                     return True
-                event = {**event, "kinds": ["person", "motion"]}
-            parcel = _parcel(event, shots)
-            car = _car(shots[0], shots[-1], (not people[0], not people[-1]))
+                event = {**event, "kinds": ["person", "motion"] if bare else ["motion"]}
+            parcel = _parcel(event, shots) if set(event["kinds"]) != {"motion"} else ""
             sure = [s for s in (parcel, car) if s]
             most = spread(every, SENTENCE_SHOTS)
-            doing, gone = _doing(event, most, max(people), sure), car.endswith("weggefahren.")
+            doing, gone = _doing(event, most, max(people) if set(event["kinds"]) != {"motion"} else 0, sure), car.endswith(("weggefahren.", "weg."))
             note = " ".join(s for s in ((parcel, doing, car) if gone else (parcel, car, doing)) if s)       # erst einsteigen, dann wegfahren
         except Exception as exc:  # noqa: BLE001
             vision.failed(exc)

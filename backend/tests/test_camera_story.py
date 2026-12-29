@@ -37,6 +37,11 @@ def house(temp_db, monkeypatch):
             return box["people"].pop(0) if box.get("people") else "1"
         if question == S._ANYONE:
             return box.get("anyone", "nein")
+        if question == S._MOVED:
+            return box["moved"].pop(0) if box.get("moved") else "gleich"
+        if question.startswith("Siehst du bei dem"):
+            box["side_asked"] = question
+            return box.get("side", "unklar")
         if question == S._CARS:
             return box["cars"].pop(0) if box.get("cars") else "gleich"
         return box["parcel"].pop(0) if question == S._PARCEL else box["said"].pop(0)
@@ -131,9 +136,25 @@ def test_catch_up_waits_for_the_pc_and_skips_mere_motion(house, monkeypatch):
     push.change("Tobias", HOF, "package", True)
     S.catch_up()
     assert E.one(person)["note"].endswith("Eine Person winkt.") and E.one(wind)["note"] == "" and E.one(bare)["note"] is None
-    assert house["asked"] == 11 and house["sent"] == []              # je Bild Personen und Paket, je Treffer noch einmal, Firma, Auto, Satz. 20 Minuten später klingelt kein Handy mehr
+    assert house["asked"] == 14 and house["sent"] == []              # je Bild Personen und Paket, je Treffer noch einmal, Firma, Auto, Satz. 20 Minuten später klingelt kein Handy mehr
     S.catch_up()
-    assert house["asked"] == 11
+    assert house["asked"] == 14
+
+
+@pytest.mark.parametrize("moved,side,want", [
+    (["näher: silber, gleich: weiß", "weiter: silber, näher: weiß"], "hinten", "Ein silbernes Auto kommt rückwärts angefahren."),
+    (["näher: silber", "weiter: silber"], "vorne", "Ein silbernes Auto kommt angefahren."), (["weiter: rot", "näher: rot"], "hinten", "Ein rotes Auto fährt weg."),
+    (["weiter: Schwarz.", "näher: Schwarz."], "vorne", "Ein schwarzes Auto fährt rückwärts weg."),
+    (["näher: weiß", "gleich"], "hinten", ""), (["näher: weiß", "weiter: silber"], "hinten", ""), (["keins"], "hinten", "")])
+def test_car_that_is_driving(house, moved, side, want):
+    """Bewegung ohne Person: Das Auto war auf allen Bildern, also weder „neu“ noch „weg“."""
+    push.change("Tobias", HOF, "vehicle", True)
+    house["people"], house["moved"], house["side"] = ["0", "0"], moved, side
+    event = visit(kinds=("motion",))
+    assert S.look(event) and E.one(event)["note"] == want
+    assert E.one(event)["kinds"] == (["vehicle", "motion"] if want else ["motion"])
+    assert [b for _, b, _ in house["sent"]] == ([want] if want else [])
+    assert not want or "Vorderseite" in house["side_asked"] and " dem " + want.split()[1].removesuffix("s") + "n Auto" in house["side_asked"]
 
 
 @pytest.mark.parametrize("seen,sure,found", [("11", "nein", True), ("10", "Ja.", True), ("10", "nein", False), ("00", "ja", False)])
