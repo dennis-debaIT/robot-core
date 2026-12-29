@@ -204,7 +204,6 @@ def test_picture_stays_on_the_own_pc(monkeypatch):
     monkeypatch.setattr(home_llm, "load", lambda: {"enabled": False})
     assert not vision.wanted({"cameras": {}})
     monkeypatch.setattr(home_llm, "status", lambda *a, **k: (True, ""))
-    vision._pause["until"] = 0.0
     monkeypatch.setattr(vision, "_ask", lambda a, b: "nichts" if a == b"1" else "Fahrzeug")
     assert vision.compare(b"1", b"2") == {"vehicle"}    # weggefahren: nur andersherum zu sehen
     monkeypatch.setattr(vision, "_ask", lambda a, b: "Mensch, Tier")

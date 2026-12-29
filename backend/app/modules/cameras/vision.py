@@ -10,13 +10,17 @@ import json
 import re
 import time
 from typing import Any
-from urllib import request
+from urllib import error, request
 
 _ASK = ("Das sind zwei Bilder derselben Überwachungskamera, das erste kurz vorher, das zweite jetzt. Was ist im zweiten Bild neu dazugekommen oder steht "
         "an einer anderen Stelle: Mensch, Fahrzeug, Tier? Was in beiden Bildern gleich steht, zählt nicht. Antworte nur mit den zutreffenden Wörtern, "
         "sonst mit: nichts.")
 _FOUND = (("person", re.compile(r"\bmensch", re.IGNORECASE)), ("vehicle", re.compile(r"\bfahrzeug", re.IGNORECASE)), ("animal", re.compile(r"\btier", re.IGNORECASE)))
-_pause = {"until": 0.0}
+_logged = {"at": -1e9}
+
+
+class Unreadable(ValueError):
+    """Dieses eine Bild kann das Modell nicht öffnen. Das sagt nichts über die anderen."""
 
 
 def _own() -> bool:
@@ -52,11 +56,21 @@ def ask(parts: list[bytes | str], question: str, max_tokens: int) -> str:
                for p in [*parts, question]]
     if not own:
         from app.brain import shared_llm
-        return shared_llm.ask_pictures([{"role": "user", "content": content}], max_tokens)
+        try:
+            return shared_llm.ask_pictures([{"role": "user", "content": content}], max_tokens)
+        except shared_llm.PictureRefused as exc:
+            if exc.status in (400, 413, 422):
+                raise Unreadable(f"Status {exc.status}") from exc
+            raise
     body = {"model": cfg["model"], "temperature": 0, "max_tokens": max_tokens, "reasoning_effort": "none", "messages": [{"role": "user", "content": content}]}
     req = request.Request(f"{cfg['url']}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with request.urlopen(req, timeout=20) as resp:  # noqa: S310
-        return str(json.loads(resp.read().decode())["choices"][0]["message"]["content"] or "")
+    try:
+        with request.urlopen(req, timeout=20) as resp:  # noqa: S310
+            return str(json.loads(resp.read().decode())["choices"][0]["message"]["content"] or "")
+    except error.HTTPError as exc:
+        if exc.code == 400:
+            raise Unreadable("Bild nicht lesbar") from exc
+        raise
 
 
 def _ask(before: bytes, after: bytes) -> str:
@@ -65,17 +79,19 @@ def _ask(before: bytes, after: bytes) -> str:
 
 def ready() -> bool:
     from app.brain import home_llm
-    return time.monotonic() >= _pause["until"] and (not _own() or bool(home_llm.status(start_load=False)[0]))
+    return not _own() or bool(home_llm.status(start_load=False)[0])
 
 
 def failed(exc: Exception) -> None:
+    """Nur vermerken, höchstens stündlich. Eine Pause gibt es nicht: Am 29.12.2026 hielt ein einziges kaputtes Standbild 15 Minuten lang alle
+    anderen auf. Was liegen bleibt, holt ``story.catch_up`` alle zwei Minuten nach."""
     if not _own():                          # der PC des Betreibers ist oft einfach aus: kein Fehler dieser Erika, ``catch_up`` holt es nach
-        busy = getattr(exc, "status", 0) == 503
-        _pause["until"] = time.monotonic() + (120 if busy else 900)
         return
-    _pause["until"] = time.monotonic() + 900
+    if time.monotonic() - _logged["at"] < 3600:
+        return
+    _logged["at"] = time.monotonic()
     from app.audit.service import AuditService
-    AuditService().log_warn(source="camera_vision", message=f"Bilderkennung auf dem eigenen PC ging nicht, 15 Minuten Pause: {type(exc).__name__}: {str(exc)[:120]}")
+    AuditService().log_warn(source="camera_vision", message=f"Bilderkennung auf dem eigenen PC ging nicht: {type(exc).__name__}: {str(exc)[:120]}")
 
 
 def compare(before: bytes, after: bytes) -> set[str]:

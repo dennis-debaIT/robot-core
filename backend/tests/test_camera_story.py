@@ -174,7 +174,34 @@ def test_model_failure_leaves_the_entry_for_later(house, monkeypatch):
     monkeypatch.setattr(vision, "ask", broken)
     event = visit()
     assert S.look(event) is False and E.one(event)["note"] is None
-    monkeypatch.setitem(vision._pause, "until", 0.0)
+    assert vision.ready()                       # keine Pause: der nächste Eintrag kommt gleich dran
+
+
+def test_one_broken_picture_does_not_hold_up_the_others(house, monkeypatch):
+    good, bad = visit(NOW - timedelta(hours=2)), visit(NOW - timedelta(hours=1), GARTEN)
+    P.save(bad, "clip", [(NOW, b"\xff\xd8kaputt", b"\xff\xd8", False)])
+    ask = vision.ask
+
+    def broken(parts, *a):
+        if b"\xff\xd8kaputt" in parts:
+            raise vision.Unreadable("x")
+        return ask(parts, *a)
+    monkeypatch.setattr(vision, "ask", broken)
+    house["said"], house["parcel"] = ["Eine Person winkt."], ["nein"] * 12
+    S.catch_up()
+    assert E.one(good)["note"] == "Eine Person winkt." and E.one(bad)["note"] is None
+    S.catch_up(), S.catch_up()
+    assert E.one(bad)["note"] == "" and not S._unreadable
+
+
+def test_old_motion_is_looked_at_once_more(house):
+    """Rückwirkend: Früher blieb bloße Bewegung ungesehen."""
+    old, bare = visit(NOW - timedelta(days=5), kinds=("motion",), note=""), visit(NOW - timedelta(days=4), kinds=("motion",), shots=0, note="")
+    house["people"], house["said"], house["parcel"] = ["1", "1"], ["Eine Person wartet vor der Tür."], ["nein", "nein"]
+    S.catch_up()
+    assert "person" in E.one(old)["kinds"] and E.one(old)["note"] == "Eine Person wartet vor der Tür." and house["sent"] == []
+    E.describe(old, ""), S.catch_up()
+    assert E.one(old)["note"] == "" == E.one(bare)["note"]
 
 
 def test_nothing_is_looked_at_without_plus_or_pictures(house):
@@ -317,14 +344,13 @@ def test_own_pc_keeps_the_pictures_at_home(monkeypatch):
         vision.ask([b"x"], "Was ist da?", 5)
 
 
-def test_operator_pc_off_is_no_error(rented, monkeypatch):
+def test_operator_pc_off_is_no_error_and_no_pause(rented, monkeypatch):
     from app.audit.service import AuditService
     from app.brain import shared_llm
     monkeypatch.setattr(AuditService, "log_warn", lambda *a, **k: pytest.fail("kein Fehler dieser Erika"))
-    for status, wait in ((503, 120), (429, 900)):
+    for status in (503, 429):
         vision.failed(shared_llm.PictureRefused(status))
-        assert wait - 5 < vision._pause["until"] - __import__("time").monotonic() <= wait
-    monkeypatch.setitem(vision._pause, "until", 0.0)
+        assert vision.ready()
 
 
 def test_share_is_off_until_ticked():

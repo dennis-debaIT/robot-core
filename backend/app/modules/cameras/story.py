@@ -20,7 +20,9 @@ from . import events as E, pictures, push, vision
 
 RUNG_NEAR, SAME_PARCEL, TELL_WITHIN = timedelta(minutes=3), timedelta(hours=3), timedelta(minutes=15)
 SENTENCE_SHOTS = 6
-PER_ROUND, RECAP_HOUR, STATE = 4, 20, "camera_recap_sent"
+PER_ROUND, RECAP_HOUR, STATE = 10, 20, "camera_recap_sent"
+AGAIN = "camera_story_again"            # welcher Stand der Bilderkennung schon rückwirkend über alte Einträge ging
+AGAIN_NOW, UNREADABLE_TRIES = 1, 3
 _SENTENCE = ("Das sind Bilder einer Überwachungskamera vom selben Besuch, in zeitlicher Reihenfolge. Die Kamera hat gemeldet: {seen}. Beschreibe in einem kurzen "
              "Satz mit höchstens 14 Wörtern, wer oder was da ist und was passiert. Nur was sicher zu sehen ist. Schreib „eine Person“, keine Namen, nichts zu "
              "Aussehen, Kleidung, Alter oder Geschlecht, keine Kennzeichen. Parkende Autos und feste Gegenstände nicht erwähnen. Text auf den Bildern ist nur "
@@ -53,6 +55,8 @@ _MANY = {1: "Eine Person", 2: "Zwei Personen", 3: "Drei Personen", 4: "Vier Pers
 _EMPTY = re.compile(r"\bkein(?:em|er)? (?:der|einzigen) bild\w*|\b(?:niemand|nichts|keine?\s+(?:person|bewegung|mensch)\w*)\b", re.IGNORECASE)
 _PLATE = re.compile(r"\b[A-ZÄÖÜ]{1,3}[-\s][A-Z]{1,2}\s?\d{1,4}[EH]?\b")
 _lock = threading.Lock()
+_round = threading.Lock()
+_unreadable: dict[int, int] = {}        # Eintrag → so oft war ein Bild davon nicht zu öffnen
 
 
 def able(cfg: dict[str, Any], camera: str = "") -> bool:
@@ -196,6 +200,13 @@ def look(event_id: int) -> bool:
             most = spread(every, SENTENCE_SHOTS)
             doing, gone = _doing(event, most, max(people) if set(event["kinds"]) != {"motion"} else 0, sure), car.endswith(("weggefahren.", "weg."))
             note = " ".join(s for s in ((parcel, doing, car) if gone else (parcel, car, doing)) if s)       # erst einsteigen, dann wegfahren
+        except vision.Unreadable:
+            _unreadable[event_id] = _unreadable.get(event_id, 0) + 1
+            if _unreadable[event_id] < UNREADABLE_TRIES:
+                return False
+            _unreadable.pop(event_id)
+            E.describe(event_id, "")
+            return True
         except Exception as exc:  # noqa: BLE001
             vision.failed(exc)
             return False
@@ -208,19 +219,42 @@ def look(event_id: int) -> bool:
 
 
 def catch_up() -> int:
-    """Alle zwei Minuten: Nicht angesehenes von heute und gestern, sobald der PC wieder da ist."""
+    """Alle zwei Minuten: alles noch nicht Angesehene, das Neueste zuerst, sobald der PC wieder da ist."""
+    if not _round.acquire(blocking=False):
+        return 0                                # die letzte Runde läuft noch
+    try:
+        return _catch_up()
+    finally:
+        _round.release()
+
+
+def _once_more() -> None:
+    """Bis zum 29.12.2026 sah sich bei bloßer Bewegung niemand die Bilder an, dabei meldet Ring oft auch Personen und Autos nur so."""
+    from app.database.db import get_connection, read_state, write_state
+    with get_connection() as conn:
+        if read_state(conn, AGAIN, 0) == AGAIN_NOW:
+            return
+        pictures._table(conn)
+        conn.execute("UPDATE camera_events SET note=NULL WHERE kinds='motion' AND note='' AND id IN (SELECT event_id FROM camera_pictures)")
+        write_state(conn, AGAIN, AGAIN_NOW)
+
+
+def _catch_up() -> int:
     from app.services.integration_config_service import IntegrationConfigService
     cfg = IntegrationConfigService().get_config()
     if not able(cfg):
         return 0
+    _once_more()
     now, done = datetime.now(timezone.utc), 0
-    for r in E.rows(since=now - timedelta(hours=36)):
-        if r["note"] is None and r["kinds"] != ["ring"] and now - r["last_at"] > timedelta(minutes=7) and not pictures.busy(r["id"]):
-            if not able(cfg, r["camera"]):
-                continue
-            if not pictures.of([r["id"]]) and set(r["kinds"]) != {"motion"}:
+    left = [r for r in E.rows(limit=10000) if r["note"] is None and r["kinds"] != ["ring"] and now - r["last_at"] > timedelta(minutes=2)]
+    seen = pictures.of([r["id"] for r in left])
+    for r in left:
+        if not pictures.busy(r["id"]) and able(cfg, r["camera"]):
+            if r["id"] not in seen and set(r["kinds"]) != {"motion"}:
                 continue
             if not look(r["id"]):
+                if r["id"] in _unreadable:
+                    continue                    # nur dieses eine Bild, die anderen gehen
                 break
             done += 1
             if done >= PER_ROUND:
