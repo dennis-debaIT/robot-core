@@ -464,8 +464,14 @@ class HomeAssistantProvider:
         spoken: dict[str, str] = {}
         changed: list[dict] = []
         calls: list[tuple[str, str, dict]] = []
-        for seg in raw_segments:
-            s = self._extract_light_settings(seg)
+        wishes = [self._extract_light_settings(seg) for seg in raw_segments]
+        for i, seg in enumerate(raw_segments):
+            s = wishes[i]
+            if not s["is_on"] and not s["is_off"] and not s["brightness_pct"]:
+                # „im Wohnzimmer und Esszimmer auf 100%“: Das Wohnzimmer ging nur an
+                then = next((w for w in wishes[i + 1:] if w["is_on"] or w["is_off"] or w["brightness_pct"]), None)
+                if then and then["brightness_pct"] and not then["is_off"]:
+                    s = {**s, "is_on": True, "brightness_pct": then["brightness_pct"]}
             # Aktion aus globalem Kontext erben wenn Segment selbst keine hat
             if not s["is_on"] and not s["is_off"]:
                 s["is_off"] = global_is_off

@@ -5214,6 +5214,8 @@ class RobotCore:
             captured = bare
         if self._LIGHT_STATE_ASK.search(captured):
             return self._light_state(captured)
+        # „nein ist es nicht schalte das Licht im Wohnzimmer auf 100%“: Das Nicht gehört zum Widerspruch, nicht zum Wunsch
+        captured = self._LIGHT_CONTRADICTION.sub("", captured)
         # Verneinung („nicht aus“, „auf keinen Fall“) → nichts schalten. Lieber einmal
         # zu vorsichtig als ein Licht gegen den ausdrücklichen Wunsch zu ändern.
         if self._LIGHT_NEGATION.search(captured):
@@ -5361,6 +5363,9 @@ class RobotCore:
         obj = " ".join((t[:m.start()] if m else t).split()).strip(" ,.") or "das Licht"
         return obj, act
 
+    _LIGHT_CONTRADICTION = re.compile(
+        r"^\W*(?:(?:nein|nee|ne|doch|aber|erika)\W+)*(?:(?:das|es)\s+)?(?:ist|stimmt)\s+(?:(?:es|das|er|sie|aber|doch|gar|ja|noch)\s+)*nicht\W+(?:(?:bitte|also|dann)\s+)*(?=(?:mach|schalt|stell|dreh|dimm)\w*\b)",
+        re.IGNORECASE)
     _LIGHT_NEGATION = re.compile(
         r"\b(?:nicht|keinen\s+fall|keinesfalls|niemals|bloß\s+nicht|bloss\s+nicht|lieber\s+nicht)\b"
         r"(?!\s+(?:mehr\s+so|so|zu)\s+(?:hell|dunkel|grell))",   # „nicht so hell“ = dimmen, nicht verneinen

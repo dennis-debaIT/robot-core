@@ -122,3 +122,21 @@ def test_empty_promise_is_held_back(text, held):
 @pytest.mark.parametrize("text", ["Der Herd ist noch an", "Der Film ist noch nicht aus", "ja", "ja bitte ausschalten", "Das Licht im Flur ist an"])
 def test_other_sentences_switch_nothing(ha, text):
     assert ask(text) is None and not ha.calls
+
+
+@pytest.mark.parametrize("text,want", [
+    ("schalte das Licht im Wohnzimmer und Flur auf 100% bitte", [("light.wohnzimmer", 100), ("light.flur", 100)]),
+    ("Licht im Flur, Wohnzimmer und Küche auf 20 Prozent", [("light.flur", 20), ("light.wohnzimmer", 20), ("light.küche", 20)]),
+    ("Licht Flur aus und Wohnzimmer auf 33%", [("light.flur", None), ("light.wohnzimmer", 33)]),
+    ("Licht Flur und Küche aus und Wohnzimmer auf 33%", [("light.flur", None), ("light.küche", None), ("light.wohnzimmer", 33)])])
+def test_one_brightness_counts_for_all_named_before(ha, text, want):
+    ha.p.execute_light_command(text)
+    assert [(d["entity_id"], d.get("brightness_pct")) for _, d in ha.calls] == want
+
+
+def test_contradiction_is_no_refusal():
+    from app.integrations.robot_core import RobotCore as C
+    for text in ("nein ist es nicht schalte das Licht im Flur auf 100%", "Nein, das ist es nicht. Mach das Licht im Flur an", "stimmt nicht, schalte das Licht im Flur an"):
+        assert not C._LIGHT_NEGATION.search(C._LIGHT_CONTRADICTION.sub("", text)), text
+    for text in ("mach das Licht im Flur nicht aus", "nein, schalte das Licht nicht aus", "das ist nicht nötig, das Licht nicht ausschalten"):
+        assert C._LIGHT_NEGATION.search(C._LIGHT_CONTRADICTION.sub("", text)), text
