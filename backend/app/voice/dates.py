@@ -1,6 +1,7 @@
-"""Datum und Ordnungszahlen so, wie man sie sagt.
+"""Datum, Uhrzeit und Ordnungszahlen so, wie man sie sagt.
 
-„24.12.“ wurde „vierundzwanzigster zwölf“ gelesen, „am 18. November“ „am achtzehnter November“ und „in der 2. Bundesliga“ „in der zweite Bundesliga“."""
+„24.12.“ wurde „vierundzwanzigster zwölf“ gelesen, „am 18. November“ „am achtzehnter November“ und „in der 2. Bundesliga“ „in der zweite Bundesliga“.
+„Seit 12:45 Uhr“ las die Online-Stimme als „seit zwölf Stunden und fünfundvierzig Minuten Uhr“ (29.12.2026)."""
 from __future__ import annotations
 
 import re
@@ -33,8 +34,42 @@ _RANGE = re.compile(rf"(?<=\d)(?P<a>\.|\.\s*{MONTHS}|\s*Uhr|(?<=:\d\d))\s*[–�
 _BARE_OK = re.compile(rf"(?:\b(?:am|vom|bis|zum|ab|seit|der|den|dem|für)|{_DAY},?)\s+$", _I)
 
 
+_ONES = ("null", "ein", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf", "dreizehn", "vierzehn", "fünfzehn", "sechzehn",
+         "siebzehn", "achtzehn", "neunzehn")
+_TENS = ("", "", "zwanzig", "dreißig", "vierzig", "fünfzig")
+_HM = r"(?:[01]?\d|2[0-4])[:.][0-5]\d"
+_CLOCK = re.compile(r"(?<![\d.,:/])(?P<h>[01]?\d|2[0-4])(?P<sep>[:.])(?P<m>[0-5]\d)(?::(?P<s>[0-5]\d))?(?P<uhr>\s*Uhr\b)?(?![\d:]|[.,]\d)", _I)
+_AT = re.compile(rf"\b(?:um|ab|bis|von|seit|gegen|vor|nach|zwischen|kurz|heute|morgen|gestern|früh|abends?|mittags?|nachts?)\s+$|{_HM}\s*bis\s*$", _I)
+_LASTS = re.compile(rf"\s*(?:Stunden?|Std|Minuten?|min|h|Sekunden?|gewonnen|verloren|Sieg|Niederlage|Toren?)\b", _I)
+_THEN = re.compile(rf"\s*bis\s*{_HM}(?!\d)|(?:\s*(?:und|oder|,)\s*(?:um\s+)?{_HM})+\s*Uhr\b", _I)
+
+
+def _word(n: int) -> str:
+    if n < 20:
+        return _ONES[n]
+    ten, one = divmod(n, 10)
+    return f"{_ONES[one]}und{_TENS[ten]}" if one else _TENS[ten]
+
+
+def clock(text: str) -> str:
+    """„12:45 Uhr“ → „zwölf Uhr fünfundvierzig“. Ohne „Uhr“ nur, wenn der Satz eine Uhrzeit erwarten lässt: „28:24“ kann ein Spielstand sein."""
+    def said(m: re.Match) -> str:
+        before, after = text[:m.start()], text[m.end():]
+        if not m["uhr"] and not _THEN.match(after) and (m["sep"] == "." or not _AT.search(before) or _LASTS.match(after)):
+            return m[0]
+        minute = int(m["m"])
+        out = f"{_word(int(m['h']))} Uhr"
+        if minute:
+            out += " eins" if minute == 1 else f" {_word(minute)}"
+        if m["s"] and int(m["s"]):
+            out += f" und {'eine Sekunde' if int(m['s']) == 1 else _word(int(m['s'])) + ' Sekunden'}"
+        return out
+    return _CLOCK.sub(said, text)
+
+
 def spoken(text: str) -> str:
     text = _RANGE.sub(lambda m: f"{m['a']} bis ", text)          # „15:00–15:30“, „24.12.–6.1.“
+    text = clock(text)
 
     def numeric(m: re.Match) -> str:
         before, after = text[:m.start()], text[m.end():]

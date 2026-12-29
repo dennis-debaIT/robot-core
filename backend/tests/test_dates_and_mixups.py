@@ -21,7 +21,7 @@ say = TtsService.normalize_text
     ("Der 24.12. ist ein Donnerstag", "Der vierundzwanzigste Zwölfte ist ein Donnerstag"),
     ("Restmüll Donnerstag, 27.05., Biotonne Donnerstag, 03.06.", "Restmüll Donnerstag, siebenundzwanzigster Fünfter, Biotonne Donnerstag, dritter Sechster"),
     ("Für Martina steht am Montag, 24.5 nichts im Kalender", "Für Martina steht am Montag, vierundzwanzigsten Fünften nichts im Kalender"),
-    ("eingetragen für Donnerstag, 20.05.2027 um 14:30 Uhr", "eingetragen für Donnerstag, zwanzigsten Fünften 2027 um 14:30 Uhr"),
+    ("eingetragen für Donnerstag, 20.05.2027 um 14:30 Uhr", "eingetragen für Donnerstag, zwanzigsten Fünften 2027 um vierzehn Uhr dreißig"),
     ("Am 18. November", "Am achtzehnten November"),
     ("Mittwoch, der 19. Mai", "Mittwoch, der neunzehnte Mai"),
     ("vom 1. bis 3. Mai", "vom ersten bis dritten Mai"),
@@ -30,7 +30,7 @@ say = TtsService.normalize_text
     ("Dienstag, dem 29. Dezember", "Dienstag, dem neunundzwanzigsten Dezember"),
     ("in der 2. Bundesliga", "in der zweiten Bundesliga"),
     ("am 3. Spieltag", "am dritten Spieltag"),
-    ("15:00–15:30 Teambesprechung", "15:00 bis 15:30 Teambesprechung"),
+    ("15:00–15:30 Teambesprechung", "fünfzehn Uhr bis fünfzehn Uhr dreißig Teambesprechung"),
     ("24.12.–6.1. geschlossen", "vierundzwanzigster Zwölfter bis sechsten Ersten geschlossen"),
 ])
 def test_dates_are_spoken_like_people_say_them(text, spoken):
@@ -106,3 +106,20 @@ def test_dry_now_does_not_name_the_past():
     at = datetime(2027, 5, 19, 14)
     hours = [(at + timedelta(hours=i), 20.0, 0.0 if i < 4 else 90.0, 0.0 if i < 4 else 1.0) for i in range(6)]
     assert D.answer(hours, "heute").startswith("Ja, am besten gleich: Bis 18 Uhr")
+
+
+@pytest.mark.parametrize("text,want", [
+    ("Ja, du bist seit 12:45 Uhr zu Hause.", "Ja, du bist seit zwölf Uhr fünfundvierzig zu Hause"),
+    ("Der Termin ist um 08:00 Uhr.", "Der Termin ist um acht Uhr"), ("Abfahrt 13:05 Uhr.", "Abfahrt dreizehn Uhr fünf"),
+    ("Um 1:01 Uhr und 0:30 Uhr.", "Um ein Uhr eins und null Uhr dreißig"), ("Von 15:00–15:30 Uhr.", "Von fünfzehn Uhr bis fünfzehn Uhr dreißig"),
+    ("Gestern warst du bis 09:00 und ab 17:21 zu Hause.", "Gestern warst du bis neun Uhr und ab siebzehn Uhr einundzwanzig zu Hause"),
+    ("Anstoß ist um 20.45 Uhr.", "Anstoß ist um zwanzig Uhr fünfundvierzig"), ("Aufgenommen um 12:44:12 Uhr.", "Aufgenommen um zwölf Uhr vierundvierzig und zwölf Sekunden"),
+    ("Um 12:45 Uhr. Danach frei.", "Um zwölf Uhr fünfundvierzig, Danach frei"), ("Es klingelte um 9:10, 9:40 und 10:20 Uhr.", "Es klingelte um neun Uhr zehn, neun Uhr vierzig und zehn Uhr zwanzig")])
+def test_clock_is_read_as_a_time(text, want):
+    assert say(text) == want
+
+
+@pytest.mark.parametrize("text", ["Kiel gewann 28:24 gegen Flensburg.", "Kiel führt 21:15.", "Es steht 2:1.", "Der Film dauert 1:45 Stunden.", "Das Bild ist 16:10."])
+def test_scores_and_durations_are_no_clock(text):
+    from app.voice import dates
+    assert dates.clock(text) == text
