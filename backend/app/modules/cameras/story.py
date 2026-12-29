@@ -34,6 +34,7 @@ _FIRM = ("Auf diesem Bild ist ein Paket. Welche Firma steht darauf, falls Schrif
          "DHL, Hermes, DPD, GLS, UPS, sonst mit: unklar.")
 _FIRMS = ("Amazon", "DHL", "Hermes", "DPD", "GLS", "UPS", "FedEx", "Zalando", "IKEA", "Otto")
 _PEOPLE = "Wie viele Menschen sind auf diesem Bild zu sehen, auch teilweise? Antworte nur mit einer Zahl."
+_ANYONE = "Ist auf diesem Bild ein Mensch zu sehen, auch teilweise, von hinten oder mit etwas vor dem Körper? Antworte nur mit ja oder nein."
 _CARS = ("Zwei Bilder derselben Kamera, das erste vom Anfang, das zweite vom Ende eines Besuchs. Vergleiche nur die Autos. Antworte in einer Zeile: \"neu: Farbe\", wenn im "
          "zweiten Bild ein Auto steht, das im ersten fehlt; \"weg: Farbe\", wenn ein Auto aus dem ersten Bild im zweiten fehlt; \"gleich\", wenn dieselben Autos da sind; "
          "\"keins\", wenn auf keinem Bild ein Auto ist. Bei Schwarzweißbildern statt der Farbe \"hell\" oder \"dunkel\".")
@@ -157,8 +158,10 @@ def look(event_id: int) -> bool:
             return False
         try:
             people = [_people(s) for s in shots]
-            if bare:                            # Wer Kisten trägt, ist für Ring manchmal keine Person. Ein einzelner Treffer kann ein Schatten sein
-                if sum(map(bool, people)) < min(2, len(shots)):
+            if bare:                            # Wer Kisten trägt, ist für Ring manchmal keine Person
+                hits = [s for s, n in zip(shots, people) if n]
+                # Wer schnell vorbeigeht, ist nur auf einem Bild: dann anders gefragt noch einmal, es könnte ein Schatten sein
+                if not hits or len(hits) == 1 and _word(hits[0], _ANYONE) != "ja":
                     E.describe(event_id, "")
                     return True
                 event = {**event, "kinds": ["person", "motion"]}

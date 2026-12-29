@@ -35,6 +35,8 @@ def house(temp_db, monkeypatch):
             return box.get(*(("sure", "Karton.") if question == S._SURE else ("firm", "unklar")))
         if question == S._PEOPLE:
             return box["people"].pop(0) if box.get("people") else "1"
+        if question == S._ANYONE:
+            return box.get("anyone", "nein")
         if question == S._CARS:
             return box["cars"].pop(0) if box.get("cars") else "gleich"
         return box["parcel"].pop(0) if question == S._PARCEL else box["said"].pop(0)
@@ -125,7 +127,7 @@ def test_catch_up_waits_for_the_pc_and_skips_mere_motion(house, monkeypatch):
     S.catch_up()
     assert E.one(person)["note"] is None and house["asked"] == 0
     monkeypatch.setattr(vision, "ready", lambda: True)
-    house["people"], house["said"], house["parcel"] = ["0", "1"], ["Eine Person winkt."], ["hand", "hand"]
+    house["people"], house["said"], house["parcel"] = ["0", "0"], ["Eine Person winkt."], ["hand", "hand"]
     push.change("Tobias", HOF, "package", True)
     S.catch_up()
     assert E.one(person)["note"].endswith("Eine Person winkt.") and E.one(wind)["note"] == "" and E.one(bare)["note"] is None
@@ -134,14 +136,15 @@ def test_catch_up_waits_for_the_pc_and_skips_mere_motion(house, monkeypatch):
     assert house["asked"] == 11
 
 
-def test_person_the_camera_did_not_recognise(house):
-    """Mit Kisten auf dem Arm meldet Ring nur Bewegung. Auf zwei Bildern muss jemand zu sehen sein."""
+@pytest.mark.parametrize("seen,sure,found", [("11", "nein", True), ("10", "Ja.", True), ("10", "nein", False), ("00", "ja", False)])
+def test_person_the_camera_did_not_recognise(house, seen, sure, found):
+    """Mit Kisten auf dem Arm meldet Ring nur Bewegung. Ein einzelner Treffer wird nachgefragt."""
     push.change("Tobias", HOF, "person", True)
-    house["people"], house["said"], house["parcel"] = ["1", "1"], ["Die Person trägt Kisten ins Haus."], ["nein", "nein"]
+    house["people"], house["anyone"], house["said"], house["parcel"] = list(seen), sure, ["Die Person trägt Kisten ins Haus."], ["nein", "nein"]
     event = visit(kinds=("motion",))
     assert S.look(event)
-    assert set(E.one(event)["kinds"]) == {"person", "motion"} and E.one(event)["note"] == "Eine Person trägt Kisten ins Haus."
-    assert [b for _, b, _ in house["sent"]] == ["Person erkannt."]
+    assert ("person" in E.one(event)["kinds"]) == found and E.one(event)["note"] == ("Eine Person trägt Kisten ins Haus." if found else "")
+    assert [b for _, b, _ in house["sent"]] == ["Person erkannt."] * found
 
 
 def test_model_failure_leaves_the_entry_for_later(house, monkeypatch):
