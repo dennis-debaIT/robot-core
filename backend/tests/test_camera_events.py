@@ -313,6 +313,21 @@ def test_same_ring_from_both_sources_is_one(temp_db):
     assert not E.add(TUR, "ring", NOW - timedelta(seconds=12))[1]
 
 
+def test_ring_in_the_middle_of_a_recording_is_one(house, monkeypatch):
+    """Die Aufnahme läuft schon 40 Sekunden, dann wird geklingelt. Wer wirklich zweimal klingelt, steht zweimal da."""
+    from app.search.providers.homeassistant import HomeAssistantProvider
+    begin = NOW - timedelta(minutes=5)
+    live = begin + timedelta(seconds=40)
+    hist = {RECORD: [st(RECORD, begin.isoformat(), category="ding")],
+            "binary_sensor.haustur_ding": [st("x", "on") | {"last_changed": live.isoformat()}]}
+    monkeypatch.setattr(HomeAssistantProvider, "_get", lambda self, path: [next((v for k, v in hist.items() if k in path), [])])
+    assert watch.catch_up(_door(), NOW) == 1 and watch.catch_up(_door(), NOW) == 0
+    assert [(r["at"], r["last_at"]) for r in E.rows(TUR)] == [(begin, live)]
+    assert not E.add(TUR, "ring", begin, recording=True)[1] and not E.add(TUR, "ring", live)[1]
+    assert E.add(TUR, "ring", live + timedelta(seconds=40))[1]
+    assert E.add(TUR, "ring", begin - timedelta(seconds=95), recording=True)[1]
+
+
 def test_gap_before_the_newest_entry_is_filled(house, monkeypatch):
     from app.search.providers.homeassistant import HomeAssistantProvider
     E.add(TUR, "ring", NOW - timedelta(hours=1))

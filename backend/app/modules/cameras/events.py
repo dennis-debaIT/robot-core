@@ -16,6 +16,7 @@ FEATURE = "camera_events"
 KEEP_DAYS = 14
 VISIT = timedelta(minutes=2)
 RECORDING = timedelta(seconds=45)       # Ring meldet eine Aufnahme mehrfach, bis zu zehn Sekunden versetzt
+RING_IN_CLIP = timedelta(seconds=90)    # so lange nach dem Beginn einer Aufnahme kann das Klingeln darin liegen
 KINDS = ("ring", "package", "person", "vehicle", "animal", "motion")
 LABEL = {"ring": "Geklingelt", "package": "Paket", "person": "Person", "vehicle": "Fahrzeug", "animal": "Tier", "motion": "Bewegung"}
 
@@ -167,8 +168,10 @@ def _join(kinds: set[str]) -> str:
     return ",".join(k for k in KINDS if k in kinds)
 
 
-def add(camera: str, kind: str, at: datetime, visit: timedelta = VISIT) -> tuple[int, bool, bool]:
-    """Eintragen oder zum laufenden Besuch dazulegen: (Eintrag, ist neu, Art kam dazu)."""
+def add(camera: str, kind: str, at: datetime, visit: timedelta = VISIT, recording: bool = False) -> tuple[int, bool, bool]:
+    """Eintragen oder zum laufenden Besuch dazulegen: (Eintrag, ist neu, Art kam dazu).
+
+    ``recording``: ``at`` ist der Beginn einer Aufnahme. Geklingelt wird oft erst mittendrin, das ist dasselbe Klingeln."""
     from app.database.db import get_connection
     ring = kind == "ring"
     near = timedelta(seconds=30) if ring else visit
@@ -176,6 +179,9 @@ def add(camera: str, kind: str, at: datetime, visit: timedelta = VISIT) -> tuple
         _table(conn)
         rows = conn.execute("SELECT id, kinds, at, last_at FROM camera_events WHERE camera=? AND at<=? AND last_at>=? AND (kinds='ring')=? ORDER BY at DESC LIMIT 1",
                             (camera, _iso(at + near), _iso(at - near), int(ring))).fetchall()
+        if not rows and ring and recording:
+            rows = conn.execute("SELECT id, kinds, at, last_at FROM camera_events WHERE camera=? AND kinds='ring' AND at>? AND at<=? ORDER BY at LIMIT 1",
+                                (camera, _iso(at), _iso(at + RING_IN_CLIP))).fetchall()
         if rows:
             r = rows[0]
             kinds = set(r["kinds"].split(","))
