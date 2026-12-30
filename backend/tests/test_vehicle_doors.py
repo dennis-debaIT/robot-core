@@ -101,6 +101,31 @@ def test_unlocked_is_told_and_time_counts_from_unlocking(car):
     assert car.tick(2) == [] and car.tick(5) == ["Kombi: Tür vorne links ist seit 7 Minuten offen."]
 
 
+def _report(car, minutes):
+    car.put("sensor.garage_kombi_fahrzeug_zuletzt_gemeldet", (car.now() - timedelta(minutes=minutes)).isoformat(), 0, "Der Kombi Fahrzeug zuletzt gemeldet")
+
+
+def test_silent_car_is_no_open_door(car):
+    """Der echte Fall: Beim Aussteigen „offen, nicht verriegelt“, danach schwieg der Wagen, die Cloud schickte den Stand weiter."""
+    car.put("binary_sensor.garage_kombi_turen_verriegelt", "on", 0, "Der Kombi Türen verriegelt", "lock")
+    car.put("binary_sensor.garage_kombi_turschloss_vorne_links", "on", 0, "Der Kombi Türschloss vorne links", "lock")
+    car.put("sensor.garage_kombi_letzte_aktualisierung", car.now().isoformat(), 0, "Der Kombi Letzte Aktualisierung")
+    car.open_door()
+    _report(car, 0)
+    assert car.tick(38) == [] and car.tick(60) == []
+    _report(car, 0)                            # er spricht wieder, und die Tür ist immer noch offen
+    assert car.tick(1) == ["Kombi: Tür vorne links ist seit 99 Minuten offen."]
+
+
+def test_clear_lock_explains_the_unclear_one(car):
+    car.put("binary_sensor.garage_kombi_turen_verriegelt", "on", 0, "Der Kombi Türen verriegelt", "lock")
+    car.put("binary_sensor.garage_kombi_turschloss_vorne_links", "off", 0, "Der Kombi Türschloss vorne links", "lock")
+    car.open_door()
+    assert car.tick(38) == []
+    car.put("binary_sensor.garage_kombi_turschloss_vorne_links", "on", 0, "Der Kombi Türschloss vorne links", "lock")
+    assert car.tick(1) == [] and len(car.tick(6)) == 1
+
+
 def test_only_the_boot_is_locked(car):
     car.put("binary_sensor.garage_kombi_kofferraum_verriegelt", "on", 0, "Der Kombi Kofferraum verriegelt")
     car.open_door()

@@ -1,7 +1,10 @@
 """„Kombi: Tür vorne links ist seit 6 Minuten offen.“ — nur, wenn der Wagen nicht abgeschlossen ist.
 
 Hersteller-Clouds schicken beim Aussteigen „Tür offen“ und danach oft nur noch „verriegelt“ (30.12.2026: Push über eine Tür, die längst zu
-war, dreimal für dieselbe). Deshalb gilt: Abgeschlossen schlägt offen, wer weiterfährt hat die Türen zu, und je Auto kommt eine Meldung."""
+war, dreimal für dieselbe). Deshalb gilt: Abgeschlossen schlägt offen, wer weiterfährt hat die Türen zu, und je Auto kommt eine Meldung.
+
+Manche Wagen melden sich nach dem Aussteigen gar nicht mehr: Der letzte Stand bleibt „offen, nicht verriegelt“, auch wenn die Cloud ihn alle
+paar Minuten neu schickt. Nennt das Auto, wann es sich selbst zuletzt gemeldet hat, muss das nach Ablauf der Wartezeit gewesen sein."""
 from __future__ import annotations
 
 import re
@@ -19,6 +22,8 @@ _SKIP = re.compile(r"lade|charg|plug|stecker|tank|fuel|fenster|window|dach|roof|
 _LOCK = re.compile(r"verriegel|schloss|schlöss|locked|\block\b|abgeschlossen", _I)
 _NOT_LOCKED = re.compile(r"entriegelt|unverriegelt|nicht|unlocked", _I)
 _ALL = re.compile(r"\b(?:türen|tueren|turen|doors)\b", _I)
+# Wann der Wagen selbst zuletzt sprach, nicht wann die Cloud abgefragt wurde
+_REPORTED = re.compile(r"zuletzt\s+(?:gemeldet|verbunden|online|gesehen)|letztes\s+(?:fahrzeug|auto)|last\s+(?:connected|connection|seen|reported)|(?:car|vehicle)\s+last", _I)
 _LAST_WORD = re.compile(r"\s*\b(?:offen|geöffnet|open|opened|verriegelt|locked|lock)\s*$", _I)
 _GONE = ("unavailable", "unknown", "", "none")
 
@@ -48,7 +53,7 @@ def _same_device(anchors: list[str]) -> set[str]:
 
 
 def entities(vehicle: dict[str, Any], ha: Any) -> dict[str, str]:
-    """{Entität: Name ohne den Namen des Autos} — Türen, Klappen und Schlösser vom selben Gerät in Home Assistant."""
+    """{Entität: Name ohne den Namen des Autos} — Türen, Klappen, Schlösser und „zuletzt gemeldet“ vom selben Gerät in Home Assistant."""
     anchors = sorted({str(v) for k, v in vehicle.items() if k.endswith("_entity") and v and not str(v).startswith("button.")})
     key = "|".join(anchors)
     at, hit = _found.get(key, (-1e9, {}))
@@ -77,6 +82,8 @@ def entities(vehicle: dict[str, Any], ha: Any) -> dict[str, str]:
             name = " ".join(words[same:])
             if e.startswith("lock.") or e.startswith("binary_sensor.") and not _SKIP.search(name) and (_PART.search(name) or _LOCK.search(name)):
                 out[e] = name
+            elif e.startswith("sensor.") and _REPORTED.search(name):
+                out[e] = name
     _found[key] = (time.monotonic(), out)
     return out
 
@@ -94,13 +101,21 @@ def _is_locked(entity: str, name: str, s: dict[str, Any]) -> bool | None:
     return (state == "on") == bool(says_locked or not _NOT_LOCKED.search(name))
 
 
-def look(vehicle: dict[str, Any], ha: Any) -> tuple[dict[str, datetime], bool]:
-    """→ ({offenes Teil: seit wann}, abgeschlossen oder nicht zu sagen)"""
+def look(vehicle: dict[str, Any], ha: Any) -> tuple[dict[str, datetime], bool, datetime | None]:
+    """→ ({offenes Teil: seit wann}, abgeschlossen oder nicht zu sagen, letzte eigene Meldung des Autos)"""
+    reported: list[datetime] = []
     parts: dict[str, tuple[datetime, bool]] = {}
     locks: dict[str, bool | None] = {}
     for e, name in entities(vehicle, ha).items():
         s = ha.get_state(e) or {}
         if str(s.get("state") or "").lower() in _GONE:
+            continue
+        if e.startswith("sensor."):
+            try:
+                at = datetime.fromisoformat(str(s["state"]).replace("Z", "+00:00"))
+                reported.append(at if at.tzinfo else at.replace(tzinfo=timezone.utc))
+            except ValueError:
+                pass
             continue
         label = _LAST_WORD.sub("", name).strip()
         if e.startswith("lock.") or _LOCK.search(name) or (s.get("attributes") or {}).get("device_class") == "lock":
@@ -111,10 +126,12 @@ def look(vehicle: dict[str, Any], ha: Any) -> tuple[dict[str, datetime], bool]:
             parts[label] = (at, s.get("state") == "on")
     whole = [v for k, v in locks.items() if not re.search(r"klappe|haube|kofferraum|trunk|hood|bonnet|tailgate|boot", k.partition("|")[2], _I)]
     central = [v for k, v in locks.items() if k.startswith("lock.") or _ALL.search(k.partition("|")[2])]
+    if any(v is not None for v in whole):         # ein eindeutiges Türschloss klärt den zweideutigen Sensor
+        whole, central = [v for v in whole if v is not None], [v for v in central if v is not None]
     shut = any(v is not False for v in central) or bool(whole) and all(v is not False for v in whole)
     opened = {k: at for k, (at, is_open) in parts.items() if is_open}
     single = {k: v for k, v in opened.items() if not _ALL.search(k)}
-    return single or opened, shut
+    return single or opened, shut, max(reported, default=None)
 
 
 def check(config: dict[str, Any], ha: Any = None) -> list[str]:
@@ -134,7 +151,7 @@ def check(config: dict[str, Any], ha: Any = None) -> list[str]:
         if not v.get("enabled", True):
             continue
         vid, label = str(v.get("id")), str(v.get("label") or "Auto")
-        opened, shut = look(v, ha)
+        opened, shut, reported = look(v, ha)
         old = dict(before.get(vid) or {})
         if shut:
             after[vid] = {"locked": now.isoformat()}
@@ -152,6 +169,8 @@ def check(config: dict[str, Any], ha: Any = None) -> list[str]:
         after[vid] = entry
         if entry["told"] or now - since < limit:
             continue
+        if reported and reported < since + limit:
+            continue                              # seitdem schweigt der Wagen: ob die Tür noch offen ist, weiß niemand
         odo = ha.get_state(v["odometer_entity"]) if v.get("odometer_entity") else None
         if odo and str(odo.get("state")).lower() not in _GONE and _at(odo) > since + MOVED:
             continue                              # er ist seitdem gefahren, die Meldung ist alt
