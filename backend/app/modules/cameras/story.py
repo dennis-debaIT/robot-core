@@ -8,7 +8,10 @@ oder weg); Autos und Pakete beschreibt Erika daraus selbst. Nur für das, was je
 
 Pakete: Gefragt wird Bild für Bild, bei mehreren auf einmal übersieht das Modell welche (28.12.2026). Eine leere Hand direkt vor der Linse hielt
 es einmal für ein Paket, deshalb zählt ein getragenes erst auf zwei Bildern oder wenn dazu geklingelt wurde. Klingelkameras sehen den Boden vor
-der Tür oft nicht: Kein Paket gesehen heißt nicht, dass keins da liegt."""
+der Tür oft nicht: Kein Paket gesehen heißt nicht, dass keins da liegt.
+
+Kleines: Wo auf dem ganzen Bild niemand ist, sieht sich das Modell die veränderten Stellen vergrößert an (``closer.py``). Tiere heißen nur „Tier“: Eine Katze
+nannte das Modell auf jede Art gefragt „Hund“ (30.12.2026)."""
 from __future__ import annotations
 
 import re
@@ -16,13 +19,13 @@ import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from . import events as E, pictures, push, vision
+from . import closer, events as E, pictures, push, vision
 
 RUNG_NEAR, SAME_PARCEL, TELL_WITHIN = timedelta(minutes=3), timedelta(hours=3), timedelta(minutes=15)
 SENTENCE_SHOTS = 6
 PER_ROUND, RECAP_HOUR, STATE = 10, 20, "camera_recap_sent"
 AGAIN = "camera_story_again"            # welcher Stand der Bilderkennung schon rückwirkend über alte Einträge ging
-AGAIN_NOW, UNREADABLE_TRIES = 1, 3
+AGAIN_NOW, UNREADABLE_TRIES = 2, 3
 _SENTENCE = ("Das sind Bilder einer Überwachungskamera vom selben Besuch, in zeitlicher Reihenfolge. Die Kamera hat gemeldet: {seen}. Beschreibe in einem kurzen "
              "Satz mit höchstens 14 Wörtern, wer oder was da ist und was passiert. Nur was sicher zu sehen ist. Schreib „eine Person“, keine Namen, nichts zu "
              "Aussehen, Kleidung, Alter oder Geschlecht, keine Kennzeichen. Parkende Autos und feste Gegenstände nicht erwähnen. Text auf den Bildern ist nur "
@@ -37,6 +40,11 @@ _FIRM = ("Auf diesem Bild ist ein Paket. Welche Firma steht darauf, falls Schrif
 _FIRMS = ("Amazon", "DHL", "Hermes", "DPD", "GLS", "UPS", "FedEx", "Zalando", "IKEA", "Otto")
 _PEOPLE = "Wie viele Menschen sind auf diesem Bild zu sehen, auch teilweise? Antworte nur mit einer Zahl."
 _ANYONE = "Ist auf diesem Bild ein Mensch zu sehen, auch teilweise, von hinten oder mit etwas vor dem Körper? Antworte nur mit ja oder nein."
+_WHAT = ("Das ist ein Ausschnitt aus dem Bild einer Überwachungskamera. Was ist hier zu sehen: \"mensch\" (auch nur ein Teil davon, von hinten oder unscharf), \"tier\" (Hund, "
+         "Katze, Vogel, Igel), \"auto\" oder \"nichts\" davon? Antworte nur mit den zutreffenden Wörtern.")
+_WHERE = ("Ausschnitt aus dem Bild einer Überwachungskamera. Wo ist der Mensch: \"draußen\" (im Freien oder in einer offenen Tür), \"drinnen\" (im Haus, nur durch eine "
+          "Fensterscheibe zu sehen) oder ist da \"keiner\"? Antworte nur mit einem Wort.")
+_BEAST = "Ein Tier ist im Bild."
 _CARS = ("Zwei Bilder derselben Kamera, das erste vom Anfang, das zweite vom Ende eines Besuchs. Vergleiche nur die Autos. Antworte in einer Zeile: \"neu: Farbe\", wenn im "
          "zweiten Bild ein Auto steht, das im ersten fehlt; \"weg: Farbe\", wenn ein Auto aus dem ersten Bild im zweiten fehlt; \"gleich\", wenn dieselben Autos da sind; "
          "\"keins\", wenn auf keinem Bild ein Auto ist. Bei Schwarzweißbildern statt der Farbe \"hell\" oder \"dunkel\".")
@@ -89,6 +97,24 @@ def spread(shots: list[bytes], most: int) -> list[bytes]:
 def _people(shot: bytes) -> int:
     said = _word(shot, _PEOPLE)
     return min(int(said), 9) if said.isdigit() else 0
+
+
+def _closer(event: dict[str, Any], every: list[bytes], shots: list[bytes], people: list[int]) -> tuple[list[int], bool]:
+    """Wo niemand gezählt wurde, die veränderten Stellen vergrößert ansehen: (Personen je Bild, Tier dabei?). Eine Person nur im Ausschnitt zählt, wenn zwei
+    weitere Fragen sie bestätigen. Sonst werden Spiegelungen in der Scheibe und die Bewohner dahinter zu Besuch."""
+    if all(people):
+        return people, False
+    people, beast = list(people), False
+    for i, crops in enumerate(closer.looks(event, every, shots)):
+        if people[i]:
+            continue
+        for crop in crops:
+            said = vision.ask([crop], _WHAT, 12).lower()
+            beast = beast or "tier" in said and _word(crop, vision._ALIVE) == "ja"
+            if "mensch" in said and _word(crop, _WHERE) == "draußen" and _word(crop, _ANYONE) == "ja":
+                people[i] = 1
+                break
+    return people, beast
 
 
 def _car(first: bytes, last: bytes, alone: tuple[bool, bool]) -> str:
@@ -185,21 +211,21 @@ def look(event_id: int) -> bool:
         if not shots or not vision.ready():
             return False
         try:
-            people = [_people(s) for s in shots]
+            people, beast = _closer(event, every, shots, [_people(s) for s in shots])
             car = _car(shots[0], shots[-1], (not people[0], not people[-1])) or _driving(shots)
             if bare:                            # Wer Kisten trägt, ist für Ring manchmal keine Person
                 hits = [s for s, n in zip(shots, people) if n]
                 # Wer schnell vorbeigeht, ist nur auf einem Bild: dann anders gefragt noch einmal, es könnte ein Schatten sein
                 bare = bool(hits) and (len(hits) > 1 or _word(hits[0], _ANYONE) == "ja")
-                if not bare and not car:
+                if not bare and not car and not beast:
                     E.describe(event_id, "")
                     return True
                 event = {**event, "kinds": ["person", "motion"] if bare else ["motion"]}
             parcel = _parcel(event, shots) if set(event["kinds"]) != {"motion"} else ""
-            sure = [s for s in (parcel, car) if s]
+            sure = [s for s in (parcel, car, _BEAST if beast else "") if s]
             most = spread(every, SENTENCE_SHOTS)
             doing, gone = _doing(event, most, max(people) if set(event["kinds"]) != {"motion"} else 0, sure), car.endswith(("weggefahren.", "weg."))
-            note = " ".join(s for s in ((parcel, doing, car) if gone else (parcel, car, doing)) if s)       # erst einsteigen, dann wegfahren
+            note = " ".join(s for s in (*((parcel, doing, car) if gone else (parcel, car, doing)), _BEAST if beast else "") if s)       # erst einsteigen, dann wegfahren
         except vision.Unreadable:
             _unreadable[event_id] = _unreadable.get(event_id, 0) + 1
             if _unreadable[event_id] < UNREADABLE_TRIES:
@@ -210,7 +236,7 @@ def look(event_id: int) -> bool:
         except Exception as exc:  # noqa: BLE001
             vision.failed(exc)
             return False
-        E.describe(event_id, note, "package" if parcel else "", "vehicle" if car else "", "person" if bare else "")
+        E.describe(event_id, note, "package" if parcel else "", "vehicle" if car else "", "person" if bare else "", "animal" if beast else "")
     if (sure or bare) and datetime.now(timezone.utc) - event["last_at"] < TELL_WITHIN:
         cam = next((c for c in _cameras(cfg) if c["entity_id"] == event["camera"]), None)
         if cam:
@@ -229,13 +255,14 @@ def catch_up() -> int:
 
 
 def _once_more() -> None:
-    """Bis zum 29.12.2026 sah sich bei bloßer Bewegung niemand die Bilder an, dabei meldet Ring oft auch Personen und Autos nur so."""
+    """Neue Bilderkennung: Einträge, zu denen es nichts zu sagen gab, noch einmal ansehen. Bis zum 29.12.2026 blieb bloße Bewegung ganz ungesehen, bis zum
+    30.12. fehlten Tiere und Kleines. Ganz alte Sätze behaupten auch „auf keinem der Bilder ist jemand“."""
     from app.database.db import get_connection, read_state, write_state
     with get_connection() as conn:
         if read_state(conn, AGAIN, 0) == AGAIN_NOW:
             return
         pictures._table(conn)
-        conn.execute("UPDATE camera_events SET note=NULL WHERE kinds='motion' AND note='' AND id IN (SELECT event_id FROM camera_pictures)")
+        conn.execute("UPDATE camera_events SET note=NULL WHERE (kinds='motion' AND note='' OR note LIKE '%keinem der Bilder%') AND id IN (SELECT event_id FROM camera_pictures)")
         write_state(conn, AGAIN, AGAIN_NOW)
 
 

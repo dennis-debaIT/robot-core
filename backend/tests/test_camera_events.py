@@ -207,6 +207,8 @@ def test_picture_stays_on_the_own_pc(monkeypatch):
     monkeypatch.setattr(vision, "_ask", lambda a, b: "nichts" if a == b"1" else "Fahrzeug")
     assert vision.compare(b"1", b"2") == {"vehicle"}    # weggefahren: nur andersherum zu sehen
     monkeypatch.setattr(vision, "_ask", lambda a, b: "Mensch, Tier")
+    monkeypatch.setattr(vision, "ask", lambda parts, q, n: "Ja." if parts == [b"2"] else "nein")
+    assert vision.compare(b"1", b"3") == {"person"}     # ein Tier wird nachgefragt
     assert vision.compare(b"1", b"2") == {"person", "animal"} and vision.compare(b"1", b"1") == set()
 
 

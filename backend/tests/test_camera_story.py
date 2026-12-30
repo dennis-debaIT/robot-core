@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.modules.cameras import app_view, events as E, pictures as P, push, story as S, vision
+from app.modules.cameras import app_view, closer, events as E, pictures as P, push, story as S, vision
 
 HOF, GARTEN = "camera.hof_live_ansicht", "camera.garten_live_ansicht"
 CFG = {"cameras": {"selected_entities": [HOF, GARTEN], "pictures": True}}
@@ -29,8 +29,12 @@ def house(temp_db, monkeypatch):
     monkeypatch.setattr(situation_service, "now_local", lambda: NOON.replace(hour=20))
     monkeypatch.setattr(push_service, "send_notification", lambda t, b, **k: box["sent"].append((t, b, k.get("person"))) or 1)
 
+    monkeypatch.setattr(closer, "looks", lambda event, every, shots: box.get("crops") or [[] for _ in shots])
+
     def ask(parts, question, n):
         box["asked"] += 1
+        if question in (S._WHAT, S._WHERE, vision._ALIVE):
+            return box[{S._WHAT: "what", S._WHERE: "where"}.get(question, "alive")]
         if question in (S._SURE, S._FIRM):
             return box.get(*(("sure", "Karton.") if question == S._SURE else ("firm", "unklar")))
         if question == S._PEOPLE:
@@ -168,6 +172,59 @@ def test_person_the_camera_did_not_recognise(house, seen, sure, found):
     assert [b for _, b, _ in house["sent"]] == ["Person erkannt."] * found
 
 
+@pytest.mark.parametrize("what,alive,where,anyone,kinds,want", [
+    ("tier", "Ja.", "", "", ["animal", "motion"], "Ein Tier ist im Bild."), ("tier", "nein", "", "", ["motion"], ""), ("auto", "ja", "", "", ["motion"], ""),
+    ("Mensch.", "", "draußen", "ja", ["person", "motion"], "Eine Person steht im Garten."),
+    ("mensch", "", "drinnen", "ja", ["motion"], ""), ("mensch", "", "draußen", "nein", ["motion"], ""),                 # Bewohner hinter der Scheibe, Spiegelung
+    ("mensch, tier", "ja", "draußen", "ja", ["person", "animal", "motion"], "Eine Person steht im Garten. Ein Tier ist im Bild.")])
+def test_small_things_are_seen_enlarged(house, what, alive, where, anyone, kinds, want):
+    house.update(people=["0", "0"], crops=[[b"gross"], []], what=what, alive=alive, where=where, anyone=anyone, said=["Die Person steht im Garten."], parcel=["nein", "nein"])
+    push.change("Tobias", GARTEN, "animal", True)
+    event = visit(camera=GARTEN, kinds=("motion",))
+    assert S.look(event) and E.one(event)["kinds"] == kinds and E.one(event)["note"] == want
+    assert len(house["sent"]) == ("animal" in kinds)
+
+
+def test_enlarged_only_where_nobody_was_counted(house):
+    house.update(people=["1", "1"], said=["Die Person winkt."], parcel=["nein", "nein"], crops=[[b"gross"]] * 2)       # „what“ fehlt: eine Frage danach fiele auf
+    event = visit()
+    assert S.look(event) and E.one(event)["note"] == "Eine Person winkt."
+
+
+def _scene(*spots, light=0):
+    """320×180 mit Muster, dazu Flecken (links, oben, Breite, Höhe)."""
+    px = bytearray(min(255, 60 + (x * 7 + y * 13) % 90 + light) for y in range(closer.H) for x in range(closer.W))
+    for x0, y0, w, h in spots:
+        for y in range(y0, y0 + h):
+            for x in range(x0, x0 + w):
+                px[y * closer.W + x] = 40 + (x * x + 31 * y) % 170
+    return closer._tiles(bytes(px))
+
+
+def test_changed_spot_is_found_and_light_is_not():
+    empty = [_scene(), _scene(light=25), _scene((200, 20, 30, 30))]
+    assert closer.spots(_scene(light=40), empty) == [] and closer.spots(_scene(), []) == []
+    (x0, y0, x1, y1), = closer.spots(_scene((100, 100, 20, 30)), empty)
+    assert x0 <= 100 < 120 <= x1 <= 140 and y0 <= 100 < 130 <= y1 <= 150
+    for box in ((0, 0, 20, 10), (300, 170, 320, 180), (0, 0, 320, 180), (100, 100, 120, 130)):
+        w, h, x, y = closer.frame(box)
+        assert .25 <= w <= 1 and .4 <= h <= 1 and 0 <= x <= 1 - w + 1e-9 and 0 <= y <= 1 - h + 1e-9
+        assert x * 320 <= box[0] and (x + w) * 320 >= box[2] and y * 180 <= box[1] and (y + h) * 180 >= box[3]
+
+
+def test_day_is_compared_with_day(temp_db, monkeypatch):
+    """Farbbild nur mit Farbbildern, und ohne ffmpeg bleibt es beim ganzen Bild."""
+    plain = bytes(60 + (x * 7 + y * 13) % 90 for y in range(closer.H) for x in range(closer.W))
+    cuts = []
+    monkeypatch.setattr(closer, "_small", lambda d: (plain, d.startswith(b"tag")))
+    monkeypatch.setattr(closer, "spots", lambda shot, others: cuts.append(len(others)) or [])
+    other = visit(NOW - timedelta(hours=1), GARTEN)
+    event = E.one(visit(camera=GARTEN))
+    assert closer.looks(event, [b"tag1", b"tag2", b"nacht"], [b"tag1", b"nacht"]) == [[], []] and cuts == [1, 1] and other      # der Nachbar ist ein Nachtbild
+    monkeypatch.setattr(closer, "_small", lambda d: 1 / 0)
+    assert closer.looks(event, [b"tag1"], [b"tag1"]) == [[]]
+
+
 def test_model_failure_leaves_the_entry_for_later(house, monkeypatch):
     def broken(*a):
         raise OSError("weg")
@@ -200,7 +257,13 @@ def test_old_motion_is_looked_at_once_more(house):
     house["people"], house["said"], house["parcel"] = ["1", "1"], ["Eine Person wartet vor der Tür."], ["nein", "nein"]
     S.catch_up()
     assert "person" in E.one(old)["kinds"] and E.one(old)["note"] == "Eine Person wartet vor der Tür." and house["sent"] == []
-    E.describe(old, ""), S.catch_up()
+    claims = visit(NOW - timedelta(days=3), note="Auf keinem der Bilder ist eine Person zu sehen.")
+    from app.database.db import get_connection, write_state
+    with get_connection() as conn:
+        write_state(conn, S.AGAIN, 1)                                      # die nächste Stufe räumt auch alte Behauptungen weg
+    E.describe(old, "Eine Person wartet."), S._once_more()
+    assert E.one(claims)["note"] is None and E.one(old)["note"] == "Eine Person wartet."
+    E.describe(claims, ""), E.describe(old, ""), S.catch_up()
     assert E.one(old)["note"] == "" == E.one(bare)["note"]
 
 

@@ -15,6 +15,7 @@ from urllib import error, request
 _ASK = ("Das sind zwei Bilder derselben Überwachungskamera, das erste kurz vorher, das zweite jetzt. Was ist im zweiten Bild neu dazugekommen oder steht "
         "an einer anderen Stelle: Mensch, Fahrzeug, Tier? Was in beiden Bildern gleich steht, zählt nicht. Antworte nur mit den zutreffenden Wörtern, "
         "sonst mit: nichts.")
+_ALIVE = "Ist auf diesem Bild ein lebendes Tier zu sehen, zum Beispiel Hund, Katze, Vogel oder Igel? Antworte nur mit ja oder nein."
 _FOUND = (("person", re.compile(r"\bmensch", re.IGNORECASE)), ("vehicle", re.compile(r"\bfahrzeug", re.IGNORECASE)), ("animal", re.compile(r"\btier", re.IGNORECASE)))
 _logged = {"at": -1e9}
 
@@ -100,6 +101,8 @@ def compare(before: bytes, after: bytes) -> set[str]:
         return set()
     try:
         out = {k for k, rx in _FOUND if rx.search(_ask(before, after))}
+        if "animal" in out and "ja" not in ask([after], _ALIVE, 8).lower():
+            out.discard("animal")           # am 28.12.2026 war ein Auto mit offener Klappe auch ein Tier
         if "vehicle" not in out and _FOUND[1][1].search(_ask(after, before)):
             out.add("vehicle")              # weggefahren
         return out
