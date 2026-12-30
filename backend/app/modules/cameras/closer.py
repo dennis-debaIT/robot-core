@@ -97,6 +97,14 @@ def _neighbours(event: dict[str, Any]) -> list[list[dict[str, Any]]]:
     return [found[r["id"]] for r in rows if found.get(r["id"])]
 
 
+def earlier(event: dict[str, Any], most: int = 3) -> list[bytes]:
+    """Je ein Bild der letzten Einträge davor: Was stand da schon?"""
+    rows = [r for r in E.rows(event["camera"], event["at"] - NEAR) if r["id"] != event["id"] and r["at"] < event["at"] - timedelta(minutes=1)][:4 * most]
+    found = pictures.of([r["id"] for r in rows])
+    data = (pictures.load(found[r["id"]][-1]["id"]) for r in rows if found.get(r["id"]))
+    return [d for d in data if d][:most]
+
+
 def looks(event: dict[str, Any], every: list[bytes], shots: list[bytes]) -> list[list[bytes]]:
     """Je Bild aus ``shots`` die vergrößerten Stellen, an denen etwas anders ist. Leere Listen, wenn das nicht geht: dann zählt nur das ganze Bild."""
     try:

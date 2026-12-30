@@ -209,14 +209,14 @@ def one(event_id: int) -> dict[str, Any] | None:
     return _row(r) if r else None
 
 
-def describe(event_id: int, note: str, *kinds: str) -> None:
-    """Was auf den Bildern zu sehen ist; ``kinds`` kommen zu den Arten dazu."""
+def describe(event_id: int, note: str, *kinds: str, drop: str = "") -> None:
+    """Was auf den Bildern zu sehen ist; ``kinds`` kommen zu den Arten dazu, ``drop`` war falsch gemeldet."""
     from app.database.db import get_connection
     with get_connection() as conn:
         _table(conn)
         r = conn.execute("SELECT kinds FROM camera_events WHERE id=?", (event_id,)).fetchone()
         if r:
-            conn.execute("UPDATE camera_events SET note=?, kinds=? WHERE id=?", (note, _join(set(r["kinds"].split(",")) | {k for k in kinds if k}), event_id))
+            conn.execute("UPDATE camera_events SET note=?, kinds=? WHERE id=?", (note, _join(set(r["kinds"].split(",")) - {drop} | {k for k in kinds if k}), event_id))
 
 
 def _row(r: Any) -> dict[str, Any]:

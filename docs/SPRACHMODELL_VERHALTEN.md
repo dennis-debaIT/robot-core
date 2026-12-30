@@ -376,7 +376,13 @@ Dafür bräuchte man:
 | Bewohner hinter dem erleuchteten Fenster zählen nachts als Person und „stehen vor der Tür“ | vier Antworten zur Wahl: „fenster, tür, draußen, keiner“, am ganzen Bild. Von 136 Bildern mit jemandem draußen hieß nur eins „fenster“, und das war ohnehin nicht mitgezählt. Sagen es alle gezählten Bilder, heißt der Eintrag „Hinter dem Fenster ist jemand zu sehen.“ und fehlt im Tagesrückblick. „Drinnen oder draußen“ lag nachts oft falsch | `cameras/story.py` |
 | Ring meldet „Person“, gezählt wird niemand, das Modell schreibt trotzdem „steht vor der Tür“ | nennt die Fensterfrage dann ein Fenster, bleibt der Text leer | `cameras/story.py` |
 | Wer etwas trägt, „schiebt eine Tonne“: Das stand als Beispiel im Prompt | anderes Beispiel, dazu „schiebt nur bei etwas mit Rädern am Boden, sonst trägt“ | `cameras/story.py` |
-| Für den Satz nur vergrößerte Personen schicken | bringt nichts, der Ort geht verloren; auch eine Rückfrage „wirklich zwei?“ bestätigte den einen Zählfehler | |
+| Für den Satz nur vergrößerte Personen schicken | bringt nichts, der Ort geht verloren | |
+| Spiegelt sich jemand in einer Fensterscheibe, zählt das Modell genau eine Person zu viel, auch mit „Spiegelbilder zählen nicht“ in der Frage | bei zwei oder mehr eigens fragen, ob sich jemand spiegelt, dann eine abziehen. In 30 echten Gruppen ohne Scheibe kam nie ein falsches „ja“ | `cameras/story.py` |
+| „Zwei“, obwohl nur eine Person da ist (Leiter, Jacke, Tasche) | bei genau zwei einzeln aufzählen lassen; „wirklich zwei?“ bestätigte den Fehler nur | `cameras/story.py` |
+| Treppe hinauf wurde „hinunter und verlässt das Gebäude“, auch mit nummerierten Bildern | eigene Frage „auf welchem Bild weiter oben?“ mit erstem und letztem Treffer, in beiden Richtungen. Widersprechen sie sich, heißt es nur „auf der Treppe“ | `cameras/story.py` |
+| Ein Karton, der immer auf dem Balkon steht, galt als Paket | ein Paket am Boden zählt nur, wenn es auf zwei Bildern oder dem letzten liegt und bei den Einträgen davor noch nicht dort war | `cameras/story.py`, `cameras/closer.py` |
+| Ring meldet eine Katze als Person | findet das Modell nur ein Tier und niemanden sonst, fällt „Person“ weg | `cameras/story.py` |
+| Neue Regeln für alte Einträge löschten erst den Text und schrieben ihn dann neu | der alte Text bleibt, bis der neue da ist (`system_state` `camera_story_again`: Stand und Rest) | `cameras/story.py` |
 | Vorher-nachher-Vergleich meldete ein Tier, wo nur ein Kofferraum offen stand | beim Tier auf dem zweiten Bild noch einmal nachfragen | `cameras/vision.py` |
 | „Sonst antworte: nichts“ führte bei Personen hinten im Garten zu „nichts“ | im Prompt steht, was die Kamera gemeldet hat | `cameras/story.py` |
 | Kassenbon und Brief in einem Prompt: Titel statt Artikel, keine Garantie | Art „beleg“, danach eigener kurzer Prompt nur für Kaufbelege (rund 3,5 Sekunden) | `plus/receipts.py` |

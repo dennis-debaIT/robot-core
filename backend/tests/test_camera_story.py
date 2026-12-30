@@ -33,6 +33,9 @@ def house(temp_db, monkeypatch):
 
     def ask(parts, question, n):
         box["asked"] += 1
+        if question in (S._MIRROR, S._EACH, S._HIGHER):
+            got = box.get({S._MIRROR: "mirror", S._EACH: "each", S._HIGHER: "higher"}[question], {S._MIRROR: "nein", S._EACH: "links\nrechts\n2"}.get(question, "unklar"))
+            return got.pop(0) if isinstance(got, list) else got
         if question in (S._WHICH, S._EARS, S._TAIL):
             return box.get("beast", {}).get({S._WHICH: "which", S._EARS: "ears", S._TAIL: "tail"}[question], "unklar")
         if question == S._WINDOW:
@@ -127,7 +130,7 @@ def test_pictures_are_spread_over_the_visit():
 
 
 def test_the_same_parcel_on_the_ground_is_told_once(house):
-    house["said"], house["parcel"] = ["Eine Person geht."] * 2, ["boden", "nein", "boden", "nein"]
+    house["said"], house["parcel"] = ["Eine Person geht."] * 2, ["nein", "boden", "nein", "boden", "boden"]
     first, later = visit(NOW - timedelta(hours=1)), visit()
     S.look(first), S.look(later)
     assert "package" in E.one(first)["kinds"] and "package" not in E.one(later)["kinds"]
@@ -214,6 +217,55 @@ def test_dog_only_with_proof(house, beast, want):
     assert S.look(event) and E.one(event)["note"] == want and E.one(event)["kinds"] == ["animal", "motion"]
 
 
+@pytest.mark.parametrize("count,mirror,each,want", [
+    ("2", "Ja.", "", 1), ("2", "nein", "Mitte\n1", 1), ("2", "nein", "links\nrechts\n2", 2), ("3", "ja", "", 2), ("3", "nein", "", 3), ("2", "nein", "weiß nicht", 2), ("1", "ja", "", 1)])
+def test_mirror_image_is_nobody(house, count, mirror, each, want):
+    house.update(people=[count], mirror=mirror, each=each)
+    assert S._people(b"x") == want
+
+
+@pytest.mark.parametrize("higher,said,want", [
+    (["2", "1."], "Die Person geht die Treppe hinunter.", "Eine Person geht die Treppe hinauf."), (["1", "2"], "Die Person geht die Treppe hinauf.", "Eine Person geht die Treppe hinunter."),
+    (["2", "2"], "Die Person geht die Treppe hinunter.", "Eine Person ist auf der Treppe."), (["2", "1"], "Die Person öffnet die Tür.", "Eine Person öffnet die Tür.")])
+def test_up_or_down_the_stairs(house, higher, said, want):
+    house.update(people=["1", "1"], higher=higher, said=[said], parcel=["nein", "nein"])
+    event = visit()
+    assert S.look(event) and E.one(event)["note"] == want
+
+
+def test_box_that_always_stands_there_is_no_parcel(house):
+    visit(NOW - timedelta(hours=5), note="Eine Person geht.")
+    house.update(said=["Eine Person geht."] * 2, parcel=["nein", "boden", "boden"])
+    event = visit()
+    assert S.look(event) and "package" not in E.one(event)["kinds"] and E.one(event)["note"] == "Eine Person geht."
+
+
+def test_cat_was_a_person_for_the_camera(house):
+    house.update(people=["0", "0"], crops=[[b"gross"], []], what="tier", alive="ja", beast={"which": "Katze"}, parcel=["nein", "nein"])
+    event = visit()
+    assert S.look(event) and E.one(event)["kinds"] == ["animal", "motion"] or E.one(event)["kinds"] == ["animal"]
+    assert E.one(event)["note"] == "Eine Katze ist im Bild."
+
+
+def test_old_text_stays_until_the_new_one_is_there(house, monkeypatch):
+    from app.database.db import get_connection, read_state, write_state
+    old = visit(NOW - timedelta(days=2), kinds=("person", "package"), note="Ein Paket liegt da. Zwei Personen waren da.")
+    with get_connection() as conn:
+        write_state(conn, S.AGAIN, 3)
+    good = vision.ask
+    monkeypatch.setattr(vision, "ask", lambda *a: 1 / 0)
+    S.catch_up()
+    assert E.one(old)["note"].startswith("Ein Paket")                   # Modell weg
+    monkeypatch.setattr(vision, "ask", good)
+    house.update(people=["1", "1"], said=["Die Person geht."], parcel=["nein", "nein"])
+    S.catch_up()
+    assert E.one(old)["note"] == "Eine Person geht." and E.one(old)["kinds"] == ["person"]
+    asked = house["asked"]
+    S.catch_up()
+    with get_connection() as conn:
+        assert house["asked"] == asked and read_state(conn, S.AGAIN) == {"stand": S.AGAIN_NOW, "left": []}
+
+
 def test_enlarged_silhouette_in_the_window_does_not_count(house):
     house.update(people=["0", "0"], crops=[[b"gross"], []], what="mensch", where="draußen", anyone="ja", window=["fenster"])
     event = visit(camera=GARTEN, kinds=("motion",))
@@ -293,11 +345,12 @@ def test_old_motion_is_looked_at_once_more(house):
     S.catch_up()
     assert "person" in E.one(old)["kinds"] and E.one(old)["note"] == "Eine Person wartet vor der Tür." and house["sent"] == []
     claims = visit(NOW - timedelta(days=3), note="Auf keinem der Bilder ist eine Person zu sehen.")
-    from app.database.db import get_connection, write_state
+    from app.database.db import get_connection, read_state, write_state
     with get_connection() as conn:
         write_state(conn, S.AGAIN, 1)                                      # die nächste Stufe räumt auch alte Behauptungen weg
     E.describe(old, "Eine Person wartet."), S._once_more()
-    assert E.one(claims)["note"] is None and E.one(old)["note"] == "Eine Person wartet."
+    with get_connection() as conn:
+        assert claims in read_state(conn, S.AGAIN)["left"]
     E.describe(claims, ""), E.describe(old, ""), S.catch_up()
     assert E.one(old)["note"] == "" == E.one(bare)["note"]
 

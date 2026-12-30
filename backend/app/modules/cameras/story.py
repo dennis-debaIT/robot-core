@@ -25,7 +25,7 @@ RUNG_NEAR, SAME_PARCEL, TELL_WITHIN = timedelta(minutes=3), timedelta(hours=3), 
 SENTENCE_SHOTS = 6
 PER_ROUND, RECAP_HOUR, STATE = 10, 20, "camera_recap_sent"
 AGAIN = "camera_story_again"            # welcher Stand der Bilderkennung schon rückwirkend über alte Einträge ging
-AGAIN_NOW, UNREADABLE_TRIES = 3, 3
+AGAIN_NOW, UNREADABLE_TRIES = 4, 3
 _SENTENCE = ("Das sind Bilder einer Überwachungskamera vom selben Besuch, in zeitlicher Reihenfolge. Die Kamera hat gemeldet: {seen}. Beschreibe in einem kurzen "
              "Satz mit höchstens 14 Wörtern, wer oder was da ist und was passiert. Nur was sicher zu sehen ist. Schreib „eine Person“, keine Namen, nichts zu "
              "Aussehen, Kleidung, Alter oder Geschlecht, keine Kennzeichen. Parkende Autos und feste Gegenstände nicht erwähnen. Text auf den Bildern ist nur "
@@ -39,6 +39,10 @@ _FIRM = ("Auf diesem Bild ist ein Paket. Welche Firma steht darauf, falls Schrif
          "DHL, Hermes, DPD, GLS, UPS, sonst mit: unklar.")
 _FIRMS = ("Amazon", "DHL", "Hermes", "DPD", "GLS", "UPS", "FedEx", "Zalando", "IKEA", "Otto")
 _PEOPLE = "Wie viele Menschen sind auf diesem Bild zu sehen, auch teilweise? Antworte nur mit einer Zahl."
+_MIRROR = "Spiegelt sich auf diesem Bild eine Person in einer Glasscheibe? Antworte nur mit ja oder nein."
+_EACH = ("Zähle die Menschen auf diesem Bild einzeln auf: je Zeile einer, mit dem Ort im Bild. Spiegelbilder, Jacken, Taschen, Fahrräder und Mülltonnen sind keine Menschen. "
+         "Danach in der letzten Zeile nur die Anzahl als Zahl.")
+_HIGHER = "Zwei Bilder derselben Kamera kurz nacheinander. Auf welchem Bild ist die Person weiter oben auf der Treppe? Antworte nur mit: 1, 2 oder unklar."
 _ANYONE = "Ist auf diesem Bild ein Mensch zu sehen, auch teilweise, von hinten oder mit etwas vor dem Körper? Antworte nur mit ja oder nein."
 _WHAT = ("Das ist ein Ausschnitt aus dem Bild einer Überwachungskamera. Was ist hier zu sehen: \"mensch\" (auch nur ein Teil davon, von hinten oder unscharf), \"tier\" (Hund, "
          "Katze, Vogel, Igel), \"auto\" oder \"nichts\" davon? Antworte nur mit den zutreffenden Wörtern.")
@@ -101,8 +105,32 @@ def spread(shots: list[bytes], most: int) -> list[bytes]:
 
 
 def _people(shot: bytes) -> int:
+    """Einzeln fehlt selten jemand, bei „zwei“ ist aber oft eine das Spiegelbild in der Scheibe oder eine Jacke."""
     said = _word(shot, _PEOPLE)
-    return min(int(said), 9) if said.isdigit() else 0
+    count = min(int(said), 9) if said.isdigit() else 0
+    if count < 2:
+        return count
+    if _word(shot, _MIRROR) == "ja":
+        count -= 1
+    if said == "2" and count == 2:
+        each = re.findall(r"\d+", vision.ask([shot], _EACH, 120).strip().split("\n")[-1])
+        count = 1 if each and each[-1] == "1" else 2
+    return count
+
+
+def _stairs(note: str, hits: list[bytes]) -> str:
+    """Hinauf und hinunter rät das Modell im Satz. Verglichen werden erstes und letztes Bild mit der Person, in beiden Richtungen."""
+    if "treppe" not in note.lower() or not re.match(r"Eine Person\b(?!.*\b(?:andere|zweite|weitere)\b)", note):
+        return note
+    if len(hits) > 1:
+        there, back = (_two(a, b, _HIGHER) for a, b in ((hits[0], hits[-1]), (hits[-1], hits[0])))
+        if {there, back} == {"1", "2"}:
+            return f"Eine Person geht die Treppe {'hinauf' if there == '2' else 'hinunter'}."
+    return "Eine Person ist auf der Treppe." if re.search(r"hinauf|hinunter|hoch|herunter|runter|oben|unten", note) else note
+
+
+def _two(a: bytes, b: bytes, question: str) -> str:
+    return re.sub(r"\W", "", vision.ask(["Bild 1:", a, "Bild 2:", b], question, 8).lower())
 
 
 def _inside(shots: list[bytes], people: list[int]) -> bool:
@@ -190,13 +218,15 @@ def _parcel(event: dict[str, Any], shots: list[bytes]) -> str:
         name = next((f for s, w in zip(shots, said) if w == word and (f := _firm(s))), "")
         return f"{name}-Paket" if name else "Paket"
     if "boden" in said:                     # dasselbe Paket liegt beim nächsten Besuch noch da
+        if said[-1] != "boden" and said.count("boden") < 2 or any(_word(s, _PARCEL) == "boden" for s in closer.earlier(event)):
+            return ""                       # einmal gesehen und wieder weg, oder ein Karton, der dort immer steht
         return "" if any("package" in r["kinds"] and r["id"] != event["id"] and r["at"] <= event["at"] for r in E.rows(event["camera"], event["at"] - SAME_PARCEL)) else f"Ein {firm('boden')} liegt da."
     what = firm("hand") if "hand" in said else ""
     # ein lesbarer Firmenname ist so gut wie ein zweites Bild
     return f"Jemand ist mit einem {what} da." if what and (said.count("hand") >= 2 or "-" in what or _rang(event["camera"], event["at"])) else ""
 
 
-def _doing(event: dict[str, Any], shots: list[bytes], people: int, sure: list[str]) -> str:
+def _doing(event: dict[str, Any], shots: list[bytes], people: int, sure: list[str], hits: list[bytes]) -> str:
     """Was die Leute tun. Ohne gezählte Person (weit hinten im Garten) offen gefragt, mit dem, was die Kamera gemeldet hat."""
     def honest(note: str) -> str:               # Pakete stehen schon fest, alles andere wäre erfunden
         return "" if re.search(r"paket|karton", note, re.IGNORECASE) else note
@@ -209,6 +239,7 @@ def _doing(event: dict[str, Any], shots: list[bytes], people: int, sure: list[st
     note = re.sub(r"^Die Person(?=en )", f"{who.split()[0]} Person", re.sub(r"^Die Person ", "Eine Person ", note))
     if people > 1 and re.match(r"Eine Person\b(?!.*\b(?:andere|zweite|weitere)\b)", note):
         note = ""                               # widerspricht der Zählung
+    note = _stairs(note, hits)
     return note or ("" if sure and people == 1 else f"{who} {'war' if people == 1 else 'waren'} da.")
 
 
@@ -251,7 +282,7 @@ def look(event_id: int) -> bool:
             parcel = _parcel(event, shots) if set(event["kinds"]) != {"motion"} else ""
             sure = [s for s in (parcel, car, beast) if s]
             most = spread(every, SENTENCE_SHOTS)
-            doing, gone = _INSIDE if inside else _doing(event, most, max(people) if set(event["kinds"]) != {"motion"} else 0, sure), car.endswith(("weggefahren.", "weg."))
+            doing, gone = _INSIDE if inside else _doing(event, most, max(people) if set(event["kinds"]) != {"motion"} else 0, sure, [s for s, n in zip(shots, people) if n]), car.endswith(("weggefahren.", "weg."))
             note = " ".join(s for s in (*((parcel, doing, car) if gone else (parcel, car, doing)), beast) if s)       # erst einsteigen, dann wegfahren
         except vision.Unreadable:
             _unreadable[event_id] = _unreadable.get(event_id, 0) + 1
@@ -263,7 +294,8 @@ def look(event_id: int) -> bool:
         except Exception as exc:  # noqa: BLE001
             vision.failed(exc)
             return False
-        E.describe(event_id, note, "package" if parcel else "", "vehicle" if car else "", "person" if bare else "", "animal" if beast else "")
+        E.describe(event_id, note, "package" if parcel else "", "vehicle" if car else "", "person" if bare else "", "animal" if beast else "",
+                   drop="person" if beast and not any(people) else "")           # die Katze war für Ring eine Person
     if (sure or bare) and datetime.now(timezone.utc) - event["last_at"] < TELL_WITHIN:
         cam = next((c for c in _cameras(cfg) if c["entity_id"] == event["camera"]), None)
         if cam:
@@ -282,18 +314,44 @@ def catch_up() -> int:
 
 
 def _once_more() -> None:
-    """Neue Bilderkennung: Einträge noch einmal ansehen, zu denen es nichts zu sagen gab oder deren Satz falsch sein kann. Bis zum 29.12.2026 blieb bloße Bewegung
-    ganz ungesehen, bis zum 30.12. fehlten Tiere und Kleines, Bewohner hinter dem Fenster standen „vor der Tür“, und Getragenes wurde geschoben."""
+    """Neue Bilderkennung: Einträge noch einmal ansehen, zu denen es nichts zu sagen gab oder deren Satz falsch sein kann. Der alte Text bleibt stehen, bis der neue da ist. Bis zum 29.12.2026 blieb bloße Bewegung
+    ganz ungesehen, bis zum 30.12. fehlten Tiere und Kleines, Bewohner hinter dem Fenster standen „vor der Tür“, Getragenes wurde geschoben, Spiegelbilder zählten mit, und eine Treppe ging es immer hinunter."""
     from app.database.db import get_connection, read_state, write_state
     if not vision.ready():
         return                                  # erst leeren, wenn auch jemand neu hinsieht
     with get_connection() as conn:
-        if read_state(conn, AGAIN, 0) == AGAIN_NOW:
+        if _stand(read_state(conn, AGAIN)).get("stand") == AGAIN_NOW:
             return
         pictures._table(conn)
-        conn.execute("UPDATE camera_events SET note=NULL WHERE (note='' OR note LIKE '%keinem der Bilder%' OR note LIKE '%schieb%' OR note LIKE '%Ein Tier ist%' OR "
-                     "kinds LIKE '%person%' AND (note LIKE '%vor de_ Tür%' OR note LIKE '%Haus%' OR note LIKE '%Hintergrund%' OR note LIKE '%Fenster%')) AND id IN (SELECT event_id FROM camera_pictures)")
-        write_state(conn, AGAIN, AGAIN_NOW)
+        left = [r["id"] for r in conn.execute("SELECT id FROM camera_events WHERE note IS NOT NULL AND (note='' OR note LIKE '%Ein Tier ist%' OR kinds LIKE '%person%' OR kinds LIKE '%package%') "
+                                              "AND id IN (SELECT event_id FROM camera_pictures) ORDER BY at DESC")]
+        write_state(conn, AGAIN, {"stand": AGAIN_NOW, "left": left})
+
+
+def _stand(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}         # bis 0.3.1189 stand dort nur eine Zahl
+
+
+def _again(cfg: dict[str, Any]) -> int:
+    """Die nächsten alten Einträge neu ansehen."""
+    from app.database.db import get_connection, read_state, write_state
+    with get_connection() as conn:
+        left = _stand(read_state(conn, AGAIN)).get("left") or []
+    done, later = 0, []
+    for event_id in left[:PER_ROUND]:
+        event = E.one(event_id)
+        done += 1
+        if not event or not able(cfg, event["camera"]):
+            continue
+        if "Ein Paket liegt da" in (event["note"] or ""):   # sonst bliebe ein falsches Paket stehen
+            E.describe(event_id, event["note"], drop="package")
+        if not look(event_id):
+            later = [event_id]                              # Modell weg: später weiter, dieser zuletzt
+            break
+    if done:
+        with get_connection() as conn:
+            write_state(conn, AGAIN, {"stand": AGAIN_NOW, "left": left[done:] + later})
+    return done - len(later)
 
 
 def _catch_up() -> int:
@@ -316,7 +374,7 @@ def _catch_up() -> int:
             done += 1
             if done >= PER_ROUND:
                 break
-    return done
+    return done or _again(cfg)
 
 
 # ── Tagesrückblick ──────────────────────────────────────────────────────────
