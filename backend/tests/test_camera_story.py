@@ -33,6 +33,10 @@ def house(temp_db, monkeypatch):
 
     def ask(parts, question, n):
         box["asked"] += 1
+        if question in (S._WHICH, S._EARS, S._TAIL):
+            return box.get("beast", {}).get({S._WHICH: "which", S._EARS: "ears", S._TAIL: "tail"}[question], "unklar")
+        if question == S._WINDOW:
+            return box["window"].pop(0) if box.get("window") else "draußen"
         if question in (S._WHAT, S._WHERE, vision._ALIVE):
             return box[{S._WHAT: "what", S._WHERE: "where"}.get(question, "alive")]
         if question in (S._SURE, S._FIRM):
@@ -140,9 +144,9 @@ def test_catch_up_waits_for_the_pc_and_skips_mere_motion(house, monkeypatch):
     push.change("Tobias", HOF, "package", True)
     S.catch_up()
     assert E.one(person)["note"].endswith("Eine Person winkt.") and E.one(wind)["note"] == "" and E.one(bare)["note"] is None
-    assert house["asked"] == 14 and house["sent"] == []              # je Bild Personen und Paket, je Treffer noch einmal, Firma, Auto, Satz. 20 Minuten später klingelt kein Handy mehr
+    assert house["asked"] == 15 and house["sent"] == []              # je Bild Personen und Paket, je Treffer noch einmal, Fenster, Firma, Auto, Satz. 20 Minuten später klingelt kein Handy mehr
     S.catch_up()
-    assert house["asked"] == 14
+    assert house["asked"] == 15
 
 
 @pytest.mark.parametrize("moved,side,want", [
@@ -183,6 +187,37 @@ def test_small_things_are_seen_enlarged(house, what, alive, where, anyone, kinds
     event = visit(camera=GARTEN, kinds=("motion",))
     assert S.look(event) and E.one(event)["kinds"] == kinds and E.one(event)["note"] == want
     assert len(house["sent"]) == ("animal" in kinds)
+
+
+@pytest.mark.parametrize("kinds,people,window,kept,want", [
+    (("person", "motion"), "11", ["Fenster.", "fenster"], ["person", "motion"], S._INSIDE), (("motion",), "11", ["fenster", "fenster"], ["motion"], S._INSIDE),
+    (("motion",), "11", ["fenster", "draußen"], ["person", "motion"], "Eine Person geht vorbei."),        # einmal draußen genügt
+    (("person", "motion"), "00", ["keiner", "fenster"], ["person", "motion"], ""),                         # nichts erfinden
+    (("person", "motion"), "00", ["keiner", "keiner"], ["person", "motion"], "Eine Person geht vorbei.")])
+def test_people_behind_the_window_are_no_visit(house, kinds, people, window, kept, want):
+    house.update(people=list(people), window=window, said=["Eine Person geht vorbei."], parcel=["nein", "nein"])
+    push.change("Tobias", GARTEN, "person", True)
+    event = visit(NOW, GARTEN, kinds)
+    assert S.look(event) and E.one(event)["note"] == want and E.one(event)["kinds"] == kept
+    assert len(house["sent"]) == (kinds == ("motion",) and "person" in kept)
+    first = NOW - timedelta(hours=1)
+    assert len(S.day(S._cameras(house["cfg"]), first)["items"]) == ("person" in kept and want != S._INSIDE)
+
+
+@pytest.mark.parametrize("beast,want", [
+    ({"which": "Hund.", "tail": "gerollt"}, "Ein Hund ist im Bild."), ({"which": "Hund", "tail": "dünn", "ears": "hängend"}, "Ein Hund ist im Bild."),
+    ({"which": "Hund", "ears": "spitz"}, "Ein Tier ist im Bild."), ({"which": "Katze"}, "Eine Katze ist im Bild."), ({"which": "Auto"}, "Ein Tier ist im Bild.")])
+def test_dog_only_with_proof(house, beast, want):
+    """Auch die Katze heißt beim Modell „Hund“."""
+    house.update(people=["0", "0"], crops=[[b"gross"], []], what="tier", alive="ja", beast=beast)
+    event = visit(camera=GARTEN, kinds=("motion",))
+    assert S.look(event) and E.one(event)["note"] == want and E.one(event)["kinds"] == ["animal", "motion"]
+
+
+def test_enlarged_silhouette_in_the_window_does_not_count(house):
+    house.update(people=["0", "0"], crops=[[b"gross"], []], what="mensch", where="draußen", anyone="ja", window=["fenster"])
+    event = visit(camera=GARTEN, kinds=("motion",))
+    assert S.look(event) and E.one(event)["kinds"] == ["motion"] and E.one(event)["note"] == ""
 
 
 def test_enlarged_only_where_nobody_was_counted(house):
