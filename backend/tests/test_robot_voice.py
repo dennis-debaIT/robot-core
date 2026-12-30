@@ -378,3 +378,15 @@ def test_who_are_we_is_no_web_search(temp_db, text, search):
     from app.search.service import SearchService
     assert SearchService().needs_search(text) is search
     assert WikipediaProvider().can_handle(text) is search
+
+
+@pytest.mark.parametrize("offer", ["die Küche ist dreckig", "saug den Flur"])
+@pytest.mark.parametrize("text, cmd", [("Carsten, mach Pause", "pause"), ("Carsten soll nach Hause", "return_to_base"), ("Carsten stopp", "stop")])
+def test_steering_is_no_answer_to_the_offer(core, monkeypatch, offer, text, cmd):
+    """30.12.2026: „Willi, mach Pause“ nach „Soll Willi die Küche saugen?“ schickte ihn los."""
+    from app.services.robot_service import RobotService
+    done = []
+    monkeypatch.setattr(RobotService, "command", lambda self, e, c, *a, **k: done.append((e, c)) or {})
+    assert core._try_robot_command(offer).endswith("?")
+    core._try_robot_command(text)
+    assert done == [("vacuum.carsten_carsten", cmd)] and not core._calls

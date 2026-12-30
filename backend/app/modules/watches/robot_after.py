@@ -33,6 +33,20 @@ def describe(p: dict[str, Any]) -> str:
     return f"{p.get('name')} fertig ist"
 
 
+_slugs: dict[str, str] = {}
+
+
+def _slug(entity: str, ha: Any) -> str:
+    """„vacuum.berta_berta“ hat Sensoren, die mit „berta“ beginnen."""
+    if entity not in _slugs:
+        from app.services.robot_service import RobotService
+        ids = {str(s.get("entity_id")) for s in ha.get_states() or []}
+        if not ids:
+            return entity.partition(".")[2]
+        _slugs[entity] = RobotService._resolve_robot_slug(entity.partition(".")[2], ids) if any(i.endswith("_task_status") for i in ids) else ""
+    return _slugs[entity]
+
+
 def busy(entity: str, ha: Any = None) -> bool | None:
     """Arbeitet er noch? None, wenn er gerade nicht erreichbar ist."""
     if ha is None:
@@ -44,7 +58,8 @@ def busy(entity: str, ha: Any = None) -> bool | None:
         return None
     if state not in _DONE or any(a.get(k) for k in ("cleaning_paused", "washing", "returning_to_wash", "returning_to_empty")):
         return True
-    slug = entity.partition(".")[2]
+    if not (slug := _slug(entity, ha)):
+        return False                              # andere Marke: dort zählt nur der Zustand des Roboters
     more = {k: str((ha.get_state(f"sensor.{slug}_{k}") or {}).get("state") or "").lower() for k in ("task_status", "state")}
     return more["task_status"].endswith("cleaning") or "paused" in more["task_status"] or more["state"] in _STATION
 

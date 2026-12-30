@@ -46,6 +46,8 @@ def house(temp_db, monkeypatch):
     monkeypatch.setattr(RobotService, "clean_segments", clean)
     monkeypatch.setattr(RobotService, "_robot_started", lambda self, e: h.starts)
     monkeypatch.setattr(HomeAssistantService, "get_state", lambda self, e: {"state": h.ha[e], "attributes": h.attrs.get(e, {})} if e in h.ha else None)
+    monkeypatch.setattr(HomeAssistantService, "get_states", lambda self: [{"entity_id": "sensor.willi_wisch_task_status"}, {"entity_id": "sensor.berta_state"}])
+    monkeypatch.setattr(robot_after, "_slugs", {})
     monkeypatch.setattr(HomeAssistantService, "call_service", lambda self, *a: True)
     monkeypatch.setattr(NotificationService, "create_manual_notification", lambda self, text, **k: h.told.append(text))
     monkeypatch.setattr(robot_after, "_utc", lambda: h.now)

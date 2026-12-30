@@ -3032,7 +3032,8 @@ class RobotCore:
         if kind != "offer" and re.match(r"^\W*(?:(?:nein|nee|ne|nö)\b\W*(?:danke|lieber\s+nicht|doch\s+nicht|lass\s+(?:es|mal))?|keiner(?:\s+von\s+(?:beiden|denen))?|abbrechen|vergiss\s+es)\W*$", query, re.IGNORECASE):
             self._robot_choice.pop(key, None)
             return "-", []
-        if robot_speech._UNCLEAN.search(query) or re.search(r"\bmäh|\brasen", query, re.IGNORECASE):   # neues Thema
+        # neues Thema, auch „Willi, mach Pause“: Der Name allein ist eine Wahl, mit Steuerbefehl nicht (30.12.2026: er fuhr los)
+        if robot_speech._UNCLEAN.search(query) or robot_speech.steer(query) or re.search(r"\bmäh|\brasen", query, re.IGNORECASE):
             self._robot_choice.pop(key, None)
             return None
         if kind == "offer" and robot_speech.is_yes(query):

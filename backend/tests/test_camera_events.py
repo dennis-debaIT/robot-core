@@ -186,6 +186,18 @@ def test_live_message_to_push(house, monkeypatch):
     assert [b for _, b, _ in house] == ["Person erkannt.", "Person und Fahrzeug erkannt."]
 
 
+def test_nothing_is_lost_when_two_arrive_at_once(house):
+    """30.12.2026: „Person“ und „Fahrzeug“ im selben Augenblick lasen beide den alten Stand, eines ging verloren."""
+    from concurrent.futures import ThreadPoolExecutor
+    kinds = ["motion", "person", "vehicle", "animal"]
+    for i in range(12):
+        at = NOW - timedelta(hours=i + 1)
+        with ThreadPoolExecutor(4) as pool:
+            got = list(pool.map(lambda k: E.add(HOF, k, at), kinds))
+        assert len({g[0] for g in got}) == 1 and sum(g[1] for g in got) == 1
+        assert E.kinds_of(got[0][0]) == set(kinds)
+
+
 def test_catch_up_fills_the_log_without_push(house, monkeypatch):
     from app.search.providers.homeassistant import HomeAssistantProvider
     t = [NOW - timedelta(hours=h) for h in (5, 3)]

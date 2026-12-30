@@ -177,6 +177,7 @@ def add(camera: str, kind: str, at: datetime, visit: timedelta = VISIT, recordin
     near = timedelta(seconds=30) if ring else visit
     with get_connection() as conn:
         _table(conn)
+        conn.execute("BEGIN IMMEDIATE")           # lesen und schreiben in einem Zug, sonst überschreibt ein zweiter Eintrag den ersten
         rows = conn.execute("SELECT id, kinds, at, last_at FROM camera_events WHERE camera=? AND at<=? AND last_at>=? AND (kinds='ring')=? ORDER BY at DESC LIMIT 1",
                             (camera, _iso(at + near), _iso(at - near), int(ring))).fetchall()
         if not rows and ring and recording:
@@ -214,6 +215,7 @@ def describe(event_id: int, note: str, *kinds: str, drop: str = "") -> None:
     from app.database.db import get_connection
     with get_connection() as conn:
         _table(conn)
+        conn.execute("BEGIN IMMEDIATE")
         r = conn.execute("SELECT kinds FROM camera_events WHERE id=?", (event_id,)).fetchone()
         if r:
             conn.execute("UPDATE camera_events SET note=?, kinds=? WHERE id=?", (note, _join(set(r["kinds"].split(",")) - {drop} | {k for k in kinds if k}), event_id))
