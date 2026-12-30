@@ -9,7 +9,7 @@ from typing import Any
 from zoneinfo import available_timezones
 
 from fastapi import APIRouter, Depends, HTTPException
-from app.api.admin_auth import require_admin, require_admin_or_setup_pending
+from app.api.admin_auth import pin_configured, require_admin, require_admin_or_setup_pending
 from fastapi.responses import FileResponse
 
 from app.api.deps import FRONTEND_INDEX
@@ -76,6 +76,7 @@ def setup_status() -> dict[str, Any]:
         "host_ip":   _host_ip(),
         "hostname":  _get_hostname(),
         "timezone":  _get_current_timezone(),
+        "pin_set":   pin_configured(),
     }
 
 
@@ -233,7 +234,7 @@ def setup_ha(payload: dict[str, Any]) -> dict[str, Any]:
             raise HTTPException(500, str(exc)) from exc
 
     state = _get_setup_state()
-    state["step"] = 4
+    state["step"] = 4 if mode == "install" else 5          # Komponenten gibt es nur bei einer neuen Installation
     state["ha_mode"] = mode
     state["ha_done"] = True
     _save_setup_state(state)
@@ -261,6 +262,8 @@ def setup_components(payload: dict[str, Any]) -> dict[str, Any]:
 
 @router.post("/setup/complete", dependencies=[Depends(require_admin_or_setup_pending)])
 def setup_complete() -> dict[str, Any]:
+    if not pin_configured():
+        raise HTTPException(400, "Bitte zuerst eine Admin-PIN festlegen.")
     state = _get_setup_state()
     state["completed"] = True
     state["completed_at"] = datetime.now(timezone.utc).isoformat()

@@ -115,7 +115,7 @@ def logout(request: Request) -> dict[str, Any]:
 
 
 @router.post("/set")
-def set_pin(body: PinBody) -> dict[str, Any]:
+def set_pin(body: PinBody, request: Request) -> dict[str, Any]:
     if not body.pin or len(body.pin.strip()) < 4:
         raise HTTPException(status_code=400, detail="PIN muss mindestens 4 Stellen haben")
     if not body.pin.strip().isdigit():
@@ -123,18 +123,20 @@ def set_pin(body: PinBody) -> dict[str, Any]:
 
     with get_connection() as conn:
         stored = _get_stored_hash(conn)
-    if stored:
+    # PIN vergessen: Der Support setzt über die Fernwartung eine neue, ohne die alte zu kennen
+    remote = bool(stored) and admin_auth.is_remote_maintenance(request)
+    if stored and not remote:
         check = _check_pin(body.current_pin, stored)
         if check.get("locked"):
             raise HTTPException(status_code=429, detail=f"Zu viele Fehlversuche – bitte {check['retry_after']} s warten")
         if not check.get("ok"):
-            raise HTTPException(status_code=403, detail="Aktueller PIN falsch")
+            raise HTTPException(status_code=403, detail="Aktuelle PIN falsch")
     with get_connection() as conn:
         write_state(conn, _STATE_KEY, _hash(body.pin))
     # Alte Sitzungen verfallen (auch solche, die ohne PIN ausgegeben wurden);
     # wer die PIN gerade gesetzt hat, bekommt direkt ein neues Token.
     admin_auth.revoke_all()
-    _audit("admin.pin.set", "Admin-PIN wurde gesetzt" if not stored else "Admin-PIN wurde geändert")
+    _audit("admin.pin.set", "Admin-PIN wurde gesetzt" if not stored else "Admin-PIN wurde über die Fernwartung neu gesetzt" if remote else "Admin-PIN wurde geändert")
     return {"ok": True, "token": admin_auth.issue_token(), "expires_in": admin_auth.TOKEN_TTL_S}
 
 
@@ -148,8 +150,5 @@ def remove_pin(body: PinBody) -> dict[str, Any]:
             raise HTTPException(status_code=429, detail=f"Zu viele Fehlversuche – bitte {check['retry_after']} s warten")
         if not check.get("ok"):
             raise HTTPException(status_code=403, detail="PIN falsch")
-    with get_connection() as conn:
-        write_state(conn, _STATE_KEY, None)
-    admin_auth.revoke_all()
-    _audit("admin.pin.removed", "Admin-PIN wurde entfernt")
-    return {"ok": True}
+    # Seit dem 30.12.2026 Pflicht: Ohne PIN könnte jeder im WLAN die Einstellungen ändern
+    raise HTTPException(status_code=409, detail="Die Admin-PIN lässt sich ändern, aber nicht entfernen.")

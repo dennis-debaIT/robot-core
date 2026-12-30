@@ -194,3 +194,10 @@ Einträge und Push: Bei Kameras mit eigenen Aufnahmen (Ring) ist jede Aufnahme e
 - **Einlesen** (nur App): maschinenlesbare Rezepte von Webseiten und kopierter Text, ohne Sprachmodell und ohne fremde Bilder. Gespeichert wird erst nach dem Prüfen im Formular.
 - **Sperre:** Feature `meal_plan` für Plan, Ideen und Foto. Schalter: Admin → Küche, Abgleich in Admin → Companion-App.
 - Unverträglichkeiten prüft fester Code an den Namen der Zutaten. Das ist eine Hilfe, keine Zusage bei Allergien, und so steht es auch in der App.
+
+## Nächtliche Cloud-Sicherung (30.12.2026)
+
+- `backup_service.auto_backup`, gegen 4 Uhr, nach einer verpassten Nacht auch tagsüber. Schalter im Admin unter „Updates und Backup“.
+- Ohne Entscheidung im Admin: an, wenn der Haushalt die Cloud-Sicherung schon benutzt, sonst aus. Ein frisch aufgestelltes Gerät überschreibt die Sicherung des alten nie von allein.
+- Nicht enthalten: Kamerabilder (14 Tage), Home Assistant, Zertifikat. Rezeptbilder kommen vom Sync-Server zurück.
+- Nach dem Zurückspielen beendet sich der Prozess selbst (`restart_self`), damit die Datenbank auf den neuen Stand gebracht wird.

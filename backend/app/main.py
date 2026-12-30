@@ -334,6 +334,19 @@ async def _license_renewal_loop(interval_hours: int = 24) -> None:
         await asyncio.sleep(max(3600, interval_hours * 3600))
 
 
+async def _backup_loop() -> None:
+    """Nächtliche Cloud-Sicherung (``backup_service.auto_backup`` entscheidet, ob sie dran ist)."""
+    from app.audit.service import AuditService
+    from app.services.backup_service import auto_backup
+    await asyncio.sleep(900)
+    while True:
+        try:
+            await asyncio.to_thread(auto_backup)
+        except Exception as exc:  # noqa: BLE001
+            AuditService().log_warn(source="backup", message=f"Nächtliche Sicherung fehlgeschlagen: {type(exc).__name__}: {exc}")
+        await asyncio.sleep(1800)
+
+
 def _run_warmup() -> None:
     """Synchrone Helferfunktion — läuft in einem Executor-Thread.
     Erzwingt die teuren Erstzugriffe (TTS-Modell laden, LLM-Verbindung,
@@ -430,6 +443,7 @@ async def lifespan(_: FastAPI) -> Any:
     ]
     memory_task = asyncio.create_task(_memory_maintenance_loop())
     license_task = asyncio.create_task(_license_renewal_loop())
+    backup_task = asyncio.create_task(_backup_loop())
     deps.set_runtime(core, settings_service)
     warmup_task = asyncio.create_task(_warmup_task())
     try:
@@ -448,6 +462,7 @@ async def lifespan(_: FastAPI) -> Any:
             t.cancel()
         memory_task.cancel()
         license_task.cancel()
+        backup_task.cancel()
         warmup_task.cancel()
         with suppress(asyncio.CancelledError):
             await auto_update_task
@@ -468,6 +483,8 @@ async def lifespan(_: FastAPI) -> Any:
             await memory_task
         with suppress(asyncio.CancelledError):
             await license_task
+        with suppress(asyncio.CancelledError):
+            await backup_task
         with suppress(asyncio.CancelledError):
             await warmup_task
         deps.clear_runtime()

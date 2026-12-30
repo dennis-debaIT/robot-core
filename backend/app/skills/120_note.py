@@ -23,7 +23,10 @@ def _facts(ctx: SkillContext, about: str) -> str | None:
     low = about.lower()
     hits = [f for f in me.get("facts") or [] if f.get("trait_type") in ("preference", "dislike", "interest") and len(v := str(f.get("value") or "").lower().strip()) >= 3
             and re.search(rf"\b{re.escape(v)}\b", low)]
-    if len(hits) != 1 or not hits[0].get("id"):
+    if len(hits) != 1:
+        from app.memory import told
+        hits = [f] if (f := told.forget(me.get("facts") or [], about)) else []
+    if not hits or not hits[0].get("id"):
         return None
     ctx.core.profile.delete_fact(me["id"], hits[0]["id"])
     return f"Okay, das mit „{hits[0]['value']}“ habe ich vergessen."
@@ -114,6 +117,9 @@ def _handle(ctx: SkillContext):
         if said := _facts(ctx, m["x"].strip()):
             return said, None
         return forget(ctx, m["x"].strip()), None
+    from app.memory import told
+    if said := told.remember(ctx.message or "", ctx.person_name, ctx.core):
+        return said, None
     if m := _MAKE.match(ctx.captured or ""):
         return ctx.core._try_note_command(f"Notiere: {m['x']}", ctx.person_name), None
     return ctx.core._try_note_command(ctx.captured, ctx.person_name), None

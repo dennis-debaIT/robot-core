@@ -204,6 +204,7 @@ class RobotCore:
         "preference":      "Du magst {v}.",
         "dislike":         "Du magst {v} nicht.",
         "nickname":        "Dein Spitzname ist {v}.",
+        "personal":        "Du hast über dich gesagt: „{v}.“",
     }
 
     def _profile_facts_for_prompt(self, person_name: str) -> list[str]:
@@ -1720,11 +1721,15 @@ class RobotCore:
         joined = lambda items: items[0] if len(items) == 1 else f"{', '.join(items[:-1])} und {items[-1]}"  # noqa: E731
         spoken = [f"{person_name} mag {joined(likes['preference'][:6])}."] if likes["preference"] else []
         spoken += [f"Nicht so gern {'magst du' if me else f'mag {person_name}'} {joined(likes['dislike'][:4])}."] if likes["dislike"] else []
-        if profile_facts or spoken:
+        own = None
+        if me and profile:                    # Was jemand über sich selbst sagt, bekommt nur er selbst zu hören
+            from app.memory import told
+            own = told.spoken(profile["facts"])
+        if profile_facts or spoken or own:
             details = " ".join(profile_facts[:3] + spoken)
             if me:
-                said = self._to_second_person(details, person_name)
-                return f"Über dich weiß ich zum Beispiel: {said}"
+                said = f"Über dich weiß ich zum Beispiel: {self._to_second_person(details, person_name)}" if details else ""
+                return " ".join(x for x in (said, own) if x)
             return f"Über {person_name} weiß ich aktuell Folgendes: {details}"
 
         if memory_only_items:

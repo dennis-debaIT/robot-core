@@ -95,6 +95,7 @@
     <div id="pin-card">
       <div id="pin-lock-icon">🔒</div>
       <div id="pin-title">Admin · PIN</div>
+      <div id="pin-hint" style="display:none;font-size:0.84rem;color:var(--muted);text-align:center;margin-bottom:12px;line-height:1.45;"></div>
       <div id="pin-dots"></div>
       <div id="pin-error"></div>
       <div id="pin-numpad">
@@ -138,6 +139,29 @@
         const u = new URL(url, location.href);
         return u.origin === location.origin ? u : null;
       } catch { return null; }
+    }
+    // Noch keine PIN (altes Gerät oder zurückgespielte Sicherung): Sie wird hier festgelegt, vorher geht es nicht weiter.
+    let _pinNew = null;           // null = anmelden, '' = neue PIN eingeben, sonst die zu wiederholende PIN
+    function _pinAskNew(first) {
+      _pinNew = first;
+      _pinBuffer = '';
+      document.getElementById('pin-title').textContent = first ? 'PIN wiederholen' : 'Admin-PIN festlegen';
+      const hint = document.getElementById('pin-hint');
+      hint.style.display = 'block';
+      hint.textContent = first ? 'Gib dieselbe PIN noch einmal ein.' : 'Ohne PIN könnte jeder in eurem WLAN etwas verstellen. Wähle 4 bis 8 Ziffern und schreib sie dir auf.';
+      _pinRender();
+    }
+    async function _pinSubmitNew() {
+      const err = document.getElementById('pin-error');
+      if (!_pinNew) { _pinAskNew(_pinBuffer); return; }
+      if (_pinBuffer !== _pinNew) { _pinAskNew(''); err.textContent = 'Das war nicht dieselbe PIN. Bitte noch einmal von vorn.'; return; }
+      try {
+        const r = await fetch('/admin/pin/set', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({pin: _pinBuffer}) });
+        const d = await r.json();
+        if (!r.ok) { _pinAskNew(''); err.textContent = d.detail || 'Die PIN ließ sich nicht speichern.'; return; }
+        _setAdminToken(d.token || '');
+        location.reload();
+      } catch { err.textContent = 'Verbindungsfehler'; }
     }
     function _showPinOverlay() {
       const overlay = document.getElementById('pin-overlay');
@@ -236,6 +260,7 @@
     }
     async function _pinSubmit() {
       if (_pinBuffer.length < 4) { document.getElementById('pin-error').textContent = 'Mindestens 4 Stellen'; return; }
+      if (_pinNew !== null) return _pinSubmitNew();
       try {
         const r = await fetch('/admin/pin/verify', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({pin: _pinBuffer}) });
         const d = await r.json();
@@ -251,7 +276,7 @@
           const err = document.getElementById('pin-error');
           err.textContent = d.locked
             ? `Zu viele Fehlversuche – bitte ${d.retry_after} s warten`
-            : 'Falscher PIN';
+            : 'Falsche PIN. Vergessen? Der Support kann eine neue setzen.';
           const card = document.getElementById('pin-card');
           card.classList.remove('pin-shake');
           void card.offsetWidth;
@@ -275,6 +300,9 @@
         if (d.set && !d.session) {
           _setAdminToken('');
           _showPinOverlay();
+        } else if (!d.set && !d.remote) {
+          _showPinOverlay();
+          _pinAskNew('');
         }
       } catch {}
     })();
@@ -2861,7 +2889,7 @@
           <section class="module-card" id="backup-card">
             <div class="section-copy">
               <div class="section-title">Cloud-Backup <span style="font-size:0.6rem;background:rgba(0,200,255,0.15);color:var(--accent);padding:2px 8px;border-radius:999px;margin-left:6px;">PLUS</span></div>
-              <p>Erstellt ein verschlüsseltes Backup (Datenbank + Einstellungen) und speichert es sicher in der Cloud. Bei einem Gerätedefekt einfach neu aufsetzen, Sync-Token eintragen und wiederherstellen — alles ist sofort wie vorher.</p>
+              <p>Speichert Datenbank und Einstellungen von Erika verschlüsselt auf unserem Server. Geht das Gerät kaputt, wählst du beim Einrichten des neuen „Backup wiederherstellen“. Dafür brauchst du den Lizenzschlüssel und das Erika-Konto. Nicht enthalten sind Kamerabilder und Home Assistant.</p>
             </div>
             <div id="backup-info-box" style="margin-bottom:14px;padding:10px 14px;border-radius:10px;background:var(--surface-2);font-size:0.84rem;color:var(--muted);">
               Lade Backup-Status…
@@ -2876,6 +2904,7 @@
                 Wiederherstellen
               </button>
             </div>
+            <label class="mini-check" style="margin-top:12px;"><input type="checkbox" id="backup-auto" onchange="setBackupAuto(this.checked)"><span>Jede Nacht automatisch sichern</span></label>
             <div id="backup-status" style="margin-top:10px;font-size:0.82rem;color:var(--muted);"></div>
           </section>
         </article>
@@ -2893,16 +2922,16 @@
           <section class="module-card">
             <div class="section-copy">
               <div class="section-title">Admin-PIN</div>
-              <p>Schützt den Admin-Bereich und die Admin-Schnittstellen (Konfiguration, Backup, Neustart …) mit einem numerischen PIN. Nach dem Schließen des Tabs oder 12 Stunden ohne Nutzung muss der PIN erneut eingegeben werden.</p>
+              <p>Die PIN schützt den Admin-Bereich: Einstellungen, Backup, Neustart und mehr. Sie ist Pflicht, du kannst sie hier ändern. Nach dem Schließen des Tabs oder nach 12 Stunden ohne Nutzung fragt Erika wieder danach. PIN vergessen? Der Support kann über die Fernwartung eine neue setzen.</p>
             </div>
             <div id="pin-mgmt-status" style="margin-bottom:10px;font-size:0.84rem;color:var(--muted);"></div>
             <div id="pin-set-form" style="display:flex;flex-direction:column;gap:10px;max-width:300px;">
               <div id="pin-current-row" style="display:none;">
-                <label class="field-label">Aktueller PIN</label>
+                <label class="field-label">Aktuelle PIN</label>
                 <input id="pin-current" class="field-input" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="••••" maxlength="8" autocomplete="current-password">
               </div>
               <div>
-                <label class="field-label">Neuer PIN (4–8 Ziffern)</label>
+                <label class="field-label">Neue PIN (4–8 Ziffern)</label>
                 <input id="pin-new" class="field-input" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="••••" maxlength="8" autocomplete="new-password">
               </div>
               <div>
@@ -2911,7 +2940,6 @@
               </div>
               <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:4px;">
                 <button type="button" class="primary" onclick="savePinSettings()">PIN speichern</button>
-                <button type="button" id="pin-remove-btn" class="secondary" onclick="removePin()" style="display:none;">PIN entfernen</button>
                 <button type="button" id="pin-logout-btn" class="secondary" onclick="adminLogout()" style="display:none;">Abmelden</button>
                 <span id="pin-save-status" style="font-size:0.82rem;color:var(--muted);"></span>
               </div>
@@ -6456,7 +6484,7 @@
 
     const _TRAIT_LABELS = {
       age: 'Alter', favorite_color: 'Lieblingsfarbe', favorite_food: 'Lieblingsessen',
-      favorite_drink: 'Lieblingsgetränk', occupation: 'Beruf', hometown: 'Heimatort',
+      favorite_drink: 'Lieblingsgetränk', personal: 'Selbst gesagt', occupation: 'Beruf', hometown: 'Heimatort',
       residence: 'Wohnort', interest: 'Interesse', preference: 'Vorliebe',
       dislike: 'Abneigung', nickname: 'Spitzname', language: 'Sprache',
     };
@@ -8713,6 +8741,8 @@
       if (!box) return;
       try {
         const info = await fetchJson('/admin/backup/info', { timeout: 20000 });
+        const auto = document.getElementById('backup-auto');
+        if (auto) auto.checked = !!info.auto;
         if (info.exists) {
           const date = new Date(info.created_at).toLocaleString('de-DE');
           const kb = Math.round(info.size_bytes / 1024);
@@ -8724,6 +8754,17 @@
         }
       } catch {
         box.textContent = 'Backup-Status nicht verfügbar (Sync Server nicht verbunden?).';
+      }
+    }
+
+    async function setBackupAuto(on) {
+      const status = document.getElementById('backup-status');
+      try {
+        await fetchJson('/admin/backup/auto', { method: 'POST', body: JSON.stringify({ on }) });
+        if (status) status.textContent = on ? '✓ Erika sichert ab jetzt jede Nacht.' : '✓ Erika sichert nicht mehr von allein.';
+      } catch (e) {
+        if (status) status.textContent = '✗ Fehler: ' + e.message;
+        loadBackupInfo();
       }
     }
 
@@ -9503,10 +9544,8 @@
       const d = await r.json();
       const statusEl = document.getElementById('pin-mgmt-status');
       const currentRow = document.getElementById('pin-current-row');
-      const removeBtn = document.getElementById('pin-remove-btn');
-      if (statusEl) statusEl.textContent = d.set ? '🔒 PIN ist gesetzt' : '🔓 Kein PIN gesetzt — Admin-Bereich ungeschützt';
-      if (currentRow) currentRow.style.display = d.set ? '' : 'none';
-      if (removeBtn) removeBtn.style.display = d.set ? '' : 'none';
+      if (statusEl) statusEl.textContent = d.set ? '🔒 PIN ist gesetzt' : '🔓 Noch keine PIN gesetzt, der Admin-Bereich ist ungeschützt';
+      if (currentRow) currentRow.style.display = d.set && !d.remote ? '' : 'none';
       const logoutBtn = document.getElementById('pin-logout-btn');
       if (logoutBtn) logoutBtn.style.display = d.set && adminToken() ? '' : 'none';
     } catch {}
@@ -9532,22 +9571,6 @@
       document.getElementById('pin-current').value = '';
       const saved = await r.json().catch(() => ({}));
       if (saved.token) _setAdminToken(saved.token);  // alte Sitzungen sind jetzt ungültig
-      loadPinStatus();
-    } catch (e) { if (statusEl) { statusEl.textContent = 'Fehler: ' + e.message; statusEl.style.color = 'var(--error,#ff4444)'; } }
-  }
-
-  async function removePin() {
-    const currentPin = document.getElementById('pin-current')?.value || '';
-    const statusEl = document.getElementById('pin-save-status');
-    if (!currentPin) { if (statusEl) { statusEl.textContent = 'Aktuellen PIN eingeben'; statusEl.style.color = 'var(--error,#ff4444)'; } return; }
-    try {
-      const r = await fetch('/admin/pin', {
-        method: 'DELETE', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({pin: currentPin}),
-      });
-      if (!r.ok) { const e = await r.json(); if (statusEl) { statusEl.textContent = e.detail || 'Falscher PIN'; statusEl.style.color = 'var(--error,#ff4444)'; } return; }
-      if (statusEl) { statusEl.textContent = 'PIN entfernt ✓'; statusEl.style.color = 'var(--success,#00c832)'; setTimeout(() => statusEl.textContent = '', 3000); }
-      document.getElementById('pin-current').value = '';
       loadPinStatus();
     } catch (e) { if (statusEl) { statusEl.textContent = 'Fehler: ' + e.message; statusEl.style.color = 'var(--error,#ff4444)'; } }
   }

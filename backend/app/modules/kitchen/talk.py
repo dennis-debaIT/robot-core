@@ -333,6 +333,11 @@ def _eats(text: str) -> bool:
     return bool(re.search(r"\b(?:essen|kochen)\s+wir\b|\bzum\s+(?:abend|mittag)?essen\b|\bzu\s+essen\b", text, _I))
 
 
+def tastes(text: str, person: str | None) -> str | None:
+    """Nur für „merk dir“ (``memory/told.py``): Unverträglichkeiten und Ernährung, falls das Kochen eingerichtet ist."""
+    return _tastes(text, person) if _AVOID.match(text) or _DIET.match(text) else None
+
+
 def _tastes(text: str, person: str | None) -> str | None:
     if m := _AVOID.match(text) or _DIET.match(text):
         who = (person or "") if m["who"].lower() == "ich" else m["who"]

@@ -202,6 +202,18 @@ def request_restart() -> None:
         pass
 
 
+def restart_self(delay: float = 3.0) -> None:
+    """Erika sofort neu starten. ``update.sh`` tauscht den Container nur, wenn sich Fassung oder .env geändert haben. Beim Zurückspielen
+    auf dasselbe Gerät lief sonst der alte Prozess weiter: Zwischenspeicher vom alten Stand, und einer älteren Datenbank fehlten Tabellen."""
+    import sys
+    import threading
+    if not Path("/.dockerenv").exists() or "pytest" in sys.modules:
+        return
+    t = threading.Timer(delay, lambda: os._exit(0))        # Docker startet ihn wieder (restart: unless-stopped)
+    t.daemon = True
+    t.start()
+
+
 def write_restore_env(data: bytes) -> bool:
     """Schreibt restore.env für update.sh. False, wenn der Mount kaputt ist
     (Docker hat statt der Datei ein Verzeichnis angelegt)."""
@@ -230,6 +242,9 @@ def create_backup() -> int:
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         snap = snapshot_db(_db_path())
         if snap is not None:
+            if not _sound(snap):                 # es gibt nur eine Sicherung: nie eine gute durch eine kaputte ersetzen
+                _audit("admin.backup.error", "Backup abgebrochen: Die Datenbank ist beschädigt. Die vorige Sicherung bleibt.")
+                raise RuntimeError("Die Datenbank ist beschädigt. Die vorige Sicherung bleibt erhalten.")
             zf.writestr("robot_core.db", snap)
         env = _env_path()
         if env.exists():
@@ -253,6 +268,7 @@ def create_backup() -> int:
     except Exception as exc:
         _audit("admin.backup.error", f"Backup fehlgeschlagen: {exc}")
         raise
+    _state(last=_now().isoformat())
     size_kb = round(len(payload) / 1024)
     _audit("admin.backup.create", f"Cloud-Backup erstellt ({size_kb} KB)")
     return len(payload)
@@ -285,6 +301,9 @@ def restore_backup() -> None:
     with zipfile.ZipFile(io.BytesIO(raw)) as zf:
         names = zf.namelist()
         if "robot_core.db" in names:
+            before = snapshot_db(_db_path())     # wie beim Zurückspielen einer Datei: der bisherige Stand bleibt daneben liegen
+            if before is not None:
+                Path(f"{_db_path()}.pre_restore").write_bytes(before)
             restore_db(zf.read("robot_core.db"), _db_path())
         env_ok = True
         if ".env" in names:
@@ -301,6 +320,7 @@ def restore_backup() -> None:
 
     # Neustart anfordern → update.sh baut neu und übernimmt restore.env
     request_restart()
+    restart_self()
     if not env_ok:
         _audit("admin.backup.error", "Backup wiederhergestellt, Einstellungen (.env) konnten nicht abgelegt werden: restore.env ist ein Verzeichnis")
     _audit("admin.backup.restore", "Backup wiederhergestellt — Neustart eingeleitet")
@@ -328,6 +348,101 @@ def backup_info() -> dict:
     if not result:
         return {"exists": False}
     return result
+
+
+# ── Von allein sichern ──────────────────────────────────────────────────────
+#
+# Bis zum 30.12.2026 gab es nur den Knopf. Die Sicherungen waren Wochen alt, als es jemandem auffiel.
+
+_AUTO_KEY = "backup_auto"
+_NIGHT_HOUR = 4                         # nach dem Update um 3 Uhr
+
+
+def _now():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc)
+
+
+def _state(**new) -> dict:
+    """``on``: Schalter im Admin (fehlt = nie angefasst), ``last``: letzte Sicherung, ``tried``: letzter Versuch."""
+    from app.database.db import get_connection, read_state, write_state
+    try:
+        with get_connection() as conn:
+            st = dict(read_state(conn, _AUTO_KEY, None) or {})
+            if new:
+                st.update(new)
+                write_state(conn, _AUTO_KEY, st)
+        return st
+    except Exception:  # noqa: BLE001 — die Sicherung selbst darf daran nicht scheitern
+        return {}
+
+
+def set_auto(on: bool) -> None:
+    _state(on=on)
+    _audit("admin.backup.auto", f"Nächtliche Sicherung {'ein' if on else 'aus'}geschaltet")
+
+
+def _sound(db_bytes: bytes) -> bool:
+    import sqlite3
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "check.db"
+        p.write_bytes(db_bytes)
+        conn = sqlite3.connect(str(p))
+        try:
+            return conn.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+        except sqlite3.DatabaseError:
+            return False
+        finally:
+            conn.close()
+
+
+def _at(value):
+    from datetime import datetime, timezone
+    try:
+        d = datetime.fromisoformat(str(value))
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def auto_on(info: dict) -> bool:
+    """Ohne Entscheidung im Admin: an, wenn der Haushalt die Cloud-Sicherung schon benutzt. Aber nur auf dem Gerät, das dazugehört.
+    Ein frisch aufgestelltes ist jünger als die Sicherung und würde sie sonst nachts mit seiner leeren Datenbank überschreiben."""
+    if (on := _state().get("on")) is not None:
+        return bool(on)
+    saved = _at(info.get("created_at")) if info.get("exists") else None
+    if saved is None:
+        return False
+    from app.database.db import get_connection
+    with get_connection() as conn:
+        first = _at(conn.execute("SELECT min(created_at) AS at FROM persons").fetchone()["at"])
+    return first is not None and first < saved
+
+
+def auto_backup(now=None) -> bool:
+    """Alle halbe Stunde gefragt. Sichert nachts, und tagsüber nach, wenn das Gerät nachts aus war."""
+    from datetime import timedelta
+    from app.services.feature_service import FeatureService
+    now = now or _now()
+    st = _state()
+    if st.get("on") is False or not FeatureService().has_feature("backup") or not _license_key() or not _get_sync_token():
+        return False                    # ohne Lizenzschlüssel ließe sich die Sicherung auf einem neuen Gerät nicht öffnen
+    if (tried := _at(st.get("tried"))) and now - tried < timedelta(hours=3):
+        return False
+    night = now.astimezone().hour == _NIGHT_HOUR
+    last = _at(st.get("last"))
+    if last and now - last < timedelta(hours=20 if night else 47):
+        return False
+    info = backup_info()
+    if not auto_on(info):
+        return False
+    saved = _at(info.get("created_at")) if info.get("exists") else None
+    if saved and now - saved < timedelta(hours=20 if night else 47):
+        return False
+    _state(tried=now.isoformat())
+    create_backup()
+    return True
 
 
 def _upload(data: bytes) -> None:

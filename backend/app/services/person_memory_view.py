@@ -21,7 +21,7 @@ TRAIT_LABELS = {
     "age": "Alter", "height": "Größe", "favorite_color": "Lieblingsfarbe", "interest": "Interesse",
     "preference": "Vorliebe", "dislike": "Mag nicht", "occupation": "Beruf", "hometown": "Heimatort",
     "residence": "Wohnort", "eye_color": "Augenfarbe", "family_relation": "Familie", "birthday": "Geburtstag",
-    "pet": "Haustier", "allergy": "Allergie", "diet": "Ernährung", "nickname": "Spitzname",
+    "pet": "Haustier", "allergy": "Allergie", "diet": "Ernährung", "nickname": "Spitzname", "personal": "Selbst gesagt",
 }
 CATEGORY_LABELS = {**TRAIT_LABELS, "general": "Allgemein", "person_profile": "Über dich"}
 HIDDEN_TRAITS_PREFIX = ("write_", "response_", "tts_", "style_")

@@ -131,7 +131,8 @@
     <div class="step-dot" data-step="2"><div class="step-circle">2</div><div class="step-label">Zeitzone &amp; Ort</div></div>
     <div class="step-dot" data-step="3"><div class="step-circle">3</div><div class="step-label">Home Assistant</div></div>
     <div class="step-dot" data-step="4"><div class="step-circle">4</div><div class="step-label">Komponenten</div></div>
-    <div class="step-dot" data-step="5"><div class="step-circle">5</div><div class="step-label">Fertig</div></div>
+    <div class="step-dot" data-step="5"><div class="step-circle">5</div><div class="step-label">Admin-PIN</div></div>
+    <div class="step-dot" data-step="6"><div class="step-circle">6</div><div class="step-label">Fertig</div></div>
   </div>
 </div>
 
@@ -393,12 +394,30 @@
 
   <div class="btn-row">
     <button class="btn-secondary" onclick="goStep(3)">← Zurück</button>
-    <button class="btn-primary" onclick="step4Next()">Setup abschließen →</button>
+    <button class="btn-primary" onclick="step4Next()">Weiter →</button>
   </div>
 </div>
 
-<!-- ── STEP 5: FERTIG ── -->
+<!-- ── STEP 5: ADMIN-PIN ── -->
 <div class="card" id="step-5" style="display:none;">
+  <div class="card-title">Admin-PIN festlegen</div>
+  <div class="card-sub">Die PIN schützt die Einstellungen. Ohne sie könnte jeder in eurem WLAN etwas verstellen. Schreib sie dir auf: Du brauchst sie jedes Mal, wenn du den Admin-Bereich öffnest.</div>
+  <div class="field">
+    <label>PIN (4 bis 8 Ziffern)</label>
+    <input class="has-vkb" id="setup-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password">
+  </div>
+  <div class="field">
+    <label>PIN wiederholen</label>
+    <input class="has-vkb" id="setup-pin2" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password">
+  </div>
+  <div class="info-box" id="setup-pin-status" style="display:none;"></div>
+  <div class="btn-row" style="justify-content:flex-end;">
+    <button class="btn-primary" onclick="step5Next()" id="btn-step5">Setup abschließen →</button>
+  </div>
+</div>
+
+<!-- ── STEP 6: FERTIG ── -->
+<div class="card" id="step-6" style="display:none;">
   <div class="success-center">
     <div class="success-icon" id="final-icon">⚙️</div>
     <div class="card-title" id="final-title">Einrichtung läuft…</div>
@@ -698,8 +717,7 @@ async function step3Next() {
   if (_haMode === 'install') {
     goStep(4);
   } else {
-    await runFinalStep([]);
-    goStep(5);
+    await goPinStep([]);
   }
 }
 
@@ -709,17 +727,51 @@ async function step4Next() {
     method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify({ components: comps }),
   });
-  await runFinalStep(comps);
-  goStep(5);
+  await goPinStep(comps);
+}
+
+let _finalComps = [];
+
+// Schon gesetzt (zum Beispiel Seite neu geladen)? Dann gleich zum Schluss.
+async function goPinStep(comps) {
+  _finalComps = comps;
+  const d = await fetch('/setup/status', { cache: 'no-store' }).then(r => r.json()).catch(() => ({}));
+  if (d.pin_set) await finishSetup(); else goStep(5);
+}
+
+async function step5Next() {
+  const pin = document.getElementById('setup-pin').value.trim();
+  const again = document.getElementById('setup-pin2').value.trim();
+  const say = msg => _restoreStatus('setup-pin-status', msg, 'error');
+  if (!/^\d{4,8}$/.test(pin)) { say('Bitte 4 bis 8 Ziffern eingeben.'); return; }
+  if (pin !== again) { say('Die beiden Eingaben stimmen nicht überein.'); return; }
+  const btn = document.getElementById('btn-step5');
+  btn.disabled = true;
+  try {
+    const r = await fetch('/admin/pin/set', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ pin }),
+    });
+    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.detail || 'Die PIN ließ sich nicht speichern.'); }
+    await finishSetup();
+  } catch (e) { say(e.message); }
+  btn.disabled = false;
+}
+
+async function finishSetup() {
+  await runFinalStep(_finalComps);
+  goStep(6);
 }
 
 async function runFinalStep(comps) {
-  await fetch('/setup/complete', { method: 'POST' });
+  const done = await fetch('/setup/complete', { method: 'POST' });
+  if (!done.ok) { const d = await done.json().catch(() => ({})); throw new Error(d.detail || 'Einrichtung ließ sich nicht abschließen.'); }
   const list = document.getElementById('check-list');
   const items = [
     { label: 'Netzwerk konfiguriert',       done: true },
     { label: 'Zeitzone gesetzt',             done: true },
     { label: 'Home Assistant verknüpft',     done: true },
+    { label: 'Admin-PIN festgelegt',         done: true },
     ...(comps.length ? [{ label: `${comps.length} Komponente(n) werden installiert…`, done: false }] : []),
   ];
   list.innerHTML = items.map(i => `
@@ -828,6 +880,7 @@ async function restoreCloud() {
         method: 'POST', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({ code: key }),
       });
+      if (r.status === 409) throw new Error('Der Lizenzschlüssel ist noch mit dem alten Gerät verbunden. Melde dich bitte bei uns, wir geben ihn frei. Danach geht es hier weiter.');
       if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.detail || 'Lizenzaktivierung fehlgeschlagen'); }
 
       _restoreStatus('restore-cloud-status', 'Erika-Konto wird verbunden…', '');
@@ -861,7 +914,7 @@ async function runRestoreFinish() {
   document.getElementById('final-title').textContent = 'Wiederherstellung läuft…';
   document.getElementById('final-sub').textContent = 'Erika startet mit den wiederhergestellten Daten neu. Das kann eine Minute dauern.';
   document.getElementById('final-btn-row').style.display = 'none';
-  goStep(5);
+  goStep(6);
 
   // Kurze Pause, bevor auf Erreichbarkeit gepollt wird — ein Neustart/Rebuild
   // braucht einen Moment zum Anlaufen, sonst trifft der erste Poll noch den

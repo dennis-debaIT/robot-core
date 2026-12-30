@@ -384,7 +384,7 @@ async def restore_backup(file: UploadFile = File(...)) -> dict[str, Any]:
             if "robot_core.db" not in names:
                 raise HTTPException(status_code=400, detail="Kein gültiges Backup (robot_core.db fehlt)")
             from app.services.backup_service import (
-                request_restart, restore_db, snapshot_db, write_restore_env,
+                request_restart, restart_self, restore_db, snapshot_db, write_restore_env,
             )
             db_path = _db_path()
             # Sicherheitskopie vor Restore (konsistent inkl. WAL)
@@ -401,6 +401,7 @@ async def restore_backup(file: UploadFile = File(...)) -> dict[str, Any]:
                 env_ok = write_restore_env(zf.read(".env"))
             # Neustart anfordern (Cron reagiert nur auf requested_at)
             request_restart()
+            restart_self()
             if not env_ok:
                 raise HTTPException(
                     status_code=500,

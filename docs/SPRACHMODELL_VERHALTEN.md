@@ -426,3 +426,9 @@ Bilder gehen nur an dieses Modell, nie an Groq oder das geteilte.
 | Brokkoli für die Garantie angeboten | Modell nennt nur langlebige Dinge mit Art und Preis, Code prüft Art und Mindestpreis | `plus/receipts.py` |
 
 Gemessen an vier langen Bons eines Supermarkts, fünf nachgebauten (zwei Märkte, Baumarkt, Elektro, Kleidung) und schiefen, unscharfen Fassungen. Zwei Fragen, zusammen rund 5 bis 8 Sekunden.
+
+## „Merk dir, dass ich …“ (30.12.2026)
+
+| Beobachtung | Lösung | Datei |
+|---|---|---|
+| Der Satz wurde eine Notiz, das Modell und „Was weißt du über mich?“ kannten ihn nicht | fester Code trägt ihn ins Profil ein, ohne Modell. Im Prompt steht er als „Du hast über dich gesagt: …“ | `memory/told.py`, `skills/120_note.py`, `_FACT_LABELS` |

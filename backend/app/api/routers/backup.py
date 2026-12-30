@@ -18,9 +18,10 @@ def _require_backup() -> None:
 @router.get("/info")
 def get_backup_info() -> dict:
     _require_backup()
-    from app.services.backup_service import backup_info
+    from app.services.backup_service import auto_on, backup_info
     try:
-        return backup_info()
+        info = backup_info()
+        return {**info, "auto": auto_on(info)}
     except Exception as exc:
         print(f"[BACKUP] info fehlgeschlagen: {exc}")
         traceback.print_exc()
@@ -38,6 +39,14 @@ def create_backup() -> dict:
         print(f"[BACKUP] create fehlgeschlagen: {exc}")
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+@router.post("/auto")
+def set_auto(body: dict) -> dict:
+    _require_backup()
+    from app.services.backup_service import set_auto as _set
+    _set(bool(body.get("on")))
+    return {"ok": True, "auto": bool(body.get("on"))}
 
 
 @router.post("/restore")
