@@ -41,12 +41,19 @@ _CAR_PART = re.compile(r"\b(?:bei)?fahrert(?:ü|ue)r|\bmotorhaube|\bheckklappe|\
 _OPENING = {"door", "window", "opening", "garage_door", "garage", "gate", "lock"}
 
 
+def car_prefix(entity: str) -> str:
+    """„garage_kombi_“ aus „sensor.garage_kombi_kilometerstand“, sonst leer."""
+    domain, _, obj = entity.partition(".")
+    m = _CAR_FACT.match(obj) if domain == "sensor" else None
+    return f"{m['car']}_" if m else ""
+
+
 def without_cars(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Alles außer Türen, Fenstern und Schlössern von Autos.
 
     Autos melden sie über die Cloud des Herstellers: Beim Aussteigen geht „Fahrertür offen“ hinaus, dann schläft der Wagen, und die Tür
-    gilt noch Stunden später als offen, auch bei „verriegelt“ und frischem Zeitstempel (30.12.2026). Zum Haus gehören sie ohnehin nicht."""
-    cars = tuple({f"{m['car']}_" for s in rows if _split(s)[0] == "sensor" and (m := _CAR_FACT.match(_split(s)[1]))})
+    gilt noch Stunden später als offen, auch bei „verriegelt“ und frischem Zeitstempel (30.12.2026). Darum kümmert sich ``vehicles/doors.py``."""
+    cars = tuple({p for s in rows if (p := car_prefix(str(s.get("entity_id") or "")))})
 
     def of_car(s: dict[str, Any]) -> bool:
         domain, obj = _split(s)

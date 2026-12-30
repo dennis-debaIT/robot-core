@@ -20,6 +20,8 @@ async def vehicle_location_history_loop(interval_seconds: int = 30) -> None:
         vehicle_service.record_charging(config)
         record_odometer(config, vehicle_service)
         repair_charging(config)
+        from .doors import check as doors
+        doors(config)
         return int((config.get("vehicles") or {}).get("poll_seconds", interval_seconds))
 
     while True:

@@ -57,6 +57,8 @@ def normalize_config(vehicles: dict[str, Any]) -> dict[str, Any]:
     vehicles["enabled"] = bool(vehicles.get("enabled", True))
     vehicles["location_history_days"] = _int(vehicles.get("location_history_days", 14), 14, 1, 14)
     vehicles["poll_seconds"] = _int(vehicles.get("poll_seconds", 30), 30, 10, 300)
+    vehicles["door_alert"] = bool(vehicles.get("door_alert", True))
+    vehicles["door_alert_minutes"] = _int(vehicles.get("door_alert_minutes", 5), 5, 1, 120)
     items = vehicles.get("items")
     vehicles["items"] = [
         VehicleService.sanitize_vehicle(item, index)
@@ -79,7 +81,7 @@ MODULE = ModuleSpec(
     name="Fahrzeuge",
     routers=(router,),
     loops=(vehicle_location_history_loop,),
-    config_defaults={"enabled": True, "location_history_days": 14, "poll_seconds": 30, "items": []},
+    config_defaults={"enabled": True, "location_history_days": 14, "poll_seconds": 30, "door_alert": True, "door_alert_minutes": 5, "items": []},
     normalize_config=normalize_config,
     display_enabled=_has_vehicles,
     context=situation_line,

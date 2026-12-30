@@ -418,7 +418,11 @@ class RobotService:
         if command not in allowed:
             raise ValueError(f"Unbekannter Befehl: {command}")
         ok = self.ha.call_service(domain, command, {"entity_id": entity_id})
-        return {"ok": ok, "entity_id": entity_id, "command": command}
+        out = {"ok": ok, "entity_id": entity_id, "command": command}
+        if command in ("return_to_base", "stop"):
+            from app.modules.watches import robot_after
+            out["dropped"] = robot_after.drop(entity_id)
+        return out
 
     # Admin/Display bilden Saugleistung & Wassermenge als 0-3-Skala ab (Labels
     # "Leise/Normal/Stark/Turbo" bzw. "Kein Wasser/Leicht trocken/Feucht/Nass").

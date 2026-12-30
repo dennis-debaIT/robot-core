@@ -9,6 +9,7 @@ Arten:
 * ``time``           – {at: ISO-Zeit}: zu einer Uhrzeit
 * ``presence``       – jemand geht oder kommt heim, siehe ``presence_rule.py`` (Erika Plus)
 * ``car_charge``     – Auto laden, sobald das Kabel steckt, siehe ``car_charge.py``
+* ``robot_after``    – {entity_id, name, action}: Roboter losschicken, sobald ein anderer Lauf fertig ist, siehe ``robot_after.py``
 * ``habit``          – übernommene Gewohnheit beim Licht, siehe ``plus/habits.py`` (Erika Plus)
 * ``device_online``  – {entity_id, name, action}: Gerät war offline; alle
                        ONLINE_CHECK_S prüfen, dann die Aktion ausführen und
@@ -110,6 +111,9 @@ def describe(kind: str, p: dict[str, Any]) -> str:
         return said(p)
     if kind == "car_charge":
         from .car_charge import describe as said
+        return said(p)
+    if kind == "robot_after":
+        from .robot_after import describe as said
         return said(p)
     if kind == "appliance_done":
         return f"{p.get('name')} ist fertig"
@@ -505,13 +509,14 @@ def _local_now() -> datetime:
 
 
 def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any = None) -> int:
-    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time", "device_online", "presence", "car_charge", "habit")]
+    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time", "device_online", "presence", "car_charge", "habit", "robot_after")]
     if not ws:
         return 0
     if config is None:
         from app.services.integration_config_service import IntegrationConfigService
         config = IntegrationConfigService().get_config()
     fired = 0
+    queued: set[str] = set()
     prices = None
     tomorrow: dict[str, Any] | None | bool = False   # False = noch nicht geholt
     local = _local_now()
@@ -528,6 +533,9 @@ def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any
             elif w["kind"] == "car_charge":
                 from .car_charge import check as charge
                 fired += charge(w, config)
+            elif w["kind"] == "robot_after":
+                from .robot_after import check as after
+                fired += after(w, queued)
             elif w["kind"] == "fuel_below":
                 if prices is None:
                     prices = fuel_prices(config)

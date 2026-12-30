@@ -77,4 +77,5 @@ class LightService:
             "state": state.get("state", ""),
             "unit": attrs.get("unit_of_measurement", ""),
             "name": attrs.get("friendly_name", entity_id),
+            "device_class": attrs.get("device_class", ""),
         }

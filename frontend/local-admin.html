@@ -1602,6 +1602,25 @@
             </div>
             <div id="ev-vehicle-list" class="vehicle-stack"></div>
           </section>
+          <section class="module-card">
+            <div class="section-copy">
+              <div class="section-title">Autotür offen</div>
+              <p>Meldet, wenn eine Tür, die Motorhaube oder der Kofferraum länger offen steht. Ist das Auto abgeschlossen, kommt keine Meldung. Dafür muss Home Assistant die Türen des Autos kennen.</p>
+            </div>
+            <div class="field-grid">
+              <label class="field-block checkbox-block">
+                <span class="field-label">Meldung</span>
+                <label class="mini-check">
+                  <input type="checkbox" id="vehicles-door-alert">
+                  <span>Aktiv</span>
+                </label>
+              </label>
+              <label class="field-block">
+                <span class="field-label">Melden nach (Minuten)</span>
+                <input class="field-input" id="vehicles-door-alert-minutes" type="number" min="1" max="120" step="1" value="5">
+              </label>
+            </div>
+          </section>
           <div class="stack-actions" style="margin-top:4px;align-items:center;padding:0 18px 18px;">
             <button type="button" class="primary" onclick="saveVehiclesConfig()">Speichern</button>
             <span id="vehicles-status" style="font-size:0.8rem;color:var(--muted);margin-left:10px;"></span>
@@ -4687,6 +4706,8 @@
       fuelEnabledEl.checked = Boolean(fuelConfig.enabled);
       fuelAssignments = fuelConfig.fuel_assignments || {};
       evEnabledEl.checked = vehicleConfig.enabled !== false;
+      document.getElementById('vehicles-door-alert').checked = vehicleConfig.door_alert !== false;
+      document.getElementById('vehicles-door-alert-minutes').value = vehicleConfig.door_alert_minutes ?? 5;
       evVehicles = Array.isArray(vehicleConfig.items) ? vehicleConfig.items : (Array.isArray(evConfig.vehicles) ? evConfig.vehicles : [defaultVehicle]);
       evVehicleCounter = evVehicles.length;
       haSchemeEl.value = haConfig.scheme || 'http';
@@ -4874,6 +4895,8 @@
           enabled: evEnabledEl.checked,
           location_history_days: 14,
           poll_seconds: 30,
+          door_alert: document.getElementById('vehicles-door-alert').checked,
+          door_alert_minutes: Number(document.getElementById('vehicles-door-alert-minutes').value) || 5,
           items: evVehicles,
         },
       }, 'vehicles-status');

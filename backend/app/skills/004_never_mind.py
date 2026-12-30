@@ -70,6 +70,9 @@ def undo(said: str, person: str | None) -> str | None:
         return "Okay, dann bleibt das Licht, wie es ist." if _drop_reminder(person, True) else None
     if m := re.match(r"Eingetragen(?: für [\wäöü]+)?: .+ für .+, (?:je )?\d+ Punkte?\.", said.strip()):
         return import_module("app.skills.155_chores").take_back(said.strip()) if m else None
+    if re.match(r"Okay, sobald .+ fertig ist, fährt", said):
+        from app.modules.watches import robot_after
+        return "Okay, der Auftrag für danach ist gestrichen." if robot_after.take_back(person) else None
     if re.match(r"Termin\b.*eingetragen|Verschoben: |Gelöscht: ", said):
         from app.modules.calendar import change
         return change.undo(person)

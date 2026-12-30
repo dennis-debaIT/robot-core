@@ -165,6 +165,8 @@ def _catalog(cfg: dict[str, Any]) -> list[tuple[str, list[Item]]]:
                       needs="insights.pv_surplus_enabled")]
     if equipment.vehicles(cfg):
         news.append(Item("insights.vehicle_status_enabled", "Fahrzeuge", hint="Fertig geladen oder Akku niedrig."))
+        news += [Item("vehicles.door_alert", "Autotür offen", hint="Nur wenn das Auto Türen meldet und nicht abgeschlossen ist."),
+                 Item("vehicles.door_alert_minutes", "Autotür melden nach", "number", lo=1, hi=120, step=1, unit="Minuten", needs="vehicles.door_alert")]
         if equipment.electric_cars(cfg):
             news.append(Item("insights.vehicle_battery_low_threshold_pct", "Akku niedrig unter", "number", lo=5, hi=80, step=5, unit="%",
                              needs="insights.vehicle_status_enabled"))

@@ -23,7 +23,7 @@ def _handle(ctx: SkillContext):
     named = ctx.core._robots_named(order, [{"name": n} for n in _names()]) if order else []
     if not order or _NOT.search(order) or not _ORDER.search(order) or not (named or _ROBOT.search(order)):
         return None, None
-    return "Auf so eine Bedingung kann ich Saugroboter noch nicht losschicken. Sag mir einfach Bescheid, wenn es losgehen soll, zum Beispiel: Saug die Küche.", None
+    return "Auf so eine Bedingung kann ich Saugroboter noch nicht losschicken. Sag mir einfach Bescheid, wenn es losgehen soll, zum Beispiel: Saug die Küche. Was geht: Wenn ein Saugroboter fertig ist, danach den nächsten Raum.", None
 
 
 def _names() -> list[str]:
