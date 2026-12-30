@@ -40,6 +40,8 @@ def house(temp_db, monkeypatch):
             return box.get("beast", {}).get({S._WHICH: "which", S._EARS: "ears", S._TAIL: "tail"}[question], "unklar")
         if question == S._WINDOW:
             return box["window"].pop(0) if box.get("window") else "draußen"
+        if question == S._PANE:
+            return box.get("pane", "ja")
         if question in (S._WHAT, S._WHERE, vision._ALIVE):
             return box[{S._WHAT: "what", S._WHERE: "where"}.get(question, "alive")]
         if question in (S._SURE, S._FIRM):
@@ -198,13 +200,36 @@ def test_small_things_are_seen_enlarged(house, what, alive, where, anyone, kinds
     (("person", "motion"), "00", ["keiner", "fenster"], ["person", "motion"], ""),                         # nichts erfinden
     (("person", "motion"), "00", ["keiner", "keiner"], ["person", "motion"], "Eine Person geht vorbei.")])
 def test_people_behind_the_window_are_no_visit(house, kinds, people, window, kept, want):
-    house.update(people=list(people), window=window, said=["Eine Person geht vorbei."], parcel=["nein", "nein"])
+    house.update(people=list(people), window=window, said=["Eine Person geht vorbei."], parcel=["nein", "nein"], anyone="ja" if people == "00" else "nein")
     push.change("Tobias", GARTEN, "person", True)
     event = visit(NOW, GARTEN, kinds)
     assert S.look(event) and E.one(event)["note"] == want and E.one(event)["kinds"] == kept
     assert len(house["sent"]) == (kinds == ("motion",) and "person" in kept)
     first = NOW - timedelta(hours=1)
     assert len(S.day(S._cameras(house["cfg"]), first)["items"]) == ("person" in kept and want != S._INSIDE)
+
+
+def test_window_needs_the_second_question(house):
+    """Drei Leute unter dem Fenster und Besuch im Treppenhaus galten als Bewohner."""
+    house.update(people=["1", "1"], window=["fenster", "fenster"], pane="nein", said=["Eine Person geht vorbei."], parcel=["nein", "nein"])
+    event = visit()
+    assert S.look(event) and E.one(event)["note"] == "Eine Person geht vorbei."
+
+
+def test_nobody_is_invented_on_an_empty_balcony(house):
+    house.update(people=["0", "0"], said=["Eine Person steht in der Tür."], parcel=["nein", "nein"])
+    event = visit()
+    assert S.look(event) and E.one(event)["note"] == "" and house["said"]
+
+
+def test_second_stage_looks_only_at_the_doubtful_ones(house):
+    from app.database.db import get_connection, read_state, write_state
+    fine, door, pane, rest = (visit(NOW - timedelta(days=d), note=n) for d, n in ((1, "Eine Person geht."), (2, "Eine Person steht in der Tür."), (3, S._INSIDE), (4, "Eine Person wartet.")))
+    with get_connection() as conn:
+        write_state(conn, S.AGAIN, {"stand": 4, "left": [rest]})
+    S._once_more()
+    with get_connection() as conn:
+        assert read_state(conn, S.AGAIN) == {"stand": S.AGAIN_NOW, "left": [door, pane, rest]} and fine
 
 
 @pytest.mark.parametrize("beast,want", [

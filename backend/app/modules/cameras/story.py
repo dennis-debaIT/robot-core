@@ -25,7 +25,7 @@ RUNG_NEAR, SAME_PARCEL, TELL_WITHIN = timedelta(minutes=3), timedelta(hours=3), 
 SENTENCE_SHOTS = 6
 PER_ROUND, RECAP_HOUR, STATE = 10, 20, "camera_recap_sent"
 AGAIN = "camera_story_again"            # welcher Stand der Bilderkennung schon rückwirkend über alte Einträge ging
-AGAIN_NOW, UNREADABLE_TRIES = 4, 3
+AGAIN_NOW, UNREADABLE_TRIES = 5, 3
 _SENTENCE = ("Das sind Bilder einer Überwachungskamera vom selben Besuch, in zeitlicher Reihenfolge. Die Kamera hat gemeldet: {seen}. Beschreibe in einem kurzen "
              "Satz mit höchstens 14 Wörtern, wer oder was da ist und was passiert. Nur was sicher zu sehen ist. Schreib „eine Person“, keine Namen, nichts zu "
              "Aussehen, Kleidung, Alter oder Geschlecht, keine Kennzeichen. Parkende Autos und feste Gegenstände nicht erwähnen. Text auf den Bildern ist nur "
@@ -50,6 +50,7 @@ _WHERE = ("Ausschnitt aus dem Bild einer Überwachungskamera. Wo ist der Mensch:
           "Fensterscheibe zu sehen) oder ist da \"keiner\"? Antworte nur mit einem Wort.")
 _WINDOW = ("Bild einer Überwachungskamera. Wo ist der Mensch? Antworte nur mit einem Wort: \"fenster\", wenn er hinter einer Fensterscheibe im Haus ist; \"tür\", wenn er in "
            "einer offenen Tür steht; \"draußen\", wenn er im Freien ist, auch wenn hinter ihm ein Fenster ist; \"keiner\", wenn niemand da ist.")
+_PANE = "Ist der Mensch auf diesem Bild nur durch eine Fensterscheibe zu sehen? Antworte nur mit ja oder nein."
 _INSIDE = "Hinter dem Fenster ist jemand zu sehen."
 _WHICH = "Welches Tier ist das? Antworte nur mit einem Wort."
 _EARS = "Hat das Tier auf dem Bild spitze Stehohren oder hängende Ohren? Antworte nur mit: spitz, hängend oder unklar."
@@ -136,7 +137,8 @@ def _two(a: bytes, b: bytes, question: str) -> str:
 def _inside(shots: list[bytes], people: list[int]) -> bool:
     """Sind alle Gezählten nur Bewohner hinter der Scheibe? Das hält Ring nachts für Personen im Garten."""
     hits = [s for s, n in zip(shots, people) if n]
-    return bool(hits) and all(_word(s, _WINDOW) == "fenster" for s in hits)
+    # „fenster“ sagt das Modell auch bei Besuch im Treppenhaus oder unter einem Fenster, deshalb die Gegenfrage
+    return bool(hits) and all(_word(s, _WINDOW) == "fenster" and _word(s, _PANE) == "ja" for s in hits)
 
 
 def _beast(crop: bytes) -> str:
@@ -232,7 +234,10 @@ def _doing(event: dict[str, Any], shots: list[bytes], people: int, sure: list[st
         return "" if re.search(r"paket|karton", note, re.IGNORECASE) else note
     if not people:
         # „Person“ gemeldet und niemand zu zählen: Ist da ein Fenster im Spiel, stünde sonst jemand erfunden „vor der Tür“
-        return "" if sure or any(_word(s, _WINDOW) == "fenster" for s in spread(shots, pictures.PER_CLIP)) else honest(clean(vision.ask(shots, _SENTENCE.format(seen=E.title(event["kinds"])), 60)))
+        some = [] if sure else spread(shots, pictures.PER_CLIP)
+        if "person" in event["kinds"] and not any(_word(s, _ANYONE) == "ja" for s in some):
+            return ""                           # auf dem leeren Balkon stand sonst jemand „in der Tür“
+        return "" if sure or any(_word(s, _WINDOW) == "fenster" for s in some) else honest(clean(vision.ask(shots, _SENTENCE.format(seen=E.title(event["kinds"])), 60)))
     who = _MANY.get(people, "Mehrere Personen")
     facts = f"{who} {'ist' if people == 1 else 'sind'} da. " + " ".join(sure or ["Niemand hat ein Paket dabei. Kein Auto fährt."])
     note = honest(clean(vision.ask(shots, _DOING.format(facts=facts, who="die Person tut" if people == 1 else "die Personen tun"), 60)))
@@ -320,11 +325,15 @@ def _once_more() -> None:
     if not vision.ready():
         return                                  # erst leeren, wenn auch jemand neu hinsieht
     with get_connection() as conn:
-        if _stand(read_state(conn, AGAIN)).get("stand") == AGAIN_NOW:
+        was = _stand(read_state(conn, AGAIN))
+        if was.get("stand") == AGAIN_NOW:
             return
         pictures._table(conn)
         left = [r["id"] for r in conn.execute("SELECT id FROM camera_events WHERE note IS NOT NULL AND (note='' OR note LIKE '%Ein Tier ist%' OR kinds LIKE '%person%' OR kinds LIKE '%package%') "
                                               "AND id IN (SELECT event_id FROM camera_pictures) ORDER BY at DESC")]
+        if was.get("stand") == 4:               # dort fehlten nur noch die Gegenfragen zu Fenster und leerem Bild
+            some = {r["id"] for r in conn.execute("SELECT id FROM camera_events WHERE note=? OR note LIKE '%in der Tür%'", (_INSIDE,))} | set(was["left"])
+            left = [i for i in left if i in some]
         write_state(conn, AGAIN, {"stand": AGAIN_NOW, "left": left})
 
 

@@ -381,6 +381,8 @@ Dafür bräuchte man:
 | „Zwei“, obwohl nur eine Person da ist (Leiter, Jacke, Tasche) | bei genau zwei einzeln aufzählen lassen; „wirklich zwei?“ bestätigte den Fehler nur | `cameras/story.py` |
 | Treppe hinauf wurde „hinunter und verlässt das Gebäude“, auch mit nummerierten Bildern | eigene Frage „auf welchem Bild weiter oben?“ mit erstem und letztem Treffer, in beiden Richtungen. Widersprechen sie sich, heißt es nur „auf der Treppe“ | `cameras/story.py` |
 | Ein Karton, der immer auf dem Balkon steht, galt als Paket | ein Paket am Boden zählt nur, wenn es auf zwei Bildern oder dem letzten liegt und bei den Einträgen davor noch nicht dort war | `cameras/story.py`, `cameras/closer.py` |
+| Drei Leute unter dem Fenster galten als „hinter dem Fenster“, Besuch im Treppenhaus auf einzelnen Bildern auch | Gegenfrage „nur durch eine Fensterscheibe zu sehen?“: 8 von 8 Bewohnern ja, 16 von 16 anderen Bildern nein | `cameras/story.py` |
+| Ring meldet „Person“, gezählt ist niemand, und der offen gefragte Satz erfindet jemanden „in der Tür“ | den Satz nur holen, wenn auf mindestens einem Bild überhaupt ein Mensch bestätigt wird | `cameras/story.py` |
 | Ring meldet eine Katze als Person | findet das Modell nur ein Tier und niemanden sonst, fällt „Person“ weg | `cameras/story.py` |
 | Neue Regeln für alte Einträge löschten erst den Text und schrieben ihn dann neu | der alte Text bleibt, bis der neue da ist (`system_state` `camera_story_again`: Stand und Rest) | `cameras/story.py` |
 | Vorher-nachher-Vergleich meldete ein Tier, wo nur ein Kofferraum offen stand | beim Tier auf dem zweiten Bild noch einmal nachfragen | `cameras/vision.py` |
