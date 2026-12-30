@@ -181,6 +181,8 @@ def _handle(ctx: SkillContext):
         if equipment.home_assistant() == "weg":
             return "Home Assistant antwortet gerade nicht, deshalb kann ich das nicht sagen.", None
         states = []
+    from app.services.door_events import without_cars
+    states = without_cars(states)
     if _LOCKED.match(text):
         return locks(states), None
     if _INSIDE.search(text):

@@ -35,6 +35,29 @@ def is_shop(s: dict[str, Any]) -> bool:
     return str(s.get("entity_id") or "").endswith("_status") or any(k in a for k in ("brand", "station_name", "opening_times", "house_number"))
 
 
+_CAR_FACT = re.compile(r"^(?P<car>\w{2,}?)_(?:kilometerstand|gesamtkilometer|odometer|mileage|adblue\w*|tankfullstand|tankinhalt|fuel_level)$")
+_CAR_PART = re.compile(r"\b(?:bei)?fahrert(?:ü|ue)r|\bmotorhaube|\bheckklappe|\bkofferraum|\btank(?:klappe|deckel)|\bschiebedach|\b(?:driver|passenger)s?\s+door|\b(?:bonnet|hood|trunk|tailgate|sunroof)\b"
+                       r"|\b(?:tür|tuer|door)\s+(?:vorne|hinten|front|rear)\s+(?:links|rechts|left|right)\b|\b(?:front|rear)\s+(?:left|right)\s+door\b", re.IGNORECASE)
+_OPENING = {"door", "window", "opening", "garage_door", "garage", "gate", "lock"}
+
+
+def without_cars(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Alles außer Türen, Fenstern und Schlössern von Autos.
+
+    Autos melden sie über die Cloud des Herstellers: Beim Aussteigen geht „Fahrertür offen“ hinaus, dann schläft der Wagen, und die Tür
+    gilt noch Stunden später als offen, auch bei „verriegelt“ und frischem Zeitstempel (30.12.2026). Zum Haus gehören sie ohnehin nicht."""
+    cars = tuple({f"{m['car']}_" for s in rows if _split(s)[0] == "sensor" and (m := _CAR_FACT.match(_split(s)[1]))})
+
+    def of_car(s: dict[str, Any]) -> bool:
+        domain, obj = _split(s)
+        a = s.get("attributes") or {}
+        if domain != "lock" and not (domain in ("binary_sensor", "cover") and a.get("device_class") in _OPENING):
+            return False
+        return bool(cars) and obj.startswith(cars) or bool(_CAR_PART.search(f"{a.get('friendly_name') or ''} {obj.replace('_', ' ')}"))
+
+    return [s for s in rows if not of_car(s)]
+
+
 def _time(value: Any) -> datetime | None:
     try:
         at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))

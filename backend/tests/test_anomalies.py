@@ -68,3 +68,34 @@ def test_old_format_is_understood():
     with get_connection() as conn:
         write_state(conn, "insight_anomalies_seen", {"cover.garage": f"cover.garage@{st['last_changed']}"})
     assert _svc()._check_anomalies({}, [st], now) == []
+
+
+def test_car_doors_are_no_house_doors():
+    """Die Cloud des Herstellers meldete die Fahrertür noch offen, als der Wagen längst zu war — gleich dreimal."""
+    now = datetime(2026, 12, 30, 14, 32, tzinfo=timezone.utc)
+    car = [_st("sensor.garage_kombi_kilometerstand", "145630", 2, now),
+           _st("binary_sensor.garage_kombi_tur_vorne_links", "on", 38, now, device_class="door", name="Kombi Tür vorne links"),
+           _st("binary_sensor.garage_kombi_turen_offen", "on", 38, now, device_class="door", name="Kombi Türen offen"),
+           _st("binary_sensor.fahrertur", "on", 38, now, device_class="door", name="Fahrertür"),        # Integration ohne Fahrzeugname
+           _st("lock.garage_kombi_verriegelung", "unlocked", 600, now, name="Kombi Verriegelung")]
+    house = [_st("cover.garage", "open", 45, now, device_class="garage", name="Garagentor"),
+             _st("binary_sensor.garage_tur", "on", 45, now, device_class="door", name="Garage Tür"),
+             _st("binary_sensor.fenster_vorne_links", "on", 130, now, device_class="window", name="Fenster vorne links")]
+    assert [e["entity_id"] for e in _svc()._check_anomalies({}, car + house, now)] == [s["entity_id"] for s in house]
+    from app.services.door_events import without_cars
+    assert without_cars(car + house) == car[:1] + house
+
+
+def test_car_doors_do_not_count_when_asked(monkeypatch):
+    from importlib import import_module
+    from app.services.homeassistant_service import HomeAssistantService
+    from app.skills.base import SkillContext
+    now = datetime(2026, 12, 30, 14, 32, tzinfo=timezone.utc)
+    states = [_st("sensor.kombi_odometer", "145630", 2, now),
+              _st("binary_sensor.kombi_door_front_left", "on", 38, now, device_class="door", name="Kombi Door front left"),
+              _st("binary_sensor.haustur", "off", 38, now, device_class="door", name="Haustür")]
+    monkeypatch.setattr(HomeAssistantService, "get_states", lambda self: states)
+    skill = import_module("app.skills.162_house_sensors").SKILL
+    ctx = SkillContext.__new__(SkillContext)
+    ctx.message = "Sind noch Türen offen?"
+    assert skill.handle(ctx)[0] == "Haustür ist zu."

@@ -26,7 +26,7 @@ def fine() -> str:
     state = equipment.home_assistant()
     if state == "weg":
         return "Home Assistant antwortet gerade nicht, deshalb kann ich das im Moment nicht sagen."
-    states = HomeAssistantService().get_states() if state == "da" else []
+    states = door_events.without_cars(HomeAssistantService().get_states() or []) if state == "da" else []
     danger, wrong, checked, is_open = [], [], [], []
     sensors = [s for s in states or [] if str(s.get("entity_id")).startswith("binary_sensor.") and s.get("state") in ("on", "off")]
     kinds = {(s.get("attributes") or {}).get("device_class") for s in sensors if not door_events.is_shop(s)}

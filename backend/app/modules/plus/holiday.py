@@ -349,7 +349,8 @@ def _lights(run: dict[str, Any], cfg: dict[str, Any], states: list[dict[str, Any
 def _states() -> list[dict[str, Any]]:
     from app.services.homeassistant_service import HomeAssistantService
     try:
-        return HomeAssistantService().get_states() or []
+        from app.services.door_events import without_cars
+        return without_cars(HomeAssistantService().get_states() or [])
     except Exception:  # noqa: BLE001
         return []
 

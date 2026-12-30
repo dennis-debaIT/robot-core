@@ -176,9 +176,11 @@ class InsightService:
         for section in ("lights", "cameras", "robots"):
             mine.update((config.get(section) or {}).get("selected_entities") or [])
         changes = sorted(t for s in states if (t := self._changed(s)))
+        from app.services.door_events import without_cars
+        house = without_cars(states)
         out: list[dict[str, Any]] = []
         keep = dict(saved)
-        for st in states:
+        for st in house:
             eid = str(st.get("entity_id") or "")
             domain = eid.split(".", 1)[0]
             attrs = st.get("attributes") or {}
@@ -220,7 +222,7 @@ class InsightService:
                 continue
             entry["told"] = True
             out.append({"kind": "anomaly", "message": msg, "entity_id": eid, "title": title})
-        known = {str(s.get("entity_id") or "") for s in states}
+        known = {str(s.get("entity_id") or "") for s in house}
         with get_connection() as conn:      # Geräte, die Home Assistant beim Start noch nicht kennt, bleiben einen Monat gemerkt
             write_state(conn, "insight_anomalies_seen", {
                 k: {**v, "since": v["since"].isoformat()} for k, v in keep.items() if k in known or (now - v["since"]).days < 30})
