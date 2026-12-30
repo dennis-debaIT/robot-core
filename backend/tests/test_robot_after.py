@@ -112,6 +112,18 @@ def test_a_break_is_not_the_end(house, extra):
     assert house.sent == [(WILLI, [4], "sweeping")]
 
 
+def test_says_when_he_is_only_cleaning_himself(house):
+    """30.12.: Die Räume waren fertig, die Wischpads noch nicht. Es sah aus, als wäre der Auftrag vergessen."""
+    house.ha.update({WILLI: "returning", "sensor.willi_wisch_task_status": "completed", "sensor.willi_wisch_state": "returning"})
+    assert "Vorher macht er sich an der Station noch sauber, das dauert ein paar Minuten." in house.say("Wenn er fertig ist, soll er einmal den Flur saugen")
+    house.ha.update({WILLI: "cleaning", "sensor.willi_wisch_state": "washing"})
+    house.tick()
+    assert house.active()[0]["last_value"] == "Willi Wisch macht sich an der Station noch sauber" and not house.sent
+    house.ha.update({WILLI: "docked", "sensor.willi_wisch_state": "drying"})
+    house.tick(), house.tick()
+    assert house.sent == [(WILLI, [4], "sweeping")]
+
+
 def test_two_orders_run_one_after_the_other(house):
     house.say("Wenn Willi fertig ist, soll er danach den Flur saugen")
     house.say("Wenn Willi fertig ist, soll er danach die Küche saugen")

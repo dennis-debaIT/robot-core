@@ -64,6 +64,16 @@ def busy(entity: str, ha: Any = None) -> bool | None:
     return more["task_status"].endswith("cleaning") or "paused" in more["task_status"] or more["state"] in _STATION
 
 
+def at_station(entity: str, ha: Any = None) -> bool:
+    """Die Räume sind fertig, er fährt nur noch heim, wäscht die Wischpads oder saugt den Staub ab. Das dauert einige Minuten."""
+    if ha is None:
+        from app.services.homeassistant_service import HomeAssistantService
+        ha = HomeAssistantService()
+    if not (slug := _slug(entity, ha)):
+        return False
+    return str((ha.get_state(f"sensor.{slug}_task_status") or {}).get("state") or "").lower() == "completed" and bool(busy(entity, ha))
+
+
 def _working(robots: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [r for r in robots if busy(r["entity_id"])]
 
@@ -154,7 +164,7 @@ def check(w: dict[str, Any], earlier: set[str]) -> int:
     if any(works):
         if st.get("tries") and busy(action["entity_id"]):       # der letzte Versuch kam verspätet an
             return _fire(plain, _said(p, action))
-        _note(w, f"{p['name']} arbeitet noch", state={})
+        _note(w, f"{p['name']} macht sich an der Station noch sauber" if at_station(first) else f"{p['name']} arbeitet noch", state={})
         return 0
     if not st.get("done"):
         _note(w, f"{p['name']} ist fertig", state={**st, "done": now.isoformat()})

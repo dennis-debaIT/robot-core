@@ -3384,7 +3384,8 @@ class RobotCore:
                     replies.append(str(exc))
                     continue
                 go = "fährt er gleich wieder los" if r["entity_id"] == first["entity_id"] else f"fährt {r['name']} los"
-                replies.append(f"Okay, sobald {first['name']} fertig ist, {go} und wird {room_str}{times} {what}.")
+                wait = " Vorher macht er sich an der Station noch sauber, das dauert ein paar Minuten." if not replies and robot_after.at_station(first["entity_id"]) else ""
+                replies.append(f"Okay, sobald {first['name']} fertig ist, {go} und wird {room_str}{times} {what}.{wait}")
                 continue
             if cond:
                 from app.modules.watches import service as ws
