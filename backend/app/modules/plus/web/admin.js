@@ -85,6 +85,10 @@ ErikaAdmin.registerPage({
           <button type="button" class="secondary" id="plus-holiday-off" hidden>Beenden</button></div>` : ''}
         <label style="display:flex;align-items:center;gap:10px;"><input id="plus-holiday-light" type="checkbox" style="width:auto;" ${cfg.holiday_light !== false ? 'checked' : ''}${lock('holiday')}>
           <span>Licht wie sonst auch schalten</span></label>
+        ${on.holiday ? `<div style="margin:8px 0 0 28px;">
+          <label style="display:flex;align-items:center;gap:10px;"><input id="plus-holiday-own" type="checkbox" style="width:auto;" ${cfg.holiday_own ? 'checked' : ''}>
+            <span>Lampen selbst wählen (sonst nimmt Erika, was ihr abends meist anhabt)</span></label>
+          <div id="plus-holiday-lamps" hidden style="margin:8px 0 0 28px;"></div></div>` : ''}
         <label style="display:flex;align-items:center;gap:10px;margin-top:8px;"><input id="plus-holiday-watch" type="checkbox" style="width:auto;" ${cfg.holiday_watch !== false ? 'checked' : ''}${lock('holiday')}>
           <span>Aufpassen und aufs Handy melden</span></label>
         <label style="display:flex;align-items:center;gap:10px;margin-top:8px;"><input id="plus-holiday-motion" type="checkbox" style="width:auto;" ${cfg.holiday_motion ? 'checked' : ''}${lock('holiday')}>
@@ -122,7 +126,12 @@ ErikaAdmin.registerPage({
     el.querySelector('#plus-save').addEventListener('click', async () => {
       status.textContent = 'Speichere…';
       try {
+        const lamps = [...el.querySelectorAll('#plus-holiday-lamps input')];
+        const own = el.querySelector('#plus-holiday-own');
+        if (own?.checked && lamps.length && !lamps.some(x => x.checked)) throw new Error('Bitte mindestens eine Lampe für den Urlaubsmodus wählen.');
         await ErikaAdmin.saveConfig('plus', {
+          ...(own ? { holiday_own: own.checked } : {}),
+          ...(own?.checked && lamps.length ? { holiday_lamps: lamps.filter(x => x.checked).map(x => x.value) } : {}),
           character: el.querySelector('input[name="plus-char"]:checked')?.value || 'normal',
           moderation: el.querySelector('#plus-moderation').checked,
           week_review: el.querySelector('#plus-week').checked,
@@ -156,6 +165,25 @@ ErikaAdmin.registerPage({
       el.querySelector('#plus-holiday-on').addEventListener('click', () => holiday({ on: true, from: el.querySelector('#plus-holiday-from').value, until: el.querySelector('#plus-holiday-until').value }));
       el.querySelector('#plus-holiday-off').addEventListener('click', () => holiday({ on: false }));
       holiday();
+      const own = el.querySelector('#plus-holiday-own'), light = el.querySelector('#plus-holiday-light'), list = el.querySelector('#plus-holiday-lamps');
+      const showLamps = async () => {
+        own.disabled = !light.checked;
+        list.hidden = !own.checked || !light.checked;
+        if (list.hidden || list.querySelector('input')) return;
+        list.textContent = 'Lade…';
+        try {
+          const r = await fetch('/plus/holiday/lamps', { cache: 'no-store' });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.detail || r.status);
+          list.innerHTML = d.lamps.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px 18px;">${d.lamps.map(x => `
+            <label style="display:flex;align-items:center;gap:10px;"><input type="checkbox" style="width:auto;" value="${esc(x.id)}" ${x.on ? 'checked' : ''}>
+              <span>${esc(x.name)}${x.hint ? `<br><small style="color:var(--muted);">${esc(x.hint)}</small>` : ''}</span></label>`).join('')}</div>
+            <p style="color:var(--muted);margin:10px 0 0;">Jede gewählte Lampe geht im Urlaub abends an. Steckdosen stehen hier, wenn sie in Erika unter „Licht“ geführt werden.</p>` : 'Keine Lampen gefunden.';
+        } catch (e) { list.textContent = 'Fehler: ' + e.message; }
+      };
+      own.addEventListener('change', showLamps);
+      light.addEventListener('change', showLamps);
+      showLamps();
     }
     const showReport = async month => {
       const box = el.querySelector('#plus-report');

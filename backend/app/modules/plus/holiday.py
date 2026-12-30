@@ -2,6 +2,7 @@
 
 * Licht: Jeden Tag wird ein zurückliegender Tag aus dem eigenen Protokoll (``habit_log``) nachgespielt, um einige Minuten verschoben
   und nur im Dunkeln. Ohne Protokoll gibt es einen einfachen Abend. Ausgeschaltet wird nur, was der Urlaubsmodus eingeschaltet hat.
+  Von selbst nimmt Erika keine Lampen am Bewegungsmelder. Wer die Lampen selbst wählt (``holiday_own``), bekommt genau diese, jeden Abend.
 * Aufpassen: Tür oder Fenster geht auf, Rauch, Gas, Wasser, auf Wunsch Bewegung im Haus; dazu Klingel und Personen an den Kameras.
   Meldungen gehen nur aufs Handy, im leeren Haus sagt Erika nichts an.
 * Ist jemand zu Hause (Anwesenheit über das Handy), ruht beides, und Erika fragt, ob der Urlaub vorbei ist. Weiß sie es nicht, beginnt das
@@ -280,22 +281,52 @@ def _evening(lamps: list[dict[str, Any]], sunset: int, rng: random.Random) -> li
     return [{"entity": x["entity_id"], "name": x["name"], "on": a, "off": b} for x, a, b in out if b > a]
 
 
-def plan(rows: list[tuple[str, str, str, str]], lamps: list[dict[str, Any]], today: date, sunrise: int, sunset: int, skip: set[str], rng: random.Random) -> list[dict[str, Any]]:
-    """Der Lichtplan für heute, aus einem zurückliegenden Tag derselben Art (Werktag oder Wochenende)."""
-    known = {str(x["entity_id"]) for x in lamps} - skip
+def chosen(plus: dict[str, Any], lamps: list[dict[str, Any]], restless: set[str]) -> set[str] | None:
+    """Die selbst gewählten Lampen; ``None``, wenn Erika wählen soll. Vor der ersten Wahl ist angehakt, was sie auch nehmen würde."""
+    if not plus.get("holiday_own"):
+        return None
+    ids = {str(x["entity_id"]) for x in lamps}
+    return ids - restless if plus.get("holiday_lamps") is None else ids & set(plus["holiday_lamps"])
+
+
+def _complete(spans: list[dict[str, Any]], days: list[tuple[date, list[dict[str, Any]]]], lamps: list[dict[str, Any]], sunset: int, rng: random.Random) -> list[dict[str, Any]]:
+    """Jede gewählte Lampe geht abends an: Fehlt sie an dem Tag, zählt ein anderer, und ohne Aufzeichnung ein Stück des Abends."""
+    out, there = list(spans), {s["entity"] for s in spans if s["on"] >= sunset}
+    for x in lamps:
+        if (e := str(x["entity_id"])) in there:
+            continue
+        if other := [evening for _d, day in days if (evening := [s for s in day if s["entity"] == e and s["on"] >= sunset])]:
+            out += rng.choice(other)
+            continue
+        on = rng.randint(sunset + 5, max(sunset + 10, min(20 * 60 + 30, NIGHT - 60)))
+        if (off := min(on + rng.randint(45, 150), NIGHT)) > on:
+            out.append({"entity": e, "name": x["name"], "on": on, "off": off})
+    return out
+
+
+def plan(rows: list[tuple[str, str, str, str]], lamps: list[dict[str, Any]], today: date, sunrise: int, sunset: int, skip: set[str], rng: random.Random,
+         own: set[str] | None = None) -> list[dict[str, Any]]:
+    """Der Lichtplan für heute, aus einem zurückliegenden Tag derselben Art (Werktag oder Wochenende). ``own``: nur und immer diese Lampen."""
+    known = {str(x["entity_id"]) for x in lamps} - skip if own is None else own
+    if own is not None:
+        lamps = [x for x in lamps if str(x["entity_id"]) in own]
     mine = sorted((r for r in rows if r[0] in known), key=lambda r: r[3])
     days = {date.fromisoformat(r[3][:10]) for r in mine if r[2] == "on"}
     days = {d for d in days if d < today and not covers(d)}
-    good = []
+    good, seen = [], []
     for d in sorted(days):
         spans = _spans(mine, d, sunrise, sunset)
+        seen.append((d, spans))
         if sum(s["off"] - s["on"] for s in spans if s["on"] >= sunset) >= MIN_LIT:
             good.append((d, spans))
     same = [g for g in good if (g[0].weekday() >= 5) == (today.weekday() >= 5)] or good
     if not same:
-        return _evening([x for x in lamps if str(x["entity_id"]) in known], sunset, rng)
+        simple = _evening([x for x in lamps if str(x["entity_id"]) in known], sunset, rng)
+        return simple if own is None else sorted(_complete(simple, seen, lamps, sunset, rng), key=lambda s: s["on"])
     spans = rng.choice(same)[1]
-    longest = sorted({s["entity"] for s in spans}, key=lambda e: -sum(s["off"] - s["on"] for s in spans if s["entity"] == e))[:MAX_LAMPS]
+    if own is not None:
+        spans = _complete(spans, seen, lamps, sunset, rng)
+    longest = sorted({s["entity"] for s in spans}, key=lambda e: -sum(s["off"] - s["on"] for s in spans if s["entity"] == e))[:MAX_LAMPS if own is None else None]
     out = []
     for s in spans:
         if s["entity"] in longest:
@@ -317,9 +348,11 @@ def _lights(run: dict[str, Any], cfg: dict[str, Any], states: list[dict[str, Any
     from . import habits
     mine = list(run.get("mine") or [])
     todo: list[dict[str, Any]] = []
+    plus = _cfg(cfg)
+    choice = [bool(plus.get("holiday_own")), plus.get("holiday_lamps")]          # anders gewählt: gleich neu planen
     if may:
         today = now.date()
-        if (run.get("plan") or {}).get("day") != today.isoformat():
+        if (run.get("plan") or {}).get("day") != today.isoformat() or (run["plan"].get("choice") or [False, None]) != choice:
             with habits._conn() as conn:
                 habits._table(conn)
                 rows = [tuple(r) for r in conn.execute("SELECT entity, name, state, at FROM habit_log ORDER BY at").fetchall()]
@@ -327,18 +360,22 @@ def _lights(run: dict[str, Any], cfg: dict[str, Any], states: list[dict[str, Any
             if not lamps:
                 return                              # Home Assistant antwortet nicht, gleich noch einmal
             up, down = _dark_hours(states, now)
-            made = plan(rows, lamps, today, up, down, habits.restless(rows, today), random.Random())
+            restless = habits.restless(rows, today)
+            made = plan(rows, lamps, today, up, down, restless, random.Random(), chosen(plus, lamps, restless))
             dim = {x["entity_id"] for x in lamps if x["dim"]}
-            _note(run, plan={"day": today.isoformat(), "spans": [{**s, "dim": s["entity"] in dim} for s in made]})
+            _note(run, plan={"day": today.isoformat(), "choice": choice, "spans": [{**s, "dim": s["entity"] in dim} for s in made]})
         minute = _minute(now)
         todo = [s for s in run["plan"]["spans"] if s["on"] <= minute < s["off"]]
     want = {s["entity"]: s for s in todo}
     is_on = {s["entity_id"]: s.get("state") == "on" for s in states}
+    dark = {s["entity_id"] for s in states if s.get("state") == "off"} if choice[0] else set()     # ein Timer im Steckdosen-Zubehör hat sie ausgemacht
     for entity in [e for e in mine if e not in want]:
         if _switch(entity, False):
             mine.remove(entity)
     for entity, s in want.items():
-        if entity not in mine and is_on.get(entity) is False and _switch(entity, True, bool(s.get("dim"))):
+        if entity in mine and entity in dark:
+            _switch(entity, True, bool(s.get("dim")))
+        elif entity not in mine and is_on.get(entity) is False and _switch(entity, True, bool(s.get("dim"))):
             mine.append(entity)
     if mine != (run.get("mine") or []):
         _note(run, mine=mine)
@@ -620,6 +657,33 @@ def handle(text: str, person: str | None, now: datetime | None = None) -> str | 
 def view() -> dict[str, Any]:
     run = current()
     return {"on": bool(run), "from": run["from"] if run else "", "until": (run.get("until") or "") if run else "", "text": status(_now()) if run else "Der Urlaubsmodus ist aus."}
+
+
+def lamp_choice(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Für Admin und App: alle Lampen mit Haken, auch Steckdosen, die unter Licht stehen."""
+    from . import habits
+    if cfg is None:
+        from app.services import equipment
+        cfg = equipment.config()
+    plus, today = _cfg(cfg), _now().date()
+    lamps = habits._lamps(cfg)
+    with habits._conn() as conn:
+        habits._table(conn)
+        rows = [tuple(r) for r in conn.execute("SELECT entity, name, state, at FROM habit_log ORDER BY at").fetchall()]
+    restless, logged = habits.restless(rows, today), {r[0] for r in rows}
+    ticked = chosen({**plus, "holiday_own": True}, lamps, restless) or set()
+    return {"own": bool(plus.get("holiday_own")), "lamps": [
+        {"id": x["entity_id"], "name": str(x["name"]).strip(), "on": x["entity_id"] in ticked,
+         "hint": "wird sehr oft geschaltet" if x["entity_id"] in restless else "" if x["entity_id"] in logged else "noch nichts aufgezeichnet"}
+        for x in sorted(lamps, key=lambda x: str(x["name"]).strip().lower())]}
+
+
+def choose(entity: str, on: bool) -> None:
+    """Eine Lampe an- oder abwählen (App)."""
+    from app.services.integration_config_service import IntegrationConfigService
+    ticked = {x["id"] for x in lamp_choice()["lamps"] if x["on"]} - {entity} | ({entity} if on else set())
+    kept = (_cfg().get("holiday_lamps") or [])                 # gerade nicht erreichbare Lampen bleiben gewählt
+    IntegrationConfigService().update_config({"plus": {"holiday_lamps": [e for e in dict.fromkeys([*kept, *sorted(ticked)]) if e != entity or on]}})
 
 
 def switch(on: bool, first: str = "", until: str = "") -> str:

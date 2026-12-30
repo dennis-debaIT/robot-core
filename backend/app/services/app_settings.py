@@ -102,6 +102,19 @@ def _holiday() -> Any:
     return holiday
 
 
+def _holiday_lamps(cfg: dict[str, Any]) -> list[Item]:
+    """Ein Schalter je Lampe, erst wenn jemand selbst wählen will."""
+    plus = cfg.get("plus") or {}
+    if not plus.get("holiday_own") or not plus.get("holiday_light", True):
+        return []
+    try:
+        lamps = _holiday().lamp_choice(cfg)["lamps"]
+    except Exception:  # noqa: BLE001 — Home Assistant antwortet nicht: die übrigen Einstellungen gehen trotzdem
+        return []
+    return [Item(f"holiday.lamp.{x['id']}", f"Im Urlaub: {x['name']}", hint=x["hint"][:1].upper() + x["hint"][1:], feature="holiday",
+                 read=lambda _c, on=x["on"]: on, write=lambda v, e=x["id"]: _holiday().choose(e, bool(v))) for x in lamps]
+
+
 def _own_pc() -> bool:
     from app.brain import home_llm
     return bool(home_llm.load().get("enabled"))
@@ -126,6 +139,8 @@ def _catalog(cfg: dict[str, Any]) -> list[tuple[str, list[Item]]]:
         Item("holiday.on", "Urlaubsmodus", hint="Erika schaltet abends Licht wie sonst und meldet sich, wenn zu Hause etwas passiert. Mit Enddatum: „Urlaubsmodus bis Sonntag“ schreiben oder sagen.",
              feature="holiday", read=lambda _c: _holiday().view()["on"], write=lambda v: _holiday().switch(bool(v))),
         Item("plus.holiday_light", "Im Urlaub: Licht wie sonst", feature="holiday"),
+        Item("plus.holiday_own", "Im Urlaub: Lampen selbst wählen", hint="Aus: Erika nimmt die Lampen, die ihr abends meist anhabt.", feature="holiday", needs="plus.holiday_light"),
+        *_holiday_lamps(cfg),
         Item("plus.holiday_watch", "Im Urlaub: aufpassen und melden", hint="Türen, Fenster, Rauch, Wasser, Klingel und Kameras, soweit vorhanden.", feature="holiday"),
         Item("plus.holiday_motion", "Im Urlaub: auch Bewegung im Haus", hint="Nicht einschalten, wenn Haustiere zu Hause bleiben.", feature="holiday", needs="plus.holiday_watch"),
         Item("plus.warranty_months", "Garantie ohne Angabe", "number", "So viele Monate trägt Erika ein, wenn auf dem Beleg nichts steht. 24 ist die gesetzliche Gewährleistung, 0 heißt keine.",

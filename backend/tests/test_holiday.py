@@ -293,3 +293,67 @@ def test_admin_dates(house):
     assert H.view()["on"] and H.view()["until"] == "2027-05-23"
     H.switch(False)
     assert H.view() == {"on": False, "from": "", "until": "", "text": "Der Urlaubsmodus ist aus."}
+
+
+# ── Lampen selbst wählen ──────────────────────────────────────────────
+
+def _own(*lamps):
+    return {"plus": {"holiday_own": True, "holiday_lamps": list(lamps)}}
+
+
+def test_chosen_lamps_go_on_every_evening_and_no_others(temp_db):
+    lamps = [{"entity_id": e, "name": e} for e in ("light.wohnzimmer", "light.flur", "switch.tresen", "switch.kugeln", *(f"light.l{i}" for i in range(8)))]
+    rows = _log(TODAY - timedelta(days=1), ("wohnzimmer", "on", "20:15"), ("wohnzimmer", "off", "23:00"), ("flur", "on", "20:30"), ("flur", "off", "22:00"))
+    day = (TODAY - timedelta(days=2)).isoformat()
+    for m in range(0, 120, 8):                                                    # Bewegungsmelder: ständig an und aus
+        rows += [("switch.tresen", "Tresen", "on", f"{day}T{20 + m // 60}:{m % 60:02d}:00"), ("switch.tresen", "Tresen", "off", f"{day}T{20 + (m + 4) // 60}:{(m + 4) % 60:02d}:00")]
+    assert habits.restless(rows, TODAY) == {"switch.tresen"}
+    want = {"light.wohnzimmer", "switch.tresen", "switch.kugeln", *(f"light.l{i}" for i in range(8))}
+    for seed in range(40):
+        spans = H.plan(rows, lamps, TODAY, 300, 20 * 60, {"switch.tresen"}, random.Random(seed), want)
+        assert {s["entity"] for s in spans} == want and all(20 * 60 <= s["on"] < s["off"] < 1440 for s in spans)
+        assert sum(s["entity"] == "switch.tresen" for s in spans) == 1             # ein ruhiger Abschnitt, kein Flackern
+        for sunset in (16 * 60, 22 * 60 + 20, 23 * 60 + 20):
+            assert all(sunset <= s["on"] < s["off"] < 1440 for s in H.plan([], lamps, TODAY, 300, sunset, set(), random.Random(seed), want))
+    assert H.plan(rows, lamps, TODAY, 300, 20 * 60, set(), random.Random(1), set()) == []
+
+
+def test_choice_before_and_after_the_first_tick():
+    lamps = [{"entity_id": e} for e in ("light.a", "switch.b", "switch.c")]
+    assert H.chosen({}, lamps, {"switch.b"}) is None
+    assert H.chosen({"holiday_own": True, "holiday_lamps": None}, lamps, {"switch.b"}) == {"light.a", "switch.c"}
+    assert H.chosen({"holiday_own": True, "holiday_lamps": ["switch.b", "light.weg"]}, lamps, {"switch.b"}) == {"switch.b"}
+    from app.modules.plus import normalize_config
+    assert normalize_config({"holiday_lamps": ["switch.b", "switch.b", "lock.tuer", 3]})["holiday_lamps"] == ["switch.b"]
+
+
+def test_new_choice_counts_at_once_and_a_socket_timer_does_not_win(house):
+    house["home"] = False
+    house["lamps"] = {"light.wohnzimmer": "off", "switch.tresen": "off"}
+    H.handle("Urlaubsmodus bis Sonntag", None)
+    at = datetime(2027, 5, 19, 20, 1, tzinfo=TZ)
+    H.tick(_own("light.wohnzimmer"), at)
+    assert {s["entity"] for s in H._state()["run"]["plan"]["spans"]} == {"light.wohnzimmer"}
+    while house["lamps"]["switch.tresen"] == "off" and at.hour < 23:
+        at += timedelta(minutes=1)
+        H.tick(_own("switch.tresen"), at)
+    assert house["lamps"] == {"light.wohnzimmer": "off", "switch.tresen": "on"}
+    house["lamps"]["switch.tresen"] = "off"                                       # der Bewegungsmelder-Timer schaltet aus
+    H.tick(_own("switch.tresen"), at)
+    assert house["lamps"]["switch.tresen"] == "on"
+
+
+def test_choosing_in_the_app(house, monkeypatch):
+    from app.services import app_settings as A
+    from app.services.integration_config_service import IntegrationConfigService as C
+    house["lamps"] = {"light.wohnzimmer": "off", "switch.tresen": "off"}
+    ids = lambda: [i.id for _t, items in A._catalog(C().get_config()) for i in items if "holiday" in i.id]  # noqa: E731
+    assert "plus.holiday_own" in ids() and not any("lamp." in i for i in ids())
+    C().update_config({"plus": {"holiday_own": True}})
+    assert "holiday.lamp.switch.tresen" in ids()
+    H.choose("switch.tresen", False)
+    assert C().get_config()["plus"]["holiday_lamps"] == ["light.wohnzimmer"]
+    H.choose("switch.tresen", True)
+    assert {x["id"]: x["on"] for x in H.lamp_choice()["lamps"]} == {"light.wohnzimmer": True, "switch.tresen": True}
+    C().update_config({"plus": {"holiday_own": False}})
+    assert not any("lamp." in i for i in ids()) and C().get_config()["plus"]["holiday_lamps"]

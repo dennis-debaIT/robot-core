@@ -34,6 +34,12 @@ def plus_holiday() -> dict[str, Any]:
     return view()
 
 
+@router.get("/plus/holiday/lamps", dependencies=[Depends(require_admin), Depends(premium.require("holiday"))])
+def plus_holiday_lamps() -> dict[str, Any]:
+    from .holiday import lamp_choice
+    return lamp_choice()
+
+
 @router.post("/plus/holiday", dependencies=[Depends(require_admin), Depends(premium.require("holiday"))])
 def plus_holiday_set(payload: dict[str, Any]) -> dict[str, Any]:
     from . import holiday

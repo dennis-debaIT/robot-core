@@ -118,7 +118,7 @@ Einträge und Push: Bei Kameras mit eigenen Aufnahmen (Ring) ist jede Aufnahme e
 ## Urlaubsmodus (`app/modules/plus/holiday.py`, `skills/003_holiday.py`)
 
 - Einschalten: Sprache oder App-Gespräch („Urlaubsmodus bis zum 5. Januar“, „Pass auf das Haus auf“), Admin → Erika Plus, Schalter in der App. Am Vorabend einer Reise oder eines mehrtägigen Urlaubstermins fragt Erika von selbst.
-- Licht: Jeden Tag wird ein zurückliegender Werk- oder Wochenendtag aus `habit_log` nachgespielt, um bis zu 12 Minuten verschoben, nur im Dunkeln, höchstens bis kurz vor Mitternacht. Lampen am Bewegungsmelder bleiben außen vor. Ausgeschaltet wird nur, was der Urlaubsmodus selbst eingeschaltet hat.
+- Licht: Jeden Tag wird ein zurückliegender Werk- oder Wochenendtag aus `habit_log` nachgespielt, um bis zu 12 Minuten verschoben, nur im Dunkeln, höchstens bis kurz vor Mitternacht. Lampen am Bewegungsmelder bleiben außen vor, solange Erika selbst wählt. Mit eigener Auswahl (Admin → Erika Plus oder App-Einstellungen) gehen genau die gewählten Lampen jeden Abend an, auch Steckdosen, die als Licht geführt werden. Ausgeschaltet wird nur, was der Urlaubsmodus selbst eingeschaltet hat.
 - Aufpassen: Türen, Fenster, Rauch, Gas, CO, Wasser, auf Wunsch Bewegung im Haus (nicht, während ein Saugroboter fährt). Kameras: Klingeln, Personen und Fahrzeuge immer, bloße Bewegung höchstens einmal pro Stunde. Kein Ersatz für eine Alarmanlage.
 - Jemand zu Hause (Anwesenheit): Licht und Türmeldungen ruhen, Erika fragt, ob der Urlaub vorbei ist. Anwesenheit unbekannt: Aufpassen beginnt 60 Minuten nach dem Einschalten, bei geplantem Beginn um 18 Uhr.
 - Urlaubstage zählen nicht als Gewohnheit. Beim Beenden gibt es einen kurzen Rückblick. Ganz ohne Sprachmodell.
