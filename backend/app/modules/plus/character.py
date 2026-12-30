@@ -43,7 +43,7 @@ CHARACTERS: dict[str, dict[str, Any]] = {
 }
 
 # Hier wird nicht gescherzt, egal welcher Charakter eingestellt ist
-_SERIOUS = re.compile(r"\b(?:gestorben|verstorben|beerdigung|traurig|einsam|weine\w*|angst|krank\w*|\w*schmerz\w*|fieber|unfall|notfall|notruf|112|feuer|gas|rauch\w*|verletzt|arzt|krankenhaus|"
+_SERIOUS = re.compile(r"\b(?:gestritten|streit|gemobbt|angeschrien|angemeckert|angebrüllt|furchtbar\w*|schreckliche?\w*|schlimm\w*|überfordert|gestresst|heulen|geheult|gestorben|verstorben|beerdigung|traurig|einsam|weine\w*|angst|krank\w*|\w*schmerz\w*|fieber|unfall|notfall|notruf|112|feuer|gas|rauch\w*|verletzt|arzt|krankenhaus|"
                       r"depress\w*|umbringen|suizid\w*|getrennt|trennung|scheidung|gekündigt|tot|tod\w*|sterb\w*|stirbt|trauer\w*|krebs|schlaganfall|herzinfarkt|operation|operiert|gestürzt|gefallen|verschluckt|gebrochen|blut\w*|baby|gift\w*|vergift\w*|tierarzt|tierklinik|medikament\w*|tabletten?|\w*tabs|paracetamol|ibuprofen|brennend\w*|brennt|überfordert|verzweifelt|liebeskummer|gestritten|streit|geschnitten|überfall\w*|einbruch|eingebrochen|missbrauch\w*)\b"
                       r"|\b(?:geht|ging)\b.*\b(?:nicht\s+(?:so\s+)?gut|schlecht|mies|dreckig)\b|\b(?:ist|wird)\s+(?:mir\s+)?(?:alles\s+)?zu\s+viel\b|\bkann\s+nicht\s+mehr\b", _I)
 SERIOUS_FOR_MIN = 30     # danach darf Erika wieder scherzen
@@ -83,6 +83,9 @@ def prompt_line(message: str = "", person: str | None = None) -> str:
     if who == "normal" or _SERIOUS.search(message or "") or _FACT.search(message or "") or person and _just_serious(person):
         return ""
     c = CHARACTERS[who]
+    from app.brain import nature
+    if nature.JOY.search(message or ""):
+        return f"DEIN CHARAKTER: Sprich {c['style']}. Hier hat die Person Grund zur Freude: Gratuliere zuerst ehrlich, ohne Spott."
     tone = " ".join(f"„{q}“ → „{a}“" for q, a in c["tone"])
     return (f"DEIN CHARAKTER: Sprich {c['style']}. Man soll ihn in jeder Antwort hören. Beispiele nur für den Ton, nicht wiederholen: {tone} "
             "Fakten, Zahlen, Länge und alle Regeln bleiben gleich, und eine Frage wird immer richtig beantwortet.")

@@ -25,17 +25,33 @@ def _mood_label(score: float) -> str:
 
 class PersonRelationshipService:
     POSITIVE_PATTERN = re.compile(
-        r"\b(danke|bitte|super|toll|klasse|gut|lieb|nett|freue|cool|prima)\b",
+        r"\b(danke\w*|bitte|super|toll|klasse|gut|lieb|nett|freue|cool|prima|lieb(?:e|\s+hab\w*)\s+dich)\b",
         re.IGNORECASE,
     )
     NEGATIVE_PATTERN = re.compile(
-        r"\b(nervig|genervt|blöd|doof|dumm|schlecht|sauer|wütend|gestresst|traurig|müde)\b",
+        r"\b(nervig|nervst|blöde?|doofe?|dumm|schlecht|nutzlos|peinlich)\b",
         re.IGNORECASE,
     )
     HOSTILE_PATTERN = re.compile(
-        r"\b(scheiße|scheisse|kacke|unfähig|idiot|halt den mund|geh weg|lass mich|verpiss|gemein)\b",
+        r"\b(scheiße|scheisse|kacke|unfähig|idiot|halt\s+(?:den\s+mund|die\s+klappe)|verpiss|hasse\s+dich|gemein)\b",
         re.IGNORECASE,
     )
+
+    # Nur was Erika gilt, kränkt sie. „Ich bin traurig“ zählte bis zum 30.12.2026 als unfreundlich und machte sie einsilbig
+    _AT_HER = re.compile(r"\b(?:du|dich|dir|dein\w*|erika|halt|verpiss)\b", re.IGNORECASE)
+    MOOD_HALF_LIFE_H = 36.0
+    WARMTH_HALF_LIFE_H = 24.0 * 60
+    TENSION_HALF_LIFE_H = 48.0
+
+    @staticmethod
+    def _faded(value: float, since: Any, half_life_h: float) -> float:
+        """Gefühle verblassen mit der Zeit, nicht mit jedem „Licht aus“: Sonst kam bei Höflichen nie gute Laune auf."""
+        try:
+            at = datetime.fromisoformat(str(since))
+            hours = max(0.0, (datetime.now(timezone.utc) - (at if at.tzinfo else at.replace(tzinfo=timezone.utc))).total_seconds() / 3600)
+        except ValueError:
+            return float(value)
+        return float(value) * 0.5 ** (hours / half_life_h)
 
     def _ensure_row(self, person_id: int) -> None:
         with get_connection() as conn:
@@ -105,8 +121,11 @@ class PersonRelationshipService:
         self._ensure_row(person_id)
         message = message.strip()
         positive = len(self.POSITIVE_PATTERN.findall(message))
-        negative = len(self.NEGATIVE_PATTERN.findall(message))
-        hostile = len(self.HOSTILE_PATTERN.findall(message))
+        at_her = bool(self._AT_HER.search(message))
+        negative = len(self.NEGATIVE_PATTERN.findall(message)) if at_her else 0
+        hostile = len(self.HOSTILE_PATTERN.findall(message)) if at_her else 0
+        if negative or hostile:
+            positive = 0                        # „du bist nicht gut, bitte sei still“
 
         sentiment = clamp((positive * 0.22) - (negative * 0.18) - (hostile * 0.35), -1.0, 1.0)
         hostility = 1.0 if hostile else 0.0
@@ -125,8 +144,10 @@ class PersonRelationshipService:
                 "updated_at": None,
             }
 
-            warmth = clamp((float(current["warmth"]) * 0.985) + (sentiment * 0.16) - (hostility * 0.08), -1.0, 1.0)
-            tension = clamp((float(current["tension"]) * 0.985) + max(0.0, -sentiment) * 0.14 + (hostility * 0.2) - (positive * 0.04), 0.0, 1.0)
+            before = current["last_interaction_at"]
+            old_warmth = self._faded(current["warmth"], before, self.WARMTH_HALF_LIFE_H)
+            warmth = clamp(old_warmth + sentiment * 0.16 * (1 - old_warmth if sentiment > 0 else 1) - (hostility * 0.08), -1.0, 1.0)
+            tension = clamp(self._faded(current["tension"], before, self.TENSION_HALF_LIFE_H) + max(0.0, -sentiment) * 0.14 + (hostility * 0.2) - (positive * 0.04), 0.0, 1.0)
             openness = clamp((float(current["openness"]) * 0.992) + (positive * 0.06) - (hostility * 0.05), -1.0, 1.0)
             interaction_count = int(current["interaction_count"]) + 1
             timestamp = now_iso()
@@ -152,7 +173,8 @@ class PersonRelationshipService:
 
             # Stimmung aktualisieren: driftet mit jedem Gespräch leicht in Richtung Sentiment
             mood = read_state(conn, "erika_mood") or {"score": 0.0}
-            new_score = clamp(float(mood.get("score", 0.0)) * 0.97 + sentiment * 0.08, -1.0, 1.0)
+            old = self._faded(mood.get("score", 0.0), mood.get("updated_at"), self.MOOD_HALF_LIFE_H)
+            new_score = clamp(old + sentiment * 0.36 * (1 - old if sentiment > 0 else 1), -1.0, 1.0)
             write_state(conn, "erika_mood", {
                 "score": round(new_score, 3),
                 "label": _mood_label(new_score),
@@ -173,7 +195,9 @@ class PersonRelationshipService:
 
     def get_mood(self) -> dict[str, Any]:
         with get_connection() as conn:
-            return read_state(conn, "erika_mood") or {"score": 0.0, "label": "neutral", "updated_at": None}
+            mood = read_state(conn, "erika_mood") or {"score": 0.0, "label": "neutral", "updated_at": None}
+        score = round(self._faded(mood.get("score", 0.0), mood.get("updated_at"), self.MOOD_HALF_LIFE_H), 3)
+        return {**mood, "score": score, "label": _mood_label(score)}
 
     def set_mood(self, score: float) -> dict[str, Any]:
         score = clamp(score, -1.0, 1.0)

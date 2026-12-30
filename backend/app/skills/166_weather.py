@@ -30,8 +30,9 @@ _BEST = _rx(r"\b(?:welcher|welchem|was\s+ist|wann\s+ist)\b.*\b(?:wärmste|kälte
 _COMPARE = _rx(r"\b(?:wärmer|kälter|kühler)\b|\bwann\b.*\b(?:wieder|endlich|mal)\b.*\b(?:warm|kalt|milder)\b")
 _PEAK = _rx(r"\bwann\b.*\b(?:wärmsten|kältesten|heißesten)\b")
 _UMBRELLA = _rx(r"\b(?:regen)?schirm\b|\bregen(?:jacke|sachen|zeug)\b")
-_JACKET = _rx(r"\b(?:brauch\w*|muss|müssen|soll\w*|reicht)\b.*\b(?:\w*jacke|mantel|mütze|handschuhe|pullover)\b")
+_JACKET = _rx(r"^(?!.*\bgröße\b).*\b(?:brauch\w*|muss|müssen|soll\w*|reicht)\b.*\b(?:\w*jacke|mantel|mütze|handschuhe|pullover)\b")
 _OUT = _rx(r"\b(?:kann|können|könnte\w*|soll\w*|lohnt|geht|passt|wann|wetter|gut\w*)\b.*(?:\bgrill\w*|\bfahrrad\w*|\brad\s*fahr\w*|\bradel\w*|\bradtour|\bspazier\w*|\bhund\s+raus|\bgassi|\bwander\w*|\bjogg\w*|\blaufen\s+gehen|\bspielplatz|\bstrand|\bdraußen\s+(?:sitzen|essen|feiern)|\bzoo\b)")
+_IDEAS = _rx(r"^\W*(?:erika\W+)?(?:und\s+)?was\s+(?:soll\w*|kann|können|könnte\w*)\s+(?:ich|wir|man)\b.*\b(?:machen|unternehmen|tun)\b")
 _SNOW = _rx(r"\bschnei\w*|\bgeschneit\b|\bschnee\w*")
 _RAIN = _rx(r"\bregn\w*|\bgeregnet\b|\bregen\b|\bschauer\b|\bniederschlag\b|\bnass\b|\b(?:bleibt|ist|wird)\s+es\b.*\btrocken\b")
 _FROST = _rx(r"\bfrost\w*|\bfriert\b|\bfrieren\b|\bminusgrade\b|\bunter\s+(?:null|0)\b")
@@ -51,6 +52,9 @@ def kind_of(text: str) -> str | None:
     t = " ".join((text or "").split())
     if len(t) > 140 or _NOT.search(t) or _KNOW.search(t) or not _ASKS.search(t):
         return None
+    from app.brain import no_llm
+    if _IDEAS.search(t) and not no_llm.active():
+        return None                 # gefragt ist ein Vorschlag, nicht der Wetterbericht
     return next((k for k, rx in _KINDS if rx.search(t)), None)
 
 
@@ -105,7 +109,7 @@ def _warning(a: Any) -> str:
 def answer(ctx: SkillContext) -> str | None:
     text = _question(ctx)
     kind = kind_of(text)
-    if not kind or ctx.core._two_topics(text) or ctx.core._PERSONAL.search(text) or ctx.core._answers_followup(ctx.message, ctx.person_name):
+    if not kind or ctx.core._two_topics(text) or ctx.core._PERSONAL.search(text) and not _IDEAS.search(text) or ctx.core._answers_followup(ctx.message, ctx.person_name):
         return None
     from app.search.providers import weather as W
     from app.services.situation_service import now_local

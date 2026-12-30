@@ -60,7 +60,7 @@ _SWAP = re.compile(rf"\b(?:{_WD}|heute|morgen|übermorgen)\b.*\b(?:(?:et)?was\s+
 _SET = re.compile(rf"^\W*(?:erika\W+)?(?:(?:trag|plan|setz|schreib)\w*\s+(?:bitte\s+)?)?(?P<d1>(?:für\s+|am\s+)?(?:heute|morgen|übermorgen|{_WD})(?:\s*abend)?)\s+(?:(?:gibt\s+es|gibt['’]?s|gibts|essen\s+wir|kochen\s+wir|machen\s+wir|lieber|bitte|soll\s+es|wollen\s+wir)\s+)+(?P<x>.+?)(?:\s+(?:geben|essen|kochen|ein|auf\s+den\s+(?:essens|speise)plan))*\W*$"
                   rf"|^\W*(?:erika\W+)?(?:trag|plan|setz|schreib)\w*\s+(?:bitte\s+)?(?:für\s+)?(?P<d2>(?:am\s+)?(?:heute|morgen|übermorgen|{_WD})(?:\s*abend)?)\s+(?P<y>.+?)\s+(?:zum\s+essen\s+)?(?:ein|auf\s+den\s+(?:essens|speise)plan)\W*$", _I)
 _AVOID = re.compile(r"^\W*(?:erika\W+)?(?:merk\s+dir\W+)?(?P<who>[A-ZÄÖÜ][\wäöüß-]+|ich)\s+(?:(?:isst|esse)\s+(?:kein(?:e|en)?|nicht\s+gern)|(?:verträgt|vertrage)\s+(?:kein(?:e|en)?)|ist\s+allergisch\s+(?:gegen|auf)|bin\s+allergisch\s+(?:gegen|auf))\s+(?P<x>[\wäöüß-]+)\W*$")
-_DIET = re.compile(r"^\W*(?:erika\W+)?(?:merk\s+dir\W+)?(?P<who>[A-ZÄÖÜ][\wäöüß-]+)\s+(?:isst|ernährt\s+sich|ist)\s+(?:jetzt\s+|nur\s+)?(?P<x>vegetarisch|vegan|Vegetarier(?:in)?|Veganer(?:in)?)\W*$")
+_DIET = re.compile(r"^\W*(?:erika\W+)?(?:merk\s+dir\W+)?(?P<who>[A-ZÄÖÜ][\wäöüß-]+|ich)\s+(?:isst|esse|ernährt\s+sich|ernähre\s+mich|ist|bin)\s+(?:jetzt\s+|nur\s+)?(?P<x>vegetarisch|vegan|Vegetarier(?:in)?|Veganer(?:in)?)\W*$")
 _GOOD = re.compile(_HI + r"(?:das|es)\s+(?:essen\s+)?(?:war|schmeckt\w*|hat)\s+(?:(?:uns|mir|allen|richtig|sehr|echt|total|super|wirklich|so)\s+)*(?:lecker|gut|super|toll|prima|geschmeckt|köstlich)(?:\s+geschmeckt)?\W*$", _I)
 _BAD = re.compile(r"\b(?:das|es)\b.*\b(?:kochen|machen)\s+wir\s+nicht\s+(?:noch\s*mal|wieder|mehr)\b|\b(?:das|es)\s+(?:war|hat)\b.*\b(?:nicht\s+(?:so\s+)?(?:lecker|gut|geschmeckt)|(?:uns|mir)\s+nicht\s+geschmeckt|eklig|furchtbar)\b", _I)
 
@@ -348,6 +348,8 @@ def _tastes(text: str, person: str | None) -> str | None:
         if {"who": who, "what": what} not in rows:
             service.set_prefs(avoid=[*rows, {"who": who, "what": what}])
         only = _word_is_diet(what)
+        if only and m["who"].lower() == "ich":
+            return f"Gemerkt, du isst {what}. Ich achte bei den Vorschlägen darauf."
         return (f"Gemerkt, {who or 'bei euch'} isst {what}. Ich achte bei den Vorschlägen darauf." if only else f"Gemerkt, {what} {'für ' + who if who else 'bei euch'} nicht. Ich lasse es bei den Vorschlägen weg.") + \
                ("" if only else " Bei einer Allergie schau bitte trotzdem selbst auf die Zutaten.")
     cooked = _context(person).get("cooked") or _just_cooked()

@@ -1261,12 +1261,14 @@ class RobotCore:
             return None
         return self.relationship.apply_user_message(person_id=person["id"], message=message)
 
-    def _keep_preferences(self, person_name: str | None, decision: Any, memories: list[dict[str, Any]]) -> None:
+    def _keep_preferences(self, person_name: str | None, decision: Any, memories: list[dict[str, Any]], heard: str = "") -> None:
         """„Wir mögen …“, „ich mag keine …“: klar gesagt gilt sofort, ohne Freigabe. Sichtbar und löschbar in der App."""
         if not person_name:
             return
         clear = {c.content: c for c in decision.candidates
-                 if c.reason in ("explicit_preference_statement", "explicit_dislike_statement") and c.subject == person_name}
+                 if c.subject == person_name and (c.reason in ("explicit_preference_statement", "explicit_dislike_statement")
+                    or c.category in ("favorite_food", "favorite_drink", "height", "occupation", "hometown", "residence", "pet", "family_relation")
+                    or c.category == "favorite_color" and "farbe" in heard.lower())}
         for i, m in enumerate(memories):
             c = clear.get(str(m.get("content")))
             if c is None or m.get("status") != "pending":
@@ -1275,7 +1277,8 @@ class RobotCore:
                 kept = self.approve_memory(int(m["id"]))
                 if kept:
                     memories[i] = {**m, "status": "approved"}
-                    self._travel_notes[person_name.lower()] = f"Ich habe mir gemerkt, dass du {c.profile_value} {'nicht magst' if c.category == 'dislike' else 'magst'}."
+                    self._travel_notes[person_name.lower()] = f"Ich habe mir gemerkt, dass du {c.profile_value} {'nicht magst' if c.category == 'dislike' else 'magst'}." \
+                        if c.category in ("preference", "dislike") else "Das habe ich mir gemerkt."
             except Exception as exc:  # noqa: BLE001 — bleibt dann ein Vorschlag
                 self.audit.log_warn(source="memory", message=f"Vorliebe nicht übernommen: {type(exc).__name__}: {exc}")
 
@@ -1335,7 +1338,8 @@ class RobotCore:
         from app.search.service import SearchResult
         settings = self.settings.get_effective()
         captured = self.microphone.capture_text(message)
-        decision = self.decision_engine.analyze_chat(logged_as or captured, person_name)
+        from app.memory import told
+        decision = self.decision_engine.analyze_chat(told.tidy(logged_as or captured), person_name)
         self._learn_from_interaction(person_name, logged_as or captured)
         proposed_memories = [
             self.memory.propose(
@@ -1352,7 +1356,7 @@ class RobotCore:
             if candidate.kind in {CandidateKind.MEMORY, CandidateKind.PROFILE}
         ]
 
-        self._keep_preferences(person_name, decision, proposed_memories)
+        self._keep_preferences(person_name, decision, proposed_memories, captured)
 
         interest_signal = self.conversation.detect_interest_signal(
             person_name=person_name,
@@ -1587,6 +1591,8 @@ class RobotCore:
 
     def _finalize_chat(self, reply: str, person_name: str | None) -> None:
         sanitized_reply = self._sanitize_reply_text(reply)
+        from app.memory import told
+        told.honour(sanitized_reply, person_name, self)
         with get_connection() as conn:
             write_state(conn, "display_status", "responding")
             write_state(conn, "last_conversation_at", now_iso())
@@ -1823,11 +1829,13 @@ class RobotCore:
         ctx = SkillContext(message=full or message, captured=full or captured, person_name=person_name, core=self,
                            client_id=client_id)
         reply, reason, extra = self._dispatch_skills(ctx)
+        from app.profile import manners
         if reply is not None:
             self._learn_from_interaction(person_name, captured)
             note = self._travel_notes.pop((person_name or "").lower(), None)
             if note:
                 reply = f"{reply} {note}"
+            reply = manners.touch(captured, reply, person_name)
             self._record_direct_chat_input(captured, person_name)
             sanitized = self._sanitize_reply_text(reply)
             self._finalize_chat(sanitized, person_name)
@@ -1987,6 +1995,8 @@ class RobotCore:
             note = self._travel_notes.pop((person_name or "").lower(), None)
             if note:
                 direct_reply = f"{direct_reply} {note}"
+            from app.profile import manners
+            direct_reply = manners.touch(captured, direct_reply, person_name)
             provider = "core" if reason == "core_direct_answer" else "template"
             skill_card = self._take_reply_card()
 
@@ -2823,7 +2833,7 @@ class RobotCore:
 
     _looked_up: dict[str, Any] = {}          # schon gesucht (skills/011), nicht noch einmal
     _PERSONAL = re.compile(r"\bwird\s+(?:es\s+)?(?:langsam|schon|bald|früh)\s+(?:dunkel|hell)\b(?!.*\?)|\b(?:mir|uns|ihr|ihm)\s+ist\b|\bist\s+(?:mir|uns)\b|\bich\s+(?:friere|schwitze)\b|\bwas\s+(?:denkst|hältst|meinst)\s+du\b|\bwas\s+ist\s+(?:besser|schöner|leckerer)\b|\bwie\s+findest\s+du\b"
-                           r"|\bmagst\s+du\b|^\W*und\s+(?:über|von|bei|wenn)\b"
+                           r"|\bmagst\s+du\b|^\W*und\s+(?:was|welche\w*)\s+ist\s+mein\w*\W*$|\bwas\s+(?:soll\w*|kann|können|könnte\w*)\s+(?:ich|wir)\b.*\b(?:machen|unternehmen)\b|\bsoll\s+ich\s+(?:lieber|besser|eher)\b|\b(?:mein|unser)e?\s+lieblings\w+|\bdein\w*\s+(?:lieblings\w+|hobb\w+)|^\W*und\s+(?:über|von|bei|wenn)\b"
                            r"|\bwie\s+(?:groß|alt|hoch|lang|breit|schwer)\s+ist\s+(?:mein|unser)\w*\b", re.IGNORECASE)
     # Allgemeinwissen: Die Websuche lieferte zu „Was ist ein Vulkan?“ einen Aufsatz über Eisvulkane
     _COMMON = re.compile(r"\bwas\s+(?:ist|sind)\s+(?:denn\s+|eigentlich\s+)*(?:ein|eine|die\s+hauptstadt|der\s+unterschied)\b|\bwie\s+funktionier\w+\s+(?:ein|eine)\b|\bjemand\b|\bwas\s+(?:war|ist)\s+(?:gestern|heute|hier|da|denn)\s+(?:\w+\s+)?los\b|\bwas\s+(?:war|ist)\s+(?:denn\s+)?das\b.*\b(?:für\s+ein\w*)\b|\bwie\s+weit\s+ist\s+(?:der|die|das)\s+(?:3d-?\s?)?(?:druck\w*|wäsche|essen)\b", re.IGNORECASE)

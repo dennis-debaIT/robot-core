@@ -335,15 +335,12 @@ def test_profile_conflict_replaces_previous_single_value_and_reports_conflict(te
             "/chat",
             json={"message": "Ich wohne in Kiel.", "person_name": "Tobias"},
         ).json()["proposed_memories"][0]
-        client.post(f"/memory/approve/{first['id']}")
 
         second = client.post(
             "/chat",
             json={"message": "Ich wohne in Hamburg.", "person_name": "Tobias"},
         ).json()["proposed_memories"][0]
-        approve = client.post(f"/memory/approve/{second['id']}")
-        assert approve.status_code == 200
-        assert approve.json()["conflict"]["type"] == "single_value_replaced"
+        assert first["status"] == second["status"] == "approved"     # klar gesagt gilt sofort, das Neue ersetzt das Alte
 
         profiles = client.get("/profiles")
         person = next(item for item in profiles.json()["items"] if item["name"] == "Tobias")

@@ -120,6 +120,8 @@ def _handle(ctx: SkillContext):
     from app.memory import told
     if said := told.remember(ctx.message or "", ctx.person_name, ctx.core):
         return said, None
+    if (note := told.as_note(ctx.message or "")) and not re.match(r"^\W*(?:erika\W+)?(?:bitte\s+)?merk\w*\s+(?:dir\b\s*)?(?:bitte\b\s*)?,?\s*(?:der|die|das)\b", ctx.message or "", re.I):
+        return ctx.core._try_note_command(f"Notiere: {note}", ctx.person_name), None
     if m := _MAKE.match(ctx.captured or ""):
         return ctx.core._try_note_command(f"Notiere: {m['x']}", ctx.person_name), None
     return ctx.core._try_note_command(ctx.captured, ctx.person_name), None

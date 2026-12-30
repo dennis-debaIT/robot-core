@@ -139,7 +139,7 @@ def cut_off(text: str) -> bool:
 
 
 # Kleine Modelle rutschen selten in andere Schriften („88 %储备“, „Schöнем“)
-_FOREIGN = re.compile(r"[\u0400-\u04FF\u0600-\u06FF\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]")
+_FOREIGN = re.compile(r"[\u0400-\u1CFF\u2D00-\u2DFF\u2E80-\uA6FF\uA840-\uAB2F\uABC0-\uD7FF\uF900-\uFAFF\uFB1D-\uFDFF\uFE70-\uFEFC]")
 
 
 _BODY = re.compile(r"\bich\s+(?:hol|bring|koch|servier|reich|mach)(?:e)?\s+(?:dir|mir|euch)\b.*\b(?:wasser|tee|kaffee|kissen|decke|tablette\w*|glas|gläser|essen|trinken|tasse)\b"

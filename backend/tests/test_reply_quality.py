@@ -122,7 +122,7 @@ def test_compact_payload(temp_db, monkeypatch):
     base = {"context": ctx, "tools": tools, "message": "x", "llm_max_tokens": 320}
     out = compact_prompt.adapt({**base, "messages": [{"role": "system", "content": "lang" * 2000}, {"role": "user", "content": "mir ist langweilig"}]})
     system = out["messages"][0]["content"]
-    assert len(system) < 3500 and "Kaffee" not in system and "4 Grad" not in system and "SUCHE" not in system
+    assert len(system) < 3500 and "Kaffee" in system and "4 Grad" not in system and "SUCHE" not in system
     assert "tools" not in out                       # eine Bemerkung braucht kein Nachschlagen
     out = compact_prompt.adapt({**base, "messages": [{"role": "system", "content": "lang"}, {"role": "user", "content": "was ist im Haus los?"}]})
     assert [t["function"]["name"] for t in out["tools"]] == ["nachschlagen"]

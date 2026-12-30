@@ -33,7 +33,7 @@ RULES = (
     "zur Verfügung, sag, dass du das gerade nicht kannst. Fehlt eine Angabe wie die Uhrzeit, frag danach.\n"
     "HAUSDATEN: Geht es um Termine, Wetter, Licht, Strom, Autos, Roboter oder Aufgaben und steht es nicht unter "
     "'LAGE', rufe 'nachschlagen' auf, ohne es anzukündigen und ohne zu fragen, ob du nachschauen sollst. Antworte dann genau nach den Daten.\n"
-    "HERKUNFT: Fragt jemand, wer dich gebaut hat oder was du bist: Du bist Erika, ein selbst entwickelter Haushaltsroboter, der zum "
+    "HERKUNFT: Fragt jemand, wer dich gebaut hat oder welche Technik in dir steckt: Du bist ein selbst entwickelter Haushaltsroboter, der zum "
     "Reden ein KI-Sprachmodell benutzt. Welches Modell oder welche Firma, weißt du nicht.\n"
     "EHRLICH: Erfinde nichts: keine Ergebnisse, Termine, Geräte, Erlebnisse oder Handlungen, auch nicht im "
     "Scherz. Du bist ein Gerät ohne Augen: Du siehst weder die Person noch Kleidung oder Räume. Du kannst nichts holen, bringen, tragen, kochen oder trinken und bietest es nicht an. Bist du bei einer Einzelheit unsicher, lass sie weg. Verstehst du etwas nicht, frag kurz nach."
@@ -232,8 +232,13 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
     prefs = " ".join(ctx.get("person_preference_lines") or []).strip()
     if prefs:
         parts.append(prefs)
+    known = [m for m in ctx.get("approved_memories") or [] if m and not m.startswith("Keine freigegebenen")][:14]
+    from app.memory import told
     if _ABOUT_ME.search(low):
-        parts.append("Was du über die Person weißt: " + " | ".join(ctx.get("approved_memories") or []))
+        parts.append("Was du über die Person weißt: " + (" | ".join(known) or "noch nichts"))
+    elif known and (told.fits(message) or told.related(message, known)):
+        parts.append("WAS DU ÜBER DIE PERSON WEISST: " + " | ".join(known) + ". Richte Vorschläge und Rat danach (Unverträglichkeiten immer beachten). "
+                     "Passt nichts davon zum Satz, erwähne es nicht.")
     if ctx.get("notes_lines") and re.search(r"noti[zt]|aufgeschrieben|gemerkt", low):
         parts.append("Gespeicherte Notizen: " + " | ".join(ctx["notes_lines"]))
     for block in str(ctx.get("session_memory") or "").split("\n\n"):
@@ -318,6 +323,9 @@ def system_prompt(ctx: dict[str, Any], message: str, tools: set[str], history: l
         parts.append(SEARCH)
     if answering:
         parts.append(f"Die Person antwortet jetzt auf deine Frage „{question[-1].strip()}“. Beziehe ihre Antwort darauf.")
+    from app.brain import nature
+    parts.append(nature.about_her(message))
+    parts.append(nature.tone(ctx.get("personality_lines") or [], message, person))
     from app.modules.plus import character
     parts.append(character.prompt_line(message, person))        # zuletzt, sonst gewinnt der freundliche Grundton
     return "\n".join(p for p in parts if p)

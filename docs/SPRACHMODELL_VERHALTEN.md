@@ -432,3 +432,19 @@ Gemessen an vier langen Bons eines Supermarkts, fünf nachgebauten (zwei Märkte
 | Beobachtung | Lösung | Datei |
 |---|---|---|
 | Der Satz wurde eine Notiz, das Modell und „Was weißt du über mich?“ kannten ihn nicht | fester Code trägt ihn ins Profil ein, ohne Modell. Im Prompt steht er als „Du hast über dich gesagt: …“ | `memory/told.py`, `skills/120_note.py`, `_FACT_LABELS` |
+
+## Gedächtnis und Persönlichkeit, zweiter Durchgang (30.12.2026, Gemma 4 12B, gpt-oss-120b und ohne Modell)
+
+Geprüft mit 55 freien Dialogen (`modelltest`, Filter `@ged` und `@pers`). Beim Gedächtnis wird der Verlauf zwischen Sagen und Fragen gelöscht, sonst antwortet das Modell aus dem Gespräch statt aus dem Gedächtnis.
+
+| Beobachtung | Lösung | Datei |
+|---|---|---|
+| „Das merke ich mir“, aber nichts gespeichert („Kannst du dir merken …“, „Vergiss nicht, dass …“, „Speicher dir …“) | alle Formen erkennt fester Code. Verspricht das Modell trotzdem von sich aus etwas, wird der Satz der Person gespeichert (`honour`) | `memory/told.py` |
+| Fragen nach einem selbst gingen ins Internet oder ausweichend ans Modell | „Was ist mein …“, „Was hast du dir gemerkt“ beantwortet fester Code aus dem Profil, auch ohne Modell | `skills/019_about_me.py` |
+| Gemerktes spielte im Gespräch keine Rolle | Angaben stehen im Prompt, wenn es um Essen, Freizeit, Rat, Geschenke oder die Person geht, nie bei Befehlen. Bei Groq gehen sie dann mit nach draußen | `brain/compact_prompt.py` |
+| Regler im Admin (Humor, Sarkasmus …) ohne jede Wirkung seit dem kurzen Prompt | Werte weit links oder rechts werden zu Worten, nicht bei Ernstem und Wissensfragen | `brain/nature.py` |
+| Kein fester Geschmack, „Bist du ein Mensch?“ ironisch bejaht | feste Vorlieben, ehrliche Antwort ohne Ironie | `brain/nature.py` |
+| Spott über eine bestandene Prüfung | bei Freude zuerst gratulieren | `plus/character.py` |
+| „Bitte“ und „danke“ beim Schalten: jeder neutrale Befehl kühlte die Laune ab | Laune verblasst mit der Zeit statt pro Satz, Dank bekommt eine Antwort | `profile/relationship.py`, `profile/manners.py` |
+| „Ich bin traurig“ zählte als unfreundlich gegen Erika | nur was sie anspricht, zählt | `profile/relationship.py` |
+| Einzelne Buchstaben fremder Schriften im Satz | Filter umfasst jetzt auch indische und weitere Schriften | `brain/reply_guard.py` |

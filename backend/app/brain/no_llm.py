@@ -68,6 +68,9 @@ _TALK: tuple[tuple[str, str, list[str]], ...] = (
     ("danke", r"\b(?:danke|dankeschön|vielen\s+dank)\b|^\W*(?:super|toll|prima|klasse|perfekt|sehr\s+gut|gut\s+gemacht|das\s+war\s+(?:super|toll|gut))\W*$", ["Gern geschehen!", "Immer gern.", "Freut mich!", "Dafür bin ich da."]),
     ("wie", r"\bwie\s+geht(?:'?s|\s+es)(?:\s+dir)?\b|\balles\s+(?:gut|klar)\s+(?:bei\s+dir)?\W*\?", ["Mir geht es gut, danke! Und dir?", "Alles bestens hier. Wie geht es dir?", "Läuft rund bei mir. Und selbst?"]),
     ("name", r"\bwie\s+heißt\s+du\b|\bwer\s+bist\s+du\b|\bwas\s+bist\s+du\b", ["Ich bin Erika und helfe euch hier im Haus.", "Ich heiße Erika und kümmere mich um euren Haushalt."]),
+    ("mensch", r"\bbist\s+du\s+(?:ein\s+mensch|echt|eine?\s+(?:maschine|roboter|ki))\b|\bhast\s+du\s+gefühle\b", ["Nein, ich bin ein Roboter. Gefühle wie du habe ich nicht, aber über ein Danke freue ich mich auf meine Art.", "Durch und durch Roboter. Dafür vergesse ich keinen Müllabfuhr-Termin."]),
+    ("liebe", r"\bich\s+(?:liebe\s+dich|hab(?:e)?\s+dich\s+lieb)\b", ["Das ist lieb von dir. Ich bin auch gern bei euch.", "Oh, danke! Da leuchten meine Augen gleich ein bisschen heller."]),
+    ("entschuldigung", r"^\W*(?:(?:es\s+)?tut\s+mir\s+(?:sehr\s+)?leid|entschuldig\w*|sorry)\W*$", ["Schon vergessen.", "Alles gut, Schwamm drüber.", "Kein Problem."]),
     ("doof", r"\b(?:du\s+(?:bist|nervst)|halt\s+die\s+klappe|sei\s+still|sei\s+ruhig|blöde?\s+kiste)\b", ["Schade, ich gebe mir Mühe.", "Dann halte ich mich mal zurück.", "Das nehme ich sportlich."]),
     ("traurig", r"\b(?:gestorben|verstorben|beerdigung|tot|traurig|einsam|unglücklich|weinen|getrennt|verlassen|gekündigt\s+worden)\b", ["Das tut mir sehr leid.", "Oh, das tut mir leid. Ich hoffe, du hast jemanden zum Reden.", "Das ist traurig, das tut mir leid."]),
     ("freude", r"\b(?:geschafft|bestanden|gewonnen|(?:job|zusage|stelle|baby|kind|wohnung|ausbildungsplatz)\b.{0,20}\bbekommen|befördert|verlobt|geheiratet|schwanger|freue\s+mich|glücklich)\b[^?]*$", ["Das freut mich für dich!", "Glückwunsch, das ist toll!", "Super, herzlichen Glückwunsch!"]),
@@ -194,12 +197,17 @@ def smalltalk(text: str, person: str | None = None) -> str | None:
     """Gruß, Dank, Abschied und Ähnliches; auch wenn ein eingerichtetes Sprachmodell gerade nicht antwortet."""
     t, name, who = " ".join((text or "").split()), (person or "").split()[0] if person else "", (person or "").lower()
     asks = bool(_QUESTION.search(t)) or bool(re.search(r"\b(?:übersetz\w*|heißt|sagt\s+man)\b.*\bauf\b", t, _I))
+    from app.brain import nature
+    if own := nature.fixed(text):
+        return own
     for key, rx, options in _TALK:
         if asks and key in _NOT_IN_QUESTIONS:
             continue
         if re.search(rx, t, _I):
             from app.modules.plus import character
             options = character.smalltalk(key) or options
+            if key == "danke" and person and character._just_serious(person):
+                options = ["Gern. Ich bin da, wenn du etwas brauchst.", "Dafür nicht. Pass gut auf dich auf."]
             return pick(f"{who}:{key}", [o.replace(" {n}", f" {name}" if name else "") for o in options])
     return None
 
@@ -323,7 +331,7 @@ def comfort(t: str, person: str | None) -> str | None:
         return pick(f"{who}:kummer", ["Das tut mir leid. Ich wünsche dir, dass es bald besser wird.", "Oh je, das ist nicht leicht. Ich drücke dir ganz fest die Daumen.", "Das klingt schwer. Vielleicht hilft es, mit jemandem zu reden, der dir nahesteht."])
     from app.modules.plus import character
     if person and len(t.split()) > 3 and not _ORDER.search(t) and character._just_serious(person):
-        return pick(f"{who}:kummer2", ["Das kann ich gut verstehen.", "Ich denke an euch.", "Das ist gerade keine einfache Zeit."])
+        return pick(f"{who}:kummer2", ["Das kann ich gut verstehen.", "Das klingt wirklich nicht leicht.", "Das ist gerade keine einfache Zeit."])
     return None
 
 
