@@ -207,6 +207,7 @@ def add(label: str, who: str) -> str:
 
 def check(fields: dict[str, Any], old: dict[str, Any] | None = None) -> dict[str, Any]:
     """Prüfen und in die Form bringen, in der es gespeichert wird."""
+    from app.modules.vehicles import car_types
     old, ids = old or {}, {p["id"] for p in persons()}
     change: dict[str, Any] = {}
     for k, v in fields.items():
@@ -223,7 +224,7 @@ def check(fields: dict[str, Any], old: dict[str, Any] | None = None) -> dict[str
         elif k == "tsn":                          # dahinter stehen im Schein noch Variante und Prüfziffer
             if not empty and not re.fullmatch(r"[A-Za-z0-9]{3,9}", str(v).strip()):
                 raise CarFileError("Die TSN sind die ersten drei Zeichen im Feld 2.2 des Fahrzeugscheins.")
-            change[k] = None if empty else str(v).strip().upper()[:3]
+            change[k] = None if empty else car_types.tsn_key(v)
         elif k == "built":
             change[k] = None if empty else _year(v)
         elif k == "first_reg":

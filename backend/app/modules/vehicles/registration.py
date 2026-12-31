@@ -117,8 +117,8 @@ def _type_key(text: str) -> tuple[str, str] | None:
     """HSN und TSN stehen nebeneinander, hinter den drei Zeichen der TSN folgen noch Variante und Prüfziffer."""
     from app.modules.vehicles import car_types
     for hsn, tsn in re.findall(r"(?<![\dA-Z.])([\dO]{4})\s+(?:2[.,]?2\s+)?([A-Z0-9]{3})[\dO]{4,6}[A-Z0-9]?(?![A-Z0-9])", text):
-        hsn = hsn.replace("O", "0")
-        for variant in (tsn, tsn.replace("0", "O"), tsn.replace("O", "0"), tsn.replace("8", "B"), tsn.replace("1", "I")):
+        hsn, tsn = hsn.replace("O", "0"), car_types.tsn_key(tsn)
+        for variant in (tsn, tsn.replace("8", "B"), tsn.replace("B", "8")):
             if car_types.lookup(hsn, variant):
                 return hsn, variant
         return hsn, tsn
@@ -149,7 +149,9 @@ def _first_reg(texts: list[str], today: date) -> date | None:
 
 def _plate(text: str) -> str | None:
     rx = r"([A-ZÄÖÜ]{1,3})[ -]([A-Z]{1,2})[ -]?(\d{1,4})([EH]?)(?![A-Z0-9./])"
-    m = re.search(rf"(?m)(?:^|\s)A[ :]+{rx}", text) or re.search(rf"(?m)^\W*{rx}\s*$", text)
+    if m := re.search(r"(?m)(?:^|\s)A[ :]+([A-ZÄÖÜ0]{1,3})[ -]([A-Z0]{1,2})[ -]?([1-9][\dO]{0,3})([EH]?)(?![A-Z0-9./])", text):
+        return f"{m[1].replace('0', 'O')} {m[2].replace('0', 'O')} {m[3].replace('O', '0')}{m[4]}"        # vorn nur Buchstaben, hinten nur Ziffern
+    m = re.search(rf"(?m)^\W*{rx}\s*$", text)
     return f"{m[1]} {m[2]} {m[3]}{m[4]}" if m else None
 
 
@@ -262,9 +264,9 @@ def store(person: str, args: dict[str, Any]) -> str:
     from app.modules.vehicles import carfile
     from app.services import app_settings
     fields = {k: str(args[k]).strip() for k in FIELDS if str(args.get(k) or "").strip()}
-    if not fields:
-        raise carfile.CarFileError("Da steht noch nichts drin.")
     vid = str(args.get("vehicle_id") or "")
+    if vid and not fields:
+        raise carfile.CarFileError("Da steht noch nichts drin.")
     if not vid:
         if not app_settings.allowed(person):
             raise carfile.CarFileError(NOT_ALLOWED)

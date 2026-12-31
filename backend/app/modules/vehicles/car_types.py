@@ -13,9 +13,15 @@ SOURCE = "Kraftfahrt-Bundesamt"
 FILE = Path(__file__).with_name("car_types.tsv.gz")
 
 
+def tsn_key(text: str) -> str:
+    """O oder 0, I oder 1? Eine TSN besteht nur aus Buchstaben („AAO“) oder nur aus Ziffern („419“), gedruckt sehen beide gleich aus."""
+    text = re.sub(r"\s", "", str(text or "")).upper()[:3]
+    return text.translate(str.maketrans("01", "OI") if re.search(r"[A-HJ-NP-Z]", text) else str.maketrans("OI", "01"))
+
+
 def clean(hsn: str, tsn: str) -> tuple[str, str]:
-    """„0035“ und „AVH000123“ → („0035“, „AVH“). Nullen statt O in der HSN, die TSN bleibt, wie sie ist."""
-    return re.sub(r"\s", "", str(hsn or "")).upper().replace("O", "0"), re.sub(r"\s", "", str(tsn or "")).upper()[:3]
+    """„0035“ und „AVH000123“ → („0035“, „AVH“). In der HSN stehen nur Ziffern."""
+    return re.sub(r"\s", "", str(hsn or "")).upper().replace("O", "0"), tsn_key(tsn)
 
 
 def lookup(hsn: str, tsn: str) -> dict[str, str] | None:

@@ -49,6 +49,26 @@ def test_plate_cut_off_at_the_edge():
         assert R.sort_out([LEFT, *texts], DAY)["fields"]["plate"] == "MU AB 123"
 
 
+@pytest.mark.parametrize("seen,meant", [("AA0", "AAO"), ("AAO", "AAO"), ("A1A", "AIA"), ("41O", "410"), ("4I9", "419"), ("OOO", "000"), ("avh000214", "AVH")])
+def test_letter_o_and_zero_in_the_type_key(seen, meant):
+    from app.modules.vehicles import car_types
+    assert car_types.tsn_key(seen) == meant and C.check({"tsn": seen})["tsn"] == meant
+
+
+def test_letter_o_and_zero_elsewhere():
+    got = R.sort_out(["B 27.08.2022 2.1 82I2 2.2 X", "2.1 O6O3 2.2 AA0000019", "A B Z0 8O"], DAY)["fields"]
+    assert (got["hsn"], got["tsn"], got["plate"]) == ("0603", "AAO", "B ZO 80")
+    assert C._vin("UU1DBGOO567O31842", False) == "UU1DBG00567031842"
+
+
+def test_new_car_by_name_only(garage, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(app_settings, "allowed", lambda person, cfg=None: True)
+    app_info.action("car_papers", "Kim", {"label": "Kombi"})
+    assert "Kombi" in [v["label"] for v in C.items(garage.cfg())]
+    with pytest.raises(app_info.AppInfoError, match="nichts drin"):
+        app_info.action("car_papers", "Kim", {"vehicle_id": "golf"})
+
+
 def test_frame_follows_the_turned_picture():
     box = (100.0, 200.0, 1000.0, 600.0)                                    # im Bild 2000 × 1400
     assert R.turned(box, 2000, 1400, 0) == box
