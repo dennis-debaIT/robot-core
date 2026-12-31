@@ -77,8 +77,33 @@ def test_frame_follows_the_turned_picture():
     assert R.turned(R.turned(box, 2000, 1400, 90), 1400, 2000, 270) == box
 
 
+def test_mixed_up_labels_and_gaps():
+    """So liest das Modell, wenn die Feldnamen winzig sind: falsche Buchstaben davor, Lücken in der TSN."""
+    left = "8 08.10.2015 21 0035 22 BDL 00032 4\nM1 A1 AB W0LPD6EC9F1048213 7\nD.1 OPEL\nD.2 P-J / A00\nD.3 ASTRA\nZ OPEL (D)"
+    mid = "Z 1814 1510 1373 -\nE e4*2001/116*0137*07\nD.1 09.07.2012 T K"
+    right = "Zulassungsbescheinigung Teil I\nHL KM 4711\nD.1 MUSTERMANN\nD.2 ERIKA\nD.3 12345 MUSTERDORF\n03.02.2023 11/26"
+    got = R.sort_out([left, mid + "\nHL K 47", right], DAY)["fields"]
+    assert got == {"vin": "W0LPD6EC9F1048213", "hsn": "0035", "tsn": "BDL", "first_reg": "2015-10-08", "plate": "HL KM 4711", "make": "Opel", "model": "Astra J"}
+    bare = "15.06.2004        8566       419 0002 1\nM1 AB WF0DXXGAJD4K51236 7\nFORD\nDA3 / FYDB\nFOCUS\nFORD (D)"
+    got = R.sort_out([bare, right], DAY)["fields"]
+    assert (got["hsn"], got["tsn"], got["make"], got["model"], got["first_reg"]) == ("8566", "419", "Ford", "Focus", "2004-06-15")
+    assert "MUSTER" not in str(R.sort_out([mid, right], DAY)).upper()
+
+
+def test_body_digit_of_an_opel():
+    assert R._vins("E W0LPDGEC9C1048213 3 7") == ["W0LPD6EC9C1048213"]
+
+
+def test_make_comes_from_the_vin_when_misread():
+    assert R.sort_out([LEFT.replace("OPEL", "OPEN")], DAY)["fields"]["make"] == "Opel"
+
+
+def test_unsure_type_key_is_said():
+    assert not R.sort_out([LEFT, "14.03.2012 0035 AVN00021 4"], DAY)["key_sure"] and R.sort_out([LEFT], DAY)["key_sure"]
+
+
 def test_two_readings_of_the_vin_are_never_called_sure():
-    got = R.sort_out([LEFT, "W0LPD6EC9C1048213", "W0LPDGEC9C1048213"], DAY)
+    got = R.sort_out([LEFT, "W0LPD6EC9C1048213", "W0LPD6EC9C1O482I8"], DAY)
     assert got["fields"]["vin"] == ASTRA["vin"] and got["settled"] and not got["vin_sure"]
     assert not R.sort_out([LEFT], DAY)["vin_sure"]
 
@@ -120,6 +145,8 @@ def model(garage, monkeypatch):  # noqa: F811
         if prompt == R._HEAD:
             how = parts[0].decode()
             return "richtig" if (garage.up in how if garage.up else "transpose" not in how and "flip" not in how) else "kopf"
+        if prompt == R._KEYS:
+            return "14.03.2012 0035 AVH00021 4"
         kind = "box" if prompt == R._BOX else "spell" if prompt == R._SPELL else "copy"
         garage.asked.append(kind)
         if kind == "box":
