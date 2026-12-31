@@ -18,6 +18,7 @@ PARTS: tuple[tuple[str, str, str, str], ...] = (
     ("wheel", "Räder", r"wheel|(?:^|_)rad(?:reinigung|er)?(?:_|$)", r"\b(?:räder|rädern|rollen)\b"),
     ("blade", "Messer", r"blade|messer|klinge", r"\b(?:messer|klingen?)\b"),
     ("detergent", "Reinigungsmittel", r"detergent|reinigungsmittel|reinigungslosung|cleaning_solution", r"\breinigungsmittel\b"),
+    ("unit_care", "Pflegeeinheit", r"pflegeeinheit|unit_care|care_unit", r"\bpflegeeinheit\w*"),
     ("dust_bag", "Staubbeutel", r"staubbeutel|dust_bag", r"\bstaubbeutel\w*"),
 )
 HINT = ("hint", "Hinweis")                       # „Waschbrett reinigen“ quittieren
@@ -105,6 +106,11 @@ def of_robot(svc: Any, robot: dict[str, Any], states: list[dict[str, Any]] | Non
     from app.services import robot_status
     why = robot_status.cause(svc, robot)
     return parts(robot, states, ("Waschbrett" if why["code"] == "clean_mop_pad" else why["text"]) if why and why["care"] else "")
+
+
+def rows(svc: Any, robot: dict[str, Any], states: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Fertig für die Anzeige in App und Display."""
+    return [{k: p[k] for k in ("key", "label", "left", "due")} | {"note": note(p), "can_reset": bool(p["button"])} for p in of_robot(svc, robot, states)]
 
 
 def said(text: str) -> list[str]:

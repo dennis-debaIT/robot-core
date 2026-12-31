@@ -182,6 +182,22 @@ def test_water_is_only_offered_where_it_exists(temp_db):
 def test_wear_parts_in_german(temp_db):
     from app.services import robot_care
     s = lambda e, v: {"entity_id": f"sensor.putzi_lebensdauer_{e}", "state": v, "attributes": {"unit_of_measurement": "%"}}  # noqa: E731
-    r, _, _, ha = _robot(extra=[s("des_staubbeutels", "0.0"), s("der_hauptburste", "78.09"), s("des_rundwischers", "51.63"), s("der_reinigungslosung", "100.0"), s("der_seitenburste", "51.76"), s("des_filters", "45.24")])
+    r, _, _, ha = _robot(extra=[s("des_staubbeutels", "0.0"), s("der_hauptburste", "78.09"), s("des_rundwischers", "51.63"), s("der_reinigungslosung", "100.0"), s("der_seitenburste", "51.76"), s("des_filters", "45.24"), s("der_pflegeeinheit", "64.94")])
     got = {p["label"]: (p["left"], p["due"]) for p in robot_care.parts(r, ha.states)}
-    assert got == {"Staubbeutel": (0, True), "Hauptbürste": (78, False), "Wischpads": (52, False), "Reinigungsmittel": (100, False), "Seitenbürste": (52, False), "Filter": (45, False)}
+    assert got == {"Staubbeutel": (0, True), "Hauptbürste": (78, False), "Wischpads": (52, False), "Reinigungsmittel": (100, False), "Seitenbürste": (52, False), "Filter": (45, False), "Pflegeeinheit": (65, False)}
+
+
+def test_care_menu_of_the_display(temp_db, monkeypatch):
+    from fastapi import HTTPException
+
+    import importlib
+
+    router = importlib.import_module("app.modules.robots.router")
+    from app.services import robot_care
+    r, _, _, ha = _robot(extra=[{"entity_id": "sensor.putzi_lebensdauer_des_filters", "state": "4", "attributes": {"unit_of_measurement": "%"}},
+                                {"entity_id": "button.putzi_lebensdauer_des_filters_zurucksetzen", "state": "unknown", "attributes": {}}])
+    monkeypatch.setattr(router, "RobotService", lambda: RobotService(ha=ha))
+    monkeypatch.setattr(robot_care, "_states", lambda s: ha.states)
+    assert router.robot_care_parts("vacuum.putzi") == {"parts": [{"key": "filter", "label": "Filter", "left": 4, "due": True, "note": "noch 4 %", "can_reset": True}]}
+    with pytest.raises(HTTPException):
+        router.robot_care_parts("vacuum.fremd")

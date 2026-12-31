@@ -130,8 +130,7 @@ def robots_snapshot(cfg: dict[str, Any]) -> dict[str, Any]:
             why = robot_status.cause(robot_service, r)      # auch ältere Apps zeigen „error“ unverändert an
             if why and not why["care"]:
                 item["error"] = why["text"]
-            item["care"] = [{k: p[k] for k in ("key", "label", "left", "due")} | {"note": robot_care.note(p), "can_reset": bool(p["button"])}
-                            for p in robot_care.of_robot(robot_service, r, states)]
+            item["care"] = robot_care.rows(robot_service, r, states)
         except Exception:  # noqa: BLE001 — ältere Felder reichen der App auch
             pass
         err = next((v.get("state") for k, v in extras.items()

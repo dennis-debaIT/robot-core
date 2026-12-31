@@ -7151,7 +7151,69 @@
         onerror="if (this.dataset.again) _mapShown(this, false); else { this.dataset.again = 1; this.src = '/ha/cameras/${camId}/snapshot?_t=${Date.now()}'; }">
       <div id="vac-map-none" style="display:none;font-size:0.8rem;color:var(--muted);line-height:1.45;">Home Assistant liefert für diesen Roboter gerade keine Karte.</div>
       ${statsHtml}
+      ${_carePanel(robot)}
     </div>`;
+  }
+
+  // ── Wartung: Restlaufzeit je Teil, aufklappbar wie in der App ──
+  const _care = {};                 // entity_id → { parts, at }
+  let _careOpen = false, _careAsk = null, _careMsg = '';
+
+  function _carePanel(robot) {
+    const eid = robot.entity_id;
+    if (!_care[eid] || Date.now() - _care[eid].at > 60000) _loadCare(eid);
+    return `<div id="robot-care" data-robot="${escapeHTML(eid)}">${_careHtml(eid)}</div>`;
+  }
+
+  async function _loadCare(eid) {
+    const old = _care[eid];
+    _care[eid] = { parts: old?.parts || [], at: Date.now() };          // nicht mehrfach gleichzeitig fragen
+    try { _care[eid].parts = (await fetchJson(`/ha/robots/${encodeURIComponent(eid)}/care`)).parts || []; } catch { }
+    // Das Panel wird mit 300 ms Verzögerung geschrieben, deshalb danach noch einmal
+    _drawCare(eid); setTimeout(() => _drawCare(eid), 400);
+  }
+
+  function _drawCare(eid) {
+    const el = document.getElementById('robot-care');
+    if (el && el.dataset.robot === eid) el.innerHTML = _careHtml(eid);
+  }
+
+  function _careHtml(eid) {
+    const parts = _care[eid]?.parts || [];
+    if (!parts.length) return '';
+    const due = parts.filter(p => p.due).length;
+    const head = `<button class="care-head${due ? ' due' : ''}" aria-expanded="${_careOpen}" onclick="toggleCare()">
+      <span>${_careOpen ? '▾' : '▸'} Wartung</span><span>${due ? (due === 1 ? '1 Teil fällig' : `${due} Teile fällig`) : ''}</span></button>`;
+    if (!_careOpen) return head;
+    const ask = (key, text) => `<div class="care-ask"><span>${text}</span>
+      <button class="care-btn yes" onclick="resetCare('${key}')">Zurücksetzen</button><button class="care-btn" onclick="askCare(null)">Abbrechen</button></div>`;
+    const rows = parts.map(p => `<div class="care-row${p.due ? ' due' : ''}">
+        <div class="care-info"><div class="care-line"><span>${escapeHTML(p.label)}</span><span class="care-note">${escapeHTML(p.note || (p.due ? 'fällig' : ''))}</span></div>
+        ${p.left == null ? '' : `<div class="care-bar"><div style="width:${p.left}%"></div></div>`}</div>
+        ${p.can_reset ? `<button class="care-btn" onclick="askCare('${p.key}')">Erledigt</button>` : ''}
+      </div>${_careAsk === p.key ? ask(p.key, `${escapeHTML(p.label)} gewartet? Der Zähler beginnt dann von vorn.`) : ''}`).join('');
+    const all = parts.filter(p => p.can_reset).length < 2 ? '' : _careAsk === 'all'
+      ? ask('all', 'Wirklich alles gewartet? Alle Zähler beginnen dann von vorn.')
+      : `<button class="care-btn care-all" onclick="askCare('all')">Alles gewartet</button>`;
+    return head + rows + all + (_careMsg ? `<div class="care-msg">${escapeHTML(_careMsg)}</div>` : '');
+  }
+
+  function _careRobot() { return document.getElementById('robot-care')?.dataset.robot; }
+  function toggleCare() { _careOpen = !_careOpen; _careAsk = null; _careMsg = ''; _drawCare(_careRobot()); }
+  function askCare(key) { _careAsk = key; _careMsg = ''; _drawCare(_careRobot()); }
+
+  async function resetCare(key) {
+    const eid = _careRobot();
+    _careAsk = null; _careMsg = 'Setze zurück…'; _drawCare(eid);
+    try {
+      const r = await fetchWithTimeout(`/ha/robots/${encodeURIComponent(eid)}/care`, { timeout: 20000, method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parts: key === 'all' ? 'all' : [key] }) });
+      const res = await r.json().catch(() => ({}));
+      _careMsg = r.ok ? `Zurückgesetzt: ${(res.done || []).join(', ')}` : (res.detail || 'Das hat nicht geklappt.');
+    } catch { _careMsg = 'Home Assistant nicht erreichbar.'; }
+    _drawCare(eid);
+    setTimeout(() => _loadCare(eid), 3000);                             // die Zähler kommen etwas später an
+    setTimeout(() => { _careMsg = ''; _drawCare(eid); }, 8000);
   }
 
   // Ohne Bild bliebe ein schwarzer Kasten stehen; kommt später eines, zeigt onload es wieder
@@ -7607,6 +7669,7 @@
       } else if (robot.domain === 'vacuum') {
         const slug = _robotNameSlug(robot.entity_id);
         _updateVacuumDetail(robot.entity_id, slug);
+        if (Date.now() - (_care[robot.entity_id]?.at || 0) > 60000) _loadCare(robot.entity_id);
         // Stats direkt aus robot.extras aktualisieren
         const statsEl = document.getElementById('vac-map-stats');
         if (statsEl) {
@@ -7628,6 +7691,7 @@
   function selectRobot(entityId) {
     if (_navMode !== 'robots') return;  // Liste einer verlassenen Ansicht
     _selectedRobot = entityId;
+    _careOpen = false; _careAsk = null; _careMsg = '';
     _robotOverlayRobot = null; // erzwingt Vollrender für neuen Roboter
     _vacuumMapExpandedFor = null;
     _selectedRooms = new Set();

@@ -35,6 +35,18 @@ def robot_command(entity_id: str, body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.get("/ha/robots/{entity_id}/care")
+def robot_care_parts(entity_id: str) -> dict[str, Any]:
+    """Verschleißteile mit Restlaufzeit für das Wartungsmenü am Display."""
+    from app.services import robot_care
+    from app.services.integration_config_service import IntegrationConfigService
+    svc = RobotService()
+    robot = next((r for r in svc.list_robots_with_config(IntegrationConfigService().get_config()) if r.get("entity_id") == entity_id), None)
+    if robot is None:
+        raise HTTPException(status_code=404, detail="Roboter unbekannt")
+    return {"parts": robot_care.rows(svc, robot)}
+
+
 @router.post("/ha/robots/{entity_id}/care")
 def robot_care_reset(entity_id: str, body: dict[str, Any]) -> dict[str, Any]:
     """Wartung zurücksetzen: ``{"parts": ["filter"]}`` oder ``{"parts": "all"}``."""
