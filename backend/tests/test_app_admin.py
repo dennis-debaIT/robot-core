@@ -38,7 +38,7 @@ def act(name, **args):
 
 def test_everything_closed_for_others(home):
     views = [v for v in ai.VERIFIED if v in ai.VIEWS and v not in ("settings", "camera_log", "receipts")]        # Kameraprotokoll und Belege: für jede angemeldete Person
-    acts = [a for a in ai.VERIFIED if a in ai.ACTIONS and a not in ("camera_push", "receipt_save", "receipt_delete", "car_answer", "car_km")]
+    acts = [a for a in ai.VERIFIED if a in ai.ACTIONS and a not in ("camera_push", "receipt_save", "receipt_delete", "car_answer", "car_km", "car_papers")]     # Auto-Akte: jede angemeldete Person, neue Autos sperrt store()
     assert len(views) == 6 and len(acts) == 7
     for who in ("Kim", None):
         for v in views:

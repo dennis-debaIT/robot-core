@@ -456,5 +456,7 @@ Geprüft mit 55 freien Dialogen (`modelltest`, Filter `@ged` und `@pers`). Beim 
 | Ganzes Bild und JSON-Felder: FIN in allen vier Fällen falsch, TSN erfunden | Rahmen des Papiers suchen, vergrößerte Ausschnitte nur abschreiben lassen, fester Code ordnet zu | `vehicles/registration.py` |
 | „WVWZZZ“ wird regelmäßig zu „WWZZZ“ | Anfang bei Nummern des VW-Konzerns wird ergänzt, gezählt wird erst danach | `vehicles/registration.py` |
 | Gleicher Lesefehler bei gleicher Frage | FIN ein zweites Mal buchstabieren lassen, Ausschnitt leicht verschoben. Weichen zwei Lesungen ab, steht ein Hinweis dabei. Auf blassem, schrägem Foto kam zweimal dieselbe falsche Ziffer (6 als G), deshalb bittet das Formular immer um den Vergleich | `vehicles/registration.py` |
+| Foto gedreht oder auf dem Kopf: Unsinn in den Feldern (Modell „1373“). Nach Bildrand oder Winkel gefragt, rät das Modell | drei vergrößerte Ausschnitte je Lage, Frage „richtig herum oder auf dem Kopf?“, die Mehrheit zählt. Traf bei 19 von 19 Fotos. Liegt das Foto richtig, sind es zwei kurze Fragen mehr | `vehicles/registration.py` |
+| Typgenehmigung (Feld 6) als Erstzulassung genommen, weil sie älter ist | Feld B zählt, Daten aus Feld 6 und K nie | `vehicles/registration.py` |
 
 Gemessen an sechs nachgebauten Scheinen (quer, hochkant, schräg und blass) und einem Brief als Gegenprobe. Vier bis neun Fragen, zusammen rund 10 bis 25 Sekunden. Ein echter Schein fehlt noch.

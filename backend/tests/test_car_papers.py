@@ -34,6 +34,29 @@ def test_fields_are_sorted_out_and_the_holder_is_left_out():
     assert "MUSTERMANN" not in str(got).upper() and "HAUPTSTR" not in str(got).upper()
 
 
+def test_first_registration_is_not_the_type_approval():
+    """Feld 6 (Datum zu K) ist meist älter als die Erstzulassung."""
+    mid = "R SCHWARZ\nK E1*2001/116*0137*07\n6 09.07.2011\n17 K"
+    assert R.sort_out([LEFT, mid, RIGHT], DAY)["fields"]["first_reg"] == "2012-03-14"
+    no_label = LEFT.replace("B 14.03.2012", "14.03.2012")
+    assert R.sort_out([no_label, mid, RIGHT], DAY)["fields"]["first_reg"] == "2012-03-14"
+    assert R.sort_out([no_label, mid.replace("\n6 ", " "), RIGHT], DAY)["fields"]["first_reg"] == "2012-03-14"
+    assert "first_reg" not in R.sort_out([mid, RIGHT], DAY)["fields"]
+
+
+def test_plate_cut_off_at_the_edge():
+    for texts in (["A MU AB 1", RIGHT], ["A MU AB 1", "A MU AB 1", RIGHT]):
+        assert R.sort_out([LEFT, *texts], DAY)["fields"]["plate"] == "MU AB 123"
+
+
+def test_frame_follows_the_turned_picture():
+    box = (100.0, 200.0, 1000.0, 600.0)                                    # im Bild 2000 × 1400
+    assert R.turned(box, 2000, 1400, 0) == box
+    assert R.turned(box, 2000, 1400, 90) == (600.0, 100.0, 600.0, 1000.0)
+    assert R.turned(box, 2000, 1400, 180) == (900.0, 600.0, 1000.0, 600.0)
+    assert R.turned(R.turned(box, 2000, 1400, 90), 1400, 2000, 270) == box
+
+
 def test_two_readings_of_the_vin_are_never_called_sure():
     got = R.sort_out([LEFT, "W0LPD6EC9C1048213", "W0LPDGEC9C1048213"], DAY)
     assert got["fields"]["vin"] == ASTRA["vin"] and got["settled"] and not got["vin_sure"]
@@ -68,10 +91,15 @@ def model(garage, monkeypatch):  # noqa: F811
     monkeypatch.setattr(N, "decode", lambda data: (b"bild", "image/jpeg"))
     monkeypatch.setattr(R, "_size", lambda image: (2000, 1400))
     monkeypatch.setattr(R, "_cut", lambda image, *box: b"stueck")
+    monkeypatch.setattr(R, "_picture", lambda image, how: how.encode())
+    garage.up = ""                                                          # diese Drehung stellt das Foto richtig
     garage.asked = []
     garage.answers = {"copy": [LEFT, RIGHT], "spell": ["W 0 L P D 6 E C 9 C 1 0 4 8 2 1 3"], "box": '{"schein":true,"box_2d":[90,80,760,900]}'}
 
     def ask(image, prompt, max_tokens, parts=None):
+        if prompt == R._HEAD:
+            how = parts[0].decode()
+            return "richtig" if (garage.up in how if garage.up else "transpose" not in how and "flip" not in how) else "kopf"
         kind = "box" if prompt == R._BOX else "spell" if prompt == R._SPELL else "copy"
         garage.asked.append(kind)
         if kind == "box":
@@ -86,10 +114,19 @@ def test_read_suggests_and_saves_nothing(model):
     got = R.read("x", "Kim")
     assert got["fields"]["first_reg"] == "14.03.2012" and got["fields"]["tuv"] == "03/2027" and got["fields"]["model"] == "Astra J"
     assert got["vehicle_id"] == "" and got["hint"] == "" and [c["id"] for c in got["cars"]] == ["golf", "zoe"]
-    assert model.asked == ["box", "copy", "copy", "spell"]
+    assert model.asked == ["box", "copy", "copy", "copy", "spell"]
     assert C.files() == {}
     C.save("golf", {"plate": "MU AB 123"})
+    model.answers["copy"] = [LEFT, RIGHT]
     assert R.read("x", "Kim")["vehicle_id"] == "golf"
+
+
+@pytest.mark.parametrize("how", ["hflip,vflip", "transpose=1", "transpose=2"])
+def test_photo_that_lies_on_its_side_is_turned_first(model, monkeypatch, how):
+    model.up, seen = how, []
+    monkeypatch.setattr(R, "_cut", lambda image, *box: seen.append(image) or b"stueck")
+    assert R.read("x", "Kim")["fields"]["vin"] == ASTRA["vin"]
+    assert set(seen) == {how.encode()}
 
 
 def test_unclear_photo_and_missing_model(model, monkeypatch):

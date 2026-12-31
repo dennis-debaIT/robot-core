@@ -321,3 +321,12 @@ def test_voice_knows_age_model_and_vin(garage):
     C.save("golf", {"vin": "WVWZZZ1KZ9W103456", "model": "Golf 6"})
     assert garage.say("Welches Modell ist der Golf?") == "Der Golf ist ein Volkswagen Golf 6, Baujahr 2009."
     assert garage.say("Wie ist die FIN vom Golf?").endswith("Sie endet auf 3 4 5 6.")
+
+
+def test_done_twice_counts_once(garage):
+    C.save("golf", {"tuv": "2027-02", "service_last": "2026-02", "service_months": 12})
+    garage.day = date(2027, 2, 27)
+    first = C.answer("golf", "tuv", "done"), C.answer("golf", "service", "done")
+    garage.day = date(2027, 3, 1)
+    assert "schon notiert" in C.answer("golf", "tuv", "done") and "schon notiert" in C.answer("golf", "service", "done")
+    assert "schon" not in " ".join(first) and C.files()["golf"]["tuv"] == "2029-02" and C.files()["golf"]["service_last"] == "2027-02"

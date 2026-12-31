@@ -3959,6 +3959,7 @@
     let carFiles = { licensed: false, persons: [], files: {} };
     let carFileEdits = {};
     let carPhotoNote = {};
+    let knownCarIds = [];
     // Verkleinert schicken: groß genug für die lange FIN, klein genug für jede Leitung
     async function _photoBase64(file) {
       const url = URL.createObjectURL(file);
@@ -4859,6 +4860,7 @@
       document.getElementById('vehicles-door-alert-minutes').value = vehicleConfig.door_alert_minutes ?? 5;
       evVehicles = Array.isArray(vehicleConfig.items) ? vehicleConfig.items : (Array.isArray(evConfig.vehicles) ? evConfig.vehicles : [defaultVehicle]);
       evVehicleCounter = evVehicles.length;
+      knownCarIds = evVehicles.map(v => v.id);
       loadCarFiles();
       haSchemeEl.value = haConfig.scheme || 'http';
       haHostEl.value = haConfig.host || '';
@@ -5036,6 +5038,11 @@
     }
 
     async function saveVehiclesConfig() {
+      // Seit dem Öffnen dieser Seite in der App angelegte Autos übernehmen, sonst löscht das Speichern sie wieder
+      const now = await fetchJson('/local-admin/integrations/config', { cache: 'no-store' }).catch(() => null);
+      for (const v of now?.config?.vehicles?.items || []) {
+        if (v.id && !knownCarIds.includes(v.id) && !evVehicles.some(x => x.id === v.id)) evVehicles.push(v);
+      }
       await _saveConfigSlice({
         ev: {
           enabled: evEnabledEl.checked,
@@ -5050,6 +5057,7 @@
           items: evVehicles.map(({ _open, ...v }) => v),
         },
       }, 'vehicles-status');
+      knownCarIds = evVehicles.map(v => v.id);
       // Erst danach: Ein neues Auto muss gespeichert sein, bevor es eine Akte bekommt
       const statusEl = document.getElementById('vehicles-status');
       for (const [id, fields] of Object.entries(carFileEdits)) {

@@ -507,10 +507,14 @@ def answer(vehicle_id: str, kind: str, what: str, who: str = "Display") -> str:
         return "Gut, ich frage in einer Woche noch einmal." if kind == "tyres" else "Gut, ich erinnere in einer Woche noch einmal."
     now = f"{today:%Y-%m}"
     if kind == "tuv":
+        if str(f.get("tuv") or "") > _add(now, TUV_MONTHS - 6):       # zwei Personen drücken nacheinander „Erledigt“
+            return f"Das ist schon notiert. Der nächste TÜV ist im {_name(f['tuv'])} fällig."
         save(vehicle_id, {"tuv": _add(now, TUV_MONTHS)}, who)
         return f"Notiert. Der nächste TÜV ist im {_name(_add(now, TUV_MONTHS))} fällig."
     if kind == "service":
         km = kilometres(item, f)
+        if str(f.get("service_last") or "") >= _add(now, -1) and not any(h["kind"] == "service" for h in due(item, {**f, "later": {}}, today)):
+            return "Das ist schon notiert."
         save(vehicle_id, {"service_last": now, **({"service_last_km": km[0]} if km and f.get("service_km") else {})}, who)
         month, limit = service_due(files().get(vehicle_id) or {})
         nxt = " oder ".join(x for x in (f"im {_name(month)}" if month else "", f"bei {_de(limit)} Kilometern" if limit else "") if x)
