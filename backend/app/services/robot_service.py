@@ -438,6 +438,9 @@ class RobotService:
     # gestartet wird über vacuum.send_command. Die Betriebsart gibt es nur bei manchen Modellen als Auswahlfeld.
     _ECO_MODES = {"vacuum": "sweeping", "mop": "mopping", "vacuum_and_mop": "sweeping_and_mopping", "mop_after_vacuum": "mopping_after_sweeping"}
     _ECO_AREA_FEATURE = 16384
+    # Home Assistant legt die Betriebsart bei Ecovacs an, schaltet sie aber ab Werk aus
+    _ECO_HINT = ("Saugen und Wischen lassen sich noch nicht getrennt wählen. Falls dein Modell das kann: In Home Assistant beim Gerät "
+                 "die ausgeblendete Entität für den Arbeitsmodus (Work mode) aktivieren, eine Minute warten und hier noch einmal importieren.")
     _ECO_WORDS = {"kuche": "Küche", "buro": "Büro", "draussen": "Draußen", "gastezimmer": "Gästezimmer", "gaste": "Gäste", "gastebad": "Gästebad", "gaste_wc": "Gäste-WC", "wc": "WC",
                   "nahzimmer": "Nähzimmer", "ankleide": "Ankleide", "waschekuche": "Waschküche", "waschkuche": "Waschküche", "wascheraum": "Wäscheraum", "wohnkuche": "Wohnküche",
                   "kaminzimmer": "Kaminzimmer", "obergeschoss": "Obergeschoss", "tur": "Tür", "eingang": "Eingang", "fur": "für", "und": "und", "der": "der", "im": "im"}
@@ -475,7 +478,8 @@ class RobotService:
         modes = ([{"key": k, "label": labels[k], "cleaning_mode_option": k, "suction_level": level, "water_volume": 0} for k in keys]
                  or [{"key": "standard", "label": "🧹 Reinigen", "cleaning_mode_option": "standard", "suction_level": level, "water_volume": 0}])
         picture = next((e for e in state_map if e.startswith((f"image.{slug}_", f"camera.{slug}_")) and e.rsplit("_", 1)[-1] in ("map", "karte")), "")
-        return {"entity_id": entity_id, "slug": slug, "map_camera": picture, "rooms": [{"id": i, "name": n} for i, n in rooms], "modes": modes, "default_mode": modes[0]["key"]}
+        return {"entity_id": entity_id, "slug": slug, "map_camera": picture, "rooms": [{"id": i, "name": n} for i, n in rooms], "modes": modes, "default_mode": modes[0]["key"],
+                "hint": "" if keys else self._ECO_HINT}
 
     def _clean_ecovacs(self, entity_id: str, segments: list[Any], body: dict[str, Any], state_map: dict[str, Any], slug: str) -> dict[str, Any]:
         attrs = (state_map.get(entity_id) or {}).get("attributes") or {}

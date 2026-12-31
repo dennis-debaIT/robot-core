@@ -4563,7 +4563,7 @@
             };
             renderVacuumConfigSection();
             const said = gridEl.querySelector(`.vac-import-status[data-entity="${eid}"]`);   // die Karte wurde neu gezeichnet
-            if (said) said.textContent = detected.rooms.length ? `✓ ${detected.rooms.length} Räume, ${detected.modes.length} Modi importiert. Bitte noch speichern.`
+            if (said) said.textContent = detected.rooms.length ? `✓ ${detected.rooms.length} Räume, ${detected.modes.length} Modi importiert. Bitte noch speichern.${detected.hint ? ' ' + detected.hint : ''}`
               : 'Home Assistant meldet für diesen Saugroboter keine Räume. Ist die Karte in der App des Herstellers fertig und sind die Räume benannt?';
           } catch (err) {
             if (statusEl) statusEl.textContent = `Fehler: ${err.message}`;

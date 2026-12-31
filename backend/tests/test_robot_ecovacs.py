@@ -38,7 +38,9 @@ def test_import_finds_rooms_and_map():
     got = RobotService(ha=HA()).detect_vacuum_config("vacuum.putzi")
     assert [(r["id"], r["name"]) for r in got["rooms"]] == [(0, "Badezimmer"), (1, "Flur"), (3, "Draußen"), (5, "Küche"), (6, "Büro"), (7, "Zimmer Oben"), (8, "Büro 2")]
     assert got["map_camera"] == "image.putzi_karte" and [m["key"] for m in got["modes"]] == ["standard"] and got["modes"][0]["suction_level"] == 1
-    assert [m["key"] for m in RobotService(ha=HA(extra=[MODE])).detect_vacuum_config("vacuum.putzi")["modes"]] == ["sweeping", "mopping", "sweeping_and_mopping"]
+    more = RobotService(ha=HA(extra=[MODE])).detect_vacuum_config("vacuum.putzi")
+    assert [m["key"] for m in more["modes"]] == ["sweeping", "mopping", "sweeping_and_mopping"]
+    assert "Arbeitsmodus" in got["hint"] and not more["hint"]
 
 
 def test_saving_keeps_room_zero():
