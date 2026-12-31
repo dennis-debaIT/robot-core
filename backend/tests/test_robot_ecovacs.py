@@ -87,3 +87,19 @@ def test_by_voice(temp_db, monkeypatch):
     monkeypatch.setattr(equipment, "config", lambda *a, **k: cfg)
     said = RobotCore()._try_robot_command("Putzi soll das Badezimmer saugen", "Alex")
     assert "Badezimmer reinigen" in said and ha.calls[-1][2]["params"]["rooms"] == [0]
+
+
+def test_only_the_map_of_the_robot_is_a_picture(monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.modules.cameras.router import _only_cameras
+    from app.services import equipment
+    monkeypatch.setattr(equipment, "config", lambda *a, **k: {"robots": {"vacuum_configs": {"vacuum.putzi": {"map_camera": "image.putzi_karte"}}}})
+    ask = lambda eid, what: _only_cameras(SimpleNamespace(path_params={"entity_id": eid}, url=SimpleNamespace(path=f"/ha/cameras/{eid}/{what}")))  # noqa: E731
+    ask("image.putzi_karte", "snapshot")
+    ask("camera.garten", "mjpeg")
+    for eid, what in (("image.haustuer_person", "snapshot"), ("image.putzi_karte", "stream"), ("sensor.x", "snapshot")):
+        with pytest.raises(HTTPException):
+            ask(eid, what)

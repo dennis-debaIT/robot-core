@@ -15,9 +15,18 @@ from app.services import premium
 from app.services.homeassistant_runtime_config_service import HomeAssistantRuntimeConfigService
 
 
+def _is_robot_map(entity_id: str) -> bool:
+    """Ecovacs liefert die Karte als Bild statt als Kamera. Erlaubt ist nur das beim Saugroboter eingetragene."""
+    from app.services import equipment
+    configs = (equipment.config().get("robots") or {}).get("vacuum_configs") or {}
+    return bool(re.fullmatch(r"image\.[a-z0-9_]+", entity_id)) and any((c or {}).get("map_camera") == entity_id for c in configs.values())
+
+
 def _only_cameras(request: Request) -> None:
     """Kennung und Dateiname landen in Adressen und Pfaden: nur zulassen, was so aussehen kann."""
     eid, name = request.path_params.get("entity_id"), request.path_params.get("filename")
+    if eid is not None and name is None and request.url.path.endswith("/snapshot") and _is_robot_map(eid):
+        return
     if eid is not None and not re.fullmatch(r"camera\.[a-z0-9_]+", eid) or name is not None and not re.fullmatch(r"seg\d+\.ts|stream\.m3u8", name):
         raise HTTPException(status_code=404, detail="Kamera unbekannt")
 
