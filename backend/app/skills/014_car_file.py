@@ -84,7 +84,8 @@ def answer(text: str, person: str | None) -> str | None:
     if kind or owner or km_said or whats_next:
         if kind and _OTHER.search(text) or kind and _REMIND.search(text) and not _LATER.search(text):
             return None
-        if kind in ("service", "insurance") and not named and not generic and not any(
+        follow = kind == "service" and asks and re.match(r"\W*und\b", text, _I)       # „Und wann ist die Inspektion?“
+        if kind in ("service", "insurance") and not named and not generic and not follow and not any(
                 (data.get(str(v["id"])) or {}).get({"service": "service_last", "insurance": "insurance"}[kind]) for v in cars):
             return None                           # „Die Inspektion ist erledigt“ kann auch die Heizung sein
         if kind and not asks and not _month(text):
@@ -98,7 +99,7 @@ def answer(text: str, person: str | None) -> str | None:
                 return None
         pool = named or cars
         if asks:
-            return say(_told(C, kind, owner, pool, data))
+            return say(_told(C, kind, owner, pool, data, bool(re.search(r"\bwann\b|\bbrauch\w*|\bmuss\b|\bmüssen\b", text, _I))))
         if len(pool) > 1 and kind:                # nur bei einem steht das gerade an
             open_ = {h["vehicle_id"] for h in C.all_due(cfg) if h["kind"] == kind}
             pool = [v for v in pool if str(v["id"]) in open_] if len(open_) == 1 else pool
@@ -126,7 +127,7 @@ def _km_line(C: Any, v: dict[str, Any], f: dict[str, Any]) -> str:
     return f"Der {v['label']} hat {C._de(km[0])} Kilometer{at}."
 
 
-def _told(C: Any, kind: str | None, owner: Any, pool: list[dict[str, Any]], data: dict[str, Any]) -> str:
+def _told(C: Any, kind: str | None, owner: Any, pool: list[dict[str, Any]], data: dict[str, Any], change: bool = False) -> str:
     names, today, out, unknown = {p["id"]: p["name"] for p in C.persons()}, C._today(), [], []
     for v in pool:
         f, label = data.get(str(v["id"])) or {}, str(v["label"])
@@ -148,6 +149,11 @@ def _told(C: Any, kind: str | None, owner: Any, pool: list[dict[str, Any]], data
             said = f"Beim {label} ist die nächste Inspektion {when} fällig." if when else None
         elif kind == "tyres":
             said = f"Auf dem {label} sind {C.TYRES[f['tyres']]}." if f.get("tyres") else None
+            if said and change:                   # „Wann müssen die Sommerreifen wieder drauf?“
+                now = any(h["kind"] == "tyres" for h in C.due(v, f, today))
+                said += {"all": " Da musst du nicht wechseln.",
+                         "winter": " Die Sommerreifen können jetzt drauf." if now else " Sobald es im Frühling mild bleibt, frage ich dich nach den Sommerreifen.",
+                         "summer": " Jetzt gehören Winterreifen drauf." if now else " Sobald es im Herbst kalt wird, frage ich dich nach den Winterreifen."}[f["tyres"]]
         elif kind == "insurance":
             said = f"Die Versicherung vom {label} könnt ihr bis zum {f['insurance']} wechseln." if f.get("insurance") else None
         else:

@@ -227,3 +227,15 @@ def test_household_with_only_an_old_car(garage):
     assert MODULE.display_enabled(garage.cfg()) and "keine Daten" in garage.say("Wie voll ist das Auto?")
     IntegrationConfigService().update_config({"vehicles": {"items": [{"id": "x", "label": "Fahrzeug 1", "enabled": True}]}})
     assert not MODULE.display_enabled(garage.cfg()) and _client().get("/vehicles").json()["vehicles"] == []
+
+
+def test_when_to_change_tyres_and_following_question(garage):
+    C.save("golf", {"tyres": "winter"})
+    garage.day = date(2027, 1, 5)
+    assert garage.say("Wann müssen die Sommerreifen wieder drauf?") == "Auf dem Golf sind Winterreifen. Sobald es im Frühling mild bleibt, frage ich dich nach den Sommerreifen."
+    garage.day = date(2027, 5, 1)
+    assert garage.say("Wann müssen die Sommerreifen wieder drauf?").endswith("Die Sommerreifen können jetzt drauf.")
+    C.save("golf", {"tyres": "summer"})
+    garage.day = date(2027, 11, 5)
+    assert garage.say("Brauche ich schon Winterreifen?").endswith("Jetzt gehören Winterreifen drauf.")
+    assert garage.say("Und wann ist die Inspektion?").startswith("Das ist bei mir noch nicht eingetragen.")
