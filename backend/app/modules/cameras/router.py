@@ -114,7 +114,7 @@ def get_camera_snapshot(entity_id: str) -> Response:
     config = HomeAssistantRuntimeConfigService.get_config()
     ha_url = HomeAssistantRuntimeConfigService.build_base_url(config)
     ha_token = config.get("token", "")
-    url = f"{ha_url}/api/camera_proxy/{entity_id}"
+    url = f"{ha_url}/api/{'image_proxy' if entity_id.startswith('image.') else 'camera_proxy'}/{entity_id}"
     try:
         req = _req.Request(url, headers={"Authorization": f"Bearer {ha_token}"})
         with _req.urlopen(req, timeout=10) as resp:

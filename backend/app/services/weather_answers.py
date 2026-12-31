@@ -18,10 +18,16 @@ SNOW = {71, 73, 75, 77, 85, 86}
 STORM_KMH = 62                    # Beaufort 8
 
 # (Muster, Name, von, bis); bis > 24 reicht in den nächsten Tag
-_PARTS = ((r"heute\s+nacht|in\s+der\s+nacht|über\s+nacht|nachts|\bnacht\b", "Nacht", 22, 30),
+_PARTS = ((r"silvesternacht|neujahrsnacht|heute\s+nacht|in\s+der\s+nacht|über\s+nacht|nachts|\bnacht\b", "Nacht", 22, 30),
           (r"heute\s+morgen|morgen\s+früh|\bfrüh\b|morgens|am\s+morgen", "früh", 6, 10),
           (r"vormittag\w*", "Vormittag", 8, 12), (r"nachmittag\w*", "Nachmittag", 12, 18),
           (r"\bmittag\w*", "Mittag", 11, 14), (r"\babend\w*", "Abend", 18, 23))
+
+
+# „um 22, 23 und 24 Uhr“, von der Spracheingabe auch „um 22 23 und 24 Uhr“; „zwischen 22 und 2 Uhr“, „von 20 bis 24 Uhr“
+_CLOCK = r"\d{1,2}(?:[:.]\d\d)?(?:\s*uhr)?"
+_CLOCKS = re.compile(rf"(?<![\d.:])(?:(?P<lead>zwischen|von|ab|um|gegen)\s+)?(?P<all>{_CLOCK}(?:(?:\s*,\s*(?:und\s+|oder\s+)?|\s+(?:und|oder|bis)\s+|\s*[-–]\s*|\s+)(?:um\s+)?{_CLOCK})+)(?![\d.:])")
+_AMOUNT = re.compile(r"\bwie\s*viel\w*\b(?!\s+uhr)|\w+menge\b|\bwie\s+(?:hoch|stark)\b", _I)
 
 
 @dataclass(frozen=True)
@@ -42,6 +48,7 @@ class When:
     start: datetime | None = None  # nur bei Tageszeit oder Uhrzeit
     end: datetime | None = None
     asked: bool = True            # ohne Zeitangabe False
+    each: tuple[datetime, ...] = ()  # einzeln genannte Stunden
 
     @property
     def single(self) -> bool:
@@ -87,6 +94,21 @@ def day_word(d: date, today: date) -> str:
     return {0: "heute", 1: "morgen", 2: "übermorgen"}.get(n) or (f"am {DAYS[d.weekday()]}" if 0 < n < 7 else f"am {DAYS[d.weekday()]}, dem {d.day}.{d.month}." if 0 < n < 14 else f"am {d.day}.{d.month}.")
 
 
+def _clocks(q: str) -> tuple[list[int], bool] | None:
+    """Mehrere Uhrzeiten: Stunden ab Mitternacht (nach 24 weitergezählt) und ob ein Zeitraum gemeint ist."""
+    m = next((m for m in _CLOCKS.finditer(q) if "uhr" in m["all"] or m["lead"]), None)
+    if not m:
+        return None
+    found = [int(x) for x in re.findall(r"(\d{1,2})(?:[:.]\d\d)?", m["all"])]
+    if max(found) > 24:
+        return None
+    for i in range(1, len(found)):
+        while found[i] <= found[i - 1]:
+            found[i] += 24
+    span = len(found) == 2 and (m["lead"] == "zwischen" or bool(re.search(r"\bbis\b|[-–]", m["all"])))
+    return (found, span) if found[-1] - found[0] <= 24 else None
+
+
 def when(text: str, now: datetime) -> When:
     from app.search.providers.weather import WeatherProvider
     q, today = " ".join((text or "").lower().split()), now.date()
@@ -122,19 +144,43 @@ def when(text: str, now: datetime) -> When:
         elif (i := next((n for n, d in enumerate(DAYS) if re.search(rf"\b{d.lower()}", q)), -1)) >= 0:
             day = today + timedelta(days=(i - today.weekday()) % 7 or 7)
     part = next(((name, a, b) for rx, name, a, b in _PARTS if re.search(rx, q)), None)
-    if day is None and not part and not re.search(r"\bum\s+\d", q):
+    several = _clocks(q)
+    midnight_said = "mitternacht" in q
+    if day is None and not part and not several and not midnight_said and not re.search(r"\bum\s+\d", q):
         asked = False
     day = day or today
     word = day_word(day, today)
     midnight = datetime(day.year, day.month, day.day, tzinfo=now.tzinfo)
-    if m := re.search(r"\b(?:um|gegen|ab)\s+(\d{1,2})(?:[:.]\d\d)?\s*(?:uhr)?\b", q):
-        h = int(m[1])
-        if h < 24:
-            at = midnight + timedelta(hours=h)
-            if at < now - timedelta(hours=1) and day == today and "heute" not in q:
-                at += timedelta(days=1)
-                word = "morgen"
-            return When(at.date(), at.date(), f"{word} um {h} Uhr", at, at + timedelta(hours=1))
+    if several:
+        said, span = several
+        if day == today and "heute" not in q and midnight + timedelta(hours=said[-1]) < now - timedelta(hours=1):
+            day, midnight, word = day + timedelta(days=1), midnight + timedelta(days=1), "morgen"
+        clock = [h if h <= 24 else h - 24 for h in said]
+        marks = [midnight + timedelta(hours=h) for h in said]
+        if span:
+            return When(day, day, f"{word} zwischen {clock[0]} und {clock[1]} Uhr", marks[0], marks[1])
+        return When(day, day, f"{word} um {_join([str(h) for h in clock])} Uhr", marks[0], marks[-1] + timedelta(hours=1), each=tuple(marks))
+    m = re.search(r"\b(um|gegen|ab)\s+(\d{1,2})(?:[:.]\d\d)?\s*(?:uhr)?\b", q)
+    if m and int(m[2]) <= 24 or midnight_said:
+        h = int(m[2]) if m else 24
+        if part and part[0] == "Nacht" and h < 12 and not (day == today and now.hour < 6):
+            h += 24                                      # „heute Nacht um 2 Uhr“ ist schon morgen
+        elif part and part[0] in ("Nachmittag", "Abend") and h < 12:
+            h += 12
+        elif h == 0 and day == today and now.hour:
+            h = 24                                       # „heute um 0 Uhr“ meint die kommende Mitternacht
+        elif h == 24 and day == today and not now.hour:
+            h = 0
+        at = midnight + timedelta(hours=h)
+        name = "Mitternacht" if h in (0, 24) else f"{h % 24} Uhr"
+        if m and m[1] == "ab" and h < 24:
+            return When(day, day, f"{word} ab {name}", at, midnight + timedelta(hours=24))
+        if at < now - timedelta(hours=1) and day == today and "heute" not in q:
+            at += timedelta(days=1)
+            word = "morgen"
+        if h > 24:
+            word = {"heute": "heute Nacht", "morgen": "morgen Nacht"}.get(word, f"in der Nacht {word}")
+        return When(day if h == 24 else at.date(), day if h == 24 else at.date(), f"{word} um {name}", at, at + timedelta(hours=1))
     if part:
         name, a, b = part
         if name == "Nacht":
@@ -162,7 +208,9 @@ class Ask:
     # ── Ausschnitte ──
     def span(self, w: When | None = None, ahead_only: bool = True) -> list[Hour]:
         w = w or self.w
-        if w.start and w.end:
+        if w.each:
+            rows = [h for h in self.all if h.at in w.each]
+        elif w.start and w.end:
             rows = [h for h in self.all if w.start <= h.at < w.end]
         else:
             rows = [h for h in self.all if w.first <= h.at.date() <= w.last]
@@ -217,10 +265,36 @@ class Ask:
         return f"{grad(lh[0])} bis {grad(lh[1])} Grad" if round(lh[0]) != round(lh[1]) else f"etwa {grad(lh[1])} Grad"
 
     # ── Antworten ──
+    def _clock(self, h: Hour) -> str:
+        """Uhrzeit, wie gefragt: 24 Uhr bleibt 24 Uhr."""
+        return f"{24 if h.at.hour == 0 and h.at.date() > self.w.first else h.at.hour} Uhr"
+
+    def _fall_each(self, rows: list[Hour], snow: bool) -> str:
+        """„Wie viel regnet es um 22, 23 und 24 Uhr?“: Stunde für Stunde."""
+        if not any(h.mm >= 0.1 or h.code in SNOW for h in rows):
+            return f"{_up(self.w.label)} bleibt es{self.at} trocken."
+        def one(h: Hour) -> str:
+            if h.code in SNOW:
+                return f"um {self._clock(h)} Schnee"
+            return f"um {self._clock(h)} etwa {_mm(h.mm)} Liter{' Regen' if snow else ''}" if h.mm >= 0.1 else f"um {self._clock(h)} trocken"
+        day = day_word(self.w.first, self.today)
+        return f"{_up(day)}{self.at}: {_join([one(h) for h in rows])}{', jeweils auf den Quadratmeter' if any(h.mm >= 0.1 and h.code not in SNOW for h in rows) else ''}."
+
+    def rain_chance(self) -> str | None:
+        """„Wie hoch ist die Regenwahrscheinlichkeit heute Abend?“"""
+        rows = self.span() if self.w.single else []
+        if not rows:
+            return None
+        if self.w.each:
+            return f"{_up(day_word(self.w.first, self.today))}{self.at}: {_join([f'um {self._clock(h)} {round(h.chance)} Prozent' for h in rows])}."
+        top = max(rows, key=lambda h: h.chance)
+        peak = f", am höchsten gegen {top.at.hour} Uhr" if len(rows) > 1 and top.chance - min(h.chance for h in rows) >= 10 else ""
+        return f"{_up(self.w.label)} liegt die Regenwahrscheinlichkeit{self.at} bei {'bis zu ' if len(rows) > 1 else ''}{round(top.chance)} Prozent{peak}."
+
     def fall(self, codes: set[int], noun: str, verb: str) -> str | None:
         """Regen oder Schnee: ja/nein, wann, wie viel. „Wie viel Regen?“ ist keine Ja-Nein-Frage."""
         said = self._fall(codes, noun, verb)
-        return _up(re.sub(r"^(?:Ja|Nein), ", "", said)) if said and re.search(r"\bwie\s*viel\b", self.q) else said
+        return _up(re.sub(r"^(?:Ja|Nein), ", "", said)) if said and _AMOUNT.search(self.q) else said
 
     def _fall(self, codes: set[int], noun: str, verb: str) -> str | None:
         snow = codes is SNOW
@@ -230,11 +304,16 @@ class Ask:
         wet_now = wet_now and (int(self.current.get("weathercode") or 0) in SNOW) == snow
         dry_ask = bool(re.search(r"\btrocken\b", self.q))          # „Bleibt es trocken?“: ja und nein vertauscht
         yes, no = ("Nein", "Ja") if dry_ask else ("Ja", "Nein")
-        if re.search(r"\bwie\s*viel\b", self.q) and self.w.first == self.today and self.w.single:
+        amount_ask = bool(_AMOUNT.search(self.q))
+        if self.w.each and (rows := self.span()):
+            return self._fall_each(rows, snow)
+        if amount_ask and self.w.first == self.today and self.w.single and not self.w.start and not re.search(r"\b(?:noch|wird|werden|soll\w*|kommt)\b", self.q):
             past = [h for h in self.all if h.at.date() == self.today and h.at < self.now]
             if past and not snow:
                 total = sum(h.mm for h in past)
-                return f"Laut Wetterdienst waren es heute{self.at} bisher etwa {_mm(total)} Liter auf den Quadratmeter." if total >= 0.1 else f"Heute hat es{self.at} laut Wetterdienst noch nicht geregnet."
+                rest = sum(h.mm for h in self.all if h.at.date() == self.today and h.at >= self.now and hit(h))
+                more = f" Bis Mitternacht {'kommen noch' if total >= 0.1 else 'sind'} etwa {_mm(rest)} Liter{'' if total >= 0.1 else ' auf den Quadratmeter'} {'dazu' if total >= 0.1 else 'angesagt'}." if rest >= 0.1 else ""
+                return (f"Laut Wetterdienst waren es heute{self.at} bisher etwa {_mm(total)} Liter auf den Quadratmeter." if total >= 0.1 else f"Heute hat es{self.at} laut Wetterdienst noch nicht geregnet.") + more
         if not self.w.asked or re.search(r"\b(?:gerade|jetzt|im\s+moment|aktuell)\b", self.q):
             ahead = [h for h in self.all if h.at > self.now - timedelta(hours=1)]
             if wet_now:
@@ -277,7 +356,8 @@ class Ask:
                 return f"{'Wahrscheinlich ja' if dry_ask else 'Wahrscheinlich nicht'}, {self.w.label} ist{self.at} ein Schauer aber möglich."
             return f"{no}, {self.w.label} {'ist' if snow else 'bleibt es'}{self.at} {'kein Schnee angesagt' if snow else 'trocken'}, bei {self.temps((low, high))}."
         if len(rows) == 1:
-            return f"{yes}, {self.w.label} soll es{self.at} {'schneien' if snow else 'regnen'}."
+            much = f", etwa {_mm(rows[0].mm)} Liter auf den Quadratmeter in der Stunde" if amount_ask and not snow else ""
+            return f"{yes}, {self.w.label} soll es{self.at} {'schneien' if snow else 'regnen'}{much}."
         amount = "" if snow else " Es sind aber nur ein paar Tropfen." if total < 0.3 else f" Zusammen etwa {_mm(total)} Liter auf den Quadratmeter."
         if wet_now and self.w.first == self.today and not self.w.start and self.times(spells, rows) == "die ganze Zeit" and not dry_ask:
             return f"Ja, es {'schneit' if snow else 'regnet'}{self.at} heute weiter.{amount}"
@@ -367,6 +447,8 @@ class Ask:
             rows = self.span()
             if not rows:
                 return None
+            if self.w.each:
+                return f"{_up(day_word(self.w.first, self.today))} sind es{self.at} {_join([f'um {self._clock(h)} etwa {grad(h.temp)} Grad' for h in rows])}."
             if len(rows) == 1:
                 return f"{_up(self.w.label)} sind es{self.at} etwa {grad(rows[0].temp)} Grad."
             low = min(rows, key=lambda h: h.temp)
@@ -529,6 +611,8 @@ class Ask:
             from app.search.providers.weather import _WEATHER_CODES
             sky = _WEATHER_CODES.get(max(set(codes), key=lambda c: (codes.count(c), c)), "wechselhaft")
             wet = self.spells(rows, lambda h: h.mm >= 0.1)
+            if self.w.each:
+                return f"{_up(day_word(self.w.first, self.today))}{where}: " + _join([f"um {self._clock(h)} {_WEATHER_CODES.get(h.code, 'wechselhaft')} bei {grad(h.temp)} Grad" for h in rows]) + "."
             rain = "" if not wet or max(codes) in SNOW else f" Regen {self.times(wet, rows)}." if len(rows) > 1 else ""
             wind = f" Der Wind weht mit bis zu {round(max(h.wind for h in rows))} km/h." if max(h.wind for h in rows) >= 30 else ""
             temp = self.temps((min(h.temp for h in rows), max(h.temp for h in rows)))

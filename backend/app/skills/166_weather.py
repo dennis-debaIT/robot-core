@@ -34,7 +34,7 @@ _JACKET = _rx(r"^(?!.*\bgröße\b).*\b(?:brauch\w*|muss|müssen|soll\w*|reicht)\
 _OUT = _rx(r"\b(?:kann|können|könnte\w*|soll\w*|lohnt|geht|passt|wann|wetter|gut\w*)\b.*(?:\bgrill\w*|\bfahrrad\w*|\brad\s*fahr\w*|\bradel\w*|\bradtour|\bspazier\w*|\bhund\s+raus|\bgassi|\bwander\w*|\bjogg\w*|\blaufen\s+gehen|\bspielplatz|\bstrand|\bdraußen\s+(?:sitzen|essen|feiern)|\bzoo\b)")
 _IDEAS = _rx(r"^\W*(?:erika\W+)?(?:und\s+)?was\s+(?:soll\w*|kann|können|könnte\w*)\s+(?:ich|wir|man)\b.*\b(?:machen|unternehmen|tun)\b")
 _SNOW = _rx(r"\bschnei\w*|\bgeschneit\b|\bschnee\w*")
-_RAIN = _rx(r"\bregn\w*|\bgeregnet\b|\bregen\b|\bschauer\b|\bniederschlag\b|\bnass\b|\b(?:bleibt|ist|wird)\s+es\b.*\btrocken\b")
+_RAIN = _rx(r"\bregn\w*|\bgeregnet\b|\bregen\b|\bschauer\b|\bniederschl[aä]g\w*|\bregen(?:menge|wahrscheinlichkeit|risiko)\b|\bnass\b|\b(?:bleibt|ist|wird)\s+es\b.*\btrocken\b")
 _FROST = _rx(r"\bfrost\w*|\bfriert\b|\bfrieren\b|\bminusgrade\b|\bunter\s+(?:null|0)\b")
 _WIND = _rx(r"\bwind\w*|\bsturm\w*|\bstürm\w*|\bböen\b|\borkan\b")
 _FOG = _rx(r"\bnebel\b|\bneblig\w*")
@@ -75,6 +75,8 @@ def _question(ctx: SkillContext) -> str:
 
 
 def say(kind: str, a: Any) -> str | None:
+    if kind == "rain" and re.search(r"\b\w+wahrscheinlich\w*|\bregenrisiko\b|\bwahrscheinlich\w*\b.*\bregen\b", a.q) and (chance := a.rain_chance()):
+        return chance
     if kind == "rain":
         from app.services.weather_answers import RAIN
         return a.fall(RAIN, "Regen", "regnet")

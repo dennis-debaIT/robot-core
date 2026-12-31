@@ -434,6 +434,76 @@ class RobotService:
     _SUCTION_OPTIONS = ["quiet", "standard", "strong", "turbo"]
     _WATER_OPTIONS = [None, "slightly_dry", "moist", "wet"]
 
+    # Ecovacs (Deebot): Die Räume stehen als {"kuche": 5} am Sauger selbst, ein Raum kann die Nummer 0 haben,
+    # gestartet wird über vacuum.send_command. Die Betriebsart gibt es nur bei manchen Modellen als Auswahlfeld.
+    _ECO_MODES = {"vacuum": "sweeping", "mop": "mopping", "vacuum_and_mop": "sweeping_and_mopping", "mop_after_vacuum": "mopping_after_sweeping"}
+    _ECO_AREA_FEATURE = 16384
+    _ECO_WORDS = {"kuche": "Küche", "buro": "Büro", "draussen": "Draußen", "gastezimmer": "Gästezimmer", "gaste": "Gäste", "gastebad": "Gästebad", "gaste_wc": "Gäste-WC", "wc": "WC",
+                  "nahzimmer": "Nähzimmer", "ankleide": "Ankleide", "waschekuche": "Waschküche", "waschkuche": "Waschküche", "wascheraum": "Wäscheraum", "wohnkuche": "Wohnküche",
+                  "kaminzimmer": "Kaminzimmer", "obergeschoss": "Obergeschoss", "tur": "Tür", "eingang": "Eingang", "fur": "für", "und": "und", "der": "der", "im": "im"}
+
+    @staticmethod
+    def _ecovacs_rooms(attrs: dict[str, Any]) -> list[tuple[int, str]]:
+        """Räume aus dem Attribut ``rooms`` von Ecovacs; bei Dreame stehen dort Listen mit Karten."""
+        rooms = attrs.get("rooms")
+        if not isinstance(rooms, dict):
+            return []
+        out: list[tuple[int, str]] = []
+        for key, ids in rooms.items():
+            ids = ids if isinstance(ids, list) else [ids]
+            if not ids or not all(isinstance(x, (int, str)) and not isinstance(x, bool) and str(x).isdigit() for x in ids):
+                return []
+            words = RobotService._ECO_WORDS
+            name = words.get(str(key)) or " ".join(words.get(w) or w.capitalize() for w in str(key).split("_") if w)
+            out += [(int(x), name if n == 1 else f"{name} {n}") for n, x in enumerate(ids, 1)]
+        return sorted(out)
+
+    def _ecovacs_mode_select(self, slug: str, state_map: dict[str, Any]) -> tuple[str, list[str]]:
+        """Auswahlfeld der Betriebsart; der Name hängt von der Sprache in Home Assistant ab, die Werte nicht."""
+        for eid, s in state_map.items():
+            options = (s.get("attributes") or {}).get("options") or []
+            if eid.startswith(f"select.{slug}_") and options and set(options) <= set(self._ECO_MODES):
+                return eid, list(options)
+        return "", []
+
+    def _ecovacs_config(self, entity_id: str, slug: str, state_map: dict[str, Any], rooms: list[tuple[int, str]]) -> dict[str, Any]:
+        attrs = (state_map.get(entity_id) or {}).get("attributes") or {}
+        speeds = attrs.get("fan_speed_list") or []
+        level = min(speeds.index(attrs["fan_speed"]), 3) if attrs.get("fan_speed") in speeds else 1
+        labels = {"sweeping": "🧹 Nur saugen", "mopping": "💧 Nur wischen", "sweeping_and_mopping": "🧹+💧 Saugen & Wischen", "mopping_after_sweeping": "🧹→💧 Wischen nach Saugen"}
+        keys = [self._ECO_MODES[o] for o in self._ecovacs_mode_select(slug, state_map)[1]]
+        modes = ([{"key": k, "label": labels[k], "cleaning_mode_option": k, "suction_level": level, "water_volume": 0} for k in keys]
+                 or [{"key": "standard", "label": "🧹 Reinigen", "cleaning_mode_option": "standard", "suction_level": level, "water_volume": 0}])
+        picture = next((e for e in state_map if e.startswith((f"image.{slug}_", f"camera.{slug}_")) and e.rsplit("_", 1)[-1] in ("map", "karte")), "")
+        return {"entity_id": entity_id, "slug": slug, "map_camera": picture, "rooms": [{"id": i, "name": n} for i, n in rooms], "modes": modes, "default_mode": modes[0]["key"]}
+
+    def _clean_ecovacs(self, entity_id: str, segments: list[Any], body: dict[str, Any], state_map: dict[str, Any], slug: str) -> dict[str, Any]:
+        attrs = (state_map.get(entity_id) or {}).get("attributes") or {}
+        mode = str(body.get("cleaning_mode_option") or "")
+        select, options = self._ecovacs_mode_select(slug, state_map)
+        if want := next((o for o in options if self._ECO_MODES[o] == mode), None):
+            self.ha.call_service("select", "select_option", {"entity_id": select, "option": want})
+            time.sleep(1)
+        speeds = attrs.get("fan_speed_list") or []
+        try:
+            level = int(body["suction_level"])
+        except (KeyError, TypeError, ValueError):
+            level = -1
+        if speeds and level >= 0 and mode != "mopping" and speeds[min(level, len(speeds) - 1)] != attrs.get("fan_speed"):
+            self.ha.call_service("vacuum", "set_fan_speed", {"entity_id": entity_id, "fan_speed": speeds[min(level, len(speeds) - 1)]})
+        ids = [int(s) for s in segments]
+        try:
+            as_list = bool(int(attrs.get("supported_features") or 0) & self._ECO_AREA_FEATURE)
+        except (TypeError, ValueError):
+            as_list = False                   # ältere Fassungen erwarten „0,4“ als Text
+        ok, why = self._start_segments_detail(entity_id, {
+            "entity_id": entity_id, "command": "spot_area",
+            "params": {"rooms": ids if as_list else ",".join(map(str, ids)), "cleanings": max(1, int(body.get("cleaning_times") or 1))}})
+        out: dict[str, Any] = {"ok": ok, "segments": segments, "mode": mode}
+        if not ok:
+            out.update(error=why.get("text", ""), error_kind=why.get("kind", ""), error_detail=why.get("detail", ""))
+        return out
+
     def clean_segments(self, body: dict[str, Any]) -> dict[str, Any]:
         entity_id = str(body.get("entity_id") or "")
         if not entity_id:
@@ -450,6 +520,8 @@ class RobotService:
         states = self.ha.get_states()
         state_map = {s.get("entity_id", ""): s for s in states}
         slug = self._resolve_robot_slug(raw_slug, set(state_map.keys()))
+        if self._ecovacs_rooms((state_map.get(entity_id) or {}).get("attributes") or {}):
+            return self._clean_ecovacs(entity_id, segments, body, state_map, slug)
 
         if mode_option:
             # CleanGenius (Dreame-KI-Automatikmodus) übersteuert die manuelle
@@ -542,10 +614,11 @@ class RobotService:
         return self._start_segments_detail(entity_id, service_data, sleep)[0]
 
     def _call_segment_service(self, service_data: dict[str, Any]) -> tuple[bool, str, str]:
+        service = ("vacuum", "send_command") if "command" in service_data else ("dreame_vacuum", "vacuum_clean_segment")
         detail_fn = getattr(self.ha, "call_service_detail", None)
         if callable(detail_fn):
-            return detail_fn("dreame_vacuum", "vacuum_clean_segment", service_data)
-        ok = self.ha.call_service("dreame_vacuum", "vacuum_clean_segment", service_data)
+            return detail_fn(*service, service_data)
+        ok = self.ha.call_service(*service, service_data)
         return bool(ok), ("" if ok else "unknown"), ""
 
     def _start_segments_detail(self, entity_id: str, service_data: dict[str, Any],
@@ -572,7 +645,7 @@ class RobotService:
                 ok, kind, detail = self._call_segment_service(service_data)
                 if ok:
                     return True, {}
-        why = self._explain_start_failure(kind, detail)
+        why = self._explain_start_failure(kind, detail, "Ecovacs" if "command" in service_data else "Dreame")
         try:
             from app.audit.service import AuditService
             AuditService().log_warn(
@@ -584,26 +657,26 @@ class RobotService:
             pass
         return False, why
 
-    def _explain_start_failure(self, kind: str, detail: str) -> dict[str, str]:
+    def _explain_start_failure(self, kind: str, detail: str, maker: str = "Dreame") -> dict[str, str]:
         if kind == "no_token":
             return {"kind": "no_ha", "detail": "",
                     "text": "Home Assistant ist nicht verbunden, der Roboter kann nicht gestartet werden."}
         if kind in ("timeout", "connection"):
             return {"kind": "timeout", "detail": detail,
                     "text": "Der Roboter hat den Startbefehl nicht angenommen: Home Assistant hat nicht "
-                            "rechtzeitig geantwortet, meist hängt dann die Dreame-Cloud. "
+                            f"rechtzeitig geantwortet, meist hängt dann die {maker}-Cloud. "
                             "Bitte gleich nochmal versuchen."}
         # HA hat geantwortet, aber abgelehnt — der echte Grund steht oft nur im HA-Log
         log_err = ""
         log_fn = getattr(self.ha, "recent_log_error", None)
         if callable(log_fn):
             try:
-                log_err = log_fn("dreame") or ""
+                log_err = log_fn(maker.lower()) or ""
             except Exception:  # noqa: BLE001
                 log_err = ""
         if log_err:
             return {"kind": "integration", "detail": log_err,
-                    "text": "Der Roboter hat den Startbefehl nicht angenommen: Die Dreame-Integration in "
+                    "text": "Der Roboter hat den Startbefehl nicht angenommen: Die " + f"{maker}-Integration in "
                             f"Home Assistant meldet einen Fehler ({log_err}). Oft hilft ein Update der "
                             "Integration in HACS."}
         if detail:
@@ -622,6 +695,9 @@ class RobotService:
         state_map = {s.get("entity_id", ""): s for s in states}
 
         slug = self._resolve_robot_slug(raw_slug, set(state_map.keys()))
+
+        if eco := self._ecovacs_rooms((state_map.get(entity_id) or {}).get("attributes") or {}):
+            return self._ecovacs_config(entity_id, slug, state_map, eco)
 
         # Räume: select.{slug}_room_N_name
         rooms: list[dict[str, Any]] = []

@@ -3374,6 +3374,9 @@ class RobotCore:
             vc = vacuum_configs.get(r["entity_id"]) or {}
             modes = vc.get("modes") or []
             mode = next((m for k in wanted for m in modes if m.get("key") == k), None)
+            as_set = mode is None and next((m for m in modes if m.get("key") == "standard"), None)
+            if as_set:
+                mode = as_set                    # Ecovacs ohne Betriebsart: Er reinigt, wie er eingestellt ist
             if mode is None and not modes:
                 mode = {"key": wanted[0], "cleaning_mode_option": wanted[0]}
             if mode is None:
@@ -3385,7 +3388,7 @@ class RobotCore:
             for k in ("suction_level", "water_volume"):
                 if mode.get(k) is not None:
                     body[k] = mode[k]
-            what = {"sweeping": "saugen", "mopping": "wischen"}.get(mode["key"], "saugen und wischen")
+            what = {"sweeping": "saugen", "mopping": "wischen"}.get(mode["key"], "reinigen" if as_set else "saugen und wischen")
             known = (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or []
             room_str = "alle Räume" if (len(hit) > 3 or whole_floor) and len(hit) == len(known) else _and_list([_room_accusative(str(x["name"])) for x in hit])
             times = {1: "", 2: " in zwei Durchgängen", 3: " in drei Durchgängen"}[cycles]

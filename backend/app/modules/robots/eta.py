@@ -823,7 +823,7 @@ def segments_of(attrs: dict[str, Any]) -> dict[int, str]:
     rooms = attrs.get("rooms")
     if isinstance(rooms, dict):
         for items in rooms.values():
-            for item in items or []:
+            for item in items if isinstance(items, list) else []:      # Ecovacs: {"kuche": 5}
                 if isinstance(item, dict) and "id" in item:
                     names[int(item["id"])] = str(item.get("name") or "")
     return names

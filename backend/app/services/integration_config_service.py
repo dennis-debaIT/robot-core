@@ -523,11 +523,11 @@ class IntegrationConfigService:
                 if not isinstance(room, dict):
                     continue
                 try:
-                    rid = int(room.get("id", 0))
-                except (TypeError, ValueError):
+                    rid = int(room["id"])
+                except (KeyError, TypeError, ValueError):
                     continue
                 name = str(room.get("name") or "").strip()
-                if rid > 0 and name:
+                if rid >= 0 and name:               # bei Ecovacs beginnt die Zählung mit 0
                     rooms.append({"id": rid, "name": name})
             modes: list[dict[str, Any]] = []
             for mode in cfg.get("modes") or []:

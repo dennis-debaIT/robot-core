@@ -4418,6 +4418,7 @@
 
     // ── Vacuum Config ─────────────────────────────────────────
     const _VAC_MODE_DEFS = [
+      { key: 'standard',               label: '🧹 Reinigen',                hasSuction: true,  hasWater: false, defSuction: 1, defWater: 0 },
       { key: 'sweeping',               label: '🧹 Nur saugen',              hasSuction: true,  hasWater: false, defSuction: 3, defWater: 0 },
       { key: 'mopping',                label: '💧 Nur wischen',             hasSuction: false, hasWater: true,  defSuction: 0, defWater: 3 },
       { key: 'sweeping_and_mopping',   label: '🧹+💧 Saugen & Wischen',     hasSuction: true,  hasWater: true,  defSuction: 3, defWater: 3 },
@@ -4450,9 +4451,9 @@
         const roomsHtml = cfg.rooms.length ? `<div class="vac-room-list">
           <div class="vac-room-head"><span>Segment</span><span>Name im Display</span><span></span></div>` + cfg.rooms.map((room, i) => `
           <div class="vac-room-row" data-vac-entity="${escapeHtml(eid)}" data-room-index="${i}">
-            <input class="field-input vac-room-field" type="number" min="1" aria-label="Dreame Segment-ID"
+            <input class="field-input vac-room-field" type="number" min="0" aria-label="Raumnummer des Saugroboters"
               data-entity="${escapeHtml(eid)}" data-room-index="${i}" data-field="id"
-              value="${escapeHtml(String(room.id || ''))}">
+              value="${escapeHtml(String(room.id ?? ''))}">
             <input class="field-input vac-room-field" type="text" aria-label="Anzeigename"
               data-entity="${escapeHtml(eid)}" data-room-index="${i}" data-field="name"
               value="${escapeHtml(room.name || '')}">
@@ -4555,13 +4556,15 @@
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             const detected = await r.json();
             vacuumConfigs[eid] = {
-              map_camera:   detected.map_camera   || '',
+              map_camera:   detected.map_camera   || vacuumConfigs[eid]?.map_camera || '',
               rooms:        detected.rooms        || [],
               modes:        detected.modes        || [],
               default_mode: detected.default_mode || '',
             };
-            if (statusEl) statusEl.textContent = `✓ ${detected.rooms.length} Räume, ${detected.modes.length} Modi importiert`;
             renderVacuumConfigSection();
+            const said = gridEl.querySelector(`.vac-import-status[data-entity="${eid}"]`);   // die Karte wurde neu gezeichnet
+            if (said) said.textContent = detected.rooms.length ? `✓ ${detected.rooms.length} Räume, ${detected.modes.length} Modi importiert. Bitte noch speichern.`
+              : 'Home Assistant meldet für diesen Saugroboter keine Räume. Ist die Karte in der App des Herstellers fertig und sind die Räume benannt?';
           } catch (err) {
             if (statusEl) statusEl.textContent = `Fehler: ${err.message}`;
           } finally {
@@ -4636,9 +4639,9 @@
         if (!eid) return;
         const idx = Number(card.dataset.roomIndex);
         if (!roomsByEntity[eid]) roomsByEntity[eid] = [];
-        const id = parseInt(card.querySelector('[data-field="id"]')?.value || '0');
+        const id = parseInt(card.querySelector('[data-field="id"]')?.value ?? '', 10);
         const name = (card.querySelector('[data-field="name"]')?.value || '').trim();
-        roomsByEntity[eid][idx] = { id: id || idx + 1, name: name || `Raum ${idx + 1}` };
+        roomsByEntity[eid][idx] = { id: id >= 0 ? id : idx + 1, name: name || `Raum ${idx + 1}` };
       });
       Object.entries(roomsByEntity).forEach(([eid, rooms]) => {
         if (vacuumConfigs[eid]) vacuumConfigs[eid].rooms = rooms.filter(Boolean);

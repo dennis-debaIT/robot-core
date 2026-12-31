@@ -98,6 +98,13 @@ def _he(ctx: SkillContext, text: str) -> str | None:
     if len(hits) != 1:
         busy = [r for r in hits or (vacuums if work else []) if str(r.get("base_state") or "").lower() == "cleaning"]
         hits = busy if len(busy) == 1 else []
+    if not hits and work and room and not re.search(r"\b(?:nur|immer|normalerweise)\b", text, _I):
+        # Keiner oder mehrere unterwegs: „Welchen Raum reinigt er gerade?“ ging sonst in die Websuche
+        busy = [r for r in vacuums if str(r.get("base_state") or "").lower() == "cleaning"]
+        if vacuums and not busy:
+            return f"Gerade reinigt {vacuums[0]['name'] + ' nichts' if len(vacuums) == 1 else 'keiner der Saugroboter'}."
+        out = [import_module("app.skills.133_robot_now").SKILL.handle(SkillContext(f"Welchen Raum macht {r['name']} gerade?", "", ctx.person_name, ctx.core))[0] for r in busy]
+        return " ".join(x for x in out if x) or None
     if not hits:
         return None
     robot = hits[0]

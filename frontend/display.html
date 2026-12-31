@@ -6910,6 +6910,7 @@
   // Welche Modi Saugleistung/Wassermenge überhaupt anbieten (z.B. "Nur wischen"
   // hat keine Saugleistung) — gleiche Zuordnung wie in local-admin.html.
   const _VAC_MODE_CAPS = {
+    standard:               { hasSuction: true,  hasWater: false },
     sweeping:               { hasSuction: true,  hasWater: false },
     mopping:                { hasSuction: false, hasWater: true  },
     sweeping_and_mopping:   { hasSuction: true,  hasWater: true  },
@@ -7205,7 +7206,7 @@
   // Der Browser hält die Verbindung offen und aktualisiert das Bild
   // intern ohne DOM-Manipulation → kein Flackern (wie HA selbst).
   function _mapUrl(camId) {
-    return `/ha/cameras/${camId}/mjpeg`;
+    return camId.startsWith('image.') ? `/ha/cameras/${camId}/snapshot?_t=${Math.floor(Date.now() / 10000)}` : `/ha/cameras/${camId}/mjpeg`;
   }
 
   function _smoothImgUpdate(imgId, newUrl) {

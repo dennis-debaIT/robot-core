@@ -461,3 +461,11 @@ Geprüft mit 55 freien Dialogen (`modelltest`, Filter `@ged` und `@pers`). Beim 
 | Erster echter Schein: HSN und TSN nicht gefunden, „OPEN“ statt „OPEL“. Nachgestellt mit winzigen Feldnamen: Das Modell vertauscht sie, die TSN hat Lücken, einmal stand der Halter als Marke da | Zuordnung nach Nachbarschaft statt nach Feldnamen (Datum, HSN, TSN; Modell über „OPEL (D)“), Marke zuerst aus der FIN und nur aus bekannten Namen, nichts von der Halterseite. HSN und TSN werden mit einem eigenen Ausschnitt noch einmal gelesen | `vehicles/registration.py` |
 
 Gemessen an zehn nachgebauten Scheinen (quer, hochkant, schräg und blass) und einem Brief als Gegenprobe. Vier bis neun Fragen, zusammen rund 10 bis 25 Sekunden. Ein echter Schein fehlt noch.
+
+## Wetter nach Uhrzeit, Raum des Saugroboters (31.12.2026, fester Code statt Websuche)
+
+| Beobachtung | Lösung | Datei |
+|---|---|---|
+| „Niederschlagsmenge an Silvester um 22 23 und 24 Uhr“ ging ans Modell und in die Websuche | mehrere Uhrzeiten, Zeiträume, Mitternacht, „heute Nacht um 2“ und die Regenwahrscheinlichkeit beantwortet fester Code aus den Stundenwerten | `services/weather_answers.py`, `skills/166_weather.py` |
+| „Wie viel regnet es heute Nacht?“ nannte die Menge, die schon gefallen ist | mit Uhrzeit oder Tageszeit zählt nur die Vorhersage, bei „heute“ beides getrennt | `services/weather_answers.py` |
+| „Welchen Raum reinigt er gerade?“ ohne Vorgeschichte ging in die Websuche, wenn keiner oder mehrere fuhren | alle fahrenden Saugroboter werden genannt, sonst „Gerade reinigt keiner“ | `skills/009_robot_followup.py` |

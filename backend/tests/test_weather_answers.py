@@ -88,3 +88,58 @@ def test_errors_that_do_not_get_better(monkeypatch, code, calls):
     with pytest.raises(urllib.error.HTTPError):
         web_json.get_json("https://example.invalid")
     assert len(n) == calls
+
+
+# ── Uhrzeiten, die Nacht und Mitternacht (31.12.2026) ───────────────────────
+
+EVE = datetime(2026, 12, 27, 14, 30, tzinfo=ZoneInfo("Europe/Berlin"))
+
+
+def _rain(text, d, now=EVE):
+    return Ask(text, d, now).fall(RAIN, "Regen", "regnet")
+
+
+@pytest.mark.parametrize("text", ["wie hoch wird die Niederschlagsmenge heute um 22 23 und 24 Uhr", "Wie viel regnet es heute um 22, 23 und 24 Uhr?", "Wie viel regnet es heute um 22 Uhr, 23 Uhr und 24 Uhr?"])
+def test_several_hours_one_by_one(text):
+    assert _rain(text, data(rain={(0, 22), (1, 0)})) == "Heute: um 22 Uhr etwa 1,0 Liter, um 23 Uhr trocken und um 24 Uhr etwa 1,0 Liter, jeweils auf den Quadratmeter."
+
+
+def test_several_hours_dry_and_temperature():
+    assert _rain("Regnet es heute um 22, 23 und 24 Uhr?", data()) == "Heute um 22, 23 und 24 Uhr bleibt es trocken."
+    assert Ask("Wie warm ist es morgen um 8 und 12 Uhr?", data(), EVE).warm() == "Morgen sind es um 8 Uhr etwa 6 Grad und um 12 Uhr etwa 6 Grad."
+    assert Ask("Wie wird das Wetter morgen um 8 und 12 Uhr?", data(), EVE).general().startswith("Morgen: um 8 Uhr ")
+
+
+def test_amount_tonight_is_not_the_amount_so_far():
+    said = _rain("Wie viel regnet es heute Nacht?", data(rain={(0, 9), (0, 23), (1, 1)}))
+    assert "bisher" not in said and "2,0 Liter" in said and said.startswith("Heute Nacht")
+    today = _rain("Wie viel regnet es heute?", data(rain={(0, 9), (0, 23)}))
+    assert "bisher etwa 1,0 Liter" in today and "noch etwa 1,0 Liter dazu" in today
+    assert "1,0 Liter" in _rain("Wie viel regnet es heute um 23 Uhr?", data(rain={(0, 23)}))
+
+
+@pytest.mark.parametrize("text, start, hours, label", [
+    ("Wie wird das Wetter heute um Mitternacht?", (28, 0), 1, "heute um Mitternacht"), ("Regnet es heute um 24 Uhr?", (28, 0), 1, "heute um Mitternacht"), ("Regnet es heute um 0 Uhr?", (28, 0), 1, "heute um Mitternacht"),
+    ("Regnet es an Silvester um Mitternacht?", (32, 0), 1, "am Donnerstag um Mitternacht"), ("Regnet es zwischen 22 und 2 Uhr?", (27, 22), 4, "heute zwischen 22 und 2 Uhr"),
+    ("Regnet es von 18 bis 20 Uhr?", (27, 18), 2, "heute zwischen 18 und 20 Uhr"), ("Regnet es heute Nacht um 2 Uhr?", (28, 2), 1, "heute Nacht um 2 Uhr"), ("Regnet es heute Abend um 8?", (27, 20), 1, "heute um 20 Uhr"),
+    ("Regnet es ab 18 Uhr?", (27, 18), 6, "heute ab 18 Uhr"), ("Regnet es um 8 Uhr?", (28, 8), 1, "morgen um 8 Uhr"), ("Regnet es in der Silvesternacht?", (31, 22), 8, "in der Nacht am Donnerstag")])
+def test_times_of_day(text, start, hours, label):
+    from app.services.weather_answers import when
+    w = when(text, EVE)
+    begin = datetime(2026, 12, 1, start[1], tzinfo=EVE.tzinfo) + timedelta(days=start[0] - 1)
+    assert (w.start, w.end - w.start, w.label) == (begin, timedelta(hours=hours), label)
+
+
+def test_dates_are_not_clock_times():
+    from app.services.weather_answers import when
+    assert when("Regnet es am 29.12. um 15 Uhr?", EVE).start.day == 29
+    assert when("Wie wird das Wetter am 29.12.?", EVE).start is None and when("Wie wird das Wetter in den nächsten 3 Tagen?", EVE).start is None
+
+
+def test_rain_chance():
+    from importlib import import_module
+    skill = import_module("app.skills.166_weather")
+    for text in ("Wie hoch ist die Regenwahrscheinlichkeit heute Abend?", "wie hoch wird die Niederschlagsmenge an Silvester um 22 23 und 24 Uhr"):
+        assert skill.kind_of(text) == "rain"
+    said = skill.say("rain", Ask("Wie hoch ist die Regenwahrscheinlichkeit heute Abend?", data(rain={(0, 20)}), EVE))
+    assert said == "Heute Abend liegt die Regenwahrscheinlichkeit bei bis zu 90 Prozent, am höchsten gegen 20 Uhr."

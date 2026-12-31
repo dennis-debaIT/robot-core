@@ -555,6 +555,7 @@ class WeatherProvider:
         "vorhersage", "aussichten", "prognose", "grad", "luftfeuchtigkeit", "sonne", "gewitter",
         "hier", "bei", "uns", "zuhause", "daheim", "nächste", "nächsten", "kommende", "kommenden",
         "weihnachten", "weihnachtstag", "weihnachtsfeiertag", "heiligabend", "feiertag", "feiertage", "silvester", "sylvester",
+        "silvesternacht", "neujahrsnacht", "mitternacht", "uhr", "niederschlag", "niederschlagsmenge", "regenmenge", "regenwahrscheinlichkeit", "regenrisiko", "wahrscheinlichkeit", "menge", "liter", "erika",
         "neujahr", "ostern", "ostersonntag", "ostermontag", "pfingsten",
         "kann", "können", "darf", "muss", "müssen", "sollen", "könnte", "würde", "wäre", "lohnt", "geht", "hat", "scheint", "friert", "ob", "reicht",
         "uhr", "woher", "schönes", "schöner", "tolles", "stark", "wetterbericht", "wettervorhersage", "unwetter", "sturm", "glatt", "index",

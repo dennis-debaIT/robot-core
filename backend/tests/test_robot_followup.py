@@ -213,3 +213,14 @@ def test_model_gets_the_robot_line_for_he(busy):
     from app.services import equipment
     line = context.situation_line(equipment.config()) or ""
     assert "Berta putzt gerade (Flur), noch ca. 12 Min" in line
+
+
+def test_which_room_without_talk_before(busy):
+    """31.12.2026: „welchen Raum reinigt er gerade“ ohne Vorgeschichte ging in die Websuche."""
+    assert "macht gerade den Flur" in follow._handle(_ctx(busy, "welchen Raum reinigt er gerade"))[0]
+    busy.states[0]["state"] = "cleaning"
+    said = follow._handle(_ctx(busy, "welchen Raum reinigt er gerade"))[0]
+    assert "macht gerade den Flur" in said and "Putz Blitz" in said
+    for s in (busy.states[0], busy.states[4]):
+        s["state"] = "docked"
+    assert follow._handle(_ctx(busy, "welchen Raum reinigt er gerade"))[0] == "Gerade reinigt keiner der Saugroboter."
