@@ -1058,9 +1058,52 @@
   }
 
   function renderEV(data) {
-    const vehicles = Array.isArray(data?.vehicles) ? data.vehicles : [];
+    // Alte Autos ohne Verbindung haben nichts Laufendes zu zeigen: Sie melden sich nur, wenn etwas fällig ist (renderCarDue)
+    const vehicles = (Array.isArray(data?.vehicles) ? data.vehicles : []).filter(v => !v.plain);
     if (!vehicles.length) return '';
     return vehicles.map(renderEVVehicle).join('');
+  }
+
+  // Auto-Akte: Hinweise mit Knöpfen, auf der Startseite und beim Auto
+  function renderCarDue(list) {
+    return (list || []).map(h => `
+      <div class="car-due" style="border:1px solid ${h.late ? 'var(--danger)' : 'var(--warning)'};border-radius:12px;padding:10px 12px;margin-bottom:10px;">
+        <div style="font-size:0.62rem;font-weight:800;letter-spacing:0.11em;color:${h.late ? 'var(--danger)' : 'var(--warning)'};text-transform:uppercase;">&#128663; ${escapeHTML(h.label)}</div>
+        <div style="font-size:0.9rem;font-weight:600;margin:4px 0 8px;line-height:1.35;">${escapeHTML(h.text)}</div>
+        <div style="display:flex;gap:8px;">${(h.actions || []).map(a => `
+          <button data-vehicle="${escapeAttr(h.vehicle_id)}" data-kind="${escapeAttr(h.kind)}" data-answer="${escapeAttr(a.answer)}" onclick="answerCarDue(this)"
+            style="flex:1;min-height:40px;border-radius:9px;background:none;border:1px solid var(--border);color:${a.answer === 'done' ? 'var(--accent)' : 'var(--text)'};font-size:0.82rem;font-weight:700;cursor:pointer;">${escapeHTML(a.label)}</button>`).join('')}</div>
+      </div>`).join('');
+  }
+
+  async function answerCarDue(btn) {
+    const card = btn.closest('.car-due');
+    card.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    try {
+      const r = await fetchWithTimeout('/vehicles/due/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vehicle_id: btn.dataset.vehicle, kind: btn.dataset.kind, answer: btn.dataset.answer }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || '');
+      card.innerHTML = `<div style="font-size:0.86rem;">${escapeHTML(d.text || 'Notiert.')}</div>`;
+      setTimeout(() => {
+        card.remove();
+        if (_navMode === 'vehicles') loadVehiclesData().then(_renderVehiclesView);
+        else if (_navMode === 'home' && currentMode === 'idle') showWeatherLeft();
+      }, 3500);
+    } catch (e) {
+      card.querySelectorAll('button').forEach(b => { b.disabled = false; });
+      btn.textContent = 'Ging nicht, nochmal';
+    }
+  }
+
+  async function loadCarDue() {
+    if (!_enabledModules.vehicles) return '';
+    try {
+      // Nur der dringendste Hinweis, sonst schiebt die Akte Wetter und Mülltonnen aus dem Bild
+      const due = ((await fetchJson('/vehicles/due', { cache: 'no-store' })).due || []).sort((a, b) => Number(b.late) - Number(a.late));
+      const rest = due.length - 1;
+      return renderCarDue(due.slice(0, 1)) + (rest > 0 ? `<div onclick="navTo('vehicles')" style="cursor:pointer;color:var(--muted);font-size:0.76rem;margin:-4px 2px 10px;">+${rest} ${rest === 1 ? 'weiterer Hinweis' : 'weitere Hinweise'} beim Auto</div>` : '');
+    } catch { return ''; }
   }
 
   async function evStopCharging(entityId, btn) {
@@ -1197,6 +1240,7 @@
   function _renderEvSlot(data, size) {
     if (data?._error) return _widgetPlaceholder(true, 'Fahrzeugdaten gerade nicht abrufbar.');
     const html = renderEV(data);
+    if (!html && (data?.vehicles || []).length) return '';
     if (!html) return _widgetPlaceholder(false, 'Kein Fahrzeug konfiguriert.');
     return html;
   }
@@ -1330,6 +1374,11 @@
       } else if (printer?.printing) {
         printerHtml = `<div id="right-printer">${renderPrinterWidget(printer)}</div>`;
       }
+    }
+
+    if (side === 'left') {
+      printerHtml += await loadCarDue();
+      if (stale()) return;
     }
 
     const gridRows = slots.map((s, i) => {
@@ -4325,6 +4374,7 @@
   let _lightsLastFingerprint = null;
   let _lightsVisitToken = 0;
   let _vehiclesData = [];
+  let _carDue = [];
   let _selectedVehicle = null;
   let _vehiclesInterval = null;
   let _vehicleMap = null;
@@ -4997,6 +5047,7 @@
     try {
       const d = await fetchJson('/vehicles', { cache: 'no-store' });
       _vehiclesData = d.vehicles || [];
+      _carDue = d.due || [];
       return _vehiclesData;
     } catch {
       return [];
@@ -5062,6 +5113,14 @@
       return;
     }
 
+    if (vehicle.plain) {                       // altes Auto: keine Karte, kein Verlauf
+      overlay.innerHTML = renderPlainVehicle(vehicle);
+      overlay.classList.add('active');
+      overlay.classList.remove('vehicle-map-expanded');
+      setPanel('right', 'Auto', '<div class="cal-placeholder">Dieses Auto schickt keine Daten. TÜV, Reifen und Termine trägst du im Admin unter Fahrzeuge ein oder sagst sie Erika.</div>');
+      return;
+    }
+
     const history = await loadVehicleHistory(vehicle.id);
     if (_navMode !== 'vehicles') return; // während des Ladens wegnavigiert
     if (_vehicleMapExpanded) {
@@ -5085,11 +5144,29 @@
     }
   }
 
+  const _CAR_DATES = ['TÜV', 'Inspektion', 'Reifen', 'Versicherung'];
+  const _carFileRows = (vehicle) => (vehicle.file || []).map(r => [r.label, r.late ? `${r.value} \u26A0` : r.value]);
+
+  function renderPlainVehicle(vehicle) {
+    const rows = _carFileRows(vehicle);
+    if (vehicle.odometer) rows.push(['Kilometerstand', `${Number(vehicle.odometer.state).toLocaleString('de-DE')} km`]);
+    return `
+      <div class="vehicle-detail-wrap">
+        <div class="vehicle-detail-header"><div>
+          <div class="vehicle-detail-kicker">Fahrzeug</div>
+          <div class="vehicle-detail-title">${escapeHTML(vehicle.label)}</div>
+        </div></div>
+        ${renderCarDue(_carDue.filter(h => h.vehicle_id === vehicle.id))}
+        ${rows.length ? `<div class="vehicle-section-grid">${renderVehicleSection('Termine', rows.filter(r => _CAR_DATES.includes(r[0])))}${renderVehicleSection('Angaben', rows.filter(r => !_CAR_DATES.includes(r[0])))}</div>` : '<div class="cal-placeholder">Noch nichts eingetragen.</div>'}
+      </div>`;
+  }
+
   function renderVehicleList(vehicles) {
     if (!vehicles.length) return '<div class="cal-placeholder">Keine Fahrzeuge gefunden</div>';
     return vehicles.map(v => {
       const selected = v.id === _selectedVehicle ? ' selected' : '';
-      const activity = vehicleStateLabel(v.activity?.state || v.location?.state || 'unbekannt');
+      const tuv = (v.file || []).find(r => r.label === 'TÜV');
+      const activity = v.plain ? (tuv ? `TÜV ${tuv.value}` : 'ohne Verbindung') : vehicleStateLabel(v.activity?.state || v.location?.state || 'unbekannt');
       const battery = v.battery ? `${v.battery.state}${v.battery.unit || '%'}` : (v.fuel_level ? `${v.fuel_level.state}${v.fuel_level.unit || '%'}` : '');
       return `
         <div class="vehicle-list-item${selected}" onclick="selectVehicle('${escapeAttr(v.id)}')">
@@ -5187,9 +5264,11 @@
             <span>&#128167; AdBlue ${Math.round(adblueVal)} ${adblueUnitDet}</span>
             ${!adblueIsKmDet ? `<div class="vehicle-battery-bg"><div class="vehicle-battery-fill adblue-fill" style="width:${Math.max(0, Math.min(100, adblueVal))}%"></div></div>` : ''}
           </div>` : ''}
+        ${renderCarDue(_carDue.filter(h => h.vehicle_id === vehicle.id))}
         <div class="vehicle-section-grid">
           ${renderVehicleSection('Fahrdaten', coreRows)}
           ${renderVehicleSection(vehicle.ev_profile_enabled ? 'E-Antrieb' : 'Antrieb', evRows)}
+          ${(vehicle.file || []).length ? renderVehicleSection('Auto-Akte', _carFileRows(vehicle)) : ''}
         </div>
         <div class="vehicle-history-section" id="veh-history-${escapeAttr(vehicle.id)}">
           <div class="vehicle-history-header" onclick="toggleVehicleHistory('${escapeAttr(vehicle.id)}')">

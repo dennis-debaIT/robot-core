@@ -32,6 +32,7 @@ def relay(temp_db, monkeypatch):
     sync_service.reset_push_cache()
     erika_relay._notifications_dirty.clear()
     erika_relay._last_enabled.clear()
+    erika_relay._executed.clear()                # andere Tests benutzen dieselben Befehlskennungen
     return erika_relay, calls, responses
 
 
@@ -73,7 +74,8 @@ def test_notification_commands(relay):
     erika_relay.poll(_cfg(notifications=True))
 
     from app.services.notification_service import NotificationService
-    assert NotificationService().unread_count() == 1
+    unread = [n["message"] for n in NotificationService().list_notifications(unread_only=True)]
+    assert unread == ["Müll rausbringen"] and NotificationService().unread_count() == 1
     done = [b for m, p, b in calls if p == "/erika/done"][0]
     assert done["ids"] == ["c1", "c2"] and done["results"]["c1"] == {"ok": True}
     # Änderung → Snapshot wird im selben Abruf neu hochgeladen

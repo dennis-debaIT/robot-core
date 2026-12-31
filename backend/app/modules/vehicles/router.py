@@ -6,9 +6,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from app.api.admin_auth import require_admin
 from app.services import last_good, premium
 from app.services.integration_config_service import IntegrationConfigService
 
+from . import carfile
 from .ev import EvService
 from .service import VehicleService
 
@@ -26,7 +28,37 @@ def get_ev_status() -> dict[str, Any]:
 
 @router.get("/vehicles")
 def get_vehicles() -> dict[str, Any]:
-    return current_vehicles(IntegrationConfigService().get_config())
+    config = IntegrationConfigService().get_config()
+    return carfile.extend(current_vehicles(config), config)
+
+
+@router.get("/vehicles/due")
+def get_vehicles_due() -> dict[str, Any]:
+    """Nur die Hinweise der Auto-Akte, ohne Home Assistant zu fragen (Startseite)."""
+    return {"due": carfile.all_due(IntegrationConfigService().get_config())}
+
+
+@router.post("/vehicles/due/answer", dependencies=[Depends(premium.require("car_file"))])
+def answer_vehicle_due(payload: dict[str, Any]) -> dict[str, Any]:
+    return _saved(lambda: carfile.answer(str(payload.get("vehicle_id") or ""), str(payload.get("kind") or ""), str(payload.get("answer") or "")))
+
+
+@router.get("/vehicles/files", dependencies=[Depends(require_admin)])
+def get_vehicle_files() -> dict[str, Any]:
+    return carfile.for_admin()
+
+
+@router.patch("/vehicles/files/{vehicle_id}", dependencies=[Depends(require_admin), Depends(premium.require("car_file"))])
+def patch_vehicle_file(vehicle_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    _saved(lambda: carfile.save(vehicle_id, payload))
+    return carfile.for_admin()
+
+
+def _saved(run: Any) -> dict[str, Any]:
+    try:
+        return {"ok": True, "text": run()}
+    except carfile.CarFileError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 
 def current_vehicles(config: dict[str, Any]) -> dict[str, Any]:

@@ -63,6 +63,11 @@ def _bins(cfg: dict[str, Any]) -> bool:
     return bool(w.get("enabled") and (w.get("calendar_entity") or w.get("bins")))
 
 
+def _cars(cfg: dict[str, Any]) -> bool:
+    from app.modules.vehicles import carfile
+    return bool(carfile.items(cfg))
+
+
 THINGS: tuple[Thing, ...] = (
     Thing("wishes", "wishes", "Stimmungen", "Erika schlägt Licht und Musik vor und wartet auf dein Ja.", "Mach es gemütlich",
           ("eine Stimmung gezaubert", "{n} Stimmungen gezaubert"), _lights),
@@ -78,6 +83,8 @@ THINGS: tuple[Thing, ...] = (
           "Welche Gewohnheiten hast du bemerkt?", ("eine Gewohnheit übernommen", "{n} Gewohnheiten übernommen"), _lights),
     Thing("receipts", "receipts", "Belege und Garantien", "Kassenbon in der App fotografieren. Erika hebt ihn auf und erinnert, bevor die Garantie endet.",
           "Welche Garantien laufen bald ab?", ("einen Beleg gefunden", "{n} Belege gefunden")),
+    Thing("car_file", "car_file", "Auto-Akte", "TÜV, Inspektion, Reifen und Versicherung für jedes Auto, auch ein altes. Erika meldet sich rechtzeitig.",
+          "Wann muss das Auto zum TÜV?", ("einmal in der Auto-Akte nachgesehen", "{n}-mal in der Auto-Akte nachgesehen"), _cars),
     Thing("meal_plan", "meal_plan", "Essensplan", "Abendessen für die ganze Woche, an vollen Tagen etwas Schnelles. Die Zutaten kommen auf die Einkaufsliste.",
           "Plane das Essen für die Woche", ("einmal das Essen geplant", "{n}-mal das Essen geplant")),
     Thing("why", "why", "Warum-Fragen", "Erika sagt, wer oder was das Licht oder den Roboter eingeschaltet hat.",

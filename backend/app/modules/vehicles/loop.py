@@ -16,6 +16,11 @@ async def vehicle_location_history_loop(interval_seconds: int = 30) -> None:
     vehicle_service = VehicleService()
     def _tick() -> int:
         config = config_service.get_config()
+        try:                                      # zuerst und für sich: Die Auto-Akte braucht kein Home Assistant
+            from .carfile import tick as carfile
+            carfile(config)
+        except Exception as exc:  # noqa: BLE001
+            _audit.log_warn(source="car_file", message=f"Auto-Akte: {type(exc).__name__}: {exc}")
         vehicle_service.record_locations(config)
         vehicle_service.record_charging(config)
         record_odometer(config, vehicle_service)

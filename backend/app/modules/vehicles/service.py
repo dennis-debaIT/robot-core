@@ -85,7 +85,8 @@ class VehicleService:
 
     def list_vehicles(self, config: dict[str, Any]) -> dict[str, Any]:
         vehicle_configs = self._vehicle_configs(config)
-        vehicles = [self._resolve_vehicle(item) for item in vehicle_configs]
+        from .carfile import connected            # Autos ohne Verbindung stehen nur in der Auto-Akte: hier geht es um Werte
+        vehicles = [self._resolve_vehicle(item) for item in vehicle_configs if connected(item)]
         vehicles = [item for item in vehicles if item]
         return {"enabled": bool((config.get("vehicles") or {}).get("enabled", True)), "vehicles": vehicles}
 

@@ -70,7 +70,9 @@ def situation_line(config: dict[str, Any]) -> str | None:
             bits.append("letzter bekannter Stand")
         if bits:
             out.append(f"{label}: " + ", ".join(bits))
-    return "Fahrzeuge – " + "; ".join(out) + "." if out else None
+    from .carfile import context_line
+    lines = ["Fahrzeuge – " + "; ".join(out) + "." if out else None, context_line(config) if lookup else None]
+    return "\n".join(x for x in lines if x) or None
 
 
 LOW_PCT = 20.0

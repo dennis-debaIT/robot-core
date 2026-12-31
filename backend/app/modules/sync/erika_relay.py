@@ -106,7 +106,8 @@ def _vehicles_snapshot(cfg: dict[str, Any]) -> dict[str, Any]:
         except Exception:
             pass
         vehicles.append({**v, "stops": stops})
-    return {"enabled": bool(result.get("enabled", True)), "vehicles": vehicles}
+    from app.modules.vehicles import carfile
+    return carfile.extend({"enabled": bool(result.get("enabled", True)), "vehicles": vehicles}, cfg)
 
 
 def robots_snapshot(cfg: dict[str, Any]) -> dict[str, Any]:

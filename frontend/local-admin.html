@@ -1623,7 +1623,7 @@
           <section class="module-card">
             <div class="section-copy">
               <div class="section-title">Konfiguration</div>
-              <p>Lege Fahrzeuge an und wähle die passenden Home-Assistant-Entitäten. Bei E-Autos werden Ladezustand, Restladezeit und Stop-Button zusätzlich verwendet. Aktueller Status ist immer frei nutzbar — der Ladeverlauf (Chart über Zeit) im Fahrzeug-Detail ist Teil von <span style="background:rgba(0,200,255,0.15);color:var(--accent);padding:2px 8px;border-radius:999px;">PLUS</span>.</p>
+              <p>Auch ein altes Auto ohne Verbindung geht: Name eintragen, TÜV dazu, fertig. Bei verbundenen Autos wählst du unten die Werte aus Home Assistant. Bei E-Autos werden Ladezustand, Restladezeit und Stop-Button zusätzlich verwendet. Aktueller Status ist immer frei nutzbar — der Ladeverlauf (Chart über Zeit) im Fahrzeug-Detail ist Teil von <span style="background:rgba(0,200,255,0.15);color:var(--accent);padding:2px 8px;border-radius:999px;">PLUS</span>.</p>
             </div>
             <div class="stack-actions">
               <button id="ev-add-btn" class="secondary" type="button">Fahrzeug hinzufügen</button>
@@ -3954,10 +3954,49 @@
       return `<option value="">Nicht gesetzt</option>${optionHtml}`;
     }
 
+    // Auto-Akte: liegt getrennt von der Konfiguration, weil Sprache, App und Display sie auch ändern.
+    // Gespeichert werden nur Felder, die hier wirklich geändert wurden.
+    let carFiles = { licensed: false, persons: [], files: {} };
+    let carFileEdits = {};
+    async function loadCarFiles() {
+      try { carFiles = await fetchJson('/vehicles/files', { cache: 'no-store' }); } catch { return; }
+      renderEvVehicles();
+    }
+    const _monthText = (v) => /^\d{4}-\d{2}$/.test(v || '') ? `${v.slice(5)}/${v.slice(0, 4)}` : (v || '');
+    function carFileHtml(vehicle) {
+      const f = { ...(carFiles.files[vehicle.id] || {}), ...(carFileEdits[vehicle.id] || {}) };
+      const off = carFiles.licensed ? '' : ' disabled';
+      const field = (name, label, hint, value) => `<label class="field-block"><span class="field-label">${label}</span>
+        <input class="field-input car-file" data-id="${escapeHtml(vehicle.id)}" data-key="${name}" type="text" placeholder="${hint}" value="${escapeHtml(String(value ?? ''))}"${off}></label>`;
+      const select = (name, label, options, value) => `<label class="field-block"><span class="field-label">${label}</span>
+        <select class="field-select car-file" data-id="${escapeHtml(vehicle.id)}" data-key="${name}"${off}>${options.map(([v, l]) =>
+          `<option value="${escapeHtml(String(v))}" ${String(value ?? '') === String(v) ? 'selected' : ''}>${escapeHtml(l)}</option>`).join('')}</select></label>`;
+      const people = [['', 'Keine Angabe'], ...carFiles.persons.map(p => [p.id, p.name])];
+      return `<div style="margin-top:14px;">
+          <div class="section-title">TÜV, Reifen und Termine</div>
+          <p style="color:var(--muted);margin:4px 0 10px;">${carFiles.licensed ? 'Erika erinnert nur an das, was hier steht. Leere Felder sind in Ordnung.' : 'Erinnerungen an TÜV, Inspektion und Reifenwechsel gehören zu Erika Plus.'}</p>
+          <div class="field-grid">
+            ${select('owner', 'Gehört', people, f.owner)}
+            ${select('carer', 'Kümmert sich', people, f.carer)}
+            ${select('tell', 'Erinnerungen aufs Handy', [['', 'An alle'], ['carer', 'Nur an die Person, die sich kümmert']], f.tell)}
+            ${field('plate', 'Kennzeichen', 'freiwillig', f.plate)}
+            ${field('tuv', 'TÜV bis (Monat/Jahr)', '03/2027', _monthText(f.tuv))}
+            ${select('tyres', 'Reifen gerade', [['', 'Keine Angabe'], ['summer', 'Sommerreifen'], ['winter', 'Winterreifen'], ['all', 'Ganzjahresreifen']], f.tyres)}
+            ${field('service_last', 'Letzte Inspektion (Monat/Jahr)', '06/2026', _monthText(f.service_last))}
+            ${field('service_months', 'Inspektion alle … Monate', '12', f.service_months)}
+            ${field('service_last_km', 'Kilometer bei der letzten Inspektion', '130000', f.service_last_km)}
+            ${field('service_km', 'Inspektion alle … Kilometer', '15000', f.service_km)}
+            ${vehicle.odometer_entity ? '' : field('km', 'Kilometerstand jetzt', '142000', f.km)}
+            ${field('insurance', 'Versicherung wechseln bis', '30.11.', f.insurance)}
+          </div>
+        </div>`;
+    }
+
     function newEvVehicle() {
       evVehicleCounter += 1;
       return {
-        id: `vehicle_${evVehicleCounter}`,
+        // eindeutig: Eine gezählte Nummer bekäme nach dem Löschen die Akte eines anderen Autos
+        id: `auto_${Date.now().toString(36)}${evVehicleCounter}`,
         label: `Fahrzeug ${evVehicleCounter}`,
         enabled: true,
         ev_profile_enabled: false,
@@ -4002,6 +4041,12 @@
                 <span>Im Fahrzeugbereich anzeigen</span>
               </label>
             </label>
+          </div>
+          ${carFileHtml(vehicle)}
+          <details style="margin-top:14px;" ${Object.entries(vehicle).some(([k, v]) => k.endsWith('_entity') && v) || vehicle._open ? 'open' : ''}>
+          <summary style="cursor:pointer;font-weight:700;">Werte aus Home Assistant</summary>
+          <p style="color:var(--muted);margin:6px 0 10px;">Nur für Autos, die mit Home Assistant verbunden sind. Bei einem alten Auto bleibt hier alles leer.</p>
+          <div class="field-grid">
             <label class="field-block checkbox-block">
               <span class="field-label">Fahrzeugtyp</span>
               <label class="mini-check">
@@ -4066,6 +4111,7 @@
               <input class="field-input ev-field" data-vehicle-index="${index}" data-field="battery_capacity_kwh" type="number" min="0" max="200" step="0.1" placeholder="z.B. 26.8" value="${vehicle.battery_capacity_kwh || ''}">
             </label>
           </div>
+          </details>
         </section>
       `).join('');
 
@@ -4073,9 +4119,13 @@
         input.addEventListener('input', syncEvStateFromDom);
         input.addEventListener('change', syncEvStateFromDom);
       });
+      evVehicleListEl.querySelectorAll('.car-file').forEach((input) => input.addEventListener('change', () => {
+        (carFileEdits[input.dataset.id] ||= {})[input.dataset.key] = input.value.trim();
+      }));
       evVehicleListEl.querySelectorAll('.ev-type-toggle').forEach((input) => {
         input.addEventListener('change', () => {
           syncEvStateFromDom();
+          evVehicles[Number(input.dataset.vehicleIndex)]._open = true;
           renderEvVehicles();
         });
       });
@@ -4738,6 +4788,7 @@
       document.getElementById('vehicles-door-alert-minutes').value = vehicleConfig.door_alert_minutes ?? 5;
       evVehicles = Array.isArray(vehicleConfig.items) ? vehicleConfig.items : (Array.isArray(evConfig.vehicles) ? evConfig.vehicles : [defaultVehicle]);
       evVehicleCounter = evVehicles.length;
+      loadCarFiles();
       haSchemeEl.value = haConfig.scheme || 'http';
       haHostEl.value = haConfig.host || '';
       haPortEl.value = haConfig.port || 8123;
@@ -4925,9 +4976,26 @@
           poll_seconds: 30,
           door_alert: document.getElementById('vehicles-door-alert').checked,
           door_alert_minutes: Number(document.getElementById('vehicles-door-alert-minutes').value) || 5,
-          items: evVehicles,
+          items: evVehicles.map(({ _open, ...v }) => v),
         },
       }, 'vehicles-status');
+      // Erst danach: Ein neues Auto muss gespeichert sein, bevor es eine Akte bekommt
+      const statusEl = document.getElementById('vehicles-status');
+      for (const [id, fields] of Object.entries(carFileEdits)) {
+        if (!evVehicles.some(v => v.id === id)) { delete carFileEdits[id]; continue; }
+        try {
+          const r = await fetch(`/vehicles/files/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields) });
+          const d = await r.json();
+          if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'Speichern fehlgeschlagen.');
+          carFiles = d;
+          delete carFileEdits[id];
+        } catch (e) {
+          statusEl.textContent = `${evVehicles.find(v => v.id === id)?.label || 'Auto'}: ${e.message}`;
+          statusEl.style.color = 'var(--danger, #f44)';
+          return;
+        }
+      }
+      renderEvVehicles();
     }
 
     async function saveFuelConfig() {

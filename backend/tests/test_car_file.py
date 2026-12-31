@@ -1,0 +1,229 @@
+"""Auto-Akte: TÜV, Inspektion, Reifen, Versicherung und alte Autos ohne Verbindung."""
+from __future__ import annotations
+
+from datetime import date, datetime
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.modules.vehicles import carfile as C
+from app.skills.base import SkillContext
+
+GOLF = {"id": "golf", "label": "Golf", "enabled": True}
+ZOE = {"id": "zoe", "label": "Zoe", "enabled": True, "ev_profile_enabled": True, "battery_entity": "sensor.zoe_akku", "odometer_entity": "sensor.zoe_km"}
+DAY = date(2027, 2, 10)
+
+
+@pytest.fixture
+def garage(temp_db, monkeypatch):
+    from app.database.db import get_connection
+    from app.search.providers import weather
+    from app.services.homeassistant_service import HomeAssistantService
+    from app.services.integration_config_service import IntegrationConfigService
+    from app.services.notification_service import NotificationService
+    IntegrationConfigService().update_config({"vehicles": {"enabled": True, "items": [GOLF, ZOE]}})
+    with get_connection() as conn:
+        conn.execute("DELETE FROM persons")
+        for i, n in ((1, "Kim"), (2, "Alex")):
+            conn.execute("INSERT INTO persons(id, name, created_at, updated_at) VALUES (?,?,'2027-01-01','2027-01-01')", (i, n))
+    g = SimpleNamespace(day=DAY, told=[], days=[(8, 14)] * 7)
+    monkeypatch.setattr(C, "_today", lambda: g.day)
+    monkeypatch.setattr(C, "_forecast", lambda: g.days)
+    monkeypatch.setattr(C, "_changed", lambda: None)
+    monkeypatch.setattr(HomeAssistantService, "get_state", lambda self, e: {"entity_id": e, "state": "64", "attributes": {}} if e == "sensor.zoe_akku" else None)
+    monkeypatch.setattr(weather, "get_weather_display_data", lambda *a, **k: {})
+    monkeypatch.setattr(NotificationService, "create_manual_notification", lambda self, text, **k: g.told.append((text, k)))
+    g.cfg = lambda: IntegrationConfigService().get_config()
+
+    def tick(hour=10):
+        C._checked["hour"] = ""
+        return C.tick(g.cfg(), datetime(g.day.year, g.day.month, g.day.day, hour))
+    g.tick = tick
+    from app.integrations.robot_core import RobotCore
+    core = RobotCore()
+    g.say = lambda text, who="Kim": core._dispatch_skills(SkillContext(message=text, captured=text, person_name=who, core=core))[0]
+    C._checked["hour"] = ""
+    return g
+
+
+def _client():
+    from app.main import app
+    return TestClient(app)
+
+
+def _texts(g):
+    return [h["text"] for h in C.all_due(g.cfg(), g.day, g.days)]
+
+
+# ── Fälligkeit ──────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("day,text,late", [
+    (date(2027, 1, 31), None, False), (date(2027, 2, 1), "Der TÜV läuft Ende März ab.", False), (date(2027, 3, 31), "Der TÜV läuft diesen Monat ab.", False),
+    (date(2027, 4, 1), "Der TÜV ist seit Ende März abgelaufen.", True), (date(2028, 1, 2), "Der TÜV ist seit Ende März 2027 abgelaufen.", True)])
+def test_tuv_from_the_month_before(day, text, late):
+    hints = C.due(GOLF, {"tuv": "2027-03"}, day)
+    assert [(h["text"], h["late"]) for h in hints] == ([(text, late)] if text else [])
+
+
+def test_january_is_announced_in_december():
+    assert C.due(GOLF, {"tuv": "2028-01"}, date(2027, 12, 1))[0]["text"] == "Der TÜV läuft Ende Januar 2028 ab."
+
+
+@pytest.mark.parametrize("tyres,day,days,asked", [
+    ("summer", date(2027, 9, 30), [(0, 2)] * 7, None), ("summer", date(2027, 10, 5), [(9, 16)] * 7, None), ("summer", date(2027, 10, 5), [(2, 8)] * 7, "Winterreifen"),
+    ("summer", date(2027, 11, 1), None, "Winterreifen"), ("summer", date(2028, 1, 20), None, "Winterreifen"), ("summer", date(2028, 3, 16), [(0, 2)] * 7, None),
+    ("winter", date(2027, 3, 31), [(9, 16)] * 7, None), ("winter", date(2027, 4, 5), [(6, 16)] * 7, "Sommerreifen"), ("winter", date(2027, 4, 5), [(-1, 9)] * 7, None),
+    ("winter", date(2027, 4, 5), None, None), ("winter", date(2027, 4, 20), None, "Sommerreifen"), ("winter", date(2027, 12, 1), None, None), ("all", date(2027, 12, 1), None, None)])
+def test_tyres_ask_by_weather_and_at_the_latest_by_date(tyres, day, days, asked):
+    hints = C.due(GOLF, {"tyres": tyres}, day, days)
+    assert [h["text"] for h in hints] == ([f"Sind die {asked} schon drauf?"] if asked else [])
+    assert not hints or [a["label"] for a in hints[0]["actions"]] == ["Ja", "Noch nicht"]
+
+
+def test_service_by_month_or_kilometres(garage):
+    f = {"service_last": "2026-06", "service_months": 24, "service_last_km": 100000, "service_km": 15000}
+    assert C.due(GOLF, {**f, "km": 113999}, DAY) == []
+    assert C.due(GOLF, {**f, "km": 114200}, DAY)[0]["text"] == "In 800 Kilometern ist die Inspektion fällig."
+    assert C.due(GOLF, {**f, "km": 116200}, DAY)[0]["text"] == "Die Inspektion ist seit 1.200 Kilometern fällig."
+    assert C.due(GOLF, f, date(2028, 5, 3))[0]["text"] == "Im Juni ist die Inspektion fällig."
+
+
+def test_insurance_four_weeks_before_and_once_a_year(garage):
+    C.save("golf", {"insurance": "30.11."})
+    garage.day = date(2027, 10, 30)
+    assert _texts(garage) == []
+    garage.day = date(2027, 11, 5)
+    assert _texts(garage) == ["Bis zum 30. November könnt ihr die Autoversicherung kündigen oder wechseln."]
+    C.answer("golf", "insurance", "done")
+    assert _texts(garage) == []
+    garage.day = date(2028, 11, 5)
+    assert len(_texts(garage)) == 1
+
+
+# ── Melden und antworten ────────────────────────────────────────────────────
+
+def test_told_once_to_everybody_with_buttons(garage):
+    C.save("golf", {"tuv": "2027-03", "owner": 1, "carer": 2})
+    assert garage.tick(8) == [] and garage.tick() == ["Golf: Der TÜV läuft Ende März ab."] and garage.tick() == []
+    text, extra = garage.told[0]
+    assert extra["person"] is None and extra["entity_id"] == "vehicle_file" and [a["label"] for a in extra["actions"]] == ["Erledigt", "Später"]
+    C.answer("golf", "tuv", "later")
+    assert _texts(garage) == [] and garage.tick() == []
+    garage.day = date(2027, 2, 17)
+    assert garage.tick() == ["Golf: Der TÜV läuft Ende März ab."]
+    garage.day = date(2027, 3, 2)
+    assert garage.tick() == ["Golf: Der TÜV läuft diesen Monat ab."]
+    assert "Februar" not in C.answer("golf", "tuv", "done") and C.files()["golf"]["tuv"] == "2029-03" and _texts(garage) == []
+
+
+def test_only_the_carer_if_wanted(garage):
+    C.save("golf", {"tuv": "2027-03", "carer": 2, "tell": "carer"})
+    garage.tick()
+    assert garage.told[0][1]["person"] == "Alex"
+
+
+def test_buttons_in_the_app_are_understood(garage):
+    """Jeder Knopf an einer Meldung schickt einen Satz an Erika. Der muss bei der Auto-Akte landen."""
+    C.save("golf", {"tuv": "2027-03", "tyres": "summer", "service_last": "2026-02", "service_months": 12, "insurance": "20.2."})
+    C.save("zoe", {"tuv": "2027-03", "tyres": "summer"})
+    garage.tick()
+    assert len(garage.told) == 6
+    for _text, extra in garage.told:
+        for a in reversed(extra["actions"]):
+            assert garage.say(a["say"]).startswith(("Gut, ", "Notiert")), a
+    f = C.files()
+    assert f["golf"]["tuv"] == f["zoe"]["tuv"] == "2029-02" and f["golf"]["tyres"] == f["zoe"]["tyres"] == "winter"
+    assert f["golf"]["service_last"] == "2027-02" and _texts(garage) == []
+
+
+def test_a_question_once_asked_stays_when_it_gets_warmer(garage):
+    C.save("golf", {"tyres": "summer"})
+    garage.day, garage.days = date(2027, 10, 5), [(1, 6)] * 7
+    assert garage.tick() == ["Golf: Sind die Winterreifen schon drauf?"]
+    garage.days = [(10, 17)] * 7
+    assert _texts(garage) == ["Sind die Winterreifen schon drauf?"] and garage.tick() == []
+
+
+# ── Sprache ─────────────────────────────────────────────────────────────────
+
+def test_voice(garage):
+    say = garage.say
+    assert say("Der Golf hat TÜV bis März 2027") == "Notiert, der Golf hat TÜV bis März 2027."
+    assert say("Wann muss der Golf zum TÜV?") == "Der Golf muss bis Ende März zum TÜV."
+    assert say("Die Zoe hat TÜV bis 5/2028") == "Notiert, die Zoe hat TÜV bis Mai 2028."
+    assert say("Wann ist der nächste TÜV?") == "Der Golf muss bis Ende März zum TÜV. Die Zoe muss bis Ende Mai 2028 zum TÜV."
+    assert "nächste TÜV ist im Februar 2029" in say("Der TÜV ist erledigt")           # nur einer steht an
+    assert say("Beim Golf sind jetzt Winterreifen drauf") == "Notiert, auf dem Golf sind jetzt Winterreifen."
+    assert say("Welche Reifen sind auf dem Golf drauf?") == "Auf dem Golf sind Winterreifen."
+    assert say("Der Golf hat 142.000 Kilometer") == "Notiert, der Golf hat 142.000 Kilometer."
+    assert say("Wie ist der Kilometerstand vom Golf?") == "Der Golf hat 142.000 Kilometer, Stand 10. Februar."
+    assert "wären weniger" in say("Der Golf hat jetzt 14.300 Kilometer drauf")
+    C.save("golf", {"owner": 1, "carer": 2, "plate": "mu ab 12"})
+    assert say("Wem gehört der Golf?") == "Der Golf gehört Kim, und Alex kümmert sich darum."
+    assert say("Wer kümmert sich um den Golf?", None) == say("Wem gehört der Golf?")
+    assert say("Wie ist das Kennzeichen von meinem Auto?") == "Das Kennzeichen vom Golf ist MU AB 12."
+    assert say("Steht beim Golf etwas an, was ist fällig?").startswith("Beim Golf steht gerade nichts an.")
+
+
+def test_old_car_never_gets_the_values_of_the_other_one(garage):
+    for q in ("Wie voll ist der Golf?", "Wo steht der Golf?", "Wie viel Reichweite hat der Golf noch?"):
+        assert garage.say(q) == "Der Golf schickt mir keine Daten. Tankstand und Standort kenne ich deshalb nicht.", q
+    assert "64" in garage.say("Wie voll ist die Zoe?") and "64" in garage.say("Wie voll ist das Auto?")
+
+
+@pytest.mark.parametrize("text", ["Erinnere mich am Montag an den TÜV", "Wir brauchen neue Reifen", "Trag einen Termin für den TÜV ein", "Die Inspektion der Heizung ist erledigt",
+                                  "Was kosten Winterreifen?", "Ich muss den Golf noch waschen", "Ich spiele morgen Golf", "Der Golf hat noch 300 Kilometer Reichweite",
+                                  "Die Inspektion ist erledigt", "Wir sind heute 500 Kilometer gefahren", "Morgen kommen die Winterreifen drauf"])
+def test_other_sentences_stay_with_the_others(garage, text):
+    from importlib import import_module
+    assert import_module("app.skills.014_car_file").answer(text, "Kim") is None
+
+
+# ── Ansicht, Rechte, Plus ───────────────────────────────────────────────────
+
+def test_views_for_display_app_and_admin(garage):
+    c = _client()
+    C.save("golf", {"tuv": "2027-03", "km": 142000, "owner": 1})
+    d = c.get("/vehicles").json()
+    assert [v["id"] for v in d["vehicles"]] == ["zoe", "golf"]                      # das verbundene zuerst, das nimmt das Widget
+    golf = d["vehicles"][1]
+    assert golf["plain"] and golf["odometer"]["state"] == "142000" and {"label": "TÜV", "value": "bis März 2027", "late": False} in golf["file"]
+    assert c.get("/vehicles/due").json()["due"][0]["text"] == "Der TÜV läuft Ende März ab."
+    from app.modules.sync.erika_relay import _vehicles_snapshot
+    snap = _vehicles_snapshot(garage.cfg())
+    assert [v["id"] for v in snap["vehicles"]] == ["zoe", "golf"] and snap["due"]
+    assert c.post("/vehicles/due/answer", json={"vehicle_id": "golf", "kind": "tuv", "answer": "done"}).status_code == 200
+    assert c.get("/vehicles/due").json()["due"] == []
+    assert c.post("/vehicles/due/answer", json={"vehicle_id": "weg", "kind": "tuv", "answer": "done"}).status_code == 422
+    from app.services import app_info
+    out = app_info.action("car_km", "Kim", {"vehicle_id": "golf", "km": "143.500"})
+    assert [v["id"] for v in out["vehicles"]] == ["zoe", "golf"] and out["vehicles"][1]["odometer"]["state"] == "143500"
+    with pytest.raises(app_info.AppInfoError):
+        app_info.action("car_km", None, {"vehicle_id": "golf", "km": 1})
+
+
+def test_bad_values_are_refused(garage):
+    for bad in ({"tuv": "13/2027"}, {"km": "viel"}, {"owner": 99}, {"insurance": "31.2."}, {"tyres": "nass"}, {"quatsch": 1}, {"service_km": 5}):
+        with pytest.raises(C.CarFileError):
+            C.save("golf", bad)
+    C.save("golf", {"tuv": "03/2027"})
+    C.save("golf", {"tuv": ""})
+    assert "tuv" not in C.files()["golf"]
+
+
+def test_free_edition_shows_the_car_but_no_file(garage, free_tier):
+    C._write("golf", {"tuv": "2027-03", "km": 142000})
+    d = _client().get("/vehicles").json()
+    assert d["vehicles"][1] == {"id": "golf", "label": "Golf", "ev_profile_enabled": False, "plain": True, "file": []} and d["due"] == []
+    assert garage.tick() == [] and "Plus" in garage.say("Wann muss der Golf zum TÜV?")
+    assert _client().post("/vehicles/due/answer", json={"vehicle_id": "golf", "kind": "tuv", "answer": "done"}).status_code == 403
+
+
+def test_household_with_only_an_old_car(garage):
+    from app.modules.vehicles import MODULE
+    from app.services.integration_config_service import IntegrationConfigService
+    IntegrationConfigService().update_config({"vehicles": {"items": [GOLF]}})
+    assert MODULE.display_enabled(garage.cfg()) and "keine Daten" in garage.say("Wie voll ist das Auto?")
+    IntegrationConfigService().update_config({"vehicles": {"items": [{"id": "x", "label": "Fahrzeug 1", "enabled": True}]}})
+    assert not MODULE.display_enabled(garage.cfg()) and _client().get("/vehicles").json()["vehicles"] == []

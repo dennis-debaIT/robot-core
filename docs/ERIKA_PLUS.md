@@ -29,6 +29,7 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Rezepte suchen, eigene anlegen, Schritt für Schritt kochen, Bilder und Notizen ansehen, Reste verwerten, fehlende Mengen auf die Einkaufsliste (Sprache und Display) | alles | dazu in der App, auch ohne Netz, mit Fotografieren und Einlesen von Webseiten |
 | Essensplan mit Vorgaben und Wünschen der Familie, Erinnerung am Vorabend | nein | ja |
 | Neue Rezeptideen, Rezept abfotografieren (eigenes Modell auf dem PC nötig) | nein | ja |
+| Auto-Akte: TÜV, Inspektion, Reifen, Versicherung | Auto ohne Verbindung anlegen | ja |
 | Belege aufheben, vor Ende der Garantie erinnern | vorhandene ansehen und löschen | ja |
 | Prognose: Sonne für Auto und Geräte, günstige Zeiten zum Tanken | nein | ja |
 
@@ -171,6 +172,15 @@ Einträge und Push: Bei Kameras mit eigenen Aufnahmen (Ring) ist jede Aufnahme e
 
 - Erika merkt sich 14 Tage lang jeden eigenen Schaltbefehl mit Anlass (Gewohnheit, Auftrag, Urlaubsmodus, Display, App, Gespräch und Person), nie den Wortlaut. Den Rest liefert das Protokoll von Home Assistant.
 - Kam kein Befehl von Erika oder Home Assistant, sagt sie genau das. Schalter, Fernbedienung und App des Herstellers lassen sich nicht unterscheiden. Geht ein Licht jedes Mal nach derselben Zeit aus, nennt sie einen Bewegungsmelder oder Timer als Vermutung.
+
+## Auto-Akte (`app/modules/vehicles/carfile.py`)
+
+- TÜV, Inspektion (Monate oder Kilometer), Reifen, Versicherung, Kennzeichen, „Gehört“ und „Kümmert sich“ für jedes Auto, auch für alte ohne Home Assistant. Ein Auto ohne Verbindung anzulegen ist frei, die Akte mit Erinnerungen ist Plus.
+- Gespeichert in `system_state` (`vehicle_file`), nicht in der Konfiguration, weil Sprache, App und Display sie auch ändern. Fällig wird nur, was eingetragen ist.
+- TÜV und Inspektion ab dem Monat davor, Inspektion auch 1.000 km vorher, Versicherung vier Wochen vorher. Winterreifen ab Oktober bei Kälte in der Vorhersage, spätestens ab 1. November; Sommerreifen ab April, spätestens ab 20. April.
+- Der Hinweis bleibt am Display und in der App stehen, bis jemand antwortet. „Später“ heißt eine Woche. Die Meldung geht einmal raus, an alle oder nur an die Person, die sich kümmert. „Erledigt“ rechnet den nächsten Termin selbst aus.
+- `VehicleService.list_vehicles` liefert nur verbundene Autos (Werte), `GET /vehicles` und der App-Stand hängen die alten an (`"plain": true`).
+- Spritkosten fehlen bewusst: Das trägt auf Dauer niemand ein.
 
 ## Belege und Garantien (`app/modules/plus/receipts.py`)
 
