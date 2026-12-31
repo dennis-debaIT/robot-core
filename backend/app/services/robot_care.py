@@ -13,16 +13,17 @@ PARTS: tuple[tuple[str, str, str, str], ...] = (
     ("filter", "Filter", r"filter", r"\bfilter\w*"),
     ("main_brush", "Hauptbürste", r"main_brush|roller|hauptburste|hauptbuerste", r"\b(?:haupt|roll)(?:bürste|walze)\w*|\b(?:walze|rolle)\b"),
     ("side_brush", "Seitenbürste", r"side_brush|seitenburste|seitenbuerste", r"\bseitenbürste\w*|\bbürstchen\b"),
-    ("mop_pad", "Wischpads", r"mop_pad|(?:^|_)mop(?:_|$)|wischpad|wischtuch|mopp", r"\b(?:wischpads?|wischtu\w+|wischmopps?|mopps?|wischlappen)\b"),
+    ("mop_pad", "Wischpads", r"mop_pad|(?:^|_)(?:round_)?mop(?:_|$)|rundwischer|wischpad|wischtuch|mopp", r"\b(?:wischpads?|wischtu\w+|wischmopps?|mopps?|wischlappen)\b"),
     ("sensor", "Sensoren", r"sensor", r"\bsensor\w*"),
     ("wheel", "Räder", r"wheel|(?:^|_)rad(?:reinigung|er)?(?:_|$)", r"\b(?:räder|rädern|rollen)\b"),
     ("blade", "Messer", r"blade|messer|klinge", r"\b(?:messer|klingen?)\b"),
-    ("detergent", "Reinigungsmittel", r"detergent|reinigungsmittel", r"\breinigungsmittel\b"),
+    ("detergent", "Reinigungsmittel", r"detergent|reinigungsmittel|reinigungslosung|cleaning_solution", r"\breinigungsmittel\b"),
+    ("dust_bag", "Staubbeutel", r"staubbeutel|dust_bag", r"\bstaubbeutel\w*"),
 )
 HINT = ("hint", "Hinweis")                       # „Waschbrett reinigen“ quittieren
 _HINT_SAID = r"\b(?:waschbrett\w*|station|basisstation|hinweis|meldung|warnung)\b"
 _RESET = re.compile(r"reset|zurucksetzen|zuruecksetzen")
-_LEFT = re.compile(r"left|remaining|lifespan|life_span|rest|verbleib|ubrig")
+_LEFT = re.compile(r"left|remaining|lifespan|life_span|lebensdauer|rest|verbleib|ubrig")
 DUE = 10                                         # Prozent
 DUE_HOURS = 5
 _TO_HOURS = {"h": 1.0, "min": 1 / 60, "s": 1 / 3600, "d": 24.0}

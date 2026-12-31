@@ -16,7 +16,21 @@ class RobotService:
     _OK_STATUS_STATES = {"mowing", "docked", "charging", "idle", "paused", "returning", "returning_to_charge", "edgecut"}
     _WARN_ERROR_STATES = {"rain_delay", "rain_delayed"}
     # Steht im Fehler-Sensor, ist aber eine Statusmeldung: fertig, bitte Waschbrett reinigen
-    _STATUS_NOTES = {"clean_mop_pad"}
+    _STATUS_NOTES = {"clean_mop_pad", *(f"deebot_{n}" for n in (106, 107, 113, 306, 311, 312, 319, 1021, 1024, 1027, 1052, 1053, 1061, 1062, 1071, 1094))}
+    # Ecovacs meldet nur Nummern, die Beschreibung dazu ist englisch. 0 und 100 heißen „alles in Ordnung“.
+    _DEEBOT = {
+        101: "Akku schwach", 102: "Räder hängen in der Luft", 103: "Antriebsrad gestört", 104: "Absturzsensoren verschmutzt", 105: "Hängt fest", 106: "Seitenbürsten verbraucht",
+        107: "Filter verbraucht", 108: "Seitenbürste klemmt", 109: "Hauptbürste klemmt", 110: "Staubbehälter fehlt", 111: "Stoßsensor klemmt", 112: "Lasersensor gestört",
+        113: "Hauptbürste verbraucht", 114: "Staubbehälter voll", 115: "Akku gestört", 116: "Frontsensor gestört", 117: "Lagesensor gestört", 118: "Filter verstopft", 119: "Lüfter gestört",
+        120: "Wassertank gestört", 125: "Wassertank gestört", 126: "Wassertank fehlt", 128: "Wischteller fehlen", 129: "Wischteller klemmt", 201: "Filter fehlt", 202: "Ultraschallsensor gestört",
+        203: "Vorderrad gestört", 204: "Räder hängen in der Luft", 208: "Lichtsensor gestört", 209: "Abstandssensor gestört", 301: "Frischwassertank leer", 302: "Schmutzwassertank voll",
+        303: "Frischwassertank fehlt", 304: "Schmutzwassertank fehlt", 305: "Schmutzwassertank voll", 306: "Filter im Waschbecken der Station fehlt", 307: "Station gestört",
+        308: "Verbindung zur Station gestört", 310: "Deckel offen", 311: "Staubbeutel wechseln", 312: "Staubbeutel voll", 317: "Frischwassertank füllt sich nicht", 318: "Schmutzwassertank voll",
+        319: "Reinigungsmittel fast leer", 322: "Frischwassertank leer oder nicht eingesetzt", 323: "Schmutzwassertank voll oder nicht eingesetzt", 404: "Gerät nicht erreichbar",
+        418: "Steht in einer Sperrzone", 420: "Außerhalb der Karte", 1007: "Wischteller klemmt", 1021: "Reinigung fertig", 1024: "Akku schwach, fährt zum Laden",
+        1027: "Findet die Ladestation nicht, fährt zum Startpunkt", 1052: "Wischpads wechseln", 1053: "Auftrag unterbrochen, fährt zum Laden", 1061: "Reinigung geht weiter",
+        1062: "Erstellt eine neue Karte", 1068: "Findet seine Position nicht, fährt zum Laden", 1071: "Position gefunden", 1088: "Findet seine Position nicht", 1094: "Trocknet die Wischpads",
+        2036: "Hindernis erkannt", 4200: "Gerät nicht erreichbar"}
     # Tätigkeiten, die im Zustand stehen, aber keine Störung sind
     _NOT_FAULTS = _OK_STATUS_STATES | {"starting", "cleaning", "searching_zone", "searching_home", "leaving", "completed", "resting"}
     _CRITICAL_ERROR_STATES = {
@@ -130,6 +144,8 @@ class RobotService:
         }
         if normalized in explicit:
             return explicit[normalized]
+        if m := re.fullmatch(r"deebot_(-?\d+)", normalized):
+            return self._DEEBOT.get(int(m[1])) or f"Gerätefehler (Code {m[1]})"
         found = self._ERROR_TRANSLATIONS.get(state, self._ERROR_TRANSLATIONS.get(normalized))
         if found:
             return found
@@ -341,9 +357,13 @@ class RobotService:
             raw_slug = entity_id.split(".", 1)[-1]
             robot_name = self._resolve_robot_slug(raw_slug, all_sensor_ids)
             extras = self._collect_extras(robot_name, all_sensors)
+            if eco := self._is_ecovacs(attrs):
+                self._ecovacs_error_code(extras)
             battery = self._resolve_battery(attrs, extras)
             name = self._display_name(attrs.get("friendly_name", robot_name))
             robot_state = self._resolve_state(entity_id, state.get("state", "unknown"), extras, config)
+            if eco:
+                robot_state = self._ecovacs_state(robot_state, robot_name, all_sensors, extras)
             self._record_current_errors(
                 entity_id,
                 state.get("state", "unknown"),
@@ -351,8 +371,10 @@ class RobotService:
                 extras,
             )
             vacuum_cfg = (robots_config.get("vacuum_configs") or {}).get(entity_id) or {}
+            extra_fields = {"water": bool(self._ecovacs_water(robot_name, states)[0])} if eco else {}
             robots.append(
                 {
+                    **extra_fields,
                     "entity_id": entity_id,
                     "sensor_slug": robot_name,  # aufgelöster Prefix für Sensor-Lookups
                     "domain": entity_id.split(".")[0],
@@ -445,6 +467,42 @@ class RobotService:
                   "nahzimmer": "Nähzimmer", "ankleide": "Ankleide", "waschekuche": "Waschküche", "waschkuche": "Waschküche", "wascheraum": "Wäscheraum", "wohnkuche": "Wohnküche",
                   "kaminzimmer": "Kaminzimmer", "obergeschoss": "Obergeschoss", "tur": "Tür", "eingang": "Eingang", "fur": "für", "und": "und", "der": "der", "im": "im"}
 
+    _ECO_STATION = {"emptying_dustbin": "auto_emptying", "washing_mop": "washing", "drying_mop": "drying"}
+
+    @classmethod
+    def _is_ecovacs(cls, attrs: dict[str, Any]) -> bool:
+        return bool(cls._ecovacs_rooms(attrs)) or "max_plus" in (attrs.get("fan_speed_list") or [])
+
+    @staticmethod
+    def _ecovacs_error_code(extras: dict[str, dict[str, Any]]) -> None:
+        """„312“ → „deebot_312“, „0“ → „no_error“; sonst hieße „alles in Ordnung“ schon Fehler."""
+        for key in ("fehler", "error"):
+            if (e := extras.get(key)) and re.fullmatch(r"-?\d+(?:\.0)?", str(e.get("state") or "")):
+                code = int(float(e["state"]))
+                extras[key] = {**{k: v for k, v in e.items() if k != "description"}, "state": "no_error" if code in (0, 100) else f"deebot_{code}"}
+
+    def _ecovacs_state(self, state: str, slug: str, sensors: dict[str, dict[str, Any]], extras: dict[str, dict[str, Any]]) -> str:
+        """Die Integration setzt jede Nummer auf „error“, auch „Staubbeutel voll“; was die Station tut, steht in einem eigenen Sensor."""
+        code = str((extras.get("fehler") or extras.get("error") or {}).get("state") or "")
+        if state == "error" and code in self._STATUS_NOTES | {"no_error"}:
+            state = "idle"
+        if state in ("idle", "docked"):
+            for eid, s in sensors.items():
+                if eid.startswith(f"sensor.{slug}_") and str(s.get("state")) in self._ECO_STATION:
+                    return self._ECO_STATION[str(s["state"])]
+        return state
+
+    @staticmethod
+    def _ecovacs_water(slug: str, states: list[dict[str, Any]]) -> tuple[str, dict[str, Any]]:
+        """Feld für die Wassermenge, je nach Modell eine Zahl oder eine Auswahl."""
+        for s in states:
+            eid, attrs = str(s.get("entity_id") or ""), s.get("attributes") or {}
+            if str(s.get("state")) in ("unavailable", "None") or not eid.startswith((f"number.{slug}_", f"select.{slug}_")):
+                continue
+            if eid.startswith("select.") and {"low", "medium", "high"} <= set(attrs.get("options") or []) or eid.startswith("number.") and re.search(r"_(?:wasser|water)", eid):
+                return eid, attrs
+        return "", {}
+
     @staticmethod
     def _ecovacs_rooms(attrs: dict[str, Any]) -> list[tuple[int, str]]:
         """Räume aus dem Attribut ``rooms`` von Ecovacs; bei Dreame stehen dort Listen mit Karten."""
@@ -495,6 +553,17 @@ class RobotService:
             level = -1
         if speeds and level >= 0 and mode != "mopping" and speeds[min(level, len(speeds) - 1)] != attrs.get("fan_speed"):
             self.ha.call_service("vacuum", "set_fan_speed", {"entity_id": entity_id, "fan_speed": speeds[min(level, len(speeds) - 1)]})
+        try:
+            wet = int(body.get("water_volume") or 0)
+        except (TypeError, ValueError):
+            wet = 0
+        water, about = self._ecovacs_water(slug, list(state_map.values()))
+        if water and wet in (1, 2, 3) and mode != "sweeping":
+            if water.startswith("select."):
+                self.ha.call_service("select", "select_option", {"entity_id": water, "option": ("low", "medium", "high")[wet - 1]})
+            else:
+                low, high = float(about.get("min") or 0), float(about.get("max") or 100)
+                self.ha.call_service("number", "set_value", {"entity_id": water, "value": round(low + (high - low) * (0.2, 0.5, 0.8)[wet - 1])})
         ids = [int(s) for s in segments]
         try:
             as_list = bool(int(attrs.get("supported_features") or 0) & self._ECO_AREA_FEATURE)

@@ -14,7 +14,10 @@ router = APIRouter()
 def get_ha_robots() -> dict[str, Any]:
     from app.services.integration_config_service import IntegrationConfigService
 
-    return {"robots": RobotService().list_robots_with_config(IntegrationConfigService().get_config())}
+    from app.services import robot_status
+    svc = RobotService()
+    robots = svc.list_robots_with_config(IntegrationConfigService().get_config())
+    return {"robots": [{**r, **robot_status.short(svc, r)} for r in robots]}
 
 
 @router.get("/ha/robots/{entity_id}/errors")

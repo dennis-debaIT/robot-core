@@ -105,3 +105,48 @@ def test_only_the_map_of_the_robot_is_a_picture(monkeypatch):
     for eid, what in (("image.haustuer_person", "snapshot"), ("image.putzi_karte", "stream"), ("sensor.x", "snapshot")):
         with pytest.raises(HTTPException):
             ask(eid, what)
+
+
+# ── Meldungen, Station und Wasser: Erst nach dem Einschalten der ausgeblendeten Felder zu sehen ──
+
+def _robot(state="docked", code=None, station="idle", extra=()):
+    from app.services import robot_status
+    s = lambda e, v, **a: {"entity_id": e, "state": v, "attributes": a, "last_changed": "2026-12-31T14:00:00+00:00"}  # noqa: E731
+    ha = HA(extra=[s("sensor.putzi_zustand_der_station", station, options=["idle", "emptying_dustbin", "washing_mop", "drying_mop"]), *([s("sensor.putzi_fehler", code, description="Dust Bag Full")] if code else []), *extra])
+    ha.states[0]["state"] = state
+    svc = RobotService(ha=ha)
+    r = svc.list_robots_with_config({})[0]
+    return r, robot_status.short(svc, r), robot_status.line(svc, r), ha
+
+
+@pytest.mark.parametrize("state, code, station, text, kind, detail", [
+    ("error", "312", "idle", "Bereit", "note", "Staubbeutel voll"), ("docked", "0", "idle", "In der Station", "ok", ""), ("docked", "100", "drying_mop", "Trocknet das Wischpad", "ok", ""),
+    ("error", "105", "idle", "Hängt fest", "error", ""), ("error", "777", "idle", "Gerätefehler (Code 777)", "error", ""), ("cleaning", "0", "idle", "Reinigt", "active", ""), ("docked", None, "emptying_dustbin", "Leert den Staubbehälter", "ok", "")])
+def test_numbers_become_words(temp_db, state, code, station, text, kind, detail):
+    r, short, line, _ = _robot(state, code, station)
+    assert (short["status_text"], short["status_kind"], short["status_detail"]) == (text, kind, detail) and "deebot" not in line and "312" not in line
+    assert (r["state"] == "error") == (kind == "error")
+
+
+def test_other_makers_keep_their_numbers(temp_db):
+    r, _, _, ha = _robot("docked", "5")
+    ha.states[0]["attributes"] = {"friendly_name": "Putzi"}
+    r = RobotService(ha=ha).list_robots_with_config({})[0]
+    assert r["extras"]["fehler"]["state"] == "5" and "water" not in r
+
+
+def test_water_is_only_offered_where_it_exists(temp_db):
+    assert _robot()[0]["water"] is False
+    number = {"entity_id": "number.putzi_wasserdurchfluss", "state": "10", "attributes": {"min": 0, "max": 50}}
+    r, _, _, ha = _robot(extra=[number])
+    assert r["water"] is True
+    RobotService(ha=ha).clean_segments({"entity_id": "vacuum.putzi", "segments": [5], "cleaning_mode_option": "standard", "water_volume": 2})
+    assert ("number", "set_value", {"entity_id": "number.putzi_wasserdurchfluss", "value": 25}) in ha.calls
+
+
+def test_wear_parts_in_german(temp_db):
+    from app.services import robot_care
+    s = lambda e, v: {"entity_id": f"sensor.putzi_lebensdauer_{e}", "state": v, "attributes": {"unit_of_measurement": "%"}}  # noqa: E731
+    r, _, _, ha = _robot(extra=[s("des_staubbeutels", "0.0"), s("der_hauptburste", "78.09"), s("des_rundwischers", "51.63"), s("der_reinigungslosung", "100.0"), s("der_seitenburste", "51.76"), s("des_filters", "45.24")])
+    got = {p["label"]: (p["left"], p["due"]) for p in robot_care.parts(r, ha.states)}
+    assert got == {"Staubbeutel": (0, True), "Hauptbürste": (78, False), "Wischpads": (52, False), "Reinigungsmittel": (100, False), "Seitenbürste": (52, False), "Filter": (45, False)}

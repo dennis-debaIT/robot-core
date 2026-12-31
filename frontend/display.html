@@ -7033,7 +7033,8 @@
     const vcfg = _robotVacuumCfg(robot);
     const curMode = _vacuumMode || vcfg.defaultMode;
     const modeObj = vcfg.modes.find(m => m.key === curMode) || vcfg.modes[0];
-    const caps = _VAC_MODE_CAPS[modeObj?.cleaning_mode_option] || { hasSuction: true, hasWater: true };
+    const caps = { ...(_VAC_MODE_CAPS[modeObj?.cleaning_mode_option] || { hasSuction: true, hasWater: true }) };
+    if (robot.water === false) caps.hasWater = false;      // das Gerät bietet keine Wassermenge an
     // Erststart (noch kein Override gesetzt) → Modus-Vorgabe übernehmen.
     if (_vacuumSuction === null) _vacuumSuction = modeObj?.suction_level ?? 1;
     if (_vacuumWater   === null) _vacuumWater   = modeObj?.water_volume  ?? 0;
@@ -7054,7 +7055,7 @@
     const waterHtml = !caps.hasWater ? '' : `
         <div class="panel-label" style="margin-bottom:8px;">Wassermenge</div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
-          ${_VAC_WATER_LABELS.map((label, n) =>
+          ${_VAC_WATER_LABELS.map((label, n) => robot.water === true && n === 0 ? '' :
             `<button class="room-btn vac-water-btn${_vacuumWater===n?' selected':''}" data-water="${n}" onclick="setVacuumWater(${n})">${label}</button>`
           ).join('')}
         </div>`;
@@ -7146,7 +7147,7 @@
       <img id="vac-map" class="vacuum-map-img clickable"
         src="${_mapUrl(camId)}"
         onclick="openVacuumMapOverlay('${robot.entity_id}')"
-        onerror="this.src='/ha/cameras/${camId}/snapshot?_t=${Date.now()}';this.style.minHeight='120px';">
+        onerror="this.onerror=null;this.src='/ha/cameras/${camId}/snapshot?_t=${Date.now()}';this.style.minHeight='120px';">
       ${statsHtml}
     </div>`;
   }
@@ -7162,7 +7163,7 @@
       <div class="vac-map-overlay-body">
         <div class="vac-map-overlay-media">
           <img id="vac-map-expanded" src="${_mapUrl(camId)}"
-            onerror="this.src='/ha/cameras/${camId}/snapshot?_t=${Date.now()}'">
+            onerror="this.onerror=null;this.src='/ha/cameras/${camId}/snapshot?_t=${Date.now()}'">
         </div>
         <div class="vac-map-overlay-side">
           <div class="panel-label">Details</div>
@@ -7259,13 +7260,14 @@
     const ss = robot?.sensor_slug || slug;
 
     // Status + Kontext-Buttons
-    const rawState = (sensors[`sensor.${ss}_state`]?.state || '').toLowerCase();
-    const stateLabel = _VAC_STATE_DE[rawState] || rawState || '–';
+    const ownState = sensors[`sensor.${ss}_state`]?.state;       // nur Dreame; sonst zählt der Zustand des Saugers
+    const rawState = (ownState || robot?.state || '').toLowerCase();
+    const stateLabel = (!ownState && robot?.status_text) || _VAC_STATE_DE[rawState] || rawState || '–';
     const stateColor = _ROBOT_STATE_COLORS[rawState] || 'var(--muted)';
     const stateIcon  = _VAC_STATE_ICONS[rawState] || '';
     const stEl = document.getElementById(`vac-status-${slug}`);
     if (stEl) {
-      const batt    = sensors[`sensor.${ss}_battery_level`]?.state;
+      const batt    = sensors[`sensor.${ss}_battery_level`]?.state ?? robot?.battery;
       const battPct = batt != null ? parseInt(batt) : null;
       const bColor  = battPct == null ? 'var(--muted)' : battPct > 40 ? 'var(--success)' : battPct > 20 ? 'var(--warning)' : 'var(--danger)';
       const battHtml = battPct != null
@@ -7347,7 +7349,10 @@
           <span class="robot-status-badge" style="color:${stateColor};border-color:${stateColor};">${stateIcon} ${stateLabel}</span>
           ${battHtml}
         </div>
+        ${!ownState && robot?.status_detail ? `<div style="font-size:0.78rem;color:var(--warning);margin-top:6px;">Hinweis: ${escapeHTML(robot.status_detail)}</div>` : ''}
         ${progressHtml}`;
+      const mapCam = _robotVacuumCfg(robot).mapCamera;
+      if (mapCam.startsWith('image.')) _smoothImgUpdate('vac-map', _mapUrl(mapCam));   // ein Bild kommt nicht als laufender Strom
     }
     // Buttons je Zustand aktualisieren
     const actsEl = document.getElementById(`vac-actions-${slug}`);
