@@ -181,6 +181,7 @@ Einträge und Push: Bei Kameras mit eigenen Aufnahmen (Ring) ist jede Aufnahme e
 - Der Hinweis bleibt am Display und in der App stehen, bis jemand antwortet. „Später“ heißt eine Woche. Die Meldung geht einmal raus, an alle oder nur an die Person, die sich kümmert. „Erledigt“ rechnet den nächsten Termin selbst aus.
 - `VehicleService.list_vehicles` liefert nur verbundene Autos (Werte), `GET /vehicles` und der App-Stand hängen die alten an (`"plain": true`).
 - Modell, Baujahr, Erstzulassung und FIN sind freiwillig. Die Marke liest Erika ohne Internet aus der FIN, das Modell nur beim VW-Konzern, Opel Astra J, Zafira Tourer und Dacia Spring. Der Rest wird nicht geraten. Sprachmodelle bekommen weder FIN noch Kennzeichen. Ein neues Auto bekommt seinen ersten TÜV aus der Erstzulassung (36 Monate).
+- Fahrzeugschein-Foto (`vehicles/registration.py`, App → Fahrzeuge, Admin → Auto-Akte): liest nur das Modell auf dem eigenen PC, nie Groq oder das geteilte. Das Foto wird nicht gespeichert, Name und Anschrift werden nicht übernommen. Gespeichert wird erst nach dem Prüfen (`car_papers`). Ein neues Auto legen in der App nur Personen aus `sync.settings_persons` an.
 - Spritkosten fehlen bewusst: Das trägt auf Dauer niemand ein.
 
 ## Belege und Garantien (`app/modules/plus/receipts.py`)

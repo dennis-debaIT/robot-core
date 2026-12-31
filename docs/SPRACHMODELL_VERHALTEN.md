@@ -448,3 +448,13 @@ Geprüft mit 55 freien Dialogen (`modelltest`, Filter `@ged` und `@pers`). Beim 
 | „Bitte“ und „danke“ beim Schalten: jeder neutrale Befehl kühlte die Laune ab | Laune verblasst mit der Zeit statt pro Satz, Dank bekommt eine Antwort | `profile/relationship.py`, `profile/manners.py` |
 | „Ich bin traurig“ zählte als unfreundlich gegen Erika | nur was sie anspricht, zählt | `profile/relationship.py` |
 | Einzelne Buchstaben fremder Schriften im Satz | Filter umfasst jetzt auch indische und weitere Schriften | `brain/reply_guard.py` |
+
+## Fahrzeugschein (31.12.2026, Gemma 4 12B auf dem eigenen PC)
+
+| Beobachtung | Lösung | Datei |
+|---|---|---|
+| Ganzes Bild und JSON-Felder: FIN in allen vier Fällen falsch, TSN erfunden | Rahmen des Papiers suchen, vergrößerte Ausschnitte nur abschreiben lassen, fester Code ordnet zu | `vehicles/registration.py` |
+| „WVWZZZ“ wird regelmäßig zu „WWZZZ“ | Anfang bei Nummern des VW-Konzerns wird ergänzt, gezählt wird erst danach | `vehicles/registration.py` |
+| Gleicher Lesefehler bei gleicher Frage | FIN ein zweites Mal buchstabieren lassen, Ausschnitt leicht verschoben. Weichen zwei Lesungen ab, steht ein Hinweis dabei. Auf blassem, schrägem Foto kam zweimal dieselbe falsche Ziffer (6 als G), deshalb bittet das Formular immer um den Vergleich | `vehicles/registration.py` |
+
+Gemessen an sechs nachgebauten Scheinen (quer, hochkant, schräg und blass) und einem Brief als Gegenprobe. Vier bis neun Fragen, zusammen rund 10 bis 25 Sekunden. Ein echter Schein fehlt noch.

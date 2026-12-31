@@ -144,6 +144,13 @@ def model(vin: str) -> str | None:
     return _MODELS.get(maker(vin) or "", {}).get(vin[6:8])
 
 
+def _known(f: dict[str, Any]) -> dict[str, str | None]:
+    """Marke und Modell aus HSN/TSN und FIN. Die FIN kennt manchmal die Baureihe („Astra J“), HSN/TSN fast jedes Auto."""
+    from app.modules.vehicles import car_types
+    vin, kind = str(f.get("vin") or ""), car_types.lookup(f.get("hsn") or "", f.get("tsn") or "") or {}
+    return {"make": kind.get("make") or maker(vin), "model": model(vin) or kind.get("model")}
+
+
 def _vin(value: Any, old_car: bool) -> str:
     text = re.sub(r"[\s\-*]", "", str(value)).upper()
     if len(text) == 17:                           # I, O und Q kommen nie vor, abgetippt werden sie trotzdem
@@ -179,14 +186,28 @@ def reg_text(value: str) -> str:
     return ".".join(reversed(value.split("-"))) if len(value) > 7 else f"{value[5:]}/{value[:4]}"
 
 
-def save(vehicle_id: str, fields: dict[str, Any], who: str = "Admin") -> dict[str, Any]:
-    """Nur die mitgeschickten Angaben ändern; leer heißt löschen."""
+def add(label: str, who: str) -> str:
+    """Ein Auto ohne Verbindung anlegen."""
+    import time
+    from app.audit.service import AuditService
     from app.services import equipment
-    item = next((v for v in items(equipment.config()) if str(v["id"]) == vehicle_id), None)
-    if item is None:
-        raise CarFileError("Dieses Auto gibt es nicht. Gib ihm im Admin zuerst einen Namen und speichere.")
-    ids = {p["id"] for p in persons()}
-    old = files().get(vehicle_id) or {}
+    from app.services.integration_config_service import IntegrationConfigService
+    label = " ".join(label.split())[:40]
+    if not label or re.fullmatch(r"Fahrzeug \d+", label):
+        raise CarFileError("Gib dem Auto bitte einen Namen, zum Beispiel Golf.")
+    with _lock:
+        there = list((equipment.config().get("vehicles") or {}).get("items") or [])
+        if any(str(v.get("label") or "").lower() == label.lower() for v in there):
+            raise CarFileError(f"Ein Auto namens {label} gibt es schon.")
+        vid = f"auto_{int(time.time() * 1000):x}"
+        IntegrationConfigService().update_config({"vehicles": {"enabled": True, "items": [*there, {"id": vid, "label": label, "enabled": True, "ev_profile_enabled": False}]}})
+    AuditService().log_info(source="car_file", message=f"Auto angelegt ({who}): {label}")
+    return vid
+
+
+def check(fields: dict[str, Any], old: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Prüfen und in die Form bringen, in der es gespeichert wird."""
+    old, ids = old or {}, {p["id"] for p in persons()}
     change: dict[str, Any] = {}
     for k, v in fields.items():
         empty = v is None or str(v).strip() == ""
@@ -195,9 +216,10 @@ def save(vehicle_id: str, fields: dict[str, Any], who: str = "Admin") -> dict[st
         elif k in ("make", "model"):
             change[k] = None if empty else " ".join(str(v).split())[:40]
         elif k == "hsn":
-            if not empty and not re.fullmatch(r"\d{4}", str(v).strip()):
+            v = str(v or "").strip().upper().replace("O", "0")
+            if not empty and not re.fullmatch(r"\d{4}", v):
                 raise CarFileError("Die HSN hat vier Ziffern. Sie steht im Fahrzeugschein im Feld 2.1.")
-            change[k] = None if empty else str(v).strip()
+            change[k] = v or None
         elif k == "tsn":                          # dahinter stehen im Schein noch Variante und Prüfziffer
             if not empty and not re.fullmatch(r"[A-Za-z0-9]{3,9}", str(v).strip()):
                 raise CarFileError("Die TSN sind die ersten drei Zeichen im Feld 2.2 des Fahrzeugscheins.")
@@ -233,14 +255,26 @@ def save(vehicle_id: str, fields: dict[str, Any], who: str = "Admin") -> dict[st
                 change["km_at"] = None if empty else _today().isoformat()
         else:
             raise CarFileError("Diese Angabe gibt es nicht.")
-    if change.get("vin") and not (change["make"] if "make" in change else old.get("make")):
-        change["make"] = maker(change["vin"])
-    if change.get("vin") and not (change["model"] if "model" in change else old.get("model")):
-        change["model"] = model(change["vin"])
+    if any(change.get(k) for k in ("vin", "hsn", "tsn")):
+        before, now = _known(old), _known({**old, **change})
+        for k in ("make", "model"):               # von Hand Eingetragenes bleibt, selbst Erkanntes darf sich ändern
+            if now[k] and (not (change[k] if k in change else old.get(k)) or k not in change and old.get(k) == before[k]):
+                change[k] = now[k]
     if change.get("first_reg") and not (change["tuv"] if "tuv" in change else old.get("tuv")):
         first = _add(change["first_reg"][:7], TUV_FIRST_MONTHS)          # ein neues Auto muss erst nach drei Jahren hin
         if first >= f"{_today():%Y-%m}":
             change["tuv"] = first
+    return change
+
+
+def save(vehicle_id: str, fields: dict[str, Any], who: str = "Admin") -> dict[str, Any]:
+    """Nur die mitgeschickten Angaben ändern; leer heißt löschen."""
+    from app.services import equipment
+    item = next((v for v in items(equipment.config()) if str(v["id"]) == vehicle_id), None)
+    if item is None:
+        raise CarFileError("Dieses Auto gibt es nicht. Gib ihm im Admin zuerst einen Namen und speichere.")
+    old = files().get(vehicle_id) or {}
+    change = check(fields, old)
     # Ein neues Datum beginnt von vorn: weder „schon gemeldet“ noch „später“ vom alten bleibt stehen
     fresh = {kind for kind, keys in (("tuv", ("tuv",)), ("tyres", ("tyres",)), ("insurance", ("insurance",)),
                                      ("service", ("service_last", "service_last_km", "service_months", "service_km")))

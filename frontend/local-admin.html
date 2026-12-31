@@ -3958,6 +3958,35 @@
     // Gespeichert werden nur Felder, die hier wirklich geändert wurden.
     let carFiles = { licensed: false, persons: [], files: {} };
     let carFileEdits = {};
+    let carPhotoNote = {};
+    // Verkleinert schicken: groß genug für die lange FIN, klein genug für jede Leitung
+    async function _photoBase64(file) {
+      const url = URL.createObjectURL(file);
+      try {
+        const img = new Image(); img.src = url; await img.decode();
+        const scale = Math.min(1, 3000 / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+      } finally { URL.revokeObjectURL(url); }
+    }
+    async function readCarPhoto(id, file) {
+      const say = (text) => { carPhotoNote[id] = text; const el = [...document.querySelectorAll('.car-photo-status')].find(e => e.dataset.id === id); if (el) el.textContent = text; };
+      say('Erika liest, das dauert etwa 20 Sekunden …');
+      try {
+        const image = await _photoBase64(file).catch(() => { throw new Error('Das Bild ließ sich nicht öffnen.'); });
+        const r = await fetch('/vehicles/papers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image }) });
+        const d = await r.json();
+        if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'Das Lesen hat nicht geklappt.');
+        const edits = (carFileEdits[id] ||= {});
+        const older = (a, b) => a && b && `${a.slice(3)}-${a.slice(0, 2)}` < b;
+        for (const [k, v] of Object.entries(d.fields)) if (!(k === 'tuv' && older(v, carFiles.files[id]?.tuv))) edits[k] = v;
+        carPhotoNote[id] = `Gelesen. Bitte mit dem Schein vergleichen, vor allem die lange FIN, und dann speichern. ${d.hint || ''}`.trim();
+        syncEvStateFromDom();
+        renderEvVehicles();
+      } catch (e) { say(e.message); }
+    }
     async function loadCarFiles() {
       try { carFiles = await fetchJson('/vehicles/files', { cache: 'no-store' }); } catch { return; }
       renderEvVehicles();
@@ -3973,31 +4002,61 @@
         <select class="field-select car-file" data-id="${escapeHtml(vehicle.id)}" data-key="${name}"${off}>${options.map(([v, l]) =>
           `<option value="${escapeHtml(String(v))}" ${String(value ?? '') === String(v) ? 'selected' : ''}>${escapeHtml(l)}</option>`).join('')}</select></label>`;
       const people = [['', 'Keine Angabe'], ...carFiles.persons.map(p => [p.id, p.name])];
+      const known = [f.make, f.model].filter(Boolean).join(' ');
+      const more = ['vin', 'make', 'model', 'built', 'plate', 'service_last', 'service_last_km', 'insurance'].filter(k => f[k]).length;
+      const head = (text) => `<div style="grid-column:1/-1;font-weight:600;margin-top:6px;">${text}</div>`;
       return `<div style="margin-top:14px;">
-          <div class="section-title">TÜV, Reifen und Termine</div>
-          <p style="color:var(--muted);margin:4px 0 10px;">${carFiles.licensed ? 'Erika erinnert nur an das, was hier steht. Leere Felder sind in Ordnung.' : 'Erinnerungen an TÜV, Inspektion und Reifenwechsel gehören zu Erika Plus.'}</p>
+          <div class="section-title">Auto-Akte</div>
+          <p style="color:var(--muted);margin:4px 0 10px;">${carFiles.licensed ? 'Nimm den Fahrzeugschein zur Hand. Trage ein, was du weißt, leere Felder sind in Ordnung.' : 'Erinnerungen an TÜV, Inspektion und Reifenwechsel gehören zu Erika Plus.'}</p>
           <div class="field-grid">
+            ${head('1. Welches Auto ist es?')}
+            <div style="grid-column:1/-1;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+              <label class="secondary" style="cursor:pointer;padding:9px 16px;border:1px solid var(--border);border-radius:999px;font-weight:600;${off ? 'opacity:.5;pointer-events:none;' : ''}">📷 Fahrzeugschein-Foto auswählen
+                <input type="file" accept="image/*" class="car-photo" data-id="${escapeHtml(vehicle.id)}" style="display:none;"></label>
+              <span class="car-photo-status" data-id="${escapeHtml(vehicle.id)}" style="color:var(--muted);">${escapeHtml(carPhotoNote[vehicle.id] || 'Oder die Angaben abtippen. Das Foto liest nur euer eigenes Sprachmodell.')}</span>
+            </div>
+            ${field('hsn', 'HSN (Feld 2.1, 4 Ziffern)', '0035', f.hsn)}
+            ${field('tsn', 'TSN (Feld 2.2, erste 3 Zeichen)', 'AVH', f.tsn)}
+            ${field('first_reg', 'Erstzulassung (Feld B)', '14.03.2014', _regText(f.first_reg))}
+            <div class="car-known" data-id="${escapeHtml(vehicle.id)}" style="grid-column:1/-1;color:var(--muted);">${known ? `Erkannt: <strong>${escapeHtml(known)}</strong>` : 'Marke und Modell erkennt Erika bei vielen Autos selbst. Sonst stehen sie im Schein in den Feldern D.1 und D.3.'}</div>
+            ${head('2. Woran soll Erika denken?')}
+            ${field('tuv', 'TÜV bis (Monat/Jahr)', '03/2027', _monthText(f.tuv))}
+            ${select('tyres', 'Reifen gerade', [['', 'Keine Angabe'], ['summer', 'Sommerreifen'], ['winter', 'Winterreifen'], ['all', 'Ganzjahresreifen']], f.tyres)}
+            ${vehicle.odometer_entity ? '' : field('km', 'Kilometerstand', '142000', f.km)}
+            ${head('3. Wer kümmert sich?')}
             ${select('owner', 'Gehört', people, f.owner)}
             ${select('carer', 'Kümmert sich', people, f.carer)}
             ${select('tell', 'Erinnerungen aufs Handy', [['', 'An alle'], ['carer', 'Nur an die Person, die sich kümmert']], f.tell)}
-            ${field('plate', 'Kennzeichen', 'freiwillig', f.plate)}
-            ${field('vin', 'FIN (Fahrzeugschein, Feld E)', '17 Zeichen', f.vin)}
-            ${field('hsn', 'HSN (Feld 2.1)', '4 Ziffern', f.hsn)}
-            ${field('tsn', 'TSN (Feld 2.2)', 'die ersten 3 Zeichen', f.tsn)}
-            ${field('make', 'Marke', 'leer lassen: kommt aus der FIN', f.make)}
-            ${field('model', 'Modell', 'oft aus der FIN, sonst eintragen', f.model)}
-            ${field('built', 'Baujahr', '2014', f.built)}
-            ${field('first_reg', 'Erstzulassung', '14.03.2014', _regText(f.first_reg))}
-            ${field('tuv', 'TÜV bis (Monat/Jahr)', '03/2027', _monthText(f.tuv))}
-            ${select('tyres', 'Reifen gerade', [['', 'Keine Angabe'], ['summer', 'Sommerreifen'], ['winter', 'Winterreifen'], ['all', 'Ganzjahresreifen']], f.tyres)}
+          </div>
+          <details style="margin-top:12px;"${carPhotoNote[vehicle.id]?.startsWith('Gelesen') ? ' open' : ''}><summary style="cursor:pointer;font-weight:600;">Inspektion, Versicherung und weitere Angaben${more ? ` (${more} ausgefüllt)` : ''}</summary>
+          <div class="field-grid" style="margin-top:10px;">
             ${field('service_last', 'Letzte Inspektion (Monat/Jahr)', '06/2026', _monthText(f.service_last))}
             ${field('service_months', 'Inspektion alle … Monate', '12', f.service_months)}
             ${field('service_last_km', 'Kilometer bei der letzten Inspektion', '130000', f.service_last_km)}
             ${field('service_km', 'Inspektion alle … Kilometer', '15000', f.service_km)}
-            ${vehicle.odometer_entity ? '' : field('km', 'Kilometerstand jetzt', '142000', f.km)}
             ${field('insurance', 'Versicherung wechseln bis', '30.11.', f.insurance)}
-          </div>
+            ${field('plate', 'Kennzeichen', 'freiwillig', f.plate)}
+            ${field('make', 'Marke', 'Feld D.1', f.make)}
+            ${field('model', 'Modell', 'Feld D.3', f.model)}
+            ${field('built', 'Baujahr', '2014', f.built)}
+            ${field('vin', 'FIN (Feld E)', '17 Zeichen', f.vin)}
+          </div></details>
         </div>`;
+    }
+
+    // Schon beim Tippen zeigen, welches Auto es ist
+    async function lookupCarType(id) {
+      const get = (key) => [...document.querySelectorAll('.car-file')].find(e => e.dataset.id === id && e.dataset.key === key)?.value.trim() || '';
+      const out = [...document.querySelectorAll('.car-known')].find(e => e.dataset.id === id);
+      const hsn = get('hsn'), tsn = get('tsn');
+      if (!out || hsn.length !== 4 || tsn.length < 3) return;
+      try {
+        const r = await fetchJson(`/vehicles/type?hsn=${encodeURIComponent(hsn)}&tsn=${encodeURIComponent(tsn)}`, { cache: 'no-store' });
+        if (get('hsn') !== hsn || get('tsn') !== tsn) return;
+        const name = r.found ? [r.found.make, r.found.model].filter(Boolean).join(' ') : '';
+        out.innerHTML = name ? `Erkannt: <strong>${escapeHtml(name)}</strong> <span style="font-size:0.8em;">(Quelle: Kraftfahrt-Bundesamt)</span>`
+          : 'Diese Kombination kenne ich nicht. Prüfe die Ziffern oder trage Marke und Modell unten von Hand ein.';
+      } catch { /* dann erkennt Erika es beim Speichern */ }
     }
 
     function newEvVehicle() {
@@ -4127,8 +4186,12 @@
         input.addEventListener('input', syncEvStateFromDom);
         input.addEventListener('change', syncEvStateFromDom);
       });
+      evVehicleListEl.querySelectorAll('.car-photo').forEach((input) => input.addEventListener('change', () => {
+        if (input.files[0]) readCarPhoto(input.dataset.id, input.files[0]);
+      }));
       evVehicleListEl.querySelectorAll('.car-file').forEach((input) => input.addEventListener('change', () => {
         (carFileEdits[input.dataset.id] ||= {})[input.dataset.key] = input.value.trim();
+        if (input.dataset.key === 'hsn' || input.dataset.key === 'tsn') lookupCarType(input.dataset.id);
       }));
       evVehicleListEl.querySelectorAll('.ev-type-toggle').forEach((input) => {
         input.addEventListener('change', () => {

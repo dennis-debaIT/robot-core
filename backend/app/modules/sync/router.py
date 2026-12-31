@@ -382,6 +382,9 @@ def app_photo(body: dict[str, Any]) -> dict[str, Any]:
         if body.get("receipt"):                 # „Beleg fotografieren“: Formular ausfüllen, gespeichert wird später
             from app.modules.plus import receipts
             return receipts.draft(body.get("image"), bound_person(str(body.get("person_name") or "") or None))
+        if body.get("car"):                     # „Fahrzeugschein fotografieren“
+            from app.modules.vehicles import registration
+            return registration.read(body.get("image"), bound_person(str(body.get("person_name") or "") or None))
         if body.get("talk"):                    # aus dem Gespräch: Erika schlägt vor und fragt nach
             return photo_talk.read(body.get("image"), bound_person(str(body.get("person_name") or "") or None))
         return photo_note.read(body.get("image"))

@@ -22,10 +22,10 @@ CLOUD_VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "vehicle_
                "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search", "camera_log", "pv_stats", "receipts")
 ACTIONS = ("timer_set", "timer_cancel", "calendar_create", "calendar_save", "calendar_update", "calendar_delete", "setting_set",
            "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do", "camera_push",
-           "receipt_save", "receipt_delete", "car_answer", "car_km")
+           "receipt_save", "receipt_delete", "car_answer", "car_km", "car_papers")
 # Ansichten und Aktionen, für die im Heimnetz nur der Geräteschlüssel zählt
 VERIFIED = ("settings", "setting_set", "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search",
-            "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do", "camera_log", "camera_push", "receipts", "receipt_save", "receipt_delete", "car_answer", "car_km")
+            "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do", "camera_log", "camera_push", "receipts", "receipt_save", "receipt_delete", "car_answer", "car_km", "car_papers")
 _SKIP_CALENDARS = ("feiertag", "holiday", "germany", "deutschland", "waste", "abfall", "müll", "mull")
 _SKIP_DETAIL_DOMAINS = ("button.", "device_tracker.", "camera.", "image.", "update.")
 
@@ -314,7 +314,7 @@ def action(name: str, person: str | None, args: dict[str, Any]) -> dict[str, Any
             return receipts.action(name, person, args)
         except receipts.ReceiptError as exc:
             raise AppInfoError(str(exc))
-    if name in ("car_answer", "car_km"):
+    if name in ("car_answer", "car_km", "car_papers"):
         return _car_file(name, person, args)
     if name == "camera_push":
         from app.modules.cameras import app_view
@@ -367,6 +367,10 @@ def _car_file(name: str, person: str | None, args: dict[str, Any]) -> dict[str, 
         if name == "car_km":
             carfile.save(vid, {"km": args.get("km")}, f"App, {person}")
             text = "Kilometerstand gespeichert."
+        elif name == "car_papers":
+            from app.modules.vehicles import registration
+            registration.store(person, args)
+            text = "Gespeichert."
         else:
             text = carfile.answer(vid, str(args.get("kind") or ""), str(args.get("answer") or ""), f"App, {person}")
     except carfile.CarFileError as exc:

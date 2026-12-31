@@ -48,6 +48,23 @@ def get_vehicle_files() -> dict[str, Any]:
     return carfile.for_admin()
 
 
+@router.get("/vehicles/type", dependencies=[Depends(require_admin)])
+def get_vehicle_type(hsn: str = "", tsn: str = "") -> dict[str, Any]:
+    from app.modules.vehicles import car_types
+    return {"found": car_types.lookup(hsn, tsn), "available": car_types.FILE.exists()}
+
+
+@router.post("/vehicles/papers", dependencies=[Depends(require_admin), Depends(premium.require("car_file"))])
+def read_vehicle_papers(payload: dict[str, Any]) -> dict[str, Any]:
+    """Foto des Fahrzeugscheins vom Computer. Gespeichert wird erst mit dem Formular."""
+    from app.modules.plus.photo_note import PhotoError
+    from app.modules.vehicles import registration
+    try:
+        return registration.read(payload.get("image"))
+    except PhotoError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
 @router.patch("/vehicles/files/{vehicle_id}", dependencies=[Depends(require_admin), Depends(premium.require("car_file"))])
 def patch_vehicle_file(vehicle_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     _saved(lambda: carfile.save(vehicle_id, payload))

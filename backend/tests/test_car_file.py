@@ -276,6 +276,25 @@ def test_hsn_and_tsn(garage):
             C.save("golf", bad)
 
 
+def test_hsn_and_tsn_give_make_and_model(garage, tmp_path, monkeypatch):
+    import gzip
+    from app.modules.vehicles import car_types
+    monkeypatch.setattr(car_types, "FILE", tmp_path / "t.gz")
+    assert car_types.lookup("0035", "AVH") is None                                             # ohne Liste: von Hand
+    with gzip.open(car_types.FILE, "wt", encoding="utf-8") as f:
+        f.write("0035AVH\tOpel\tAstra\n0603BGU\tVolkswagen\tGolf\n")
+    f = C.save("golf", {"hsn": "OO35", "tsn": "avh000123"})
+    assert (f["hsn"], f["tsn"], f["make"], f["model"]) == ("0035", "AVH", "Opel", "Astra")
+    assert C.save("golf", {"vin": "W0LPD6EC9C1000001"})["model"] == "Astra J"                  # genauer
+    f = C.save("golf", {"vin": "", "hsn": "0603", "tsn": "BGU"})
+    assert f["make"] == "Volkswagen" and C.save("golf", {"model": "Omas Golf"})["model"] == "Omas Golf"
+    assert C.save("golf", {"hsn": "0035", "tsn": "AVH"})["model"] == "Omas Golf"               # von Hand bleibt
+    from importlib import import_module
+    router = import_module("app.modules.vehicles.router")
+    assert router.get_vehicle_type("0035", "AVH")["found"] == {"make": "Opel", "model": "Astra"}
+    assert router.get_vehicle_type("0035", "ZZZ")["found"] is None
+
+
 def test_makers_are_unique_and_three_long():
     codes = [c for v in C._MAKERS.values() for c in v.split()]
     assert len(codes) == len(set(codes)) and all(len(c) == 3 and not set(c) & set("IOQ") for c in codes)
