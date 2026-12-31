@@ -11,6 +11,8 @@ from app.skills.base import Skill, SkillContext
 _I = re.IGNORECASE
 _KIND = {"tuv": r"\btüv\w*\b|\bt[üu]v\b|\bhauptuntersuchung\b|\bplakette\b", "service": r"\binspektion\w*\b|\b(?:auto|wagen)service\b|\bölwechsel\b",
          "tyres": r"\b(?:winter|sommer|ganzjahres|allwetter)(?:reifen|räder\w*)\b|\breifen\b", "insurance": r"\bauto-?versicherung\b|\bkfz-?versicherung\b"}
+_FACT = {"vin": r"\bfin\b|\bfahrgestell\w*|\bfahrzeug-?ident\w*", "first_reg": r"\berstzulassung\w*|\b(?:erst)?zugelassen\b", "built": r"\bbaujahr\w*|\bgebaut\b",
+         "age": r"\bwie\s+alt\b", "model": r"\bmodell\b|\bmarke\b|\bhersteller\b"}
 _CAR = r"\b(?:auto|wagen|fahrzeug|pkw)s?\b"
 _ART = r"(?:der|die|das|den|dem|vom|beim|im|zum|am|mit|mein\w*|unser\w*|dein\w*|euer\w*|sein\w*|ihr\w*)"
 _OTHER = re.compile(r"\b(?:termin\w*|kalender|trag\w*|notier\w*|fahrrad|heizung\w*|therme|anhänger|roller|motorrad|saug\w*|roboter\w*|mäher\w*|preis\w*|kostet|kosten|teuer|kauf\w*|bestell\w*|einkauf\w*)\b", _I)
@@ -77,6 +79,23 @@ def answer(text: str, person: str | None) -> str | None:
         named = [v for v in cars if ids.get(person.lower()) and (data.get(str(v["id"])) or {}).get("owner") == ids[person.lower()]]
     say = lambda s: _grammar(s, labels)  # noqa: E731
     owner = re.search(r"\bwem\s+gehört\b|\bwer\s+(?:kümmert|sorgt)\b|\bkennzeichen\b|\bnummernschild\b", text, _I)
+    fact = None if kind or owner else next((k for k, rx in _FACT.items() if re.search(rx, text, _I)), None)
+    if fact and (named or generic) and not re.search(r"\bakku\w*|\bbatterie\w*|\bverkauf\w*|\bhaus\b", text, _I):
+        if not plus:
+            return premium.refusal(C.FEATURE)
+        if asks:
+            return say(" ".join(_fact(C, fact, str(v["label"]), data.get(str(v["id"])) or {}) for v in named or cars))
+        if value := _fact_said(fact, text):
+            pool = named or cars
+            if len(pool) > 1:
+                return f"Sag bitte den Namen dazu: {' oder '.join(str(v['label']) for v in pool)}."
+            try:
+                f = C.save(str(pool[0]["id"]), {fact: value}, person or "Sprache")
+            except C.CarFileError as exc:
+                return str(exc)
+            return say(f"Notiert, der {pool[0]['label']} " + (f"ist Baujahr {f['built']}." if fact == "built" else f"wurde am {C.reg_text(f['first_reg'])} zugelassen."
+                       if len(f["first_reg"]) > 7 else f"wurde {C.reg_text(f['first_reg'])} zugelassen."))
+        return None
     km_ask = _KM_ASK.search(text) and asks
     km_said = None if asks or kind or _KM_NOT.search(text) or not _KM_SAID.search(text) else _KM.search(text)
     whats_next = asks and _NEXT.search(text) and (named or generic)
@@ -117,6 +136,40 @@ def answer(text: str, person: str | None) -> str | None:
         return say(" ".join(_km_line(C, v, data.get(str(v["id"])) or {}) for v in chosen))
     names = " und ".join(f"der {v['label']}" for v in chosen)
     return say(f"{names[:1].upper()}{names[1:]} {'schickt' if len(chosen) == 1 else 'schicken'} mir keine Daten. Tankstand und Standort kenne ich deshalb nicht.")
+
+
+def _fact_said(fact: str, text: str) -> str | None:
+    from app.modules.vehicles import carfile as C
+    if fact == "built" and (m := re.search(r"\bbaujahr\s+(?:ist\s+)?((?:19|20)\d\d)\b", text, _I)):
+        return m[1]
+    if fact == "first_reg":
+        months = "|".join(C.MONTHS)
+        if m := re.search(rf"\b(?:(\d{{1,2}})\.\s*)?(?:(\d{{1,2}})[./]\s*|({months})\s+)((?:19|20)\d\d)\b", text, _I):
+            month = m[2] or [x.lower() for x in C.MONTHS].index(m[3].lower()) + 1
+            return f"{m[1]}.{month}.{m[4]}" if m[1] else f"{month}/{m[4]}"
+    return None
+
+
+def _fact(C: Any, fact: str, label: str, f: dict[str, Any]) -> str:
+    name = " ".join(x for x in (f.get("make"), f.get("model")) if x)
+    reg, today = f.get("first_reg"), C._today()
+    if fact == "vin" and f.get("vin"):
+        return f"Die FIN vom {label} steht in der App und am Display unter Fahrzeuge. Sie endet auf {' '.join(f['vin'][-4:])}."
+    if fact == "model" and name:
+        return f"Der {label} ist ein {name}" + (f", Baujahr {f['built']}." if f.get("built") else ".")
+    if fact == "first_reg" and reg:
+        return f"Der {label} wurde {'am ' if len(reg) > 7 else ''}{C.reg_text(reg)} zugelassen."
+    if fact == "built" and f.get("built"):
+        return f"Der {label} ist Baujahr {f['built']}."
+    if fact == "age" and reg:
+        n = (today.year * 12 + today.month - int(reg[:4]) * 12 - int(reg[5:7]) - (len(reg) > 7 and today.day < int(reg[8:])))
+        years = "ein Jahr" if n // 12 == 1 else f"{n // 12} Jahre"
+        return f"Der {label} ist {years if n >= 12 else 'noch kein Jahr'} alt, zugelassen {'am ' if len(reg) > 7 else ''}{C.reg_text(reg)}."
+    if fact in ("age", "first_reg") and f.get("built"):
+        return f"Der {label} ist Baujahr {f['built']}. Die Erstzulassung ist nicht eingetragen."
+    if fact == "built" and reg:
+        return f"Das Baujahr vom {label} ist nicht eingetragen. Zugelassen wurde er {'am ' if len(reg) > 7 else ''}{C.reg_text(reg)}."
+    return f"Das ist beim {label} noch nicht eingetragen. Eintragen kannst du es im Admin unter Fahrzeuge."
 
 
 def _km_line(C: Any, v: dict[str, Any], f: dict[str, Any]) -> str:

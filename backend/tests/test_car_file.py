@@ -239,3 +239,66 @@ def test_when_to_change_tyres_and_following_question(garage):
     garage.day = date(2027, 11, 5)
     assert garage.say("Brauche ich schon Winterreifen?").endswith("Jetzt gehören Winterreifen drauf.")
     assert garage.say("Und wann ist die Inspektion?").startswith("Das ist bei mir noch nicht eingetragen.")
+
+
+def test_vin_gives_the_make_but_never_a_model(garage):
+    f = C.save("golf", {"vin": "wvw zzz 1kz 9w 1o3 456", "model": "Golf 6"})
+    assert f["vin"] == "WVWZZZ1KZ9W103456" and f["make"] == "Volkswagen"
+    assert C.save("golf", {"make": "VW", "vin": "WAUZZZ8K9BA123456"})["make"] == "VW"          # von Hand geht vor
+    assert "make" not in C.save("zoe", {"vin": "XXXZZZ1KZ9W123456"})
+    for bad in ("WVW123", "WVWZZZ1KZ9W1034567", "WVWZZZ1KZ9W10345ß"):
+        with pytest.raises(C.CarFileError):
+            C.save("golf", {"vin": bad})
+    assert C.save("golf", {"built": "1972", "vin": "1122334455"})["vin"] == "1122334455"       # vor 1981 kürzer
+    line = C.context_line(garage.cfg())
+    assert "1122334455" not in line and "VW Golf 6" in line
+
+
+def test_vw_group_vin_gives_the_model_too(garage):
+    assert C.save("golf", {"vin": "WVWZZZAUZFW123456"})["model"] == "Golf 7"
+    assert C.save("zoe", {"vin": "TMBJJ7NE0E0123456"}).get("model") is None                    # unbekannter Code: nichts raten
+    C.save("zoe", {"make": "", "model": "", "vin": "UU1DBG00000123456"})
+    assert (C.files()["zoe"]["make"], C.files()["zoe"]["model"]) == ("Dacia", "Spring")
+    assert set(C._MODELS) <= set(C._MAKERS)
+
+
+@pytest.mark.parametrize("vin,name", [("W0LPD6EC9C1000001", "Astra J"), ("W0LPE8EL1B8000001", "Astra J Kombi"), ("W0LPD9EM8D2000001", "Zafira Tourer"),
+                                      ("W0LPC3E10D1000001", None), ("W0L0AHL4882000001", None)])
+def test_opel(vin, name):
+    assert C.maker(vin) == "Opel" and C.model(vin) == name
+
+
+def test_hsn_and_tsn(garage):
+    f = C.save("golf", {"hsn": "0603", "tsn": "bgu00042"})
+    assert (f["hsn"], f["tsn"]) == ("0603", "BGU") and "BGU" not in (C.context_line(garage.cfg()) or "")
+    for bad in ({"hsn": "63"}, {"tsn": "A"}):
+        with pytest.raises(C.CarFileError):
+            C.save("golf", bad)
+
+
+def test_makers_are_unique_and_three_long():
+    codes = [c for v in C._MAKERS.values() for c in v.split()]
+    assert len(codes) == len(set(codes)) and all(len(c) == 3 and not set(c) & set("IOQ") for c in codes)
+
+
+def test_first_registration_sets_the_first_tuv_of_a_new_car(garage):
+    f = C.save("golf", {"first_reg": "14.03.2026"})
+    assert (f["first_reg"], f["tuv"]) == ("2026-03-14", "2029-03")
+    assert "tuv" not in C.save("zoe", {"first_reg": "03/2014"})                                # alt: da hilft nur die Plakette
+    assert C.save("golf", {"first_reg": "15.04.2026"})["tuv"] == "2029-03"                     # Eingetragenes bleibt
+    for bad in ("31.02.2014", "2014", "01.01.2099"):
+        with pytest.raises(C.CarFileError):
+            C.save("golf", {"first_reg": bad})
+    with pytest.raises(C.CarFileError):
+        C.save("golf", {"built": "14"})
+
+
+def test_voice_knows_age_model_and_vin(garage):
+    assert garage.say("Wie alt ist der Golf?") == "Das ist beim Golf noch nicht eingetragen. Eintragen kannst du es im Admin unter Fahrzeuge."
+    assert garage.say("Der Golf ist Baujahr 2009") == "Notiert, der Golf ist Baujahr 2009."
+    assert garage.say("Welches Baujahr ist der Golf?") == "Der Golf ist Baujahr 2009."
+    assert garage.say("Der Golf wurde am 14. März 2009 zugelassen") == "Notiert, der Golf wurde am 14.03.2009 zugelassen."
+    assert garage.say("Wie alt ist der Golf?") == "Der Golf ist 17 Jahre alt, zugelassen am 14.03.2009."
+    C.save("golf", {"vin": "WVWZZZ1KZ9W103456", "model": "Golf 6"})
+    assert garage.say("Welches Modell ist der Golf?") == "Der Golf ist ein Volkswagen Golf 6, Baujahr 2009."
+    assert garage.say("Wie ist die FIN vom Golf?").endswith("Sie endet auf 3 4 5 6.")

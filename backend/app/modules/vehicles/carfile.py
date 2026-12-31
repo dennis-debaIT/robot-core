@@ -16,8 +16,30 @@ KEY = "vehicle_file"
 ENTITY = "vehicle_file"
 MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember")
 TYRES = {"summer": "Sommerreifen", "winter": "Winterreifen", "all": "Ganzjahresreifen"}
+# Die ersten drei Zeichen der FIN nennen den Hersteller. Das Modell steht nur beim VW-Konzern lesbar darin (Stelle 7 und 8).
+# Andere Hersteller brauchen gekaufte Tabellen, und das Modelljahr an Stelle 10 benutzen viele nicht: Das wird nicht geraten.
+_MAKERS = {
+    "Alfa Romeo": "ZAR", "Audi": "WAU WA1 WUA TRU", "BMW": "WBA WBS WBY WBX 5UX 4US", "BYD": "LGX LC0", "Chevrolet": "KL1 1G1",
+    "Citroën": "VF7 VR7", "Dacia": "UU1", "Daihatsu": "JDA", "DS": "VR1", "Ferrari": "ZFF", "Fiat": "ZFA", "Ford": "WF0 NM0 1FA 1FM 1FT",
+    "Honda": "JHM JHL SHH SHS NLA", "Hyundai": "KMH TMA NLH MAL", "Iveco": "ZCF", "Jaguar": "SAJ", "Jeep": "1C4 1J4 1J8", "Kia": "KNA KNE U5Y U6Y",
+    "Lamborghini": "ZHW", "Lancia": "ZLA", "Land Rover": "SAL", "Lexus": "JTH JTJ", "MAN": "WMA", "Maserati": "ZAM", "Mazda": "JMZ JM1",
+    "Mercedes-Benz": "WDB WDD WDC WDF W1K W1N W1V 4JG", "MG": "LSJ", "MINI": "WMW", "Mitsubishi": "JMB JMY XMC", "Nissan": "JN1 SJN VSK",
+    "Opel": "W0L W0V", "Peugeot": "VF3 VR3", "Polestar": "LPS", "Porsche": "WP0 WP1", "Renault": "VF1", "Saab": "YS3", "Seat": "VSS",
+    "Škoda": "TMB", "Smart": "WME", "Subaru": "JF1 JF2", "Suzuki": "TSM JSA", "Tesla": "5YJ 7SA LRW XP7", "Toyota": "JTD JTE JTM JTN SB1 NMT VNK",
+    "Volkswagen": "WVW WVG WV1 WV2 3VW 1VW", "Volvo": "YV1 YV4 LYV",
+}
+_WMI = {code: name for name, codes in _MAKERS.items() for code in codes.split()}
+_MODELS = {          # nur Codes, die zu einem einzigen Modell gehören
+    "Volkswagen": {"1K": "Golf", "AU": "Golf 7", "CD": "Golf 8", "3C": "Passat", "3B": "Passat", "5N": "Tiguan", "6R": "Polo", "9N": "Polo", "AW": "Polo",
+                   "AA": "up!", "1T": "Touran", "5T": "Touran", "A1": "T-Roc", "E1": "ID.3", "2K": "Caddy"},
+    "Škoda": {"1Z": "Octavia", "5E": "Octavia", "NX": "Octavia", "3T": "Superb", "3V": "Superb", "NJ": "Fabia", "PJ": "Fabia", "NS": "Kodiaq",
+              "NU": "Karoq", "5L": "Yeti", "NF": "Citigo"},
+    "Audi": {"8P": "A3", "8V": "A3", "8E": "A4", "8K": "A4", "4F": "A6", "8X": "A1", "GB": "A1", "8U": "Q3", "F3": "Q3", "8R": "Q5", "FY": "Q5", "4L": "Q7"},
+    "Seat": {"1P": "Leon", "6J": "Ibiza", "6L": "Ibiza"},
+}
 KINDS = ("tuv", "service", "tyres", "insurance")
 TUV_MONTHS = 24
+TUV_FIRST_MONTHS = 36
 SERVICE_WARN_KM = 1000
 INSURANCE_WARN_DAYS = 30
 LATER_DAYS = 7
@@ -110,6 +132,53 @@ def _deadline(value: Any) -> str:
     return f"{day.day}.{day.month}."
 
 
+def maker(vin: str) -> str | None:
+    return _WMI.get(vin[:3]) if len(vin) == 17 else None
+
+
+def model(vin: str) -> str | None:
+    if vin.startswith("UU1DBG"):
+        return "Spring"
+    if maker(vin) == "Opel" and vin[3] == "P":    # gemeinsame Bauart: Stelle 6 nennt die Karosserie
+        return {"6": "Astra J", "8": "Astra J Kombi", "9": "Zafira Tourer"}.get(vin[5])
+    return _MODELS.get(maker(vin) or "", {}).get(vin[6:8])
+
+
+def _vin(value: Any, old_car: bool) -> str:
+    text = re.sub(r"[\s\-*]", "", str(value)).upper()
+    if len(text) == 17:                           # I, O und Q kommen nie vor, abgetippt werden sie trotzdem
+        text = text.replace("O", "0").replace("Q", "0").replace("I", "1")
+    if not re.fullmatch(r"[A-Z0-9]{17}" if not old_car else r"[A-Z0-9]{4,17}", text):
+        raise CarFileError("Die FIN hat 17 Zeichen, nur Buchstaben und Ziffern. Sie steht im Fahrzeugschein im Feld E.")
+    return text
+
+
+def _year(value: Any) -> int:
+    text = str(value).strip()
+    if not re.fullmatch(r"\d{4}", text) or not 1900 <= int(text) <= _today().year + 1:
+        raise CarFileError("Baujahr: Bitte ein Jahr mit vier Ziffern angeben, zum Beispiel 2014.")
+    return int(text)
+
+
+def _first_reg(value: Any) -> str:
+    """„14.03.2014“ oder „03/2014“ → 2014-03-14 oder 2014-03."""
+    text = str(value).strip()
+    m = re.fullmatch(r"(?:(\d{1,2})\.\s*)?(\d{1,2})[./]\s*(\d{4})", text)
+    iso = re.fullmatch(r"(\d{4})-(\d{1,2})(?:-(\d{1,2}))?", text)
+    y, mon, d = (m[3], m[2], m[1]) if m else (iso[1], iso[2], iso[3]) if iso else ("0", "0", None)
+    try:
+        day = date(int(y), int(mon), int(d or 1))
+    except ValueError:
+        day = None
+    if day is None or day.year < 1900 or day > _today():
+        raise CarFileError("Erstzulassung: Bitte ein vergangenes Datum angeben, zum Beispiel 14.03.2014 oder 03/2014.")
+    return day.isoformat() if d else f"{day:%Y-%m}"
+
+
+def reg_text(value: str) -> str:
+    return ".".join(reversed(value.split("-"))) if len(value) > 7 else f"{value[5:]}/{value[:4]}"
+
+
 def save(vehicle_id: str, fields: dict[str, Any], who: str = "Admin") -> dict[str, Any]:
     """Nur die mitgeschickten Angaben ändern; leer heißt löschen."""
     from app.services import equipment
@@ -117,11 +186,29 @@ def save(vehicle_id: str, fields: dict[str, Any], who: str = "Admin") -> dict[st
     if item is None:
         raise CarFileError("Dieses Auto gibt es nicht. Gib ihm im Admin zuerst einen Namen und speichere.")
     ids = {p["id"] for p in persons()}
+    old = files().get(vehicle_id) or {}
     change: dict[str, Any] = {}
     for k, v in fields.items():
         empty = v is None or str(v).strip() == ""
         if k == "plate":
             change[k] = None if empty else " ".join(str(v).split()).upper()[:14]
+        elif k in ("make", "model"):
+            change[k] = None if empty else " ".join(str(v).split())[:40]
+        elif k == "hsn":
+            if not empty and not re.fullmatch(r"\d{4}", str(v).strip()):
+                raise CarFileError("Die HSN hat vier Ziffern. Sie steht im Fahrzeugschein im Feld 2.1.")
+            change[k] = None if empty else str(v).strip()
+        elif k == "tsn":                          # dahinter stehen im Schein noch Variante und Prüfziffer
+            if not empty and not re.fullmatch(r"[A-Za-z0-9]{3,9}", str(v).strip()):
+                raise CarFileError("Die TSN sind die ersten drei Zeichen im Feld 2.2 des Fahrzeugscheins.")
+            change[k] = None if empty else str(v).strip().upper()[:3]
+        elif k == "built":
+            change[k] = None if empty else _year(v)
+        elif k == "first_reg":
+            change[k] = None if empty else _first_reg(v)
+        elif k == "vin":                          # vor 1981 war die Fahrgestellnummer noch kürzer
+            years = [str(fields.get(x) or old.get(x) or "") for x in ("built", "first_reg")]
+            change[k] = None if empty else _vin(v, any(int(y) < 1982 for t in years for y in re.findall(r"\d{4}", t)))
         elif k in ("owner", "carer"):
             if not empty and (not str(v).isdigit() or int(v) not in ids):
                 raise CarFileError("Diese Person kenne ich nicht.")
@@ -146,7 +233,14 @@ def save(vehicle_id: str, fields: dict[str, Any], who: str = "Admin") -> dict[st
                 change["km_at"] = None if empty else _today().isoformat()
         else:
             raise CarFileError("Diese Angabe gibt es nicht.")
-    old = files().get(vehicle_id) or {}
+    if change.get("vin") and not (change["make"] if "make" in change else old.get("make")):
+        change["make"] = maker(change["vin"])
+    if change.get("vin") and not (change["model"] if "model" in change else old.get("model")):
+        change["model"] = model(change["vin"])
+    if change.get("first_reg") and not (change["tuv"] if "tuv" in change else old.get("tuv")):
+        first = _add(change["first_reg"][:7], TUV_FIRST_MONTHS)          # ein neues Auto muss erst nach drei Jahren hin
+        if first >= f"{_today():%Y-%m}":
+            change["tuv"] = first
     # Ein neues Datum beginnt von vorn: weder „schon gemeldet“ noch „später“ vom alten bleibt stehen
     fresh = {kind for kind, keys in (("tuv", ("tuv",)), ("tyres", ("tyres",)), ("insurance", ("insurance",)),
                                      ("service", ("service_last", "service_last_km", "service_months", "service_km")))
@@ -300,6 +394,12 @@ def rows(item: dict[str, Any], f: dict[str, Any], today: date, names: dict[int, 
         out.append({"label": label, "value": value, "late": late})
     if f.get("plate"):
         add("Kennzeichen", f["plate"])
+    if f.get("make") or f.get("model"):
+        add("Modell", " ".join(x for x in (f.get("make"), f.get("model")) if x))
+    if f.get("built"):
+        add("Baujahr", str(f["built"]))
+    if f.get("first_reg"):
+        add("Erstzulassung", reg_text(f["first_reg"]))
     if names.get(f.get("owner")):
         add("Gehört", names[f["owner"]])
     if names.get(f.get("carer")):
@@ -315,6 +415,10 @@ def rows(item: dict[str, Any], f: dict[str, Any], today: date, names: dict[int, 
         add("Reifen", TYRES[f["tyres"]])
     if f.get("insurance"):
         add("Versicherung", f"wechseln bis {f['insurance']}")
+    if f.get("hsn") or f.get("tsn"):
+        add("HSN/TSN", f"{f.get('hsn') or '?'}/{f.get('tsn') or '?'}")
+    if f.get("vin"):
+        add("FIN", f["vin"])
     return out
 
 
@@ -447,7 +551,7 @@ def context_line(config: dict[str, Any]) -> str | None:
     out = []
     for v in items(config)[:6]:
         f = data.get(str(v["id"])) or {}
-        bits = [f"{r['label']} {r['value']}" for r in rows(v, f, today, names) if r["label"] != "Kennzeichen"]
+        bits = [f"{r['label']} {r['value']}" for r in rows(v, f, today, names) if r["label"] not in ("Kennzeichen", "FIN", "HSN/TSN")]      # geht das Modell nichts an
         if bits:
             out.append(f"{v['label']}: " + ", ".join(bits))
     return "Auto-Akte – " + "; ".join(out) + "." if out else None

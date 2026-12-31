@@ -3963,6 +3963,7 @@
       renderEvVehicles();
     }
     const _monthText = (v) => /^\d{4}-\d{2}$/.test(v || '') ? `${v.slice(5)}/${v.slice(0, 4)}` : (v || '');
+    const _regText = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v.split('-').reverse().join('.') : _monthText(v);
     function carFileHtml(vehicle) {
       const f = { ...(carFiles.files[vehicle.id] || {}), ...(carFileEdits[vehicle.id] || {}) };
       const off = carFiles.licensed ? '' : ' disabled';
@@ -3980,6 +3981,13 @@
             ${select('carer', 'Kümmert sich', people, f.carer)}
             ${select('tell', 'Erinnerungen aufs Handy', [['', 'An alle'], ['carer', 'Nur an die Person, die sich kümmert']], f.tell)}
             ${field('plate', 'Kennzeichen', 'freiwillig', f.plate)}
+            ${field('vin', 'FIN (Fahrzeugschein, Feld E)', '17 Zeichen', f.vin)}
+            ${field('hsn', 'HSN (Feld 2.1)', '4 Ziffern', f.hsn)}
+            ${field('tsn', 'TSN (Feld 2.2)', 'die ersten 3 Zeichen', f.tsn)}
+            ${field('make', 'Marke', 'leer lassen: kommt aus der FIN', f.make)}
+            ${field('model', 'Modell', 'oft aus der FIN, sonst eintragen', f.model)}
+            ${field('built', 'Baujahr', '2014', f.built)}
+            ${field('first_reg', 'Erstzulassung', '14.03.2014', _regText(f.first_reg))}
             ${field('tuv', 'TÜV bis (Monat/Jahr)', '03/2027', _monthText(f.tuv))}
             ${select('tyres', 'Reifen gerade', [['', 'Keine Angabe'], ['summer', 'Sommerreifen'], ['winter', 'Winterreifen'], ['all', 'Ganzjahresreifen']], f.tyres)}
             ${field('service_last', 'Letzte Inspektion (Monat/Jahr)', '06/2026', _monthText(f.service_last))}
