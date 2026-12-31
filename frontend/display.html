@@ -7147,9 +7147,18 @@
       <img id="vac-map" class="vacuum-map-img clickable"
         src="${_mapUrl(camId)}"
         onclick="openVacuumMapOverlay('${robot.entity_id}')"
-        onerror="this.onerror=null;this.src='/ha/cameras/${camId}/snapshot?_t=${Date.now()}';this.style.minHeight='120px';">
+        onload="_mapShown(this, true)"
+        onerror="if (this.dataset.again) _mapShown(this, false); else { this.dataset.again = 1; this.src = '/ha/cameras/${camId}/snapshot?_t=${Date.now()}'; }">
+      <div id="vac-map-none" style="display:none;font-size:0.8rem;color:var(--muted);line-height:1.45;">Home Assistant liefert für diesen Roboter gerade keine Karte.</div>
       ${statsHtml}
     </div>`;
+  }
+
+  // Ohne Bild bliebe ein schwarzer Kasten stehen; kommt später eines, zeigt onload es wieder
+  function _mapShown(img, ok) {
+    img.style.display = ok ? '' : 'none';
+    const none = document.getElementById('vac-map-none');
+    if (none) none.style.display = ok ? 'none' : '';
   }
 
   function _renderVacuumMapExpanded(slug, robot) {
