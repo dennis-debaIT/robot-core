@@ -76,15 +76,17 @@ def _robot_start_failure_speech(name: str, kind: str) -> str:
     """Gesprochene Fehlermeldung beim Roboterstart — ohne technische Details
     (die stehen in der Anzeige und im Protokoll), aber mit dem richtigen Grund."""
     if kind == "integration":
-        return (f"{name} hat den Startbefehl nicht angenommen. Die Dreame-Integration in Home Assistant "
+        return (f"{name} hat den Startbefehl nicht angenommen. Seine Integration in Home Assistant "
                 "meldet einen Fehler, vermutlich hilft ein Update der Integration. Details stehen im Protokoll.")
     if kind == "no_ha":
         return f"{name} kann nicht starten, weil Home Assistant nicht verbunden ist."
     if kind == "ha_error":
         return (f"{name} hat den Startbefehl nicht angenommen. Home Assistant hat ihn abgelehnt, "
                 "Details stehen im Protokoll.")
+    if kind == "not_started":
+        return f"{name} hat den Auftrag bekommen, ist aber nicht losgefahren. Schau bitte in der App des Herstellers nach, ob etwas gemeldet wird."
     if kind == "timeout":
-        return (f"{name} hat den Startbefehl nicht angenommen. Die Dreame-Cloud antwortet gerade nicht, "
+        return (f"{name} hat den Startbefehl nicht angenommen. Die Cloud des Herstellers antwortet gerade nicht, "
                 "versuch es bitte gleich nochmal.")
     return f"{name} hat den Startbefehl nicht angenommen. Versuch es bitte gleich nochmal."
 

@@ -9,7 +9,8 @@ ROOMS = {"badezimmer": 0, "flur": 1, "draussen": 3, "kuche": 5, "buro": [6, 8], 
 
 
 class HA:
-    def __init__(self, features=29500, extra=()):
+    def __init__(self, features=29500, extra=(), knows=("spot_area",)):
+        self.knows = knows
         self.calls = []
         self.states = [{"entity_id": "vacuum.putzi", "state": "docked", "attributes": {"friendly_name": "Putzi", "fan_speed_list": ["quiet", "normal", "max", "max_plus"], "fan_speed": "normal", "rooms": ROOMS, "supported_features": features}},
                        {"entity_id": "sensor.putzi_batterie", "state": "100", "attributes": {}}, {"entity_id": "image.putzi_karte", "state": "x", "attributes": {}},
@@ -23,7 +24,9 @@ class HA:
 
     def call_service(self, domain, service, data):
         self.calls.append((domain, service, data))
-        return True
+        if data.get("command") in self.knows:
+            self.states[0]["state"] = "cleaning"
+        return True                                   # HA sagt auch dann „gut“, wenn der Roboter ablehnt
 
 
 MODE = {"entity_id": "select.putzi_arbeitsmodus", "state": "vacuum", "attributes": {"options": ["vacuum", "mop", "vacuum_and_mop"]}}
@@ -50,17 +53,49 @@ def test_saving_keeps_room_zero():
 
 
 @pytest.mark.parametrize("features, rooms", [(29500, [0, 5]), (13116, "0,5")])
-def test_start_uses_the_ecovacs_command(features, rooms):
+def test_start_uses_the_ecovacs_command(temp_db, features, rooms):
     ha = HA(features)
     res = RobotService(ha=ha).clean_segments({"entity_id": "vacuum.putzi", "segments": [0, 5], "cleaning_mode_option": "standard", "suction_level": 2, "cleaning_times": 2})
     assert res["ok"] and ha.calls == [("vacuum", "set_fan_speed", {"entity_id": "vacuum.putzi", "fan_speed": "max"}),
                                       ("vacuum", "send_command", {"entity_id": "vacuum.putzi", "command": "spot_area", "params": {"rooms": rooms, "cleanings": 2}})]
 
 
-def test_start_sets_the_mode_where_there_is_one():
+def test_start_sets_the_mode_where_there_is_one(temp_db):
     ha = HA(extra=[MODE])
     RobotService(ha=ha).clean_segments({"entity_id": "vacuum.putzi", "segments": [5], "cleaning_mode_option": "mopping"})
     assert ha.calls[0] == ("select", "select_option", {"entity_id": "select.putzi_arbeitsmodus", "option": "mop"}) and ha.calls[-1][1] == "send_command"
+
+
+def _commands(ha):
+    return [(d["command"], d["params"]) for _, s, d in ha.calls if s == "send_command"]
+
+
+def test_newer_robots_get_the_new_command_and_it_is_remembered(temp_db):
+    ask = {"entity_id": "vacuum.putzi", "segments": [0, 5], "cleaning_times": 2}
+    new = [("setCleanCount", {"count": 2}), ("clean_V2", {"act": "start", "content": {"type": "freeClean", "value": "1,0;1,5"}})]
+    ha = HA(knows=("clean_V2",))
+    assert RobotService(ha=ha).clean_segments(ask)["ok"] and _commands(ha) == [("spot_area", {"rooms": [0, 5], "cleanings": 2}), *new]
+    ha = HA(knows=("clean_V2",))
+    assert RobotService(ha=ha).clean_segments(ask)["ok"] and _commands(ha) == new
+
+
+def test_not_starting_is_said_and_running_is_left_alone(temp_db):
+    ha = HA(knows=())
+    res = RobotService(ha=ha).clean_segments({"entity_id": "vacuum.putzi", "segments": [5]})
+    assert not res["ok"] and res["error_kind"] == "not_started" and "nicht losgefahren" in res["error"] and len(_commands(ha)) == 3
+    ha = HA(knows=())
+    ha.states[0]["state"] = "cleaning"
+    assert RobotService(ha=ha).clean_segments({"entity_id": "vacuum.putzi", "segments": [5]})["ok"] and len(_commands(ha)) == 1
+
+
+def test_wetting_the_pads_counts_as_started(temp_db):
+    station = {"entity_id": "sensor.putzi_zustand_der_station", "state": "washing_mop", "attributes": {}}
+    ask = {"entity_id": "vacuum.putzi", "segments": [5]}
+    assert not RobotService(ha=HA(knows=(), extra=[station])).clean_segments(ask)["ok"]      # noch vom letzten Mal
+    ha = HA(knows=(), extra=[station])
+    station["state"], plain = "idle", ha.call_service
+    ha.call_service = lambda *a: (station.update(state="washing_mop"), plain(*a))[1]
+    assert RobotService(ha=ha).clean_segments(ask)["ok"] and len(_commands(ha)) == 1
 
 
 def test_failure_names_the_right_maker():

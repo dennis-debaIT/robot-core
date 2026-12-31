@@ -7439,7 +7439,7 @@
       const mode = vcfg.modes.find(m => m.key === modeKey) || vcfg.modes[0];
       const roomNames = segmentIds.map(id => vcfg.rooms.find(r => r.id === id)?.name || id).join(', ');
       try {
-        const r = await fetchWithTimeout('/ha/dreame/clean_segments', { timeout: 20000,
+        const r = await fetchWithTimeout('/ha/dreame/clean_segments', { timeout: 40000,
           method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
             entity_id: entityId,

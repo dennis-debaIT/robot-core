@@ -569,13 +569,52 @@ class RobotService:
             as_list = bool(int(attrs.get("supported_features") or 0) & self._ECO_AREA_FEATURE)
         except (TypeError, ValueError):
             as_list = False                   # ältere Fassungen erwarten „0,4“ als Text
-        ok, why = self._start_segments_detail(entity_id, {
-            "entity_id": entity_id, "command": "spot_area",
-            "params": {"rooms": ids if as_list else ",".join(map(str, ids)), "cleanings": max(1, int(body.get("cleaning_times") or 1))}})
+        times = max(1, int(body.get("cleaning_times") or 1))
+        ok, why = self._start_ecovacs(entity_id, slug, {
+            "area": [("spot_area", {"rooms": ids if as_list else ",".join(map(str, ids)), "cleanings": times})],
+            "free": [("setCleanCount", {"count": times}),
+                     ("clean_V2", {"act": "start", "content": {"type": "freeClean", "value": ";".join(f"1,{i}" for i in ids)}})]})
         out: dict[str, Any] = {"ok": ok, "segments": segments, "mode": mode}
         if not ok:
             out.update(error=why.get("text", ""), error_kind=why.get("kind", ""), error_detail=why.get("detail", ""))
         return out
+
+    def _start_ecovacs(self, entity_id: str, slug: str, ways: dict[str, list[tuple[str, dict[str, Any]]]]) -> tuple[bool, dict[str, str]]:
+        """Neuere Modelle lehnen den Raumbefehl der Integration ab („unknown type“, nur im HA-Protokoll), HA meldet
+        trotzdem Erfolg. Deshalb nachsehen, ob er losfährt, sonst das neue Format schicken und das passende merken."""
+        key = f"ecovacs_start:{entity_id}"
+        with get_connection() as conn:
+            row = conn.execute("SELECT value FROM system_state WHERE key = ?", (key,)).fetchone()
+        known = row["value"] if row and row["value"] in ways else ""
+        order = sorted(ways, key=lambda w: w != known)
+        running = self._robot_started(entity_id)      # fährt er schon, ist kein Unterschied zu sehen
+        washing = self._ecovacs_washing(slug)         # wäscht die Station noch vom letzten Mal, sagt das nichts
+        accepted, kind, detail = False, "", ""
+        for way in order[:1] if running else order:
+            for command, params in ways[way]:         # das Ergebnis des letzten Befehls zählt
+                ok, kind, detail = self._call_segment_service({"entity_id": entity_id, "command": command, "params": params})
+            accepted = accepted or ok
+            if running and ok:
+                return True, {}
+            for _ in range(self._ECO_CHECKS):
+                time.sleep(1)
+                if self._robot_started(entity_id) or (not washing and self._ecovacs_washing(slug)):
+                    if way != known:
+                        with get_connection() as conn:
+                            conn.execute("INSERT OR REPLACE INTO system_state(key, value) VALUES (?, ?)", (key, way))
+                    return True, {}
+        why = {"kind": "not_started", "detail": "", "text": "Der Roboter hat den Auftrag bekommen, ist aber nicht losgefahren. Bitte in der "
+               "Ecovacs-App nachsehen, ob er etwas meldet."} if accepted else self._explain_start_failure(kind, detail, "Ecovacs")
+        try:
+            from app.audit.service import AuditService
+            AuditService().log_warn(source="robots", message=f"Start von {entity_id} fehlgeschlagen ({' und '.join(order)}): {why['kind']}")
+        except Exception:  # noqa: BLE001
+            pass
+        return False, why
+
+    def _ecovacs_washing(self, slug: str) -> bool:
+        """Vor dem Wischen feuchtet die Station erst die Pads an."""
+        return any(str(s.get("entity_id") or "").startswith(f"sensor.{slug}_") and s.get("state") == "washing_mop" for s in self.ha.get_states())
 
     def clean_segments(self, body: dict[str, Any]) -> dict[str, Any]:
         entity_id = str(body.get("entity_id") or "")
@@ -674,6 +713,7 @@ class RobotService:
         return out
 
     _START_CHECK_S = 5.0
+    _ECO_CHECKS = 7
     _WORKING_STATES = {"cleaning", "room_cleaning", "segment_cleaning", "zone_cleaning", "sweeping",
                        "mopping", "sweeping_and_mopping", "customized_cleaning"}
 
