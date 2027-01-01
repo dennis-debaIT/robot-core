@@ -89,6 +89,14 @@ Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladev
 - Die angezeigte Zeit ist die, seit der es genau dieses Bild gibt: Ring gibt nach einer Bewegung manchmal minutenlang dasselbe mit neuem Zeitstempel heraus.
 - Von unterwegs: Befehl `camera_pictures` mit `live` statt `ids`, sonst derselbe Weg wie die Bilder zum Protokoll (nur Arbeitsspeicher, einmal abholbar, nur Hauptnutzer, Bereich „Gespräch“). Nur ausgewählte Kameras. Kostenlos und unabhängig vom Schalter `cameras.pictures`, denn gespeichert wird nichts.
 
+## Live-Video (`app/modules/cameras/live.py`, App ab 1.20.0)
+
+- Kostenlos wie das aktuelle Bild. Das Video läuft per WebRTC direkt zwischen Kamera und Handy, nie über Erika oder den Sync-Server. Dort geht nur der Verbindungsaufbau durch (`camera_live` mit `do`: start, keep, stop; gleiche Rechte wie die Bilder).
+- Herstellerunabhängig: Home Assistant beantwortet das Angebot (`camera/webrtc/offer`). Ring hat eine eigene Gegenstelle im Internet, deshalb geht es auch von unterwegs. Andere Kameras bedient Home Assistant im Haus über go2rtc, von unterwegs fehlt dort meist ein direkter Weg.
+- Kommt kein Video zustande (Kamera ohne Strom, unbekanntes Format, kein Weg), zeigen App und Display laufend neue Bilder. Bei Ring nicht, weil dort das Standbild nicht laufend neu entsteht.
+- Die Verbindung zu Home Assistant bleibt offen, solange jemand zusieht; 75 Sekunden ohne Lebenszeichen beenden das Video.
+- Display: Ring läuft wie bisher über HLS, alle anderen über `POST /ha/cameras/{id}/webrtc`.
+
 ## Bilder zum Kameraprotokoll (`app/modules/cameras/pictures.py`)
 
 - Schalter `cameras.pictures`, von Haus aus aus (Admin → Kameras, App → Einstellungen). Ausschalten löscht alle Bilder.

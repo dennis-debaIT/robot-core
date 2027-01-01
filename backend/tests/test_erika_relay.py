@@ -346,3 +346,27 @@ def test_tts_command_returns_display_voice_audio(relay, monkeypatch):
         raise RuntimeError("Edge TTS Fehler")
     monkeypatch.setattr(deps, "get_core", lambda: SimpleNamespace(tts=SimpleNamespace(synthesize=broken)))
     assert erika_relay.execute_command(cmd, _cfg(chat=True), {"chat"})["ok"] is False
+
+
+def test_live_video_from_away_runs_beside_the_poll(relay, monkeypatch):
+    """Die Kamera darf Sekunden brauchen, ohne dass andere Befehle warten; gemeldet wird beim nächsten Abruf."""
+    import time
+
+    from app.modules.cameras import live
+    erika_relay, calls, responses = relay
+    asked = []
+    monkeypatch.setattr(live, "handle", lambda body: asked.append(body) or {"ok": True, "answer": "v=0"})
+    cmd = {"id": "live1", "type": "camera_live", "payload": {"do": "start", "entity_id": "camera.hof", "sdp": "v=0"}}
+    responses["GET /erika/pending"] = {"commands": [cmd], "chats": []}
+    for chat, want in ((True, {"ok": True, "answer": "v=0"}), (False, {"ok": False, "error": "Bereich aus"})):
+        cmd["id"] = f"live-{chat}"
+        calls.clear()
+        cfg = _cfg(chat=chat, vehicles=True)
+        erika_relay.poll(cfg)
+        end = time.time() + 3
+        while cmd["id"] not in erika_relay._executed and time.time() < end:
+            time.sleep(0.02)
+        erika_relay.poll(cfg)
+        assert erika_relay._executed[cmd["id"]][1] == want
+        assert any("/erika/done" in str(c) and cmd["id"] in str(c) for c in calls)
+    assert len(asked) == 1
