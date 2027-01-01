@@ -38,6 +38,38 @@ def _vehicle_battery(args: dict[str, Any], config: dict[str, Any]) -> list[dict[
     return [{"entity_id": eid, "name": f"{hits[0]['label']} Akku", "state": state}]
 
 
+def _online(args: dict[str, Any]) -> bool | None:
+    """Geht es um die Verbindung? True = wieder erreichbar, False = fällt aus."""
+    from . import online
+    value = str(args.get("wert") or "")
+    return False if online.wants_offline(value) else True if online.wants_online(value) == "hard" else None
+
+
+def _watch_online(args: dict[str, Any], text: str, person: str | None, repeat: bool, config: dict[str, Any]) -> str:
+    """Solche Zustände kennt Home Assistant nicht: Ein Auftrag „ist online“ löste nie aus."""
+    from app.integrations.robot_core import RobotCore
+    from app.services import equipment
+
+    from . import online
+    if not _online(args):
+        return "FEHLER: Eine Meldung, wenn ein Gerät ausfällt, gibt es noch nicht. Möglich ist die Meldung, sobald es wieder erreichbar ist."
+    name = str(args.get("geraet") or "")
+    try:
+        named = RobotCore._robots_named(name, equipment.robots(config) + equipment.robots(config, "lawn_mower"))
+    except Exception:  # noqa: BLE001
+        named = []
+    dev = named[0] if len(named) == 1 else online.find_device(name)
+    if not dev:
+        return "FEHLER: Kein Gerät in Home Assistant passt zu diesem Namen."
+    try:
+        done = online.add(dev["entity_id"], dev["name"], person, repeat=repeat, text=text)
+    except ValueError as exc:
+        return f"FEHLER: {exc}"
+    if done == "up":
+        return f"HINWEIS: {dev['name']} ist gerade erreichbar. Sag das der Person, ein Auftrag wurde nicht angelegt."
+    return f"OK: Erika meldet sich, sobald {dev['name']} wieder erreichbar ist. Der Auftrag steht in der App unter Aufträge."
+
+
 def _create(args: dict[str, Any], ctx: ToolContext) -> str:
     text = " ".join(str(args.get("text") or "").split())[:160]
     if not text:
@@ -75,6 +107,8 @@ def _create(args: dict[str, Any], ctx: ToolContext) -> str:
             return "FEHLER: Welches Gerät? Verfügbar: " + ", ".join(d["name"] for d in devs)
         params = {"appliance_id": hits[0]["id"], "name": hits[0]["name"]}
         kind = "appliance_done"
+    elif cond == "zustand" and _online(args) is not None:
+        return _watch_online(args, text, person, repeat, config)
     elif cond == "zustand":
         found = _vehicle_battery(args, config) or ws.find_entity(str(args.get("geraet") or ""))
         if not found:
@@ -141,7 +175,7 @@ def tools(config: dict[str, Any]) -> list[Tool]:
             name="erinnern_wenn", label="Erinnerungen mit Bedingung",
             description=("Auftrag: Erika meldet sich (Handy + Display), sobald eine Bedingung eintritt statt zu einer "
                          "Uhrzeit: 'sag Bescheid, wenn Diesel unter 1,90 fällt', 'melde dich, wenn die Waschmaschine "
-                         "fertig ist', 'wenn das Garagentor offen ist', 'wenn der Dacia voll geladen ist' (zustand, geraet 'Dacia Akku', vergleich 'über', wert '99'), 'wenn die Temperatur im Gewächshaus unter "
+                         "fertig ist', 'wenn das Garagentor offen ist', 'wenn der Saugroboter wieder online ist' (zustand, wert 'online'), 'wenn der Dacia voll geladen ist' (zustand, geraet 'Dacia Akku', vergleich 'über', wert '99'), 'wenn die Temperatur im Gewächshaus unter "
                          "5 Grad fällt', 'warn mich, wenn es nachts Frost gibt' (wetter). Bei 'immer wenn' / "
                          "'jedes Mal' wiederholen=true."),
             parameters={"properties": {

@@ -469,3 +469,10 @@ Gemessen an zehn nachgebauten Scheinen (quer, hochkant, schräg und blass) und e
 | „Niederschlagsmenge an Silvester um 22 23 und 24 Uhr“ ging ans Modell und in die Websuche | mehrere Uhrzeiten, Zeiträume, Mitternacht, „heute Nacht um 2“ und die Regenwahrscheinlichkeit beantwortet fester Code aus den Stundenwerten | `services/weather_answers.py`, `skills/166_weather.py` |
 | „Wie viel regnet es heute Nacht?“ nannte die Menge, die schon gefallen ist | mit Uhrzeit oder Tageszeit zählt nur die Vorhersage, bei „heute“ beides getrennt | `services/weather_answers.py` |
 | „Welchen Raum reinigt er gerade?“ ohne Vorgeschichte ging in die Websuche, wenn keiner oder mehrere fuhren | alle fahrenden Saugroboter werden genannt, sonst „Gerade reinigt keiner“ | `skills/009_robot_followup.py` |
+
+## „Sag Bescheid, wenn … wieder online ist“ (01.01.2027, fester Code)
+
+| Beobachtung | Lösung | Datei |
+|---|---|---|
+| Der Satz ging ans Modell. Dessen Auftrag hätte auf einen Zustand „online“ gewartet, den Home Assistant nicht kennt, und nie ausgelöst | fester Befehl mit vielen Formulierungen, auch ohne Modell. Das Werkzeug `erinnern_wenn` legt bei „online“, „erreichbar“ usw. denselben Auftrag an | `skills/107_tell_me_when.py`, `watches/online.py`, `watches/tools.py` |
+| Bei Störungen des Herstellers flackern Geräte kurz auf | gemeldet wird erst nach zwei Prüfungen in Folge, etwa ein bis zwei Minuten nach der Rückkehr | `watches/online.py` |

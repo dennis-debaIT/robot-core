@@ -13,7 +13,8 @@ Arten:
 * ``habit``          – übernommene Gewohnheit beim Licht, siehe ``plus/habits.py`` (Erika Plus)
 * ``device_online``  – {entity_id, name, action}: Gerät war offline; alle
                        ONLINE_CHECK_S prüfen, dann die Aktion ausführen und
-                       kontrollieren, ob es wirklich startet (bis zu 3 Versuche)
+                       kontrollieren, ob es wirklich startet (bis zu 3 Versuche).
+                       Ohne ``action`` nur melden, siehe ``online.py``
 
 Optional ``params.action`` = {type: "button", entity_id, label}: beim Auslösen
 drückt Erika diese Taste (nur Fahrzeug-Tasten aus der Konfiguration) — so
@@ -546,6 +547,9 @@ def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any
                 if met and armed:
                     where = f" bei {hit['station']}" if hit.get("station") else ""
                     fired += _fire(w, f"{hit['label']} kostet jetzt {_euro(hit['price'])} Euro{where}")
+            elif w["kind"] == "device_online" and not p.get("action"):
+                from .online import check as check_online
+                fired += check_online(w)
             elif w["kind"] == "device_online":
                 st = w.get("state") or {}
                 last = w.get("checked_at")
