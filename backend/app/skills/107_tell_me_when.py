@@ -1,4 +1,4 @@
-"""„Sag Bescheid, wenn der Saugroboter fertig ist / wieder online ist / es klingelt / das Auto voll ist“.
+"""„Sag Bescheid, wenn der Saugroboter fertig ist / wieder online ist / offline geht / es klingelt / das Auto voll ist“.
 
 Das Modell suchte dafür ein Haushaltsgerät und fand nie eins. Fehlt das Gerät in diesem Haushalt, sagt Erika das."""
 from __future__ import annotations
@@ -104,8 +104,26 @@ _ROBOT_WORD = re.compile(r"\b(?:\w*roboter\w*|\w*sauger|mäher|dreame\w*|ecovacs
 _MOWER = re.compile(r"\b\w*mäh\w*", _I)
 _HE = re.compile(r"^\W*(?:er|sie|es|der|die|das|dieser)\b\s*(?:(?:dann|endlich|auch|mal|wieder|nicht)\b|online|erreichbar|verfügbar|verbunden)", _I)
 _MORE = re.compile(r"\bund\b.{0,40}\b(?:schalt\w*|mach\w*|schick\w*|start\w*|saug\w*|wisch\w*|putz\w*|reinig\w*|fahr\w*|stell\w*|lass\w*|losfahren|losschicken)\b", _I)
-_FILL = re.compile(r"\b(?:wieder|der|die|das|dem|den|mein\w*|unser\w*|dein\w*|endlich|auch|dann|mal|bei|beim|von|vom|ist|sind|hat|sich|er|sie|es|nicht|mehr|länger|eine?|störung|ausfall|problem\w*|verbindung)\b", _I)
-_BACK_AT = re.compile(r"\b(?:wieder|online|erreichbar|verfügbar|verbunden|nicht\s+mehr|nicht\s+länger|vorbei|behoben|am\s+netz|im\s+(?:netz|wlan|internet))\b", _I)
+_FILL = re.compile(r"\b(?:wieder|der|die|das|dem|den|mein\w*|unser\w*|dein\w*|endlich|auch|dann|mal|bei|beim|von|vom|ist|sind|hat|sich|er|sie|es|nicht|mehr|länger|eine?|im|in|am|als|seit|zeit|längere\w*|lange|keine|offline|störung|ausfall|problem\w*|verbindung)\b", _I)
+_BACK_AT = re.compile(r"\b(?:wieder|online|erreichbar|verfügbar|verbunden|nicht\s+mehr|nicht\s+länger|offline|nicht|keine|länger\w*|lange|ausf\w+|ausgefallen|vorbei|behoben|am\s+netz|im\s+(?:netz|wlan|internet))\b", _I)
+
+
+# „wenn der Strom / der Unterricht ausfällt“ ist kein Gerät
+_OTHER_LOSS = re.compile(r"\b(?:strom|internet|wlan|server|schule|unterricht|training|kurs|termin|spiel|zug|bus|bahn|flug|sitzung|probe)\b", _I)
+_ANY_DEVICE = re.compile(r"\b(?:irgend)?(?:ein\w*|welche\w*)\s+(?:(?:der|von\s+den|meiner|unserer)\s+)?(?:gerät\w*|roboter|kameras?)\b|\b(?:alle|die|meine|unsere|mehrere)\s+(?:geräte|kameras)\b|\b(?:irgend)?(?:etwas|was)\b|\bgeräte\b", _I)
+
+
+def _offline_reply(pick: list[dict], online, who: str | None, repeat: bool, minutes: int) -> str:
+    done: dict[str, list[str]] = {}
+    for r in pick:
+        done.setdefault(online.add_gone(r["entity_id"], r["name"], who, minutes, repeat=repeat), []).append(r["name"])
+    if "new" in done:
+        names, be = " oder ".join(done["new"]), "ist"
+        return f"Okay, ich melde mich{' jedes Mal' if repeat else ''}, wenn {names} länger als {online.span(minutes)} nicht erreichbar {be}."
+    if "known" in done:
+        return f"Das habe ich schon auf dem Zettel. Ist {' oder '.join(done['known'])} länger als {online.span(minutes)} nicht erreichbar, melde ich mich."
+    names = " und ".join(done["gone"])
+    return f"{names} {'sind' if len(done['gone']) > 1 else 'ist'} gerade schon nicht erreichbar. Ich kann mich melden, sobald {'sie' if len(done['gone']) > 1 else names} wieder online {'sind' if len(done['gone']) > 1 else 'ist'}."
 
 
 def online_watch(text: str, cfg: dict, who: str | None, core) -> str | None:
@@ -116,9 +134,15 @@ def online_watch(text: str, cfg: dict, who: str | None, core) -> str | None:
     if not m or not _TELL_ANY.search(text) or _MORE.search(text):
         return None
     cond = re.split(r",|\bdann\s+(?:sag|gib|meld|schreib|schick)|\b(?:sag|gib|meld|schreib|schick|benachrichtig|informier)\w*\s+(?:mir|mich|uns|dich|bitte)\b", m["c"], maxsplit=1, flags=_I)[0]
-    sure = online.wants_online(cond)
+    lost = online.wants_offline(cond)
+    sure = "hard" if lost else online.wants_online(cond)
     if not sure:
         return None
+    if lost and _OTHER_LOSS.search(cond):
+        return None
+    if lost and _ANY_DEVICE.search(cond):
+        from app.modules.outage_alerts.devices import spoken
+        return spoken(cfg)
     try:
         robots = equipment.robots(cfg) + equipment.robots(cfg, "lawn_mower")
     except Exception:  # noqa: BLE001
@@ -128,20 +152,29 @@ def online_watch(text: str, cfg: dict, who: str | None, core) -> str | None:
     if not pick and (_ROBOT_WORD.search(cond) or _HE.search(cond)):
         kind = "lawn_mower" if _MOWER.search(cond) else "vacuum"
         mine = [r for r in robots if r["domain"] == kind]
-        pick = [r for r in gone if r["domain"] == kind]
+        pick = mine if lost else [r for r in gone if r["domain"] == kind]
+        if lost and (len(mine) != 1 and not _ROBOT_WORD.search(cond)):
+            return None                         # „er“ ohne Bezug
         if not pick:
             if sure == "soft" or not _ROBOT_WORD.search(cond):
                 return None
             if not mine:
                 return f"Ein {'Mähroboter' if kind == 'lawn_mower' else 'Saugroboter'} ist bei mir nicht eingerichtet."
             pick = mine
+    if not pick and re.search(r"kamera", cond, _I):
+        from app.modules.outage_alerts.devices import monitored
+        cams = [{"entity_id": d["id"], "name": d["name"], "domain": "camera"} for d in monitored(cfg) if d["kind"] == "camera"]
+        words = lambda c: [w for w in re.findall(r"\w{3,}", c["name"].lower()) if w != "kamera"]  # noqa: E731
+        pick = [c for c in cams if any(re.search(rf"\b{re.escape(w)}", cond, _I) for w in words(c))] or (cams if len(cams) == 1 else [])
+        if not pick and cams:
+            return f"Welche Kamera meinst du? Ich kenne {' und '.join(c['name'] for c in cams)}."
     if sure == "soft" and pick and not any(r in gone for r in pick):
         return None                             # „wieder da“ heißt hier: zurück an der Station
     if not pick:
         name = " ".join(_FILL.sub(" ", (cond[:b.start()] if (b := _BACK_AT.search(cond)) else cond)).split()).strip(" ,.?!")
         dev = online.find_device(name) if name else None
         if not dev:
-            if sure == "soft" or not name or re.search(r"\berinner", text, _I) or re.search(r"\b(?:internet|wlan|server)\b", cond, _I):
+            if sure == "soft" or lost or not name or re.search(r"\berinner", text, _I) or re.search(r"\b(?:internet|wlan|server)\b", cond, _I):
                 return None
             return f"Ein Gerät mit dem Namen {name} finde ich in Home Assistant nicht."
         from app.modules.watches import service as ws
@@ -150,6 +183,8 @@ def online_watch(text: str, cfg: dict, who: str | None, core) -> str | None:
         pick = [dev]
     repeat = bool(re.search(r"\b(?:immer|jedes\s*mal|jedesmal)\b", text, _I))
     done: dict[str, list[str]] = {}
+    if lost:
+        return _offline_reply(pick, online, who, repeat, online.minutes_in(cond))
     for r in pick:
         done.setdefault(online.add(r["entity_id"], r["name"], who, repeat=repeat), []).append(r["name"])
     say = {k: " und ".join(v) for k, v in done.items()}
@@ -170,7 +205,7 @@ def _handle(ctx: SkillContext):
     if _IF_ONLINE.search(text) and _TELL_ANY.search(text):
         from app.modules.watches import online
         from app.services import equipment
-        if online.wants_online(text) or online._NOT_GONE.search(text):
+        if online.wants_online(text) or online.wants_offline(text) or online._NOT_GONE.search(text):
             cfg = equipment.config()
             if (cfg.get("watches") or {}).get("enabled", True):
                 try:

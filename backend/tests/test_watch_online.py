@@ -1,4 +1,4 @@
-"""„Sag Bescheid, wenn Berta wieder online ist“: melden, ohne etwas loszuschicken."""
+"""„Sag Bescheid, wenn Berta wieder online ist / offline geht“: melden, ohne etwas loszuschicken."""
 from __future__ import annotations
 
 from importlib import import_module
@@ -28,7 +28,7 @@ def home(temp_db, monkeypatch):
     monkeypatch.setattr(equipment, "robots", lambda cfg, d="vacuum": [
         {"entity_id": e, "name": names[e], "domain": d, "base_state": box.states[e]}
         for e in ("vacuum.berta", "vacuum.putzi", "lawn_mower.willi") if e in box.states and e.startswith(d + ".")])
-    full = lambda: [{"entity_id": e, "state": s, "attributes": {"friendly_name": names[e]}} for e, s in box.states.items()]  # noqa: E731
+    full = lambda: [{"entity_id": e, "state": s, "attributes": {"friendly_name": names.get(e, e)}} for e, s in box.states.items()]  # noqa: E731
     monkeypatch.setattr(homeassistant.HomeAssistantProvider, "_get", lambda self, path, *a, **k: full())
     monkeypatch.setattr(homeassistant_service.HomeAssistantService, "get_state", lambda self, e: {"state": box.states.get(e, "")})
     monkeypatch.setattr(ws, "run_robot_clean", lambda *a, **k: box.calls.append(a) or ("", True))
@@ -124,10 +124,65 @@ def test_model_tool_uses_the_same_task(home):
     ctx = ToolContext(core=None, person_name="Tobias")
     args = {"text": "Flur saugen", "bedingung": "zustand", "vergleich": "ist"}
     assert run({**args, "geraet": "Putzi", "wert": "online"}, ctx).startswith("HINWEIS")
-    assert run({**args, "geraet": "Berta", "wert": "offline"}, ctx).startswith("FEHLER")
+    assert run({**args, "geraet": "Berta", "wert": "offline"}, ctx).startswith("HINWEIS")
     assert run({**args, "geraet": "Berta", "wert": "wieder online"}, ctx).startswith("OK")
     [w] = ws.active()
     assert w["kind"] == "device_online" and w["params"]["entity_id"] == "vacuum.berta"
     home.states["vacuum.berta"] = "docked"
     ws.check_all({})
     assert ws.check_all({}) == 1 and reminders() == ["Flur saugen — Berta ist wieder erreichbar"]
+
+
+@pytest.mark.parametrize("text,minutes", [
+    ("Sag Bescheid, wenn Putzi offline geht", 5), ("Melde dich, wenn Putzi ausfällt", 5), ("Schreib mir, wenn Putzi nicht mehr erreichbar ist", 5),
+    ("Kannst du mir Bescheid geben, wenn Putzi länger ausfällt?", 60), ("Sag mir Bescheid, wenn Putzi längere Zeit offline ist", 60),
+    ("Sag mir Bescheid, wenn Putzi länger als zwei Stunden nicht erreichbar ist", 120), ("Wenn Putzi eine halbe Stunde offline ist, sag Bescheid", 30),
+    ("Benachrichtige mich, wenn Putzi die Verbindung verliert", 5), ("Sag Bescheid, wenn Putzi sich nicht mehr meldet", 5),
+    ("Ich will wissen, wenn Putzi 20 Minuten keine Verbindung hat", 20)])
+def test_going_offline(home, text, minutes):
+    said = ask(home, text)
+    [w] = ws.active()
+    assert said.startswith("Okay, ich melde mich, wenn Putzi länger als") and w["kind"] == "device_offline" and w["params"]["minutes"] == minutes
+
+
+@pytest.mark.parametrize("text", ["Sag Bescheid, wenn der Strom ausfällt", "Sag Bescheid, wenn der Unterricht ausfällt", "Sag Bescheid, wenn Martina ausfällt"])
+def test_other_things_that_fail(home, text):
+    ask(home, text)
+    assert ws.active() == []
+
+
+def test_any_device_is_already_watched(home):
+    for text in ("Sag mir Bescheid, wenn ein Gerät längere Zeit ausfällt", "Melde dich, wenn irgendein Gerät offline geht", "Sag Bescheid, wenn ein Roboter ausfällt"):
+        assert "Das mache ich schon: Ist ein Saugroboter oder ein Mähroboter länger als eine Stunde" in ask(home, text)
+    assert ws.active() == []
+
+
+def test_offline_fires_once_after_its_time(home, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from app.modules.watches import online
+    assert "gerade schon nicht erreichbar" in ask(home, "Sag Bescheid, wenn Berta offline geht")
+    ask(home, "Sag Bescheid, wenn der Fernseher offline geht")
+    assert ws.active() == []                                     # beide sind schon weg
+    ask(home, "Sag Bescheid, wenn Putzi länger ausfällt")
+    now = datetime.now(timezone.utc)
+    run = lambda m: online.check_gone(ws.active()[0], now + timedelta(minutes=m))  # noqa: E731
+    assert not run(0)
+    home.states["vacuum.putzi"] = ""                             # Home Assistant startet neu
+    assert not run(500)
+    home.states["vacuum.putzi"] = "unavailable"
+    assert not run(500) and not run(559) and run(561)
+    assert ws.active() == [] and reminders()[0].startswith("Putzi ist seit ") and home.calls == []
+
+
+def test_cameras_by_name(home, monkeypatch):
+    from app.services import equipment
+    monkeypatch.setattr(equipment, "config", lambda: {"cameras": {"enabled": True, "selected_entities": ["camera.a", "camera.b"],
+                                                                  "camera_configs": {"camera.a": {"name": "Hof"}, "camera.b": {"name": "Garten"}}}})
+    home.states.update({"camera.a": "idle", "camera.b": "idle"})
+    monkeypatch.setattr(equipment, "robots", lambda *a: [])
+    assert "wenn Kamera Garten länger als 30 Minuten" in ask(home, "Melde dich, wenn die Kamera Garten länger als eine halbe Stunde offline ist")
+    assert "wenn Kamera Hof länger als 5 Minuten" in ask(home, "Sag Bescheid, wenn die Hofkamera ausfällt")
+    assert ask(home, "Sag Bescheid, wenn die Kamera ausfällt").startswith("Welche Kamera")
+    assert "Das mache ich schon: Ist eine Kamera" in ask(home, "Sag Bescheid, wenn eine Kamera ausfällt")
+    assert "Das mache ich schon" in ask(home, "Sag Bescheid, wenn eins der Geräte ausfällt")

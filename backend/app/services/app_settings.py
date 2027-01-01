@@ -185,6 +185,9 @@ def _catalog(cfg: dict[str, Any]) -> list[tuple[str, list[Item]]]:
         if equipment.electric_cars(cfg):
             news.append(Item("insights.vehicle_battery_low_threshold_pct", "Akku niedrig unter", "number", lo=5, hi=80, step=5, unit="%",
                              needs="insights.vehicle_status_enabled"))
+    if equipment.robots(cfg) or equipment.robots(cfg, "lawn_mower") or equipment.camera_entities(cfg):
+        news += [Item("outage_alerts.devices", "Ausfälle von Geräten", hint="Wenn ein Roboter oder eine Kamera länger nicht erreichbar ist."),
+                 Item("outage_alerts.device_minutes", "Geräte melden nach", "number", lo=15, hi=1440, step=15, unit="Minuten", needs="outage_alerts.devices")]
     news.append(Item("insights.robot_status_enabled", "Probleme bei Robotern"))
     if equipment.camera_entities(cfg) and _own_pc():
         news.append(Item("cameras.vision", "Fahrzeuge auf Kamerabildern erkennen", feature="camera_events",

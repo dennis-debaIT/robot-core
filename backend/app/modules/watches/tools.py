@@ -51,8 +51,6 @@ def _watch_online(args: dict[str, Any], text: str, person: str | None, repeat: b
     from app.services import equipment
 
     from . import online
-    if not _online(args):
-        return "FEHLER: Eine Meldung, wenn ein Gerät ausfällt, gibt es noch nicht. Möglich ist die Meldung, sobald es wieder erreichbar ist."
     name = str(args.get("geraet") or "")
     try:
         named = RobotCore._robots_named(name, equipment.robots(config) + equipment.robots(config, "lawn_mower"))
@@ -62,6 +60,11 @@ def _watch_online(args: dict[str, Any], text: str, person: str | None, repeat: b
     if not dev:
         return "FEHLER: Kein Gerät in Home Assistant passt zu diesem Namen."
     try:
+        if not _online(args):
+            minutes = online.minutes_in(str(args.get("wert") or ""))
+            if online.add_gone(dev["entity_id"], dev["name"], person, minutes, repeat=repeat, text=text) == "gone":
+                return f"HINWEIS: {dev['name']} ist gerade schon nicht erreichbar. Sag das der Person, ein Auftrag wurde nicht angelegt."
+            return f"OK: Erika meldet sich, sobald {dev['name']} länger als {online.span(minutes)} nicht erreichbar ist. Der Auftrag steht in der App unter Aufträge."
         done = online.add(dev["entity_id"], dev["name"], person, repeat=repeat, text=text)
     except ValueError as exc:
         return f"FEHLER: {exc}"
@@ -175,7 +178,7 @@ def tools(config: dict[str, Any]) -> list[Tool]:
             name="erinnern_wenn", label="Erinnerungen mit Bedingung",
             description=("Auftrag: Erika meldet sich (Handy + Display), sobald eine Bedingung eintritt statt zu einer "
                          "Uhrzeit: 'sag Bescheid, wenn Diesel unter 1,90 fällt', 'melde dich, wenn die Waschmaschine "
-                         "fertig ist', 'wenn das Garagentor offen ist', 'wenn der Saugroboter wieder online ist' (zustand, wert 'online'), 'wenn der Dacia voll geladen ist' (zustand, geraet 'Dacia Akku', vergleich 'über', wert '99'), 'wenn die Temperatur im Gewächshaus unter "
+                         "fertig ist', 'wenn das Garagentor offen ist', 'wenn der Saugroboter wieder online ist' (zustand, wert 'online'), 'wenn die Kamera offline geht' (zustand, wert 'offline'), 'wenn der Dacia voll geladen ist' (zustand, geraet 'Dacia Akku', vergleich 'über', wert '99'), 'wenn die Temperatur im Gewächshaus unter "
                          "5 Grad fällt', 'warn mich, wenn es nachts Frost gibt' (wetter). Bei 'immer wenn' / "
                          "'jedes Mal' wiederholen=true."),
             parameters={"properties": {

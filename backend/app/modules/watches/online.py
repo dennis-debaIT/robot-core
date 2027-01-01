@@ -1,21 +1,24 @@
-"""„Sag Bescheid, wenn Berta wieder online ist“: nur melden, nichts losschicken.
+"""„Sag Bescheid, wenn Berta wieder online ist / offline geht“: nur melden, nichts losschicken.
 
 Ein Gerät gilt erst als zurück, wenn es zweimal nacheinander erreichbar war. Bei Störungen in der Cloud
 des Herstellers flackern Geräte oft kurz auf. Mit ``repeat`` meldet sich Erika nach jedem Ausfall."""
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 from typing import Any
 
-KIND = "device_online"
+KIND, KIND_GONE = "device_online", "device_offline"
 SEEN = 2
-DAYS, DAYS_REPEAT = 14, 365
+DAYS, DAYS_GONE, DAYS_REPEAT = 14, 30, 365
+MINUTES, MINUTES_LONG = 5, 60
 _I = re.IGNORECASE
 
 _UP = (r"(?:online|erreichbar|verfügbar|verbunden|ansprechbar|einsatzbereit|betriebsbereit|startklar"
        r"|(?:am|im|ans|ins)\s+(?:netz|wlan|internet))")
 _GONE = re.compile(rf"\b(?:nicht|nie)\s+(?:mehr\s+|länger\s+)?{_UP}\b|\boffline\b|\bunerreichbar\b"
-                   r"|\bverbindung\s+(?:verlier\w*|abbricht|weg\s+ist)|\bausfällt\b", _I)
+                   r"|\bverbindung\s+(?:verlier\w*|abbricht|weg\s+ist)|\bkeine\s+verbindung\b|\bausf(?:ällt|allen)\b|\bausgefallen\b"
+                   r"|\bnicht\s+mehr\s+(?:reagiert|antwortet|meldet)\b", _I)
 _NOT_GONE = re.compile(r"\bnicht\s+(?:mehr|länger)\s+(?:offline|unerreichbar|weg|gestört|ausgefallen)\b", _I)
 # Diese Wörter meinen immer die Verbindung …
 _HARD = re.compile(rf"\b{_UP}\b|\b(?:wieder\s+)?(?:eine?\s+)?verbindung\s+(?:\w+\s+)?(?:hat|besteht|steht|da\s+ist)\b|\bwieder\s+(?:eine?\s+)?(?:verbindung|empfang|netz|wlan)\b"
@@ -57,7 +60,7 @@ def find_device(name: str, ha: Any = None) -> dict[str, Any] | None:
         domain = eid.split(".", 1)[0]
         label = str((s.get("attributes") or {}).get("friendly_name") or eid)
         fn = ws._norm(label)
-        if domain not in _RANK or not all(re.search(rf"\b{re.escape(t)}", fn) for t in want.split()):
+        if domain not in _RANK or not all(re.search(rf"\b{re.escape(t)}\b", fn) for t in want.split()):
             continue
         up = str(s.get("state") or "").lower() not in ws._OFFLINE
         key = (fn != want, _RANK.index(domain), len(fn), up)
@@ -99,3 +102,76 @@ def check(w: dict[str, Any]) -> bool:
         return False
     said = re.search(r"\b(?:erreichbar|online)\b", str(w["text"]), _I)
     return ws._fire(w, "" if said else f"{p.get('name')} ist wieder erreichbar")
+
+
+# ── Ausfall ────────────────────────────────────────────────────────────
+
+_SPAN = re.compile(r"\b(?P<n>\d{1,4}|eine[rn]?|zwei|drei|vier|fünf|sechs|zehn|zwölf|fünfzehn|zwanzig|dreißig|halbe[n]?)\s+(?:(?P<half>halbe[n]?)\s+)?(?P<u>minuten?|stunden?|tage?n?)\b", _I)
+_NUM = {"ein": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6, "zehn": 10, "zwölf": 12, "fünfzehn": 15, "zwanzig": 20, "dreißig": 30}
+
+
+def minutes_in(text: str) -> int:
+    """„länger als zwei Stunden“ → 120, „längere Zeit“ → 60, sonst 5."""
+    if m := _SPAN.search(text):
+        word = m["n"].lower()
+        n = 0.5 if m["half"] or word.startswith("halb") else float(word) if word.isdigit() else float(_NUM.get(word) or 1)
+        unit = m["u"].lower()
+        return int(max(1, min(7 * 1440, n * (1 if unit.startswith("min") else 60 if unit.startswith("st") else 1440))))
+    return MINUTES_LONG if re.search(r"\b(?:lang|lange|länger\w*)\b", _NOT_GONE.sub(" ", text), _I) else MINUTES
+
+
+def span(minutes: int) -> str:
+    if minutes % 1440 == 0:
+        return "einen Tag" if minutes == 1440 else f"{minutes // 1440} Tage"
+    if minutes % 60 == 0:
+        return "eine Stunde" if minutes == 60 else f"{minutes // 60} Stunden"
+    return "eine Minute" if minutes == 1 else f"{minutes} Minuten"
+
+
+def _gone_state(entity_id: str) -> tuple[bool | None, str | None]:
+    """(weg?, seit wann). None: Home Assistant antwortet nicht, über das Gerät sagt das nichts."""
+    from app.services.homeassistant_service import HomeAssistantService
+    raw = HomeAssistantService().get_state(entity_id) or {}
+    if not raw.get("state"):
+        return None, None
+    return str(raw["state"]).lower() == "unavailable", raw.get("last_changed")
+
+
+def add_gone(entity_id: str, name: str, person: str | None, minutes: int, *, repeat: bool = False, text: str = "") -> str:
+    """→ "new" | "known" | "gone" (ist schon weg)."""
+    from . import service as ws
+    if _gone_state(entity_id)[0] and not repeat:
+        return "gone"
+    for w in ws.active():
+        p = w["params"]
+        if w["kind"] == KIND_GONE and p.get("entity_id") == entity_id and (w.get("person_name") or None) == (person or None) \
+                and int(p.get("minutes") or 0) == minutes and bool(w["repeat"]) >= repeat:
+            return "known"
+    ws.create(KIND_GONE, {"entity_id": entity_id, "name": name, "minutes": minutes}, text or f"{name} ist nicht erreichbar", person,
+              days=DAYS_REPEAT if repeat else DAYS_GONE, repeat=repeat)
+    return "new"
+
+
+def check_gone(w: dict[str, Any], now: datetime | None = None) -> bool:
+    from . import service as ws
+    p, st = w["params"], w.get("state") or {}
+    away, changed = _gone_state(p["entity_id"])
+    if away is None:
+        return False
+    if not away:
+        ws._note(w, "erreichbar", rearm=bool(w.get("repeat")), state={})
+        return False
+    now = now or datetime.now(timezone.utc)
+    since = st.get("since")
+    if not since:
+        try:
+            since = min(now, datetime.fromisoformat(str(changed).replace("Z", "+00:00"))).isoformat()
+        except (TypeError, ValueError):
+            since = now.isoformat()
+    ws._note(w, "nicht erreichbar", state={"since": since})
+    at = datetime.fromisoformat(since)
+    if not int(w.get("armed", 1)) or (now - at).total_seconds() < int(p.get("minutes") or MINUTES) * 60:
+        return False
+    said = f"{p.get('name')} ist seit {at.astimezone():%H:%M} Uhr nicht erreichbar"
+    own = str(w["text"]) == f"{p.get('name')} ist nicht erreichbar"
+    return ws._fire({**w, "text": said} if own else w, "" if own else said)

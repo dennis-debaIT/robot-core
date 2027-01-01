@@ -417,7 +417,8 @@ alt = last_good.recall("beispiel", max_age_s=48 * 3600)       # letzter Stand (+
 
 Das Display zeigt dann den letzten Stand mit „Stand HH:MM Uhr“, und der
 Ausfall erscheint im Admin unter „Ausfälle der letzten 30 Tage“. Ab 30 Minuten
-Ausfall kommt außerdem ein Push (Modul `outage_alerts`).
+Ausfall kommt außerdem ein Push (Modul `outage_alerts`). Dasselbe Modul meldet
+Roboter und Kameras, die länger als eine Stunde nicht erreichbar sind (`devices.py`).
 
 ## 8. Admin (`web/admin.js`)
 

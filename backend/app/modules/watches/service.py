@@ -15,6 +15,7 @@ Arten:
                        ONLINE_CHECK_S prüfen, dann die Aktion ausführen und
                        kontrollieren, ob es wirklich startet (bis zu 3 Versuche).
                        Ohne ``action`` nur melden, siehe ``online.py``
+* ``device_offline`` – {entity_id, name, minutes}: Gerät ist so lange nicht erreichbar
 
 Optional ``params.action`` = {type: "button", entity_id, label}: beim Auslösen
 drückt Erika diese Taste (nur Fahrzeug-Tasten aus der Konfiguration) — so
@@ -120,6 +121,9 @@ def describe(kind: str, p: dict[str, Any]) -> str:
         return f"{p.get('name')} ist fertig"
     if kind == "device_online":
         return f"{p.get('name') or 'das Gerät'} wieder erreichbar ist"
+    if kind == "device_offline":
+        from .online import span
+        return f"{p.get('name') or 'das Gerät'} länger als {span(int(p.get('minutes') or 5))} nicht erreichbar ist"
     if kind == "time":
         try:
             at = datetime.fromisoformat(p["at"]).astimezone(_local_now().tzinfo)
@@ -173,6 +177,16 @@ def active() -> list[dict[str, Any]]:
         rows = conn.execute("SELECT * FROM watches WHERE (fired_at IS NULL OR repeat=1) AND cancelled=0 "
                             "AND expires_at > ? ORDER BY id", (now,)).fetchall()
     return [_row(r) for r in rows]
+
+
+def recent_device_tasks(since: str) -> list[dict[str, Any]]:
+    """Aufträge „wieder online“ / „offline“, die laufen oder seit ``since`` gemeldet haben."""
+    now = datetime.now(timezone.utc).isoformat()
+    with _conn() as conn:
+        rows = [_row(r) for r in conn.execute(
+            "SELECT * FROM watches WHERE kind IN ('device_online', 'device_offline') AND cancelled=0 "
+            "AND ((fired_at IS NULL OR repeat=1) AND expires_at > ? OR fired_at >= ?)", (now, since)).fetchall()]
+    return [{"kind": w["kind"], "entity_id": w["params"].get("entity_id")} for w in rows if not w["params"].get("action")]
 
 
 def _row(r: Any) -> dict[str, Any]:
@@ -510,7 +524,7 @@ def _local_now() -> datetime:
 
 
 def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any = None) -> int:
-    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time", "device_online", "presence", "car_charge", "habit", "robot_after")]
+    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time", "device_online", "device_offline", "presence", "car_charge", "habit", "robot_after")]
     if not ws:
         return 0
     if config is None:
@@ -550,6 +564,9 @@ def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any
             elif w["kind"] == "device_online" and not p.get("action"):
                 from .online import check as check_online
                 fired += check_online(w)
+            elif w["kind"] == "device_offline":
+                from .online import check_gone
+                fired += check_gone(w)
             elif w["kind"] == "device_online":
                 st = w.get("state") or {}
                 last = w.get("checked_at")

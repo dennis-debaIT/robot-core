@@ -12,7 +12,12 @@ async def outage_alerts_loop() -> None:
         try:
             from app.services.integration_config_service import IntegrationConfigService
             from .service import check
-            check(IntegrationConfigService().get_config())
+            from .devices import check as check_devices
+            config = IntegrationConfigService().get_config()
+            try:
+                check(config)
+            finally:
+                check_devices(config)
         except Exception as exc:  # noqa: BLE001
             audit.log_error(source="outage_alerts_loop", message=f"{type(exc).__name__}: {exc}")
 

@@ -3106,8 +3106,10 @@
               Das Display zeigt währenddessen den letzten Stand.
             </div>
             <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:0.78rem;">
-              <label class="mini-check" style="margin:0;"><input type="checkbox" id="oa-enabled" onchange="saveOutageAlerts()"><span>Push aufs Handy bei Ausfall ab</span></label>
+              <label class="mini-check" style="margin:0;"><input type="checkbox" id="oa-enabled" onchange="saveOutageAlerts()"><span>Dienste: Push aufs Handy bei Ausfall ab</span></label>
               <input class="field-input" type="number" id="oa-minutes" min="5" max="1440" style="width:70px;padding:3px 6px;" onchange="saveOutageAlerts()"> <span>Minuten</span>
+              <label class="mini-check" style="margin:0;" title="Saugroboter, Mähroboter und Kameras"><input type="checkbox" id="oa-devices" onchange="saveOutageAlerts()"><span>Roboter und Kameras: ab</span></label>
+              <input class="field-input" type="number" id="oa-device-minutes" min="15" max="1440" style="width:70px;padding:3px 6px;" onchange="saveOutageAlerts()"> <span>Minuten</span>
               <label class="mini-check" style="margin:0;"><input type="checkbox" id="oa-recovery" onchange="saveOutageAlerts()"><span>Entwarnung, wenn wieder erreichbar</span></label>
               <span id="oa-status" style="color:var(--muted);"></span>
             </div>
@@ -7879,6 +7881,8 @@
         document.getElementById('oa-enabled').checked = oa.enabled !== false;
         document.getElementById('oa-minutes').value = oa.after_minutes || 30;
         document.getElementById('oa-recovery').checked = oa.notify_recovery !== false;
+        document.getElementById('oa-devices').checked = oa.devices !== false;
+        document.getElementById('oa-device-minutes').value = oa.device_minutes || 60;
       } catch {}
     }
     async function saveOutageAlerts() {
@@ -7887,6 +7891,8 @@
         enabled: document.getElementById('oa-enabled').checked,
         after_minutes: Math.max(5, Math.min(1440, +document.getElementById('oa-minutes').value || 30)),
         notify_recovery: document.getElementById('oa-recovery').checked,
+        devices: document.getElementById('oa-devices').checked,
+        device_minutes: Math.max(15, Math.min(1440, +document.getElementById('oa-device-minutes').value || 60)),
       } };
       try {
         const r = await fetch('/local-admin/integrations/config', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

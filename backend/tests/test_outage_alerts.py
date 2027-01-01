@@ -24,7 +24,7 @@ def _run(minutes, send, cfg=CFG):
 
 
 def test_defaults():
-    assert CFG["outage_alerts"] == {"enabled": True, "after_minutes": 30, "notify_recovery": True}
+    assert CFG["outage_alerts"] == {"enabled": True, "after_minutes": 30, "notify_recovery": True, "devices": True, "device_minutes": 60}
     assert normalize_config({"after_minutes": "1"})["after_minutes"] == 5
 
 
