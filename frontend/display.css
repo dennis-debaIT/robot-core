@@ -85,7 +85,7 @@
       left: 340px;
       top: 52px;                       /* Status-Bar-HÃ¶he */
       width: calc(1280px - 680px);
-      height: calc(800px - 52px - 64px); /* gesamt - status - nav */
+      height: calc(800px - 52px - var(--nav-h, 64px)); /* gesamt - status - nav */
       background: var(--face-bg);
       flex-direction: column;
       overflow-y: auto;
@@ -104,14 +104,14 @@
     #cal-overlay.cam-detail-mode { padding: 0; overflow: hidden; }
     #cal-overlay.vac-map-expanded {
       width: calc(1280px - 340px);
-      height: calc(800px - 52px - 64px);
+      height: calc(800px - 52px - var(--nav-h, 64px));
       padding: 18px 18px 14px;
       border-right: none;
       overflow: hidden;
     }
     #cal-overlay.vehicle-map-expanded {
       width: calc(1280px - 340px);
-      height: calc(800px - 52px - 64px);
+      height: calc(800px - 52px - var(--nav-h, 64px));
       padding: 18px;
       border-right: none;
       overflow: hidden;
@@ -919,7 +919,7 @@
     .nav-group { position: relative; display: flex; flex: 1 0 auto; }
     .nav-pop {
       position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%); z-index: 600;
-      display: flex; gap: 10px; padding: 12px;
+      display: grid; grid-template-columns: repeat(var(--tiles, 3), 112px); gap: 10px; padding: 12px;
       background: var(--surface); border: 1px solid var(--border); border-radius: 22px;
       box-shadow: 0 18px 44px -14px rgba(0,0,0,0.45);
     }

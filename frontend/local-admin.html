@@ -391,6 +391,7 @@
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-weather"><span class="si-icon"><svg><use href="#i-cloud"/></svg></span><span>Wetter</span></button>
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-liga" data-keywords="Bundesliga Verein WM EM"><span class="si-icon"><svg><use href="#i-trophy"/></svg></span><span>Fußball</span></button>
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-tiles" data-keywords="Module anzeigen ausblenden"><span class="si-icon"><svg><use href="#i-grid"/></svg></span><span>Kacheln</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-nav" data-keywords="Leiste Menü unten Knöpfe Navigation Roboter Auto"><span class="si-icon"><svg><use href="#i-grid"/></svg></span><span>Leiste</span></button>
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-design" data-keywords="Farben Theme Nacht Layout"><span class="si-icon"><svg><use href="#i-palette"/></svg></span><span>Design</span></button>
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-sync" data-keywords="Einkaufsliste Sync Handy"><span class="si-icon"><svg><use href="#i-phone"/></svg></span><span>Companion-App</span></button>
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-members" id="btn-tab-members" style="display:none;" data-keywords="Haushalt einladen"><span class="si-icon"><svg><use href="#i-users"/></svg></span><span>Mitglieder</span></button>
@@ -2377,6 +2378,29 @@
           </section>
         </article>
 
+        <!-- ── Display → Leiste ─────────────────────────────────────────────── -->
+        <article id="tab-nav" class="panel-card tab-panel">
+          <header class="panel-header">
+            <div>
+              <div class="panel-kicker">Display</div>
+              <h2>Leiste</h2>
+              <p class="panel-desc">Welche Knöpfe unten auf dem Display direkt zu sehen sind. Start und Mikrofon stehen immer da.</p>
+            </div>
+          </header>
+          <section class="module-card">
+            <div class="section-copy">
+              <div class="section-title">Knöpfe in der Leiste</div>
+              <p>Hake an, was ihr oft braucht, und ordne es mit den Pfeilen. Alles andere bleibt über „Familie“, „Haus“ oder „Mehr“ erreichbar.</p>
+            </div>
+            <div id="nav-choice-list" style="display:grid;gap:8px;max-width:560px;"></div>
+            <div style="margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <button type="button" class="primary" onclick="saveNavChoice()">Speichern</button>
+              <button type="button" class="secondary" onclick="saveNavChoice(true)">Automatisch ordnen</button>
+              <span id="nav-choice-status" style="font-size:0.8rem;color:var(--muted);"></span>
+            </div>
+          </section>
+        </article>
+
         <!-- ── Display → Design ─────────────────────────────────────────────── -->
         <article id="tab-design" class="panel-card tab-panel">
           <header class="panel-header">
@@ -3358,7 +3382,7 @@
       ['daily', 'Alltag', 'i-calendar', [['tab-calendar', 'Kalender'], ['tab-waste', 'Abfall'], ['tab-addon-kitchen', 'Küche'], ['tab-chores', 'Hausaufgaben'], ['tab-schedules', 'Zeitpläne'], ['tab-addon-radio', 'Radio']]],
       ['notify', 'Benachrichtigungen', 'i-bell', [['tab-notifications', 'Benachrichtigungen']]],
       ['infos', 'Infos', 'i-news', [['tab-news', 'News'], ['tab-weather', 'Wetter'], ['tab-liga', 'Fußball']]],
-      ['display', 'Display', 'i-grid', [['tab-tiles', 'Kacheln'], ['tab-design', 'Design']]],
+      ['display', 'Display', 'i-grid', [['tab-tiles', 'Kacheln'], ['tab-nav', 'Leiste'], ['tab-design', 'Design']]],
       ['system', 'System', 'i-pin', [['tab-system', 'Gerät und Standort'], ['tab-account', 'Konto und Edition'], ['tab-addon-plus', 'Erika Plus'], ['tab-updates', 'Updates und Backup'], ['tab-security', 'Sicherheit']]],
       ['diag', 'Diagnose', 'i-activity', [['tab-auditlog', 'Diagnose und Protokoll']]],
     ];
@@ -9376,6 +9400,57 @@
       document.querySelectorAll('input[name="display-style"]').forEach(i => { i.checked = i.value === style; });
     } catch {}
   }
+
+  // ── Leiste unten am Display ──
+  const _NAV_NAMES = { lights: '💡 Lichter', cameras: '📷 Kameras', robots: '🤖 Roboter', vehicles: '🚗 Fahrzeuge', energy: '⚡ Strom', calendar: '📅 Kalender',
+    chores: '🧹 Hausaufgaben', messages: '💬 Nachrichten', liga: '⚽ Fußball', kitchen: '🍳 Kochen', sync: '🛒 Einkauf' };
+  const _NAV_START = ['lights', 'energy', 'kitchen', 'sync'];      // was „Automatisch“ direkt zeigt
+  let _nav = { chosen: [], other: [], max: 6 };
+  async function loadNavChoice() {
+    const status = document.getElementById('nav-choice-status');
+    try {
+      const [d, state] = await Promise.all([fetchJson('/display/nav', { cache: 'no-store' }), fetchJson('/display/state', { cache: 'no-store' })]);
+      const usable = d.options.filter(id => state.modules?.[id] === true);
+      _nav.max = d.max;
+      _nav.chosen = (d.items || _NAV_START).filter(id => usable.includes(id));
+      _nav.other = usable.filter(id => !_nav.chosen.includes(id));
+      status.textContent = d.items ? 'Eigene Auswahl' : 'Zurzeit ordnet Erika die Leiste automatisch.';
+      renderNavChoice();
+    } catch { status.textContent = 'Die Leiste lässt sich gerade nicht laden.'; }
+  }
+  function renderNavChoice() {
+    const row = (id, i, on) => `<div style="display:flex;align-items:center;gap:10px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;">
+      <label style="flex:1;display:flex;align-items:center;gap:10px;min-height:32px;cursor:pointer;"><input type="checkbox" ${on ? 'checked' : ''} onchange="toggleNavChoice('${id}', this)"> ${_NAV_NAMES[id] || escapeHtml(id)}</label>
+      ${on ? `<button type="button" class="secondary" aria-label="Nach vorn" ${i === 0 ? 'disabled' : ''} onclick="moveNavChoice(${i}, -1)">↑</button>
+      <button type="button" class="secondary" aria-label="Nach hinten" ${i === _nav.chosen.length - 1 ? 'disabled' : ''} onclick="moveNavChoice(${i}, 1)">↓</button>` : ''}</div>`;
+    document.getElementById('nav-choice-list').innerHTML = _nav.chosen.map((id, i) => row(id, i, true)).join('') + _nav.other.map(id => row(id, 0, false)).join('');
+  }
+  function toggleNavChoice(id, box) {
+    const status = document.getElementById('nav-choice-status');
+    if (box.checked && _nav.chosen.length >= _nav.max) { box.checked = false; status.textContent = `Mehr als ${_nav.max} passen nicht in die Leiste. Nimm erst einen anderen heraus.`; return; }
+    if (box.checked) { _nav.chosen.push(id); _nav.other = _nav.other.filter(x => x !== id); }
+    else { _nav.chosen = _nav.chosen.filter(x => x !== id); _nav.other.push(id); }
+    status.textContent = 'Noch nicht gespeichert';
+    renderNavChoice();
+  }
+  function moveNavChoice(i, step) {
+    const c = _nav.chosen;
+    [c[i], c[i + step]] = [c[i + step], c[i]];
+    document.getElementById('nav-choice-status').textContent = 'Noch nicht gespeichert';
+    renderNavChoice();
+  }
+  async function saveNavChoice(auto = false) {
+    const status = document.getElementById('nav-choice-status');
+    if (!auto && !_nav.chosen.length) { status.textContent = 'Wähle mindestens einen Punkt aus oder nimm „Automatisch ordnen“.'; return; }
+    status.textContent = 'Speichere …';
+    try {
+      const r = await fetch('/display/nav', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: auto ? null : _nav.chosen }) });
+      if (!r.ok) throw new Error(String(r.status));
+      await loadNavChoice();
+      status.textContent = 'Gespeichert. Das Display ordnet sich in wenigen Sekunden um.';
+    } catch { status.textContent = 'Speichern fehlgeschlagen.'; }
+  }
+  onTabOpen('tab-nav', loadNavChoice);
 
   async function saveDisplayStyle(style) {
     const statusEl = document.getElementById('display-style-status');

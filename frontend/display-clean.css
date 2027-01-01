@@ -158,10 +158,13 @@ html.style-clean .pv-val { font-weight: 400; font-size: 1rem; }
 html.style-clean .pv-lbl { text-transform: none; letter-spacing: 0; font-size: 0.78rem; }
 html.style-clean .pv-divider { background: transparent; }
 
+/* Platz, den das Dock samt Abstand nach unten braucht: die Ansichten in der Mitte enden darüber */
+html.style-clean { --nav-h: 86px; }
+
 /* ── Navigation als schwebendes Dock ──────────────────────────────────── */
 html.style-clean .nav-bar {
   display: flex; justify-content: center; align-items: center;
-  width: fit-content; height: 66px; margin: 0 auto 12px; padding: 0 14px;
+  width: fit-content; height: 66px; margin: 8px auto 12px; flex-shrink: 0; padding: 0 14px;
   background: var(--surface); border-radius: 33px;
   box-shadow: 0 10px 30px -12px rgba(60,50,30,0.22), 0 0 0 1px rgba(60,50,30,0.04);
 }

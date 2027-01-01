@@ -402,6 +402,16 @@ def app_camera_pictures(ids: str = "", small: bool = False, live: str = "") -> d
     return pictures.bundle(ids, small)
 
 
+@router.post("/app/camera/live")
+def app_camera_live(body: dict[str, Any]) -> dict[str, Any]:
+    """Live-Video anbahnen (``do``: start, keep, stop). Das Bild selbst läuft direkt zwischen Kamera und Handy."""
+    from app.modules.cameras import live
+    try:
+        return live.handle(body)
+    except live.LiveError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @router.get("/app/memory")
 def app_memory(person_name: str | None = None) -> dict[str, Any]:
     """„Erika merkt sich“: Steckbrief, Gemerktes, Vorschläge, offene Fäden."""

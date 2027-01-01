@@ -705,6 +705,20 @@ def _send_pictures(cid: str, allowed: bool, payload: dict[str, Any]) -> None:
         _reading.discard(cid)
 
 
+def _camera_live(cid: str, allowed: bool, payload: dict[str, Any]) -> None:
+    """Live-Video von unterwegs anbahnen. Über den Sync-Server geht nur dieser Verbindungsaufbau, nie ein Bild."""
+    result: dict[str, Any] = {"ok": False, "error": "Das Live-Bild kommt gerade nicht. Versuch es gleich noch einmal."}
+    try:
+        from app.modules.cameras import live
+        try:
+            result = live.handle(payload) if allowed else {"ok": False, "error": "Bereich aus"}
+        except live.LiveError as exc:
+            result = {"ok": False, "error": str(exc)}
+    finally:
+        _executed[cid] = (time.monotonic(), result)
+        _reading.discard(cid)
+
+
 # ── Abruf (jede Sekunde) ─────────────────────────────────────────────────────
 
 def poll(cfg: dict[str, Any] | None = None) -> int:
@@ -743,6 +757,10 @@ def poll(cfg: dict[str, Any] | None = None) -> int:
         if cmd.get("type") == "camera_pictures" and cid not in _executed:
             _reading.add(cid)
             threading.Thread(target=_send_pictures, args=(cid, "chat" in active, cmd.get("payload") or {}), name="erika-relay-pictures", daemon=True).start()
+            continue
+        if cmd.get("type") == "camera_live" and cid not in _executed:
+            _reading.add(cid)           # eine Akku-Kamera braucht Sekunden zum Aufwachen
+            threading.Thread(target=_camera_live, args=(cid, "chat" in active, cmd.get("payload") or {}), name="erika-relay-live", daemon=True).start()
             continue
         if cid in _executed:
             # schon ausgeführt, nur /erika/done ging verloren → nur melden

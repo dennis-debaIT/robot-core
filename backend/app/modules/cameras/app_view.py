@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from . import events as E, pictures, push, story, vision
+from . import events as E, live, pictures, push, story, vision
 
 
 class CameraError(ValueError):
@@ -29,9 +29,11 @@ def view(person: str | None, camera: str = "", days: Any = 7) -> dict[str, Any]:
     cams = E.cameras(cfg, states)
     if camera and not any(c["entity_id"] == camera for c in cams):
         raise CameraError("Diese Kamera gibt es nicht mehr.")
+    now_states = {s.get("entity_id"): s for s in states}
+    video = {c["entity_id"]: live.able(now_states.get(c["entity_id"])) for c in cams}
     if not premium.has(E.FEATURE):
         return {"locked": True, "live": True, "message": "Das Protokoll und Meldungen aufs Handy gehören zu Erika Plus.",
-                "cameras": [{"entity_id": c["entity_id"], "name": c["name"]} for c in cams], "events": []}
+                "cameras": [{"entity_id": c["entity_id"], "name": c["name"], "video": video[c["entity_id"]]} for c in cams], "events": []}
     tz = local_tz()
     now = datetime.now(timezone.utc)
     today = now.astimezone(tz).date()
@@ -42,7 +44,7 @@ def view(person: str | None, camera: str = "", days: Any = 7) -> dict[str, Any]:
             continue
         got = E.rows(c["entity_id"], limit=1)
         can = E.possible(c, states, vision.wanted(cfg, c["entity_id"]), story.able(cfg, c["entity_id"]))
-        out.append({"entity_id": c["entity_id"], "name": c["name"], "last": E.shown(got[0], tz, today) if got else None,
+        out.append({"entity_id": c["entity_id"], "name": c["name"], "video": video[c["entity_id"]], "last": E.shown(got[0], tz, today) if got else None,
                     "push": [{"kind": k, "label": {"ring": "Klingeln", "motion": "Jede Bewegung"}.get(k) or E.LABEL[k],
                               "on": k in (wish["cameras"].get(c["entity_id"]) or [])} for k in can]})
     try:

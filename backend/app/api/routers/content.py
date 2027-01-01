@@ -31,7 +31,9 @@ def get_display_state() -> dict[str, Any]:
         raw = read_state(conn, "display_intent")
     from app.services.health_service import get_health
     health = get_health()
-    base = {"mode": "idle", "config_version": config_version, "modules": modules, "app_hash": app_hash, "calendar_config": calendar_config, "health": health}
+    from app.services.theme_service import ThemeService
+    nav = ThemeService().get_nav()
+    base = {"mode": "idle", "nav": nav, "config_version": config_version, "modules": modules, "app_hash": app_hash, "calendar_config": calendar_config, "health": health}
     if not raw:
         return base
     try:
@@ -41,6 +43,7 @@ def get_display_state() -> dict[str, Any]:
         intent["app_hash"] = app_hash
         intent["calendar_config"] = calendar_config
         intent["health"] = health
+        intent["nav"] = nav
         expires = intent.get("expires_at")
         if expires and datetime.now(timezone.utc) > datetime.fromisoformat(expires):
             return base

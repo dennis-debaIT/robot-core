@@ -50,3 +50,17 @@ def save_display_style(payload: dict) -> dict:
         return {"style": ThemeService().save_style(payload.get("style"))}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@router.get("/display/nav")
+def get_display_nav() -> dict:
+    from app.services.theme_service import NAV_ITEMS, NAV_MAX
+    return {"items": ThemeService().get_nav(), "options": list(NAV_ITEMS), "max": NAV_MAX}
+
+
+@router.post("/display/nav", dependencies=[Depends(require_admin)])
+def save_display_nav(payload: dict) -> dict:
+    try:
+        return {"items": ThemeService().save_nav(payload.get("items"))}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None

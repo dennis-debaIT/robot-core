@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Erika Display</title>
   <link rel="icon" type="image/png" href="/favicon.png">
-  <link rel="stylesheet" href="/display.css?v=81">
+  <link rel="stylesheet" href="/display.css?v=82">
   <!-- Darstellung „Clean" (Admin → Design). Greift nur mit html.style-clean;
        das Standard-Design bleibt davon unberührt. -->
-  <link rel="stylesheet" href="/display-clean.css?v=11">
+  <link rel="stylesheet" href="/display-clean.css?v=12">
   <script>try { const s = localStorage.getItem('display_style'); if (s === 'clean' || s === 'clean-night') document.documentElement.classList.add('style-clean'); if (s === 'clean-night') document.documentElement.classList.add('clean-night'); } catch {}</script>
   <!-- leaflet.css/flag-icons.css werden erst für Fahrzeugkarte bzw. Liga-Flaggen gebraucht,
        nie beim initialen Home-Rendering — async laden statt First Paint zu blockieren. -->
@@ -410,7 +410,7 @@
 </style>
 
 <!-- ── NAV BAR (unten) ───────────────────────────────── -->
-<!-- Die Gruppen „Familie“ und „Haus“ erscheinen nur, wenn sonst mehr als sieben Punkte in der Leiste stünden (_layoutNav). -->
+<!-- Reihenfolge, Gruppen und Aufteilung links/rechts macht _layoutNav; gewählt wird im Admin unter Display → Leiste. -->
 <div class="nav-bar">
   <div class="nav-left-group">
     <button class="nav-btn active" id="nav-home" onclick="navTo('home')">
@@ -457,6 +457,15 @@
       <button class="nav-btn nav-group-btn" id="nav-group-house" onclick="toggleNavGroup('house')" aria-expanded="false">
         <span class="nav-icon">🏡</span>
         <span class="nav-label">Haus</span>
+        <span class="nav-msg-badge" id="house-badge"></span>
+      </button>
+    </div>
+    <div class="nav-group" id="navgroup-more" hidden>
+      <div class="nav-pop" id="navpop-more" hidden></div>
+      <button class="nav-btn nav-group-btn" id="nav-group-more" onclick="toggleNavGroup('more')" aria-expanded="false">
+        <span class="nav-icon">☰</span>
+        <span class="nav-label">Mehr</span>
+        <span class="nav-msg-badge" id="more-badge"></span>
       </button>
     </div>
     <button class="nav-btn" id="nav-cameras" onclick="navTo('cameras')">
@@ -3312,7 +3321,7 @@
       const state = pre || await fetchJson('/display/state', { cache: 'no-store' });
       _setOffline(false);
       applyAppHash(state.app_hash);
-      applyModuleVisibility(state.modules, state.calendar_config);
+      applyModuleVisibility(state.modules, state.calendar_config, state.nav);
       applyConfigVersion(state.config_version);
       // Sprach-Modi (Notizen/Einkauf/Licht) nur beim Wechsel auslösen — der
       // Backend-Modus bleibt eine Weile stehen; sonst holt jeder 2-s-Poll die
@@ -4418,38 +4427,60 @@
     if (_enabledModules.messages) _startMsgPolling();
   });
 
-  // ── Leiste unten: höchstens sieben Punkte, der Rest steckt in „Familie“ und „Haus“ ──
-  const _NAV_GROUPS = { family: ['calendar', 'chores', 'messages', 'liga'], house: ['cameras', 'robots', 'vehicles'] };
-  const _NAV_SINGLE = ['home', 'lights', 'energy', 'kitchen', 'sync'];
+  // ── Leiste unten ──
+  // Ohne Auswahl (Admin → Display → Leiste): bis sieben Punkte alle direkt, sonst „Familie“ und „Haus“.
+  // Mit Auswahl: die gewählten in ihrer Reihenfolge, alles andere in den Gruppen.
+  const _NAV_GROUPS = { family: ['calendar', 'chores', 'messages', 'liga', 'kitchen', 'sync'], house: ['lights', 'cameras', 'robots', 'vehicles', 'energy'] };
+  const _NAV_AUTO = ['lights', 'energy', 'kitchen', 'sync'];
+  let _navChoice = null;
+  let _navMembers = {};
   let _navLayout = '';
   let _navPopTimer = null;
   const _navShown = id => { const b = document.getElementById('nav-' + id); return !!b && !b.hidden; };
 
+  function _navSlots() {
+    const on = [..._NAV_GROUPS.family, ..._NAV_GROUPS.house].filter(_navShown);
+    if (!_navChoice && on.length < 7) return { slots: ['home', ...on], members: {} };
+    const direct = (_navChoice || _NAV_AUTO).filter(id => on.includes(id));
+    const rest = on.filter(id => !direct.includes(id));
+    let members = { family: rest.filter(id => _NAV_GROUPS.family.includes(id)), house: rest.filter(id => _NAV_GROUPS.house.includes(id)) };
+    if (direct.length > 5 && members.family.length && members.house.length) members = { more: rest };   // sonst wird die Leiste zu voll
+    // Eine Gruppe mit nur einem Punkt ist keine: der Punkt steht dann selbst da
+    const slot = g => !members[g]?.length ? [] : members[g].length === 1 ? members[g] : ['@' + g];
+    const slots = _navChoice ? ['home', ...direct, ...slot('family'), ...slot('house'), ...slot('more')]
+      : ['home', ...slot('family'), ...direct.slice(0, 1), ...slot('house'), ...direct.slice(1)];
+    return { slots, members: Object.fromEntries(Object.entries(members).filter(([, m]) => m.length > 1)) };
+  }
+
   function _layoutNav() {
-    const inGroup = g => _NAV_GROUPS[g].filter(_navShown);
-    const groups = Object.keys(_NAV_GROUPS);
-    const total = _NAV_SINGLE.filter(_navShown).length + groups.reduce((n, g) => n + inGroup(g).length, 0);
-    const layout = groups.map(g => total > 7 && inGroup(g).length > 1 ? inGroup(g).join(',') : '').join('|');
+    const { slots, members } = _navSlots();
+    const layout = JSON.stringify([slots, members]);
     if (layout !== _navLayout) {
       _navLayout = layout;
+      _navMembers = members;
       closeNavGroups();
-      groups.forEach((g, i) => {
-        const on = !!layout.split('|')[i];
-        document.getElementById('navgroup-' + g).hidden = !on;
-        _NAV_GROUPS[g].forEach(id => document.getElementById('nav-' + id)?.classList.toggle('nav-grouped', on));
-      });
+      const left = document.querySelector('.nav-left-group'), right = document.querySelector('.nav-right-group');
+      const half = Math.floor(slots.length / 2);
+      for (const g of ['family', 'house', 'more']) document.getElementById('navgroup-' + g).hidden = !members[g];
+      const inside = Object.values(members).flat();
+      for (const id of [..._NAV_GROUPS.family, ..._NAV_GROUPS.house]) document.getElementById('nav-' + id).classList.toggle('nav-grouped', inside.includes(id));
+      slots.forEach((id, i) => (i < half ? left : right).appendChild(document.getElementById(id[0] === '@' ? 'navgroup-' + id.slice(1) : 'nav-' + id)));
     }
     _markNavGroups();
   }
   // Die Gruppe leuchtet mit, wenn eine ihrer Ansichten offen ist, und trägt die Zahl der Nachrichten
   function _markNavGroups() {
-    for (const g of Object.keys(_NAV_GROUPS)) document.getElementById('nav-group-' + g)?.classList.toggle('active', _NAV_GROUPS[g].includes(_navMode));
-    const from = document.getElementById('msg-badge'), to = document.getElementById('family-badge');
-    if (from && to) { to.textContent = from.textContent; to.style.display = from.style.display; }
+    const from = document.getElementById('msg-badge');
+    for (const g of ['family', 'house', 'more']) {
+      const has = _navMembers[g] || [];
+      document.getElementById('nav-group-' + g)?.classList.toggle('active', has.includes(_navMode));
+      const to = document.getElementById(g + '-badge');
+      if (from && to) { to.textContent = from.textContent; to.style.display = has.includes('messages') ? from.style.display : 'none'; }
+    }
   }
   function closeNavGroups() {
     clearTimeout(_navPopTimer);
-    for (const g of Object.keys(_NAV_GROUPS)) {
+    for (const g of ['family', 'house', 'more']) {
       const pop = document.getElementById('navpop-' + g);
       if (pop) pop.hidden = true;
       document.getElementById('nav-group-' + g)?.setAttribute('aria-expanded', 'false');
@@ -4460,7 +4491,9 @@
     const open = pop.hidden;
     closeNavGroups();
     if (!open) return;
-    pop.innerHTML = _NAV_GROUPS[g].filter(_navShown).map(id => {
+    const items = (_navMembers[g] || []).filter(_navShown);
+    pop.style.setProperty('--tiles', Math.min(items.length, 4));
+    pop.innerHTML = items.map(id => {
       const b = document.getElementById('nav-' + id);
       const n = id === 'messages' && document.getElementById('msg-badge')?.style.display === 'flex' ? document.getElementById('msg-badge').textContent : '';
       return `<button type="button" class="nav-tile${_navMode === id ? ' active' : ''}" onclick="closeNavGroups();document.getElementById('nav-${id}').click()">
@@ -4473,7 +4506,7 @@
   }
   document.addEventListener('pointerdown', e => { if (!e.target.closest?.('.nav-group')) closeNavGroups(); });
 
-  function applyModuleVisibility(modules, calendarConfig) {
+  function applyModuleVisibility(modules, calendarConfig, navChoice) {
     const prevCal        = _enabledModules.calendar !== false;
     const prevPv         = _enabledModules.pv === true;
     const prevEv         = _enabledModules.vehicles === true;
@@ -4537,7 +4570,8 @@
     if (calendarConfig) {
       _calendarOpenTrigger = calendarConfig.open_trigger || 'both';
     }
-    if (calBtn) calBtn.hidden = _enabledModules.calendar === false || _calendarOpenTrigger === 'widget';
+    if (navChoice !== undefined) _navChoice = Array.isArray(navChoice) && navChoice.length ? navChoice : null;
+    if (calBtn) calBtn.hidden = _enabledModules.calendar === false || (_calendarOpenTrigger === 'widget' && !_navChoice?.includes('calendar'));
     _layoutNav();
     // Turnier-Overlay starten/stoppen bei Änderung
     if (_enabledModules.tournament && !prevTournament) {

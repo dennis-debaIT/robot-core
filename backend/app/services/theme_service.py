@@ -21,6 +21,11 @@ _STYLE_KEY = "display_style"
 DISPLAY_STYLES = ("standard", "clean")
 DEFAULT_STYLE = "standard"
 
+# Leiste unten: Punkte, die man direkt hineinlegen kann (Start und Mikrofon stehen immer da)
+NAV_ITEMS = ("lights", "cameras", "robots", "vehicles", "energy", "calendar", "chores", "messages", "liga", "kitchen", "sync")
+NAV_MAX = 6
+_NAV_KEY = "display_nav"
+
 DEFAULT_THEME: dict[str, str] = {
     "bg":       "#07070f",
     "surface":  "#0f0f1a",
@@ -118,6 +123,24 @@ class ThemeService:
         with get_connection() as conn:
             write_state(conn, _STYLE_KEY, {"style": style})
         return str(style)
+
+    # ── Leiste unten ──────────────────────────────────────────
+
+    def get_nav(self) -> list[str] | None:
+        """Gewählte Punkte in ihrer Reihenfolge; ``None`` heißt: das Display ordnet selbst."""
+        with get_connection() as conn:
+            saved = read_state(conn, _NAV_KEY)
+        items = saved.get("items") if isinstance(saved, dict) else None
+        return [i for i in items if i in NAV_ITEMS][:NAV_MAX] or None if isinstance(items, list) else None
+
+    def save_nav(self, items: object) -> list[str] | None:
+        if items is not None and (not isinstance(items, list) or any(i not in NAV_ITEMS for i in items) or len(set(items)) != len(items)):
+            raise ValueError("Unbekannter Punkt für die Leiste")
+        if items and len(items) > NAV_MAX:
+            raise ValueError(f"In die Leiste passen höchstens {NAV_MAX} Punkte")
+        with get_connection() as conn:
+            write_state(conn, _NAV_KEY, {"items": items or None})
+        return self.get_nav()
 
     # ── Zeitabhängiges Design (Plus) ──────────────────────────
 
