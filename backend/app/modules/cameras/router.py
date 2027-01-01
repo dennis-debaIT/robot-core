@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
+from . import live
 from .stream import CameraStreamService
 from app.api.admin_auth import require_admin
 from app.services import premium
@@ -58,7 +59,12 @@ def get_ha_cameras() -> dict[str, Any]:
         if cam["entity_id"] not in ring_ids:
             continue
         cfg = camera_configs.get(cam["entity_id"]) or {}
-        cam["has_live_stream"] = bool(cfg.get("ring_device_id", "").strip()) and bool(cfg.get("has_live_stream", True))
+        if str(cfg.get("ring_device_id") or "").strip():
+            cam["live_kind"] = "hls"
+            cam["has_live_stream"] = bool(cfg.get("has_live_stream", True))
+        else:                                       # andere Hersteller: Video über Home Assistant, sonst schnelle Bilder
+            cam["live_kind"] = "webrtc" if live.able({"state": cam.get("state"), "attributes": {"supported_features": cam.get("supported_features")}}) else "pictures"
+            cam["has_live_stream"] = cam.get("state") != "unavailable"
         cam["doorbell_sensor"] = str(cfg.get("doorbell_sensor") or "").strip()
         result.append(cam)
     return {"cameras": result}
@@ -177,6 +183,15 @@ def live_start(entity_id: str) -> dict[str, Any]:
 @router.post("/ha/cameras/{entity_id}/live/stop")
 def live_stop(entity_id: str) -> dict[str, Any]:
     return CameraStreamService.live_stop(entity_id)
+
+
+@router.post("/ha/cameras/{entity_id}/webrtc")
+def live_webrtc(entity_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Live-Video für das Display bei Kameras ohne eigenen Ring-Strom (``do``: start, keep, stop)."""
+    try:
+        return live.handle({**body, "entity_id": entity_id})
+    except live.LiveError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get("/ha/cameras/{entity_id}/stream")

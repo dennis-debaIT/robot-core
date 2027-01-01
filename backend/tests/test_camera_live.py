@@ -98,6 +98,19 @@ def test_errors_are_said(ha):
             live.handle(body)
 
 
+def test_display_knows_how_to_show_each_maker(monkeypatch):
+    """Ring läuft wie bisher, alle anderen über Home Assistant; was kein Video kann, zeigt laufend neue Bilder."""
+    import importlib
+    R = importlib.import_module("app.modules.cameras.router")
+    from app.search.providers.homeassistant import HomeAssistantProvider as P
+    cam = lambda name, state="idle", f=0: {"entity_id": f"camera.{name}", "name": name, "state": state, "supported_features": f}
+    monkeypatch.setattr(P, "get_cameras", lambda self: [cam("ring", f=2), cam("reolink", f=2), cam("esp"), cam("weg", "unavailable", 2), cam("fremd", f=2)])
+    monkeypatch.setattr(R.CameraStreamService, "_get_cameras_db_config", classmethod(lambda cls: {
+        "selected_entities": ["camera.ring", "camera.reolink", "camera.esp", "camera.weg"], "camera_configs": {"camera.ring": {"ring_device_id": "abc"}}}))
+    got = {c["entity_id"][7:]: (c["live_kind"], c["has_live_stream"]) for c in R.get_ha_cameras()["cameras"]}
+    assert got == {"ring": ("hls", True), "reolink": ("webrtc", True), "esp": ("pictures", True), "weg": ("pictures", False)}
+
+
 def test_only_real_streams_offer_video():
     assert live.able({"state": "idle", "attributes": {"supported_features": 2}})
     for s in (None, {"state": "idle", "attributes": {}}, {"state": "unavailable", "attributes": {"supported_features": 2}}, {"state": "idle", "attributes": {"supported_features": "x"}}):

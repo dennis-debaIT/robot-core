@@ -1231,6 +1231,7 @@ class HomeAssistantProvider:
                 "stream_url":   f"{self._base_url}/api/camera_proxy_stream/{eid}?token={token}" if token else None,
                 "snapshot_url": f"{self._base_url}/api/camera_proxy/{eid}?token={token}" if token else None,
                 "last_changed": last_update,
+                "supported_features": attrs.get("supported_features"),
             })
         cameras.sort(key=lambda x: x["name"].lower())
         return cameras

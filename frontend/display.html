@@ -6421,6 +6421,7 @@
   }
 
   function _destroyAllHls() {
+    _rtcStop('view');
     document.querySelectorAll('video[data-cam-id]').forEach(v => {
       if (v._hls) { v._hls.destroy(); v._hls = null; }
       v.src = '';
@@ -6540,6 +6541,74 @@
 
   let _currentLiveEntity = null;
 
+  // Kameras anderer Hersteller: Video über Home Assistant (WebRTC), Erika vermittelt nur die Verbindung.
+  // Ein Platz für die Kameraansicht, einer fürs Klingeln.
+  const _rtc = { view: null, bell: null };
+  async function _rtcStart(slot, entityId, video) {
+    _rtcStop(slot);
+    const call = body => fetchJson(`/ha/cameras/${entityId}/webrtc`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), timeout: 25000 });
+    const pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle' });
+    const me = _rtc[slot] = { entityId, pc, call, session: null, timer: null };
+    try {
+      pc.addTransceiver('audio', { direction: 'recvonly' });
+      pc.addTransceiver('video', { direction: 'recvonly' });
+      const stream = new MediaStream();
+      video.srcObject = stream;
+      pc.ontrack = e => { stream.addTrack(e.track); video.play().catch(() => {}); };
+      await pc.setLocalDescription(await pc.createOffer());
+      await new Promise(done => { pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && done(); setTimeout(done, 1500); });
+      const got = await call({ do: 'start', sdp: pc.localDescription.sdp });
+      me.session = got.session;
+      if (_rtc[slot] !== me) { call({ do: 'stop', session: got.session }).catch(() => {}); throw new Error('abgelöst'); }
+      const add = list => list.forEach(c => pc.addIceCandidate({ candidate: c.candidate, sdpMid: c.sdpMid ?? null, sdpMLineIndex: c.sdpMLineIndex ?? (c.sdpMid == null ? 0 : null) }).catch(() => {}));
+      await pc.setRemoteDescription({ type: 'answer', sdp: got.answer });
+      add(got.candidates);
+      let have = got.candidates.length, n = 0;
+      const beat = async () => {
+        if (_rtc[slot] !== me) return;
+        const more = await call({ do: 'keep', session: me.session, since: have }).catch(() => null);
+        if (more?.candidates.length) { have += more.candidates.length; add(more.candidates); }
+        me.timer = setTimeout(beat, n++ < 6 ? 1000 : 25000);
+      };
+      me.timer = setTimeout(beat, 1000);
+      await new Promise((ok, no) => {
+        video.onplaying = ok;
+        pc.onconnectionstatechange = () => pc.connectionState === 'failed' && no(new Error('kein Weg'));
+        setTimeout(() => no(new Error('kein Bild')), 12000);
+      });
+    } catch (e) { if (_rtc[slot] === me) _rtcStop(slot); throw e; }
+  }
+  function _rtcStop(slot) {
+    const me = _rtc[slot];
+    if (!me) return;
+    _rtc[slot] = null;
+    clearTimeout(me.timer);
+    me.pc.close();
+    if (me.session) me.call({ do: 'stop', session: me.session }).catch(() => {});
+  }
+  const _liveKind = entityId => (_camerasData || []).find(c => c.entity_id === entityId)?.live_kind || 'hls';
+
+  async function _startOtherLive(entityId, mediaEl, statusEl) {
+    const say = (text, color) => { if (statusEl) { statusEl.textContent = text; statusEl.style.color = `var(--${color})`; } };
+    const here = () => _selectedCamera === entityId && mediaEl.isConnected;
+    if (_liveKind(entityId) === 'webrtc') {
+      const video = Object.assign(document.createElement('video'), { autoplay: true, muted: true, playsInline: true });
+      video.dataset.camId = entityId;
+      video.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;';
+      mediaEl.querySelector('button')?.remove();
+      mediaEl.appendChild(video);                     // das Standbild bleibt dahinter, bis das Video läuft
+      try {
+        await _rtcStart('view', entityId, video);
+        if (here()) say('● Live', 'success');
+        return;
+      } catch { video.remove(); }
+    }
+    if (!here()) return;
+    mediaEl.querySelector('button')?.remove();
+    say('● Live (Bilder)', 'success');                // kein Video möglich: laufend neue Bilder, das kann jede Kamera
+    _startSnapRefresh(1000);
+  }
+
   async function startCameraLive(entityId) {
     _stopSnapRefresh();
     _currentLiveEntity = entityId;
@@ -6548,6 +6617,7 @@
     if (!mediaEl) return;
 
     if (statusEl) { statusEl.textContent = '⏳ Verbinde…'; statusEl.style.color = 'var(--muted)'; }
+    if (_liveKind(entityId) !== 'hls') return _startOtherLive(entityId, mediaEl, statusEl);
 
     try {
       const { m3u8_url, timeout_seconds } = await fetchJson(`/ha/cameras/${entityId}/live/start`, { method: 'POST', timeout: 20000 });
@@ -6569,6 +6639,8 @@
     if (!entityId) return;
     const video = document.querySelector(`video[data-cam-id="${entityId}"]`);
     if (video && video._hls) { video._hls.destroy(); video._hls = null; }
+    _rtcStop('view');
+    if (_liveKind(entityId) !== 'hls') { _currentLiveEntity = null; return; }
     // Klingel-Overlay zeigt dieselbe Kamera gerade live → Backend-Stream weiterlaufen lassen
     if (entityId !== _doorbellLiveEntity) {
       await fetchWithTimeout(`/ha/cameras/${entityId}/live/stop`, { method: 'POST' }).catch(() => {});
@@ -8042,11 +8114,34 @@
   // Stream im Backend stoppen — außer die Kamera-Ansicht zeigt dieselbe Kamera gerade live
   function _doorbellStopStream(entityId) {
     if (!entityId) return;
+    _rtcStop('bell');
+    clearInterval(_doorbellPictures);
+    if (_liveKind(entityId) !== 'hls') return;
     if (_navMode === 'cameras' && _currentLiveEntity === entityId) return;
     fetchWithTimeout(`/ha/cameras/${entityId}/live/stop`, { method: 'POST' }).catch(() => {});
   }
 
+  let _doorbellPictures = null;
+  async function _doorbellOther(entityId) {
+    const here = () => _doorbellLiveEntity === entityId;
+    if (_liveKind(entityId) === 'webrtc') {
+      const video = Object.assign(document.createElement('video'), { autoplay: true, muted: true, playsInline: true, id: 'doorbell-cam-video' });
+      try {
+        await _rtcStart('bell', entityId, video);
+        const media = document.getElementById('doorbell-cam-media');
+        if (here() && media) { media.innerHTML = ''; media.appendChild(video); video.play().catch(() => {}); } else _rtcStop('bell');
+        return;
+      } catch { /* dann Bilder */ }
+    }
+    clearInterval(_doorbellPictures);
+    if (here()) _doorbellPictures = setInterval(() => {
+      const img = document.getElementById('doorbell-cam-img');
+      if (img) { img.dataset.camId = entityId; _refreshSnap(img); }
+    }, 1000);
+  }
+
   async function _startDoorbellLive(entityId, seq) {
+    if (_liveKind(entityId) !== 'hls') return _doorbellOther(entityId);
     try {
       const { m3u8_url } = await fetchJson(`/ha/cameras/${entityId}/live/start`, { method: 'POST', timeout: 20000 });
 
