@@ -178,7 +178,7 @@ def test_reachable_when_gone(core, text, start):
     core._gone["vacuum.berta"] = (True, at.isoformat())
     out = ask(core, text)
     assert out.startswith(start) and "Berta ist gerade nicht erreichbar, seit dem " in out
-    assert ("Den Grund" in out) == text.startswith("Warum")
+    assert ".." not in out and ("Den Grund" in out) == text.startswith("Warum")
 
 
 def test_reachable_when_there(core):
@@ -191,6 +191,14 @@ def test_reachable_when_there(core):
     core._gone["lawn_mower.max"] = (True, (datetime.now(timezone.utc) - timedelta(days=9)).isoformat())
     assert ask(core, "Ist der Mäher online?").startswith("Nein, Rasenmax")
     assert ask(core, "Sind alle Roboter erreichbar?").startswith("Nicht erreichbar ist gerade Rasenmax (seit dem")
+
+
+def test_person_with_a_device_of_the_same_name(core, monkeypatch):
+    from app.modules.watches import online
+    monkeypatch.setattr(online, "find_device", lambda n, ha=None: {"entity_id": "light.x", "name": n})
+    monkeypatch.setattr(type(core), "_person_names", staticmethod(lambda: ["Lina"]))
+    assert ask(core, "Ist Lina online?") is None
+    assert ask(core, "Ist der Fernseher online?") == "Ja, Fernseher ist erreichbar."
 
 
 def test_he_means_the_last_one(core):

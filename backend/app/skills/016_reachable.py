@@ -47,7 +47,7 @@ def _answer(eid: str, name: str, negative: bool, why: str, soft: bool) -> str | 
     if gone is None:
         return "Home Assistant antwortet mir gerade nicht, deshalb weiß ich es im Moment nicht."
     if gone:
-        out = f"{'' if why else 'Ja, ' if negative else 'Nein, '}{name} ist gerade nicht erreichbar, {_since(since)}".rstrip(" ,") + "."
+        out = f"{'' if why else 'Ja, ' if negative else 'Nein, '}{name} ist gerade nicht erreichbar, {_since(since)}".rstrip(" ,.") + "."
         if re.match(r"wa|wie?s|we", why, _I) and not why.lower().startswith("wie "):
             out += " Den Grund bekomme ich nicht gemeldet. Oft liegt es am WLAN, am Strom oder an einer Störung beim Hersteller."
         if job := robot_wait.waiting().get(eid):
@@ -112,7 +112,7 @@ def _handle(ctx: SkillContext):
         return f"Nicht erreichbar {'ist' if len(off) == 1 else 'sind'} gerade {join(off)}." + (f" {join(on)} {'ist' if len(on) == 1 else 'sind'} erreichbar." if on else ""), None
     if picked:
         return _answer(picked[0]["entity_id"], picked[0]["name"], negative, why, soft), None
-    if soft or state == "verbunden":
+    if soft or state == "verbunden" or who.lower() in {n.lower() for n in ctx.core._person_names()}:
         return None, None
     try:
         from app.modules.watches import online, service as ws
