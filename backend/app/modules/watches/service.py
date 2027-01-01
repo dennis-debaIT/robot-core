@@ -524,6 +524,8 @@ def _local_now() -> datetime:
 
 
 def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any = None) -> int:
+    from . import robot_wait
+    robot_wait.tell_expired()
     ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time", "device_online", "device_offline", "presence", "car_charge", "habit", "robot_after")]
     if not ws:
         return 0
@@ -574,6 +576,9 @@ def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any
                     continue
                 if _robot_offline(p["entity_id"]):
                     _note(w, "noch nicht erreichbar", state=st)
+                    continue
+                if robot_wait.sleeps(w, local):
+                    _note(w, "wieder da, fährt ab 7 Uhr", state=st)
                     continue
                 tries = int(st.get("tries") or 0) + 1
                 with switch_log.because("watch", str(w["text"])):

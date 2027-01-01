@@ -460,6 +460,6 @@ def app_robots_clean(body: dict[str, Any]) -> dict[str, Any]:
     from app.modules.sync import erika_relay
     from app.services.integration_config_service import IntegrationConfigService
     res = erika_relay.clean_rooms(IntegrationConfigService().get_config(), body)
-    if not res.get("ok") and res.get("error"):
+    if not res.get("ok") and res.get("error") and not res.get("deferred"):
         raise HTTPException(status_code=400, detail=res["error"])
     return res

@@ -14,10 +14,22 @@ router = APIRouter()
 def get_ha_robots() -> dict[str, Any]:
     from app.services.integration_config_service import IntegrationConfigService
 
+    from app.modules.watches import robot_wait
     from app.services import robot_status
     svc = RobotService()
     robots = svc.list_robots_with_config(IntegrationConfigService().get_config())
-    return {"robots": [{**r, **robot_status.short(svc, r)} for r in robots]}
+    try:
+        waiting = robot_wait.waiting()
+    except Exception:  # noqa: BLE001
+        waiting = {}
+    return {"robots": [{**r, **robot_status.short(svc, r), "waiting": waiting.get(r.get("entity_id"))} for r in robots]}
+
+
+@router.post("/ha/robots/{entity_id}/waiting/cancel")
+def robot_waiting_cancel(entity_id: str) -> dict[str, Any]:
+    """Vorgemerkte Reinigung verwerfen."""
+    from app.modules.watches import robot_wait
+    return {"ok": bool(robot_wait.drop(entity_id))}
 
 
 @router.get("/ha/robots/{entity_id}/errors")
@@ -29,8 +41,9 @@ def robot_error_log(entity_id: str) -> dict[str, Any]:
 
 @router.post("/ha/robots/{entity_id}/command")
 def robot_command(entity_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    from app.modules.watches import robot_wait
     try:
-        return RobotService().command(entity_id, body.get("command", ""))
+        return robot_wait.command(entity_id, body.get("command", ""))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -60,8 +73,9 @@ def robot_care_reset(entity_id: str, body: dict[str, Any]) -> dict[str, Any]:
 
 @router.post("/ha/dreame/clean_segments")
 def dreame_clean_segments(body: dict[str, Any]) -> dict[str, Any]:
+    from app.modules.watches import robot_wait
     try:
-        return RobotService().clean_segments(body)
+        return robot_wait.clean(body)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

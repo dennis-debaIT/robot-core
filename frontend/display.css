@@ -1596,6 +1596,8 @@
     .robot-sensor-label { color: var(--muted); }
     .robot-sensor-value { font-weight: 700; color: var(--text); }
     #robot-care { margin-top: 10px; }
+    .vac-wait { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 0.78rem; color: var(--warning); }
+    .vac-wait span { flex: 1; }
     .care-head {
       display: flex; justify-content: space-between; align-items: center; width: 100%;
       padding: 12px 2px; border: 0; border-top: 1px solid var(--border); background: none;

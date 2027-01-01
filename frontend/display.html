@@ -6655,7 +6655,7 @@
   let _robotsInterval = null;
   const _lastKnownBattery = {}; // { entity_id: { pct, ts } }
 
-  const _ROBOT_STATE_LABELS = {
+  const _ROBOT_STATE_LABELS = { unavailable: 'Nicht erreichbar',
     mowing: 'Mäht', docked: 'In der Basis', paused: 'Pausiert',
     returning: 'Kehrt zurück', returning_to_charge: 'Kehrt zur Basis', returning_to_wash: 'Kehrt zum Waschen',
     error: 'Fehler', edgecut: 'Kantenschnitt', rain_delay: 'Regenverzögerung',
@@ -6704,12 +6704,15 @@
 
   async function sendRobotCommand(entityId, command) {
     try {
-      await fetchWithTimeout(`/ha/robots/${entityId}/command`, {
+      const r = await fetchWithTimeout(`/ha/robots/${entityId}/command`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ command }),
       });
-      setTimeout(() => refreshRobotsView(), 1500);
+      const res = r.ok ? await r.json().catch(() => ({})) : {};
+      const acts = res.error && document.querySelector('.robot-actions');
+      if (acts) acts.insertAdjacentHTML('afterend', `<div style="font-size:0.78rem;color:var(--warning);margin-top:6px;">${escapeHTML(res.error)}</div>`);
+      setTimeout(() => refreshRobotsView(), acts ? 8000 : 1500);
     } catch {}
   }
 
@@ -6836,7 +6839,7 @@
   }
 
   // ── VACUUM (Krümel Knecht / Carsten) ─────────────────────
-  const _VAC_STATE_DE = {
+  const _VAC_STATE_DE = { unavailable: 'Nicht erreichbar',
     'idle': 'Bereit', 'docked': 'In der Basis',
     'charging': 'Lädt', 'charging_completed': 'Geladen',
     'cleaning': 'Reinigt', 'segment_cleaning': 'Raumreinigung',
@@ -7090,6 +7093,7 @@
       <div class="robot-actions" id="vac-actions-${slug}" style="margin-top:4px;">
         <div style="color:var(--muted);font-size:0.74rem;">Lade Status…</div>
       </div>
+      <div id="vac-wait-${slug}">${_waitHtml(robot)}</div>
       <div id="vac-feedback-${slug}" style="min-height:24px;font-size:0.76rem;margin-top:4px;"></div>
     </div>`;
   }
@@ -7425,6 +7429,8 @@
       const mapCam = _robotVacuumCfg(robot).mapCamera;
       if (mapCam.startsWith('image.')) _smoothImgUpdate('vac-map', _mapUrl(mapCam));   // ein Bild kommt nicht als laufender Strom
     }
+    const waitEl = document.getElementById(`vac-wait-${slug}`);
+    if (waitEl && waitEl.innerHTML !== _waitHtml(robot)) waitEl.innerHTML = _waitHtml(robot);
     // Buttons je Zustand aktualisieren
     const actsEl = document.getElementById(`vac-actions-${slug}`);
     if (actsEl) {
@@ -7495,6 +7501,34 @@
     setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, ms);
   }
 
+  // Vorgemerkte Reinigung für einen Roboter, der gerade nicht erreichbar ist
+  function _waitHtml(robot) {
+    if (!robot?.waiting) return '';
+    return `<div class="vac-wait"><span>🕒 Vorgemerkt: ${escapeHTML(robot.waiting.text)}. Startet, sobald ${escapeHTML(robot.name)} wieder erreichbar ist.</span>
+      <button class="care-btn" onclick="cancelVacuumWait('${robot.entity_id}')">Abbrechen</button></div>`;
+  }
+  async function _refreshWait(entityId) {
+    await loadRobots();
+    const el = document.getElementById(`vac-wait-${entityId.split('.')[1]}`);
+    if (el) el.innerHTML = _waitHtml((_robotsData || []).find(r => r.entity_id === entityId));
+  }
+  async function cancelVacuumWait(entityId) {
+    const slug = entityId.split('.')[1];
+    try {
+      const r = await fetchWithTimeout(`/ha/robots/${encodeURIComponent(entityId)}/waiting/cancel`, { method: 'POST' });
+      _vacuumFeedback(slug, r.ok ? 'Auftrag verworfen.' : 'Das hat nicht geklappt.', r.ok ? 'success' : 'error');
+    } catch { _vacuumFeedback(slug, 'Das hat nicht geklappt.', 'error'); }
+    _refreshWait(entityId);
+  }
+  async function _vacuumCommand(entityId, command) {
+    try {
+      const r = await fetchWithTimeout(`/ha/robots/${entityId}/command`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ command }) });
+      const res = r.ok ? await r.json().catch(() => ({})) : {};
+      if (res.error) _vacuumFeedback(entityId.split('.')[1], res.error, 'warning', 8000);
+    } catch {}
+  }
+
   async function startVacuumCleaning(entityId, slug) {
     const robot = (_robotsData || []).find(r => r.entity_id === entityId);
     const vcfg = _robotVacuumCfg(robot);
@@ -7523,31 +7557,24 @@
         });
         const res = r.ok ? await r.json().catch(() => ({})) : {};
         if (r.ok && res.ok) _vacuumFeedback(slug, `Reinigung gestartet: ${roomNames}`, 'success');
+        else if (res.deferred) _vacuumFeedback(slug, res.error, 'warning', 12000);
         else _vacuumFeedback(slug, res.error || 'Fehler beim Starten der Reinigung.', 'error', 15000);
       } catch {
         _vacuumFeedback(slug, 'Home Assistant nicht erreichbar.', 'error');
       }
+      _refreshWait(entityId);
     } else {
       // Generisch: vacuum.start
-      await fetchWithTimeout(`/ha/robots/${entityId}/command`, {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({command: 'start'}),
-      }).catch(() => {});
+      await _vacuumCommand(entityId, 'start');
     }
   }
 
   async function stopVacuumCleaning(entityId) {
-    await fetchWithTimeout(`/ha/robots/${entityId}/command`, {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({command: 'pause'})
-    }).catch(() => {});
+    await _vacuumCommand(entityId, 'pause');
   }
 
   async function vacuumReturnBase(entityId) {
-    await fetchWithTimeout(`/ha/robots/${entityId}/command`, {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({command: 'return_to_base'})
-    }).catch(() => {});
+    await _vacuumCommand(entityId, 'return_to_base');
   }
 
   async function _loadAndRenderErrors(entityId) {

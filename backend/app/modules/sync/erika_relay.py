@@ -455,7 +455,8 @@ def execute_command(cmd: dict[str, Any], cfg: dict[str, Any], active: set[str]) 
     if ctype == "robot_clean_rooms":
         if "robots" not in active:
             return {"ok": False, "error": "Bereich aus"}
-        return clean_rooms(cfg, payload)
+        from app.services.person_resolve import person_for_sync_user
+        return clean_rooms(cfg, payload, person_for_sync_user(cmd.get("user_id")))
     if ctype == "robot_eta_preview":
         if "robots" not in active:
             return {"ok": False, "error": "Bereich aus"}
@@ -476,9 +477,10 @@ def execute_command(cmd: dict[str, Any], cfg: dict[str, Any], active: set[str]) 
         known = {r.get("entity_id") for r in svc.list_robots_with_config(cfg)}
         if entity not in known:
             return {"ok": False, "error": "Roboter unbekannt"}
-        res = svc.command(entity, str(payload.get("command") or ""))
+        from app.modules.watches import robot_wait
+        res = robot_wait.command(entity, str(payload.get("command") or ""))
         schedule_robots_push()
-        return {"ok": bool(res.get("ok"))}
+        return {"ok": bool(res.get("ok")), **({"error": res["error"]} if res.get("error") else {})}
     return {"ok": False, "error": "Unbekannter Befehl"}
 
 
@@ -517,10 +519,10 @@ def eta_preview(cfg: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
     return {k: res.get(k) for k in keep if k in res}
 
 
-def clean_rooms(cfg: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+def clean_rooms(cfg: dict[str, Any], payload: dict[str, Any], person: str | None = None) -> dict[str, Any]:
     """Räume reinigen wie am Display: Räume, Reinigungsart (aus der
     Roboter-Konfiguration) und Durchgänge 1–3."""
-    from app.services.robot_service import RobotService
+    from app.modules.watches import robot_wait
     entity = str(payload.get("entity_id") or "")
     vc = ((cfg.get("robots") or {}).get("vacuum_configs") or {}).get(entity) or {}
     if not vc:
@@ -546,11 +548,19 @@ def clean_rooms(cfg: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
         body["suction_level"] = mode.get("suction_level")
         body["water_volume"] = mode.get("water_volume")
     try:
-        res = RobotService().clean_segments(body)
+        res = robot_wait.clean(body, person)
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
     schedule_robots_push()
-    return {"ok": bool(res.get("ok")), **({"error": res["error"]} if res.get("error") else {})}
+    if res.get("deferred") and not payload.get("shows_error"):
+        # Ältere Apps sagen dazu nur „Befehl wurde abgelehnt“
+        try:
+            from app.services.notification_service import NotificationService
+            NotificationService().create_manual_notification(res["error"], entity_id=entity, title="📌 Auftrag vorgemerkt", quiet=True,
+                                                             channel="reminders", person=person)
+        except Exception:  # noqa: BLE001
+            pass
+    return {"ok": bool(res.get("ok")), **{k: res[k] for k in ("error", "deferred") if res.get(k)}}
 
 
 # ── Gespräch ─────────────────────────────────────────────────────────────────
