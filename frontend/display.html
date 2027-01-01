@@ -7665,7 +7665,9 @@
     if (_vacuumMapExpandedFor && _vacuumMapExpandedFor === robot.entity_id && robot.domain === 'vacuum') {
       // Karte bereits sichtbar → nur Stats aktualisieren, Bild per Double-Buffer tauschen
       const slug = _robotNameSlug(robot.entity_id);
-      // MJPEG-Stream aktualisiert sich selbst — kein manueller Refresh nötig
+      // Der laufende Strom (Kamera) aktualisiert sich selbst, ein Einzelbild (image.…) muss nachgeladen werden
+      const mapCam = _robotVacuumCfg(robot).mapCamera || '';
+      if (mapCam.startsWith('image.')) { const url = _mapUrl(mapCam); _smoothImgUpdate('vac-map-expanded', url); _smoothImgUpdate('vac-map', url); }
       // Stats aktualisieren ohne Overlay neu zu rendern
       const statsEl = overlay.querySelector('.vac-map-overlay-side');
       if (statsEl && robot.extras) {
