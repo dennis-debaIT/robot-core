@@ -76,6 +76,8 @@ def _robots(cfg: dict[str, Any], states: list[dict[str, Any]], now: datetime) ->
     from app.services.robot_service import RobotService
     svc, out = RobotService(), []
     for r in svc.list_robots_with_config(cfg):
+        if r.get("winter") or str(r["entity_id"]).startswith("lawn_mower.") and now.astimezone().month in WINTER:
+            continue                                # im Schuppen ist „Akku zu kalt“ keine Störung
         why = robot_status.cause(svc, r)
         if not why or why["care"]:
             continue

@@ -75,6 +75,20 @@ def test_services_and_missing_internet(quiet, monkeypatch):
     assert [r["id"] for r in rows] == ["internet", "service:old"] and "Zugangsdaten" in rows[1]["todo"]
 
 
+def test_mower_in_the_shed_is_fine(quiet, monkeypatch):
+    from app.services import robot_service, robot_status
+    robots = [{"entity_id": "lawn_mower.willi", "name": "Willi"}, {"entity_id": "vacuum.berta", "name": "Berta"}]
+    monkeypatch.setattr(robot_service.RobotService, "list_robots_with_config", lambda self, cfg: robots)
+    monkeypatch.setattr(robot_status, "cause", lambda svc, r: {"code": "cold", "text": "Akku zu kalt", "advice": "", "care": False})
+    monkeypatch.setattr(F, "SOURCES", (F._robots,))
+    some = [state("sun.sun", "x")]
+    assert [r["title"] for r in F.collect({}, some, NOW)] == ["Berta braucht Hilfe"]
+    summer = NOW.replace(month=6)
+    assert len(F.collect({}, some, summer)) == 2
+    robots[0]["winter"] = {"since": ""}
+    assert len(F.collect({}, some, summer)) == 1
+
+
 def test_one_broken_source_does_not_hide_the_rest(quiet, monkeypatch):
     def broken(*a):
         raise RuntimeError("weg")
