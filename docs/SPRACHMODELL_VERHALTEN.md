@@ -477,3 +477,9 @@ Gemessen an zehn nachgebauten Scheinen (quer, hochkant, schräg und blass) und e
 | Der Satz ging ans Modell. Dessen Auftrag hätte auf einen Zustand „online“ gewartet, den Home Assistant nicht kennt, und nie ausgelöst | fester Befehl mit vielen Formulierungen, auch ohne Modell. Das Werkzeug `erinnern_wenn` legt bei „online“, „erreichbar“ usw. denselben Auftrag an | `skills/107_tell_me_when.py`, `watches/online.py`, `watches/tools.py` |
 | Bei Störungen des Herstellers flackern Geräte auf, beim ersten echten Fall für knapp drei Minuten | gemeldet wird erst, wenn das Gerät zehn Minuten durchgehend erreichbar war | `watches/online.py` |
 | „Sag Bescheid, wenn … offline geht / länger ausfällt“ hätte ebenso nie ausgelöst | fester Befehl und derselbe Auftrag im Werkzeug, mit Dauer („länger als zwei Stunden“). Roboter und Kameras meldet Erika nach einer Stunde von selbst | `skills/107_tell_me_when.py`, `watches/online.py`, `outage_alerts/devices.py` |
+
+## „… im Turbo Modus“ und „Ist er erreichbar?“ (01.01.2027, fester Code)
+
+- **Saugstufe und Wassermenge** liest `app/services/robot_strength.py` aus dem Auftrag: leise, normal, stark, turbo (auch „mit voller Kraft“, „nicht so laut“, „Stufe 3“) und „leicht feucht“, „feucht“, „nass“. Geändert wird nur, was gesagt wurde, der Rest bleibt wie eingerichtet. Erika nennt die Stufe in der Antwort und sagt, wenn ein Gerät sie nicht kann.
+- Die Stufe gilt **für diesen einen Auftrag**: `watches/robot_restore.py` stellt das Gerät nach der Fahrt zurück. „Individuell je Raum“ (Dreame) sperrt Betriebsart und Stufe und wird dafür ebenso nur vorübergehend ausgeschaltet.
+- **„Ist Berta erreichbar?“, „noch offline?“, „seit wann weg?“** beantwortet `skills/016_reachable.py` aus Home Assistant. Vorher riet das Modell und lag falsch.

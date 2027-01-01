@@ -3073,8 +3073,10 @@ class RobotCore:
                 if any(r["entity_id"] not in pend["robots"] for r in self._robots_named(query, equipment.robots(equipment.config()))):
                     return None
             return f"{pend['query']} {query.lower()}", pend["robots"]
-        if len(query.split()) > 5 or robot_speech._NOT.search(query):
+        from app.services import robot_strength
+        if len(robot_strength.read(query)[2].split()) > 5 or robot_speech._NOT.search(query):
             return None
+        wish = pend["query"] + "".join(f" {w}" for w in [robot_strength.words(*robot_strength.read(query)[:2])] if w)   # „Willi, im Turbo Modus“
         if robot_speech.is_yes(query) and len(query.split()) <= 3:
             return "?", []                          # „ja gerne“ auf „Welcher soll fahren?“
         from app.services.robot_service import RobotService
@@ -3084,14 +3086,14 @@ class RobotCore:
         named = self._robots_named(query, vacuums)
         if len(named) != 1 and re.search(r"\b(?:beide|alle|jeder|zusammen)\b", query, re.IGNORECASE):
             self._robot_choice.pop(key, None)
-            return pend["query"], [r["entity_id"] for r in vacuums]
+            return wish, [r["entity_id"] for r in vacuums]
         if not named:                             # „oben“ auf „Welcher soll fahren?“
             from app.modules.floors import service as F
             named = [r for r in vacuums if F.robot_floor(r["entity_id"]) in (F.pick(query) or [])]
         if len(named) != 1:
             return None
         self._robot_choice.pop(key, None)
-        return pend["query"], [named[0]["entity_id"]]
+        return wish, [named[0]["entity_id"]]
 
     @staticmethod
     def _person_names() -> list[str]:
@@ -3202,10 +3204,14 @@ class RobotCore:
             return None   # "Wurde die Küche gesaugt?" ist keine Aufforderung
         alle = bool(re.search(r"\ball(?:e|en)?\s*r[äa]ume?\b|\bganze[ns]?\s+(?:haus|wohnung)\b|\büberall\b", q))
         all_rooms = [str(x.get("name") or "") for c in vacuum_configs.values() for x in (c or {}).get("rooms") or []]
-        q = robot_speech.without_other_mode(q)
-        said, skip, skip_floors, cut = after[1] if after else q, [], None, robot_speech.EXCEPT.search(q)
+        from app.services import robot_strength
+        raw, q = q, robot_speech.without_other_mode(q)
+        said, skip, skip_floors = after[1] if after else q, [], None
+        suction, water, q = robot_strength.read(q, all_rooms + [str(r["name"]) for r in vacuums])
+        as_wished = robot_strength.words(suction, water)
+        cut = robot_speech.EXCEPT.search(q)
         if any(all_rooms):
-            if resumed is None and not after and (both := self._two_modes(q, vacuums, vacuum_configs, svc, person_name, all_rooms)):
+            if resumed is None and not after and (both := self._two_modes(raw, vacuums, vacuum_configs, svc, person_name, all_rooms)):
                 return both
             if cut:
                 from app.modules.floors import service as F
@@ -3271,7 +3277,7 @@ class RobotCore:
         if not any((c or {}).get("rooms") for c in vacuum_configs.values()):
             if after:
                 return "Für danach kann ich nur einzelne Räume vormerken, und die sind noch nicht eingerichtet."
-            return self._whole_house(q, vacuums, named, wish, bool(resumed), svc, person_name)
+            return self._whole_house(f"{q} {as_wished}".strip(), vacuums, named, wish, bool(resumed), svc, person_name)
         plans: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
         for r in (named or vacuums):
             rooms = (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or []
@@ -3336,7 +3342,7 @@ class RobotCore:
         cycles = 3 if word.startswith(("drei", "3")) else (2 if tm else 1)
 
         if wish == "offer":
-            what = "saugen" if saug and not wisch else "wischen" if wisch and not saug else "saugen und wischen"
+            what = robot_strength.spoken(saug, wisch, suction, water)
             times = {1: "", 2: " in zwei Durchgängen", 3: " in drei Durchgängen"}[cycles]
             self._remember_robot_choice(person_name, said, "offer", [r["entity_id"] for r, _ in plans])
             return "Soll " + " und ".join(
@@ -3351,8 +3357,8 @@ class RobotCore:
             if (works := robot_after.busy(first["entity_id"])) is None:
                 return f"{first['name']} ist gerade nicht erreichbar, deshalb bekomme ich nicht mit, wann er fertig ist."
             if not works:
-                what = "saugen" if saug and not wisch else "wischen" if wisch and not saug else "saugen und wischen"
-                self._remember_robot_choice(person_name, q, "offer", [r["entity_id"] for r, _ in plans])
+                what = robot_strength.spoken(saug, wisch, suction, water)
+                self._remember_robot_choice(person_name, f"{q} {as_wished}".strip(), "offer", [r["entity_id"] for r, _ in plans])
                 return f"{first['name']} fährt gerade nicht. Soll " + " und ".join(
                     f"{'er' if r is first or r['entity_id'] == first['entity_id'] else r['name']} jetzt gleich {_and_list([_room_accusative(str(x['name'])) for x in hit])}" for r, hit in plans) + f" {what}?"
             cond = {"after": first}
@@ -3370,9 +3376,6 @@ class RobotCore:
 
         replies = []
         for r, hit in plans:
-            if not cond and str(r.get("base_state") or "").lower() == "unavailable":
-                replies.append(f"{r['name']} ist gerade nicht erreichbar, ich kann ihn nicht losschicken.")
-                continue
             vc = vacuum_configs.get(r["entity_id"]) or {}
             modes = vc.get("modes") or []
             mode = next((m for k in wanted for m in modes if m.get("key") == k), None)
@@ -3390,7 +3393,14 @@ class RobotCore:
             for k in ("suction_level", "water_volume"):
                 if mode.get(k) is not None:
                     body[k] = mode[k]
-            what = {"sweeping": "saugen", "mopping": "wischen"}.get(mode["key"], "reinigen" if as_set else "saugen und wischen")
+            sucks, wets, note = robot_strength.fit(r["name"], mode["key"], svc.strengths(r["entity_id"]) if as_wished else (True, True), suction, water)
+            if sucks is not None:
+                body["suction_level"] = sucks
+            if wets:
+                body["water_volume"] = wets
+            what = robot_strength.spoken(mode["key"] != "mopping", mode["key"] != "sweeping", sucks, wets)
+            if as_set:
+                what = f"{robot_strength.spoken(True, False, sucks)[:-6]}reinigen"
             known = (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or []
             room_str = "alle Räume" if (len(hit) > 3 or whole_floor) and len(hit) == len(known) else _and_list([_room_accusative(str(x["name"])) for x in hit])
             times = {1: "", 2: " in zwei Durchgängen", 3: " in drei Durchgängen"}[cycles]
@@ -3405,7 +3415,7 @@ class RobotCore:
                     continue
                 go = "fährt er gleich wieder los" if r["entity_id"] == first["entity_id"] else f"fährt {r['name']} los"
                 wait = " Vorher macht er sich an der Station noch sauber, das dauert ein paar Minuten." if not replies and robot_after.at_station(first["entity_id"]) else ""
-                replies.append(f"Okay, sobald {first['name']} fertig ist, {go} und wird {room_str}{times} {what}.{wait}")
+                replies.append(f"Okay, sobald {first['name']} fertig ist, {go} und wird {room_str}{times} {what}.{note}{wait}")
                 continue
             if cond:
                 from app.modules.watches import service as ws
@@ -3421,9 +3431,9 @@ class RobotCore:
                     continue
                 today = datetime.now(at.tzinfo).date()
                 day = "" if at.date() == today else (" morgen" if at.date() == today + timedelta(days=1) else f" am {at:%d.%m.}")
-                replies.append(f"Okay,{day} um {at:%H:%M} Uhr fährt {r['name']} los und wird {room_str}{times} {what}.")
+                replies.append(f"Okay,{day} um {at:%H:%M} Uhr fährt {r['name']} los und wird {room_str}{times} {what}.{note}")
                 continue
-            if str(r.get("state") or "").lower() in ("unavailable", "unknown"):
+            if "unavailable" in (str(r.get("state") or "").lower(), str(r.get("base_state") or "").lower()) or str(r.get("state") or "").lower() == "unknown":
                 # HA nimmt den Befehl trotzdem an (20.12.: Dreame-Cloud fand Krümel nicht) —
                 # nicht ins Leere schicken, sondern merken und losschicken, sobald er wieder da ist
                 from app.modules.watches import service as ws
@@ -3439,7 +3449,7 @@ class RobotCore:
             if not (res or {}).get("ok"):
                 replies.append(_robot_start_failure_speech(r["name"], (res or {}).get("error_kind", "")))
                 continue
-            replies.append(f"{r['name']} fährt jetzt los und wird {room_str}{times} {what}.")
+            replies.append(f"{r['name']} fährt jetzt los und wird {room_str}{times} {what}.{note}")
             self._just_started.setdefault((person_name or "").lower(), []).append((time.monotonic(), r["name"]))
         if cond and replies and all(x.startswith("Okay,") for x in replies):
             replies.append("Du findest das unter Aufträge.")
@@ -3467,6 +3477,7 @@ class RobotCore:
 
     def _try_robot_command(self, query: str, person_name: str | None = None) -> str | None:
         """Erkennt Roboter-Befehle und führt sie direkt aus."""
+        query = re.sub(r"\b(nass|feucht)(?=(?:ge)?wisch)", r"\1 ", query, flags=re.IGNORECASE)
         try:
             resumed = self._resume_robot_choice(query, person_name)
         except Exception:  # noqa: BLE001

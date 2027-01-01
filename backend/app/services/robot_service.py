@@ -552,6 +552,7 @@ class RobotService:
         except (KeyError, TypeError, ValueError):
             level = -1
         if speeds and level >= 0 and mode != "mopping" and speeds[min(level, len(speeds) - 1)] != attrs.get("fan_speed"):
+            self._remember(entity_id, entity_id, str(attrs.get("fan_speed") or ""), speeds[min(level, len(speeds) - 1)], "fan_speed")
             self.ha.call_service("vacuum", "set_fan_speed", {"entity_id": entity_id, "fan_speed": speeds[min(level, len(speeds) - 1)]})
         try:
             wet = int(body.get("water_volume") or 0)
@@ -616,6 +617,44 @@ class RobotService:
         """Vor dem Wischen feuchtet die Station erst die Pads an."""
         return any(str(s.get("entity_id") or "").startswith(f"sensor.{slug}_") and s.get("state") == "washing_mop" for s in self.ha.get_states())
 
+    def strengths(self, entity_id: str) -> tuple[bool, bool]:
+        """(Saugstufe, Wassermenge): Was sich bei diesem Roboter einstellen lässt. Ohne Auskunft gilt: geht."""
+        try:
+            states = self.ha.get_states() or []
+            state_map = {s.get("entity_id", ""): s for s in states}
+            if entity_id not in state_map:
+                return True, True
+            attrs = state_map[entity_id].get("attributes") or {}
+            slug = self._resolve_robot_slug(entity_id.split(".", 1)[-1], set(state_map))
+            if self._is_ecovacs(attrs):
+                return bool(attrs.get("fan_speed_list")), bool(self._ecovacs_water(slug, states)[0])
+            return f"select.{slug}_suction_level" in state_map, f"select.{slug}_mop_pad_humidity" in state_map or f"number.{slug}_wetness_level" in state_map
+        except Exception:  # noqa: BLE001
+            return True, True
+
+    @staticmethod
+    def _remember(robot: str, entity_id: str, before: str, now: str, attr: str = "") -> None:
+        """Für das Zurückstellen nach der Fahrt (robot_restore); darf den Start nie stören."""
+        try:
+            from app.modules.watches import robot_restore
+            robot_restore.remember(robot, entity_id, before, now, attr)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _unlock_settings(self, robot: str, slug: str, state_map: dict[str, Any]) -> None:
+        """„Individuell je Raum“ aus der Dreame-App sperrt Betriebsart, Saugstufe und Wassermenge: Home Assistant
+        meldet die Felder dann als nicht verfügbar, und „nur saugen“ wischte trotzdem. Wie CleanGenius ausschalten."""
+        switch = f"switch.{slug}_customized_cleaning"
+        if str((state_map.get(switch) or {}).get("state") or "").lower() != "on":
+            return
+        self._remember(robot, switch, "on", "off")
+        self.ha.call_service("switch", "turn_off", {"entity_id": switch})
+        for _ in range(10):
+            time.sleep(1)
+            st = (self.ha.get_state(f"select.{slug}_cleaning_mode") or {}).get("state")
+            if str(st or "unavailable").lower() != "unavailable":
+                return
+
     def clean_segments(self, body: dict[str, Any]) -> dict[str, Any]:
         entity_id = str(body.get("entity_id") or "")
         if not entity_id:
@@ -651,6 +690,7 @@ class RobotService:
                     {"entity_id": cleangenius_entity, "option": "off"},
                 )
                 time.sleep(1)
+            self._unlock_settings(entity_id, slug, state_map)
             self.ha.call_service(
                 "select",
                 "select_option",
@@ -665,6 +705,8 @@ class RobotService:
         if suction_idx is not None and 0 <= suction_idx < len(self._SUCTION_OPTIONS):
             suction_entity = f"select.{slug}_suction_level"
             if suction_entity in state_map:
+                if mode_option != "mopping":
+                    self._remember(entity_id, suction_entity, str(state_map[suction_entity].get("state") or ""), self._SUCTION_OPTIONS[suction_idx])
                 self.ha.call_service(
                     "select",
                     "select_option",
@@ -678,7 +720,13 @@ class RobotService:
         if water_idx is not None and 0 <= water_idx < len(self._WATER_OPTIONS):
             water_option = self._WATER_OPTIONS[water_idx]
             water_entity = f"select.{slug}_mop_pad_humidity"
-            if water_option and water_entity in state_map:
+            wetness = state_map.get(f"number.{slug}_wetness_level")
+            if water_option and wetness and mode_option != "sweeping":
+                # Neuere Modelle haben statt drei Stufen eine Zahl (1–32); bis 5 gilt als leicht, ab 27 als nass
+                about = wetness.get("attributes") or {}
+                low, high = float(about.get("min") or 1), float(about.get("max") or 32)
+                self.ha.call_service("number", "set_value", {"entity_id": wetness["entity_id"], "value": round(low + (high - low) * (4, 15, 26)[water_idx - 1] / 31)})
+            elif water_option and water_entity in state_map:
                 self.ha.call_service(
                     "select",
                     "select_option",

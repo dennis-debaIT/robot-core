@@ -524,8 +524,12 @@ def _local_now() -> datetime:
 
 
 def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any = None) -> int:
-    from . import robot_wait
+    from . import robot_restore, robot_wait
     robot_wait.tell_expired()
+    try:
+        robot_restore.check()
+    except Exception:  # noqa: BLE001 — beim nächsten Durchlauf wieder
+        pass
     ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time", "device_online", "device_offline", "presence", "car_charge", "habit", "robot_after")]
     if not ws:
         return 0
