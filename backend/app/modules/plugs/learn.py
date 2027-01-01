@@ -4,6 +4,7 @@ Gemeldet wird nur, was sich belegen lässt:
 * ``more``    – Kühlgeräte und Dauerläufer: drei volle Tage hintereinander klar über dem Üblichen
 * ``running`` – Kühlgerät läuft viele Stunden ohne Pause, obwohl es sonst Pausen macht (Tür offen, vereist)
 * ``silent``  – Kühlgerät ist viele Stunden nicht angesprungen
+* ``left``    – Backofen, Bügeleisen und Ähnliches laufen ungewöhnlich lange (``running_since``)
 Waschmaschine, Fernseher und Ähnliches werden nur ausgewertet: Ihr Verbrauch hängt davon ab, wie oft man sie benutzt."""
 from __future__ import annotations
 
@@ -61,6 +62,23 @@ def _streaks(flags: list[tuple[datetime, bool]]) -> tuple[list[int], int]:
     return done, n
 
 
+def run_size(hours: dict[datetime, Hour]) -> tuple[float, int] | None:
+    """(kWh, Stunden) eines üblichen Laufs, aus den letzten zehn. Zusammenhängende Stunden gelten als ein Lauf."""
+    runs, last = [], None
+    for at, (mean, _lo, _hi) in sorted(hours.items()):
+        if mean < 30:
+            continue
+        if last is not None and at - last <= timedelta(hours=1):
+            runs[-1].append(mean)
+        else:
+            runs.append([mean])
+        last = at
+    done = [r for r in runs if sum(r) >= 150][-10:]
+    if len(done) < 3:
+        return None
+    return round(median(sum(r) for r in done) / 1000, 2), max(1, round(median(len(r) for r in done)))
+
+
 def more(daily: dict[date, float], today: date) -> dict[str, Any] | None:
     recent = [daily.get(today - timedelta(days=i)) for i in range(1, RECENT + 1)]
     base = sorted(v for d, v in daily.items() if today - timedelta(days=RECENT + BASE_DAYS) <= d < today - timedelta(days=RECENT))
@@ -105,6 +123,26 @@ def _typical(streaks: list[int]) -> int:
     """Fast die längste übliche Serie. Eine einzelne Störung in der Lernzeit soll das Maß nicht verschieben."""
     s = sorted(streaks)
     return s[min(len(s) - 1, int(len(s) * 0.95))] if len(s) >= 5 else (ceil(median(s)) if s else 0)
+
+
+ON_W = 15.0              # darunter ist ein Heizgerät aus (Uhr, Bereitschaft)
+PAUSE = timedelta(minutes=20)          # so lange darf der Thermostat abschalten, ohne dass das Gerät als aus gilt
+
+
+def running_since(points: list[tuple[datetime, float | None]], now: datetime) -> datetime | None:
+    """Seit wann ein Heizgerät läuft, aus den Messwerten (Zeit, Watt). ``None``: aus, oder gerade kein Messwert."""
+    pts = sorted((p for p in points if p[0] <= now), key=lambda p: p[0])
+    if not pts or pts[-1][1] is None:
+        return None
+    start = low = None
+    for at, w in pts:
+        if w is not None and w >= ON_W:
+            if start is None or low is not None and at - low > PAUSE:
+                start = at
+            low = None
+        elif start is not None and low is None:
+            low = at
+    return None if start is None or low is not None and now - low > PAUSE else start
 
 
 def judge(kind: str, hours: dict[datetime, Hour], now: datetime) -> dict[str, Any] | None:

@@ -9,10 +9,11 @@ import time
 from typing import Any
 
 _I = re.IGNORECASE
-KINDS = ("cool", "program", "always", "other")
+KINDS = ("cool", "program", "always", "heat", "other")
 _KIND = (
     ("cool", re.compile(r"kühl(?!er\b)|kuehl(?!er\b)|gefrier|tiefkühl|eisschrank|\btk\b|eistruhe|fridge|freezer", _I)),
     ("program", re.compile(r"wasch|trockner|spülmaschine|spuelmaschine|geschirrsp|washer|dryer|dishwasher", _I)),
+    ("heat", re.compile(r"backofen|\bofen\b|\bherd\b|bügel|glätteisen|lockenstab|heizlüfter|heizstrahler|heizkissen|heizdecke|waffeleisen|raclette|fritt?eu?se|airfryer|lötkolben|lötstation|toaster|\bgrill|kontaktgrill|elektrogrill", _I)),
     ("always", re.compile(r"router|fritz|repeater|\bserver|\bnas\b|modem|netzwerk|aquarium|terrarium|umwälz|zirkulation|\bhub\b|raspberry", _I)),
 )
 _NOT = re.compile(r"solar|photovolt|\bpv\b|wechselrichter|inverter|balkonkraft|stromz[äa]e?hler|smart.?meter|hausanschluss|wallbox|speicher|batterie|battery|akku|dongle|netzbezug|einspeis|ladeleistung|charg", _I)
@@ -20,12 +21,25 @@ _TAIL = re.compile(r"[\s_\-:]*\b(?:aktuelle[rs]?|momentane?|current|active|total
 _SIDE = re.compile(r"(?:^|_)(?:led|child_lock|kindersicherung|lock|overload\w*|auto_(?:on|off)\w*|power_on\w*|startup\w*|indicator|anzeige|update|firmware|inching|cloud)(?:_|$)", _I)
 _GENERIC = re.compile(r"steckdose\w*|zwischenstecker|\bsmart\b|\bplugs?\b|socket|shelly|tasmota|nous|\btapo\b|\bkasa\b|tp.?link|sonoff|outlet|energy|meter|strommess\w*|mess\w*|\bneue?r?\b|\b(?:küche|wohnzimmer|schlafzimmer|bad|badezimmer|flur|keller|büro|garage|garten|kinderzimmer|esszimmer|terrasse|balkon|dachboden|hauswirtschaftsraum)\b"
                       r"|\b(?=\w*\d)\w+\b", _I)
+_QUICK = re.compile(r"bügel|eisen|lockenstab|löt|toaster", _I)
 CACHE_S = 10 * 60
 _cache: dict[str, Any] = {"at": -1e9, "key": None, "data": {}}
 
 
 def kind_of(name: str) -> str:
     return next((k for k, rx in _KIND if rx.search(name or "")), "other")
+
+
+def limit_of(name: str) -> int:
+    """Nach so vielen Stunden fragt Erika nach, wenn nichts anderes eingestellt ist."""
+    return 1 if _QUICK.search(name or "") else 3
+
+
+def _hours(value: Any) -> int:
+    try:
+        return max(0, min(12, int(value or 0)))
+    except (TypeError, ValueError):
+        return 0
 
 
 def normalize_config(section: dict[str, Any]) -> dict[str, Any]:
@@ -38,6 +52,7 @@ def normalize_config(section: dict[str, Any]) -> dict[str, Any]:
         devices[entity] = {"name": " ".join(str(d.get("name") or "").split())[:60],
                            "kind": d.get("kind") if d.get("kind") in KINDS else "",
                            "watch": bool(d.get("watch", True)),
+                           "hours": _hours(d.get("hours")),          # 0 = üblich für das Gerät
                            "since": str(d.get("since") or "")[:32]}
     section["devices"] = dict(list(devices.items())[:60])
     return section
@@ -111,6 +126,7 @@ def plugs(cfg: dict[str, Any], states: list[dict[str, Any]], ha: Any) -> list[di
         name = d.get("name") or raw
         found.setdefault(i.get("device") or entity, []).append({
             "id": entity, "name": name, "kind": d.get("kind") or kind_of(name), "switch": switch, "watch": d.get("watch", True), "since": d.get("since") or "",
+            "limit": d.get("hours") or limit_of(name), "changed": by_id[entity].get("last_changed"),
             "named": bool(d.get("name") or machines.get(entity)) or kind_of(raw) != "other" or len(re.sub(r"[\W_]+", "", _GENERIC.sub("", raw))) >= 3,
             "watt": watt(by_id[entity]), "on": {"on": True, "off": False}.get(str((by_id.get(switch) or {}).get("state"))), "off_since": (by_id.get(switch) or {}).get("last_changed"),
             "chosen": chosen})
@@ -123,9 +139,9 @@ def plugs(cfg: dict[str, Any], states: list[dict[str, Any]], ha: Any) -> list[di
     return sorted(out, key=lambda r: r["name"].lower())
 
 
-_DER = r"(?:schrank|trockner|fernseher|router|server|computer|pc|spüler|drucker|kocher|herd|ofen|boiler|lüfter|automat|entfeuchter|receiver|verstärker|repeater|beamer|tv|nas|whirlpool)"
-_DIE = r"(?:truhe|\btk|maschine|kombi|kombination|lampe|pumpe|box|anlage|konsole|station|sauna|matte|decke|heizung|fritte\w*|playstation|xbox|mikrowelle|leuchte|heizplatte)"
-_DAS = r"(?:aquarium|terrarium|gerät|radio|notebook|laptop|ladegerät|licht|bügeleisen)"
+_DER = r"(?:schrank|trockner|fernseher|router|server|computer|pc|spüler|drucker|kocher|herd|ofen|boiler|lüfter|automat|entfeuchter|receiver|verstärker|repeater|beamer|tv|nas|whirlpool|toaster|grill|kolben|strahler|stab)"
+_DIE = r"(?:truhe|\btk|maschine|kombi|kombination|lampe|pumpe|box|anlage|konsole|station|sauna|matte|decke|heizung|fritte\w*|playstation|xbox|mikrowelle|leuchte|heizplatte|fritt?eu?se|decke)"
+_DAS = r"(?:aquarium|terrarium|gerät|radio|notebook|laptop|ladegerät|licht|eisen|raclette|kissen)"
 
 
 def article(name: str) -> str:

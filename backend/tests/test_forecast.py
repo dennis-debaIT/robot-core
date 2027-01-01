@@ -195,3 +195,37 @@ def test_collects_changes_once(temp_db, monkeypatch):
     assert fh.collect({}, now, force=True) == 2 and fh.collect({}, now, force=True) == 0
     assert fh._series("sensor.diesel")[1] == [1.799, 2.049]
     assert set(fh.full_days("sensor.diesel", now.date(), timezone.utc)) == set()        # Tage ohne eine Änderung zählen nicht
+
+
+@pytest.fixture()
+def machines(house, monkeypatch):
+    from app.modules.plugs import service
+    box = [{"id": "sensor.wasch", "name": "Waschmaschine Keller", "size": (0.62, 2)}, {"id": "sensor.druck", "name": "3D-Drucker", "size": (1.4, 14)}, {"id": "sensor.ofen", "name": "Backofen", "size": None}]
+    monkeypatch.setattr(service, "machines", lambda cfg: box)
+    return box
+
+
+def test_view_lists_only_what_is_set_up(machines):
+    cards = {c["name"]: c for c in fc.report(CFG, NOW)["solar"]["cards"]}
+    assert set(cards) == {"Zoe", "Waschmaschine Keller", "3D-Drucker", "Backofen"}
+    assert "Ein Lauf braucht bei euch etwa 0,62 Kilowattstunden" in cards["Waschmaschine Keller"]["text"] and "Ein Lauf" not in cards["Backofen"]["text"]
+    assert cards["Waschmaschine Keller"]["saved"] == pytest.approx(0.14, abs=0.02)
+
+
+def test_voice_knows_own_and_usual_machines(machines, house):
+    assert fc.handle("Wann soll ich die Waschmaschine anmachen?").startswith("Die Waschmaschine Keller: Am besten heute")
+    assert fc.handle("Wann soll ich den 3D-Drucker starten?").startswith("Den 3D-Drucker: Am besten heute")
+    assert fc.handle("Wann soll ich den Backofen anmachen?").startswith("Den Backofen: ")
+    assert fc.handle("Wann soll ich den Trockner anmachen?").startswith("Den Trockner: ")         # nicht eingerichtet, trotzdem eine Antwort
+    assert fc.handle("Wann soll ich den Toaster anmachen?") is None
+    house["car"] = "82"
+    assert "Waschmaschine Keller" in fc.morning_line(CFG, NOW)
+
+
+def test_home_assistant_trouble_falls_back_to_the_usual_three(house, monkeypatch):
+    from app.modules.plugs import service
+
+    def broken(cfg):
+        raise OSError("weg")
+    monkeypatch.setattr(service, "machines", broken)
+    assert {c["name"] for c in fc.report(CFG, NOW)["solar"]["cards"]} == {"Zoe", "Waschmaschine", "Trockner", "Geschirrspüler"}

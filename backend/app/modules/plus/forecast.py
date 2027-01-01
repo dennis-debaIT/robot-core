@@ -35,6 +35,7 @@ _tried = {"score": -1e9, "rad": -1e9}
 
 # Übliche Werte je Lauf; genannt wird immer „etwa“
 MACHINES = (("wash", "Waschmaschine", "die", 1.0, 2), ("dryer", "Trockner", "der", 1.8, 2), ("dish", "Geschirrspüler", "der", 1.0, 3))
+OTHER = (("ofen", 1.2, 1), ("herd", 1.0, 1), ("drucker", 0.6, 4))      # Annahmen, bis genug Läufe gemessen sind
 CAR_KW = 3.7
 CAR_TARGET = 80
 
@@ -224,6 +225,34 @@ def _tip(cfg: dict[str, Any], rows: list[dict[str, Any]], today: date, ident: st
     return out
 
 
+def _machines(cfg: dict[str, Any], rows: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
+    """Was eingerichtet ist, mit dem gemessenen Verbrauch eines Laufs. Die drei üblichen bleiben fürs Fragen dabei, in der Ansicht stehen
+    sie nur, solange gar nichts eingerichtet ist (``own``)."""
+    from app.modules.plugs import find, service
+    try:
+        mine = service.machines(cfg)
+    except Exception as exc:  # noqa: BLE001 — dann mit den üblichen Annahmen
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="forecast", message=f"Geräte nicht lesbar: {type(exc).__name__}: {exc}")
+        mine = []
+    out, seen = [], set()
+    for m in mine:
+        known = next((d for d, (_k, rx) in zip(MACHINES, _THING) if rx.search(m["name"])), None)
+        kwh, length = known[3:] if known else next((x[1:] for x in OTHER if x[0] in m["name"].lower()), (1.0, 2))
+        if m["size"]:
+            kwh, length = m["size"]
+            if length > 6:                          # lange Drucke: gerechnet wird mit den besten sechs Stunden
+                kwh, length = kwh * 6 / length, 6
+        ident = known[0] if known and known[0] not in seen else m["id"]
+        tip = _tip(cfg, rows, today, ident, m["name"], find.article(m["name"]) or "das", max(0.1, kwh), length)
+        if tip:
+            seen.add(ident)
+            if m["size"]:
+                tip["text"] += f" Ein Lauf braucht bei euch etwa {_de(m['size'][0], 1 if m['size'][0] >= 0.95 else 2)} Kilowattstunden."
+            out.append({**tip, "own": True})
+    return out + [{**t, "own": False} for d in MACHINES if d[0] not in seen and (t := _tip(cfg, rows, today, *d))]
+
+
 def _cars(cfg: dict[str, Any], rows: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
     from app.services import equipment
     from app.services.homeassistant_service import HomeAssistantService
@@ -271,7 +300,7 @@ def solar(cfg: dict[str, Any], now: datetime) -> dict[str, Any] | None:
         over = sum(r["over"] for r in part)
         days.append({"date": day.isoformat(), "name": _day_name(day, today).removeprefix("am ").capitalize(), "kwh": round(sum(r["pv"] for r in part), 1), "over": round(over, 1),
                      "level": "good" if over >= 4 else "some" if over >= 1 else "none", "rest": day == today, "hours": [{"h": r["at"].hour, "pv": round(r["pv"], 2), "over": round(r["over"], 2)} for r in part]})
-    tips = _cars(cfg, rows, today) + [t for m in MACHINES if (t := _tip(cfg, rows, today, *m))]
+    tips = _cars(cfg, rows, today) + _machines(cfg, rows, today)
     return {"days": days, "tips": tips, "known_house": model["known_house"], "accuracy": accuracy()}
 
 
@@ -338,6 +367,8 @@ def report(cfg: dict[str, Any] | None = None, now: datetime | None = None) -> di
 
 def _cards(tips: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
     """Für die Ansichten: Geräte, für die es nicht reicht, in einer Karte statt viermal derselbe Satz."""
+    if any(t.get("own") for t in tips):              # eigene Geräte eingerichtet: nur die, und die Autos
+        tips = [t for t in tips if t.get("own", True)]
     keep = [{k: t[k] for k in ("name", "level", "text", "saved")} for t in tips if t["level"] != "none"]
     poor = [t["name"] for t in tips if t["level"] == "none"]
     if poor:
@@ -355,10 +386,12 @@ def morning_line(cfg: dict[str, Any], now: datetime) -> str | None:
     if not premium.has(FEATURE) or not (cfg.get("plus") or {}).get("forecast_morning", True):
         return None
     data = solar(cfg, now) or {}
+    own = [t for t in data.get("tips") or [] if t.get("own")]
     for want in ("car", "wash"):
-        tip = next((t for t in data.get("tips") or [] if t["id"] == want and t["level"] == "good" and t["when"].startswith("heute")), None)
+        tip = next((t for t in data.get("tips") or [] if (t.get("own") if want == "wash" and own else t["id"] == want) and t["level"] == "good" and t["when"].startswith("heute")), None)
         if tip:
-            what = f"den {tip['name']}" if want == "car" else "Waschmaschine oder Geschirrspüler"
+            good = [t["name"] for t in own if t["level"] == "good" and t["when"] == tip["when"]]
+            what = f"den {tip['name']}" if want == "car" else " oder ".join(good[:2]) if good else "Waschmaschine oder Geschirrspüler"
             from app.services import equipment
             line = f"{tip['when'][:1].upper()}{tip['when'][1:]} reicht die Sonne voraussichtlich für {what}."
             return equipment.car_grammar(line.replace("den ", "die ", 1) if want == "car" and re.search(equipment._FEMALE_CARS, tip["name"], _I) else line, [tip["name"]])
@@ -407,11 +440,25 @@ def wanted(text: str, cars: list[str]) -> str | None:
     return next((k for k, rx in (_THING[1], _THING[0], _THING[2]) if rx.search(t)), None)
 
 
+_START = re.compile(r"\b(?:start\w*|an(?:machen|schalten|stellen|werfen)|laufen|drucken|backen|benutz\w*|nutzen|einschalten)\b", _I)
+
+
+def _own_machine(text: str, cfg: dict[str, Any]) -> str | None:
+    """„Wann soll ich den 3D-Drucker starten?“ für Geräte, die nur in diesem Haus eingerichtet sind."""
+    from app.services import equipment
+    if len(text) > 110 or not _WHEN.search(text) or not _START.search(text) or _NOT.search(text) or not equipment.solar(cfg):
+        return None
+    from app.modules.plugs.find import head
+    from app.modules.plugs.service import machines
+    return next((m["id"] for m in machines(cfg) if re.search(rf"\b{re.escape(head(m['name']))}\b", text, _I)), None)
+
+
 def handle(text: str) -> str | None:
     from app.services import equipment
     from app.services.situation_service import now_local
     cfg = equipment.config()
     what = wanted(text, equipment.car_names(cfg))
+    what = what or _own_machine(text, cfg)
     if not what:
         return None
     if what == "fuel":
@@ -444,6 +491,9 @@ def handle(text: str) -> str | None:
         return "Dazu fehlt mir gerade der Akkustand oder die Akkugröße des Autos." if what == "car" else None
     money = f" Das spart etwa {_de(tip['saved'], 2)} Euro." if tip["saved"] >= 0.15 else ""
     name = {"wash": "Die Waschmaschine", "dryer": "Den Trockner", "dish": "Den Geschirrspüler"}.get(what)
+    if tip.get("own"):
+        from app.modules.plugs.find import the
+        name = the(tip["name"]).replace("Der ", "Den ", 1)
     return f"{name + ': ' if name else tip['name'] + ': '}{tip['text']}{money}"
 
 

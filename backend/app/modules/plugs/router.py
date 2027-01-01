@@ -34,7 +34,10 @@ def put_plug(entity_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     kind = payload.get("kind")
     if kind is not None and kind not in KINDS:
         raise HTTPException(400, "Unbekannte Art.")
-    service.assign(entity_id, None if name == row["name"] else name, kind, None if payload.get("watch") is None else bool(payload["watch"]))
+    hours = payload.get("hours")
+    if hours is not None and (not isinstance(hours, int) or not 1 <= hours <= 12):
+        raise HTTPException(400, "Bitte 1 bis 12 Stunden eintragen.")
+    service.assign(entity_id, None if name == row["name"] else name, kind, None if payload.get("watch") is None else bool(payload["watch"]), hours=hours)
     if payload.get("done") is not None:
         service.tell_when_done(entity_id, name or row["name"], bool(payload["done"]))
     return {"ok": True}

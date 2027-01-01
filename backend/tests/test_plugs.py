@@ -60,7 +60,7 @@ def test_standby():
 
 
 @pytest.mark.parametrize("name,kind", [("Gefrierschrank", "cool"), ("Kühlschrank Küche", "cool"), ("Tiefkühltruhe", "cool"), ("Waschmaschine", "program"), ("Wäschetrockner", "program"), ("Router", "always"),
-                                       ("Kühler 3D-Drucker", "other"), ("3D-Drucker", "other"), ("Backofen", "other")])
+                                       ("Kühler 3D-Drucker", "other"), ("3D-Drucker", "other"), ("Backofen", "heat"), ("Bügeleisen", "heat"), ("Kaminofen", "other"), ("Heizlüfter", "heat")])
 def test_kind(name, kind):
     assert find.kind_of(name) == kind
 
@@ -149,7 +149,7 @@ def test_power_strip_keeps_each_socket(home):
 
 def _check(now=NOW, **k):
     sent = []
-    service.check(_cfg(), now, send=lambda t, b, e: sent.append((t, b)), fresh=True, **k)
+    service.check(_cfg(), now, send=lambda t, b, e, quiet=False: sent.append((t, b) if not quiet else (t, b, "leise")), fresh=True, **k)
     return sent
 
 
@@ -307,3 +307,108 @@ def test_display_report_carries_devices_without_meter(full):
     from app.modules.plus import power_check
     d = power_check.full_report()
     assert d["missing"] and [x["name"] for x in d["devices"]][0] == "Gefrierschrank" and d["devices"][0]["cost_year"] > 50
+
+
+def _oven(minutes, now=NOW, off=0):
+    """Heizt 5 Minuten, pausiert 10 (nur Lampe aus, 2 W), seit ``minutes``; zuletzt ``off`` Minuten aus."""
+    out, at = [(now - timedelta(hours=13), 2.0)], now - timedelta(minutes=minutes)
+    while at < now - timedelta(minutes=off):
+        out += [(at, 2400.0), (at + timedelta(minutes=5), 2.0)]
+        at += timedelta(minutes=15)
+    return [p for p in out if p[0] <= now]
+
+
+def test_running_since_survives_thermostat_pauses():
+    assert learn.running_since(_oven(200), NOW) == NOW - timedelta(minutes=200)
+    assert learn.running_since(_oven(200, off=40), NOW) is None
+    early = [(a - timedelta(hours=5), w) for a, w in _oven(60)]                            # mittags gebacken, jetzt wieder
+    assert learn.running_since(early + _oven(30)[1:], NOW) == NOW - timedelta(minutes=30)
+    assert learn.running_since(_oven(200) + [(NOW, None)], NOW) is None and learn.running_since([], NOW) is None
+
+
+@pytest.fixture
+def oven(home, monkeypatch):
+    e = home.plug("backofen", "Backofen", 2400)
+    box = {"points": [], "asked": 0}
+
+    def history(entity, start, end, chunk_hours=2):
+        box["asked"] += 1
+        return [{"state": str(w), "last_changed": a.astimezone(timezone.utc).isoformat()} for a, w in box["points"]]
+    home.get_history = history
+
+    def put(points, now=NOW):
+        box["points"] = points
+        home.states[0].update(state=str(points[-1][1]), last_changed=points[-1][0].astimezone(timezone.utc).isoformat())
+    box["put"], box["id"] = put, e
+    put(_oven(0))
+    _check()                                     # Begrüßung
+    return box
+
+
+def test_forgotten_oven_is_reported_twice_at_most_then_all_clear(oven, monkeypatch):
+    from app.services import premium
+    monkeypatch.setattr(premium, "has", lambda f: False)                                   # Sicherheit kostet nichts
+    oven["put"](_oven(170))
+    assert _check() == []
+    oven["put"](_oven(185))
+    said = _check()
+    assert said == [("🔥 Backofen ist noch an", "Der Backofen läuft seit etwa 3 Stunden. Ist das Absicht?")] and _check() == []
+    oven["put"](_oven(365))
+    assert len(_check()) == 1 and _check() == []
+    oven["put"](_oven(600))
+    assert _check() == []
+    oven["put"](_oven(600, off=45))
+    assert _check() == [("✅ Backofen ist aus", "Der Backofen ist jetzt aus.")] and _check() == []
+
+
+def test_oven_alert_comes_at_night_without_speaking(oven):
+    night = NOW.replace(hour=23)
+    oven["put"](_oven(190, night))
+    assert _check(night)[0][2] == "leise"
+
+
+def test_cold_oven_needs_no_query_and_missing_value_says_nothing(oven, home):
+    oven["put"]([(NOW - timedelta(hours=9), 2.0)])
+    before = oven["asked"]
+    assert _check() == [] and oven["asked"] == before
+    oven["put"](_oven(200))
+    assert len(_check()) == 1
+    home.states[0]["state"] = "unavailable"                                              # Steckdose weg: nicht „ist aus“ behaupten
+    assert _check() == []
+
+
+def test_own_limit(oven):
+    service.assign(oven["id"], hours=5)
+    oven["put"](_oven(200))
+    assert _check() == []
+    service.assign(oven["id"], hours=1)
+    assert len(_check()) == 1
+
+
+@pytest.mark.parametrize("text", ["Ist der Backofen noch an?", "Ist der Backofen aus?", "Habe ich den Backofen ausgemacht?", "Läuft der Backofen noch?", "Hab ich den Backofen angelassen?", "Seit wann läuft der Backofen?", "Ist der Backofen ausgeschaltet?"])
+def test_is_the_oven_on(oven, text, monkeypatch):
+    now = datetime.now(timezone.utc)
+    real = service.rows
+    monkeypatch.setattr(service, "rows", lambda cfg=None, n=None, *a, **k: real(cfg, now, *a, **k))
+    oven["put"](_oven(42, now))
+    assert _ask(text) == "Der Backofen ist an, seit etwa 40 Minuten."
+    oven["put"]([(now - timedelta(hours=2), 2.0)])
+    assert "Der Backofen ist aus" in _ask(text)
+
+
+def test_naming_an_oven(home):
+    home.plug("dose_1", "Steckdose 1")
+    assert "Läuft er länger als drei Stunden, frage ich nach" in _ask("An der neuen Steckdose hängt der Backofen")
+
+
+def test_run_size():
+    wash = {at: (450.0, 2.0, 2100.0) if at.hour in (10, 11) and at.day % 2 else (1.0, 1.0, 1.0) for at in fridge()}
+    assert learn.run_size(wash) == (0.9, 2)
+    assert learn.run_size({k: v for k, v in list(wash.items())[:60]}) is None
+
+
+def test_machines_for_the_forecast(full):
+    w = full.plug("wasch", "Waschmaschine")
+    full.hours[w] = {at: (450.0, 2.0, 2100.0) if at.hour in (10, 11) else (1.0, 1.0, 1.0) for at in fridge()}
+    got = {m["name"]: m["size"] for m in service.machines(_cfg())}
+    assert set(got) == {"Waschmaschine", "3D-Drucker"} and got["Waschmaschine"] == (0.9, 2)          # Gefrierschrank und Fernseher kann man nicht verschieben

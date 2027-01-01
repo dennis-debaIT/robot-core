@@ -16,6 +16,7 @@ _ODD = re.compile(r"\b(?:geräte?|steckdosen?)\b.*\b(?:auffällig\w*|ungewöhnli
 _USE = re.compile(r"\b(?:verbrauch\w*|strom\w*|watt|kilowatt\w*|kwh|frisst|standby|stand-by)\b|\bzieht\b|\bgebraucht\b|\bbraucht\b(?!.*\b(?:neue\w*|reparatur|wartung|lange|platz)\b)", _I)
 _COST = re.compile(r"\b(?:was|wie\s*viel|wie\s+teuer)\b.*\b(?:kostet|kosten|gekostet|teuer)\b", _I)
 _FINE = re.compile(r"^\W*(?:erika\W+)?(?:und\s+)?(?:läuft|kühlt|ist|arbeitet|funktioniert|geht)\b.*\b(?:noch|normal|richtig|in\s+ordnung|ok|okay|an|alles\s+(?:gut|klar))\W*$|\bmehr\s+(?:strom\s+)?als\s+(?:sonst|üblich|normal)\b", _I)
+_ON = re.compile(r"^\W*(?:(?:erika|und|sag\s+mal)\W+)*(?:ist|läuft|brennt|steht|war)\b.*\b(?:noch\s+)?(?:an|aus|ausgeschaltet|eingeschaltet|angeschaltet|ausgemacht|noch|heiß)\W*$|\bhab(?:e|en)?\s+(?:ich|wir)\b.*\b(?:ausgemacht|ausgeschaltet|angelassen|aus|an)\W*$|\b(?:seit\s+wann|wie\s+lange)\b.*\b(?:läuft|an)\b", _I)
 _BUY = re.compile(r"\b(?:neue[nrs]?|kaufen|anschaff\w*|angebot\w*|erinner\w*|notier\w*|liste|termin\w*|schalt\w*|mach\w*|stell\w*|wenn|sobald|bescheid|durchschnittlich\w*|normalerweise|repar\w*|garantie|beleg|gekauft)\b", _I)
 _HANGS = re.compile(r"^\W*(?:erika\W+)?(?:an|in|bei)\s+(?:der|die|meiner|unserer)\s+(?:(?P<new>neuen?)\s+)?(?:mess)?steckdose\s*(?P<which>.*?)\s*(?:hängt|hänge|steckt|ist|läuft|habe\s+ich|haben\s+wir)\s+(?:jetzt\s+|nun\s+|ab\s+jetzt\s+)?(?:der|die|das|den|ein|eine|einen|unser\w*|mein\w*)\s+(?P<what>[\wäöüß][\wäöüß \-]{1,40}?)(?:\s+(?:angeschlossen|angesteckt|eingesteckt|dran|drin))?\W*$", _I)
 _HANGS2 = re.compile(r"^\W*(?:erika\W+)?(?:der|die|das|unser\w*|mein\w*)\s+(?P<what>[\wäöüß][\wäöüß \-]{1,40}?)\s+(?:hängt|steckt|ist|läuft)\s+(?:jetzt\s+|nun\s+)?(?:an|in)\s+(?:der|einer)\s+(?:(?P<new>neuen?)\s+)?(?:mess)?steckdose\s*(?P<which>.*?)(?:\s+(?:angeschlossen|angesteckt|eingesteckt))?\W*$", _I)
@@ -99,6 +100,20 @@ def one(text: str, r: dict[str, Any], cfg: dict[str, Any], plus: bool) -> str:
     return f"{now} {year}{idle}".strip()
 
 
+def is_on(r: dict[str, Any]) -> str:
+    """„Ist der Backofen aus?“ Zwischen zwei Heizphasen zieht er kaum Strom und ist trotzdem an."""
+    from datetime import datetime, timezone
+    from app.modules.plugs.find import the
+    from app.modules.plugs.service import span
+    if r["on"] is False:
+        return f"{the(r['name'])} ist aus, die Steckdose ist abgeschaltet."
+    if r["watt"] is None:
+        return f"Das kann ich gerade nicht sagen, die Steckdose von {r['name']} meldet sich nicht."
+    if r["run"] is None:
+        return f"{the(r['name'])} ist aus, die Steckdose misst praktisch keinen Verbrauch."
+    return f"{the(r['name'])} ist an, seit {span(r['run'], datetime.now(timezone.utc))}."
+
+
 def rank(text: str, rows: list[dict[str, Any]], plus: bool, solar: bool) -> str:
     from app.modules.plugs.service import _n
     hits = [r["hit"]["text"] for r in rows if r["hit"]]
@@ -120,7 +135,7 @@ def rank(text: str, rows: list[dict[str, Any]], plus: bool, solar: bool) -> str:
 
 def _assign(m: re.Match[str]) -> str | None:
     from app.modules.plugs import service
-    from app.modules.plugs.find import it, kind_of, the
+    from app.modules.plugs.find import it, kind_of, limit_of, the
     rows = service.found()
     what = " ".join(m["what"].split())
     what = what[:1].upper() + what[1:]
@@ -142,7 +157,8 @@ def _assign(m: re.Match[str]) -> str | None:
         service.tell_when_done(row["id"], what)
         return f"Gemerkt, an der {service.socket(row['name'])} hängt {the(what, False)}. Ich sage auch Bescheid, wenn {it(what)} fertig ist."
     plus = service.premium.has(service.FEATURE)
-    more = {"cool": f" In etwa zehn Tagen weiß ich, was für {it(what).replace('er', 'ihn')} üblich ist, und melde mich, wenn etwas nicht stimmt." if plus else " Ich melde mich, falls die Steckdose einmal ausgeht."}.get(kind, " Frag mich jederzeit, was " + it(what) + " verbraucht.")
+    more = {"cool": f" In etwa zehn Tagen weiß ich, was für {it(what).replace('er', 'ihn')} üblich ist, und melde mich, wenn etwas nicht stimmt." if plus else " Ich melde mich, falls die Steckdose einmal ausgeht.",
+            "heat": f" Läuft {it(what)} länger als {'eine Stunde' if limit_of(what) == 1 else 'drei Stunden'}, frage ich nach."}.get(kind, " Frag mich jederzeit, was " + it(what) + " verbraucht.")
     return f"Gemerkt, an der {service.socket(row['name'])} hängt {the(what, False)}.{more}"
 
 
@@ -152,7 +168,7 @@ def _handle(ctx: SkillContext):
         return None, None
     hangs = None if text.endswith("?") else _HANGS.match(text) or _HANGS2.match(text)
     ranks = bool(_RANK.search(text) or _ODD.search(text))
-    asks = bool(_USE.search(text) or _COST.search(text) or _FINE.search(text))
+    asks = bool(_USE.search(text) or _COST.search(text) or _FINE.search(text) or _ON.search(text))
     if not (hangs or ranks or asks) or not hangs and _BUY.search(text):
         return None, None
     try:
@@ -169,6 +185,12 @@ def _handle(ctx: SkillContext):
         picked = pick(text, there)
         if not ranks and not picked:
             return None, None
+        if not ranks and _ON.search(text) and not _USE.search(text) and not _COST.search(text):
+            hot = {r["id"] for r in picked if r["kind"] == "heat"}
+            if hot:
+                return " ".join(is_on(r) for r in service.rows(cfg) if r["id"] in hot), None
+            if not _FINE.search(text):
+                return None, None
         if not ranks and _FINE.search(text) and not _USE.search(text) and all(r["kind"] not in ("cool", "always") for r in picked):
             return None, None                         # „Läuft die Waschmaschine noch?“ beantwortet 054_everyday.py
         rows, plus = service.rows(cfg), premium.has(service.FEATURE)
