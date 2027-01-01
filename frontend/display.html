@@ -6264,7 +6264,7 @@
 
   // HLS-Stream via Backend (ffmpeg RTSP→HLS)
   function _streamUrl(entityId) { return `/ha/cameras/${entityId}/stream`; }
-  function _snapUrl(entityId) { return `/ha/cameras/${entityId}/snapshot?_t=${Date.now()}`; }
+  function _snapUrl(entityId) { return `/ha/cameras/${entityId}/snapshot?wait=0&_t=${Date.now()}`; }
 
   function _attachHls(video, entityId) {
     if (!video) return;
@@ -6338,7 +6338,7 @@
         const ev = _camEventsData.find(e => c.name.toLowerCase().includes(e.name.toLowerCase()) || e.name.toLowerCase().includes(c.name.toLowerCase().split(' ')[0]));
         const badge = ev ? `<span class="cam-tile-badge">${_camEventIcon(ev.type)} ${_relTime(ev.when)}</span>` : '';
         return `<div class="cam-tile" onclick="selectCamera('${c.entity_id}')">
-          <img src="${_snapUrl(c.entity_id)}" style="width:100%;aspect-ratio:16/9;object-fit:cover;background:#000;display:block;">
+          <img data-cam-id="${c.entity_id}" src="${_snapUrl(c.entity_id)}" style="width:100%;aspect-ratio:16/9;object-fit:cover;background:#000;display:block;">
           <div class="cam-tile-label"><span>${c.name}</span>${badge}</div>
         </div>`;
       }).join('')}
@@ -6368,12 +6368,8 @@
                 style="width:100%;height:100%;object-fit:contain;background:#000;display:block;">
            ${liveBtn}
          </div>`;
-    const snapTime = _formatSnapTime(camera.last_changed);
-    const snapTimeHtml = snapTime
-      ? `<div style="padding:0 14px 5px;font-size:0.58rem;color:var(--muted);flex-shrink:0;">
-           Aufnahme: ${snapTime}
-         </div>`
-      : '';
+    // Die Zeit kommt mit dem Bild (_refreshSnap); der Zustand der Kamera in Home Assistant sagt nichts darüber
+    const snapTimeHtml = '<div id="cam-snap-time" style="padding:0 14px 5px;font-size:0.58rem;color:var(--muted);flex-shrink:0;"></div>';
     return `<div class="cam-detail" style="height:100%;display:flex;flex-direction:column;">
       <div style="display:flex;align-items:center;padding:8px 14px 4px;flex-shrink:0;gap:8px;">
         <span style="font-size:0.65rem;color:var(--accent);letter-spacing:0.13em;flex:1;">
@@ -6395,20 +6391,34 @@
   }
 
   let _snapRefreshTimer = null;
-  function _startSnapRefresh(entityId) {
+  // Erst laden, dann tauschen: kein Flackern, und bei einem Aussetzer bleibt das letzte Bild stehen
+  async function _refreshSnap(img) {
+    if (img._loading) return;
+    img._loading = true;
+    try {
+      const r = await fetchWithTimeout(_snapUrl(img.dataset.camId), { timeout: 12000 });
+      if (!r.ok) return;
+      const taken = r.headers.get('X-Picture-Taken');
+      const url = URL.createObjectURL(await r.blob());
+      if (!img.isConnected) return URL.revokeObjectURL(url);
+      img.onload = img.onerror = () => URL.revokeObjectURL(url);
+      img.src = url;
+      const label = document.getElementById('cam-snap-time');
+      if (label && img.dataset.camId === _selectedCamera) label.textContent = taken ? `Aufnahme: ${_formatSnapTime(taken)}` : '';
+    } catch { /* nächster Versuch kommt gleich */ } finally { img._loading = false; }
+  }
+  function _startSnapRefresh(every) {
     _stopSnapRefresh();
-    _snapRefreshTimer = setInterval(() => {
-      const img = document.querySelector(`img[data-cam-id="${entityId}"]`);
-      if (img) img.src = _snapUrl(entityId);
-    }, 5000);
+    const all = () => document.querySelectorAll('#cal-overlay img[data-cam-id]').forEach(_refreshSnap);
+    if (_selectedCamera) all();
+    _snapRefreshTimer = setInterval(all, every);
   }
   function _stopSnapRefresh() {
     clearInterval(_snapRefreshTimer);
     _snapRefreshTimer = null;
   }
   function _maybeStartSnapRefresh() {
-    if (_selectedCamera && _isSnapshotCam(_selectedCamera)) _startSnapRefresh(_selectedCamera);
-    else _stopSnapRefresh();
+    _startSnapRefresh(_selectedCamera ? 5000 : 8000);
   }
 
   let _currentLiveEntity = null;

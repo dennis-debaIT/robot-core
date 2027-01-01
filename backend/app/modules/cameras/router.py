@@ -119,17 +119,15 @@ async def detect_ring_cameras() -> dict[str, Any]:
 
 
 @router.get("/ha/cameras/{entity_id}/snapshot")
-def get_camera_snapshot(entity_id: str) -> Response:
+def get_camera_snapshot(entity_id: str, wait: bool = True) -> Response:
+    """``wait=0``: das Display holt das Bild alle paar Sekunden neu und braucht nicht auf ein bestelltes zu warten."""
     config = HomeAssistantRuntimeConfigService.get_config()
     ha_url = HomeAssistantRuntimeConfigService.build_base_url(config)
     ha_token = config.get("token", "")
-    url = f"{ha_url}/api/{'image_proxy' if entity_id.startswith('image.') else 'camera_proxy'}/{entity_id}"
     try:
-        req = _req.Request(url, headers={"Authorization": f"Bearer {ha_token}"})
-        with _req.urlopen(req, timeout=10) as resp:
-            data = resp.read()
-            ctype = resp.headers.get("Content-Type", "image/jpeg")
-        return Response(content=data, media_type=ctype, headers={"Cache-Control": "no-store"})
+        from . import still
+        data, ctype, taken = still.fetch(entity_id, ha_url, ha_token, wait)
+        return Response(content=data, media_type=ctype, headers={"Cache-Control": "no-store", **({"X-Picture-Taken": taken.isoformat()} if taken else {})})
     except Exception as exc:
         from app.audit.service import AuditService
         AuditService().log_warn(source="ha_cameras", message=f"Kamera-Snapshot ({entity_id}) nicht erreichbar: {type(exc).__name__}: {exc}")
