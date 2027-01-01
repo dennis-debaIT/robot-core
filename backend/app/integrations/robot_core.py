@@ -3194,6 +3194,11 @@ class RobotCore:
         svc.command(robot["entity_id"], "start")
         return f"{robot['name']} fährt jetzt los und reinigt alles."
 
+    # „Er soll erst saugen und dann wischen“: ohne Raum und Roboter, aber eindeutig ein Saugroboter
+    _HE_SHALL = re.compile(r"\W*(?:erika\W+)?(?:(?:und|dann|also|jetzt|bitte)\W+)*(?:er|der\s+(?:saug|wisch)?roboter)\s+soll(?:te)?\s+"
+                           r"(?:(?:bitte|jetzt|gleich|mal|nur|erst|zuerst|erstmal)\s+)*(?:saugen|wischen|staubsaugen)"
+                           r"(?:\s*,?\s*(?:und\s+)?(?:(?:dann|danach|anschließend|hinterher)\s+)?(?:erst\s+)?(?:saugen|wischen))?\W*$", re.IGNORECASE)
+
     def _vacuum_command(self, q: str, vacuums: list[dict[str, Any]], vacuum_configs: dict[str, Any],
                         svc: Any, person_name: str | None, resumed: list[str] | None = None,
                         after: tuple[dict[str, Any], str] | None = None) -> str | None:
@@ -3248,6 +3253,9 @@ class RobotCore:
         floors = F.pick(q, names=all_rooms + [r["name"] for r in vacuums])
         wish = "start" if resumed is not None else robot_speech.intent(
             q, all_rooms, self._person_names(), bool(named), bool(self._VACUUM_TIMES.search(q)))
+        if resumed is None and not after and any(all_rooms) and self._HE_SHALL.match(q):
+            self._remember_robot_choice(person_name, said, "rooms", [vacuums[0]["entity_id"]] if len(vacuums) == 1 else [])
+            return "Gern. Welche Räume sollen gereinigt werden?"
         if wish is None:
             return "Alles klar, ich schicke jetzt keinen Saugroboter los." if resumed is None and not cut and robot_speech.REFUSED.search(q) and not q.rstrip().endswith("?") else None
         if cut and any(all_rooms):
@@ -3329,12 +3337,14 @@ class RobotCore:
         for r in vacuums:
             plain = re.sub(rf"\b{re.escape(str(r['name']).lower())}\b", " ", plain)
         saug, wisch = robot_speech.mode_words(plain)
+        in_turn = False                           # „erst saugen, dann wischen“
         if saug and not wisch:
             wanted = ["sweeping"]
         elif wisch and not saug:
             wanted = ["mopping"]
         elif saug and wisch and re.search(r"\b(?:dann|danach|anschließend|nach\s+dem)\b", q):
             wanted = ["sweeping_then_mopping", "mopping_after_sweeping", "sweeping_and_mopping"]
+            in_turn = True
         else:
             wanted = ["sweeping_and_mopping", "sweeping_then_mopping", "mopping_after_sweeping"]
         tm = self._VACUUM_TIMES.search(q)
@@ -3342,7 +3352,7 @@ class RobotCore:
         cycles = 3 if word.startswith(("drei", "3")) else (2 if tm else 1)
 
         if wish == "offer":
-            what = robot_strength.spoken(saug, wisch, suction, water)
+            what = robot_strength.spoken(saug, wisch, suction, water, in_turn)
             times = {1: "", 2: " in zwei Durchgängen", 3: " in drei Durchgängen"}[cycles]
             self._remember_robot_choice(person_name, said, "offer", [r["entity_id"] for r, _ in plans])
             return "Soll " + " und ".join(
@@ -3357,7 +3367,7 @@ class RobotCore:
             if (works := robot_after.busy(first["entity_id"])) is None:
                 return f"{first['name']} ist gerade nicht erreichbar, deshalb bekomme ich nicht mit, wann er fertig ist."
             if not works:
-                what = robot_strength.spoken(saug, wisch, suction, water)
+                what = robot_strength.spoken(saug, wisch, suction, water, in_turn)
                 self._remember_robot_choice(person_name, f"{q} {as_wished}".strip(), "offer", [r["entity_id"] for r, _ in plans])
                 return f"{first['name']} fährt gerade nicht. Soll " + " und ".join(
                     f"{'er' if r is first or r['entity_id'] == first['entity_id'] else r['name']} jetzt gleich {_and_list([_room_accusative(str(x['name'])) for x in hit])}" for r, hit in plans) + f" {what}?"
@@ -3398,7 +3408,10 @@ class RobotCore:
                 body["suction_level"] = sucks
             if wets:
                 body["water_volume"] = wets
-            what = robot_strength.spoken(mode["key"] != "mopping", mode["key"] != "sweeping", sucks, wets)
+            two_runs = mode["key"] in ("sweeping_then_mopping", "mopping_after_sweeping")
+            what = robot_strength.spoken(mode["key"] != "mopping", mode["key"] != "sweeping", sucks, wets, two_runs)
+            if in_turn and not two_runs and not as_set:
+                note += f" Nacheinander kann {r['name']} das nicht, er macht beides in einem Zug."
             if as_set:
                 what = f"{robot_strength.spoken(True, False, sucks)[:-6]}reinigen"
             known = (vacuum_configs.get(r["entity_id"]) or {}).get("rooms") or []

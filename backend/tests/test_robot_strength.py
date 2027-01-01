@@ -270,3 +270,66 @@ def test_settings_per_room_come_back(berta):
     berta.states["switch.berta_customized_cleaning"]["state"] = "off"
     berta.busy = False
     assert berta.later(60) == 2 and berta.calls[-1][:2] == ("turn_on", "switch.berta_customized_cleaning")
+
+
+@pytest.fixture
+def set_up(berta, monkeypatch):
+    from app.services.integration_config_service import IntegrationConfigService
+    cfg = {"robots": {"vacuum_configs": {"vacuum.berta": {"modes": [{"key": "sweeping", "cleaning_mode_option": "sweeping", "suction_level": 1}]}}}}
+    monkeypatch.setattr(IntegrationConfigService, "get_config", lambda self: cfg)
+    berta.states["select.berta_suction_level"]["state"] = "turbo"                   # Rest einer früheren Fahrt
+    return berta
+
+
+def test_normal_run_does_not_bring_turbo_back(set_up):
+    set_up.run(1)
+    set_up.busy = False
+    assert set_up.later(60) == 0 and set_up.calls == []
+
+
+def test_back_to_what_is_set_up(set_up):
+    set_up.run(3)
+    set_up.busy = False
+    assert set_up.later(60) == 1 and set_up.calls[0][2] == "standard"
+
+
+def test_normal_run_after_a_turbo_run(set_up):
+    set_up.run(3)
+    set_up.run(1)
+    set_up.busy = False
+    assert set_up.later(60) == 0 and set_up.calls == []
+
+
+@pytest.fixture
+def two_step(core, monkeypatch):
+    """Berta kann erst saugen und dann wischen, Willi nur beides in einem Zug."""
+    from app.services.integration_config_service import IntegrationConfigService
+    both = MODES + [{"key": "mopping_after_sweeping", "cleaning_mode_option": "mopping_after_sweeping", "suction_level": 1, "water_volume": 2}]
+    vc = CFG["robots"]["vacuum_configs"]
+    cfg = {"robots": {"vacuum_configs": {**vc, "vacuum.berta": {**vc["vacuum.berta"], "modes": both}}}}
+    monkeypatch.setattr(IntegrationConfigService, "get_config", lambda self: cfg)
+    return core
+
+
+@pytest.mark.parametrize("text", [
+    "Berta soll die Küche erst saugen und dann wischen", "Die Küche erst saugen und dann wischen", "Küche saugen, danach wischen",
+    "Sauge erst die Küche und wische sie danach", "Wische die Küche nach dem Saugen", "Putze die Küche, aber erst saugen und dann wischen"])
+def test_first_vacuum_then_mop(two_step, text):
+    said = two_step._try_robot_command(text)
+    assert two_step._calls[0]["cleaning_mode_option"] == "mopping_after_sweeping" and "erst saugen und dann wischen" in said
+
+
+def test_both_at_once_stays(two_step):
+    assert "erst" not in two_step._try_robot_command("Putze die Küche") and two_step._calls[0]["cleaning_mode_option"] == "sweeping_and_mopping"
+
+
+def test_robot_without_that_mode_says_so(two_step):
+    said = two_step._try_robot_command("Willi soll das Bad erst saugen und dann wischen")
+    assert two_step._calls[0]["cleaning_mode_option"] == "sweeping_and_mopping" and "in einem Zug" in said
+
+
+def test_he_shall_asks_for_the_room(two_step):
+    assert "Welche Räume" in two_step._try_robot_command("Er soll erst saugen und dann wischen") and two_step._calls == []
+    two_step._try_robot_command("Küche")
+    assert two_step._calls[0]["cleaning_mode_option"] == "mopping_after_sweeping"
+    assert "Welche Räume" not in (two_step._try_robot_command("Er soll den Hof saugen") or "")

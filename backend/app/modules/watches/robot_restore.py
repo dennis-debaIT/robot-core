@@ -30,6 +30,18 @@ def remember(robot: str, entity_id: str, before: str, now: str, attr: str = "") 
         conn.execute("INSERT OR REPLACE INTO system_state(key, value) VALUES (?, ?)", (_KEY + robot, json.dumps(data)))
 
 
+def forget(robot: str, entity_id: str) -> None:
+    with get_connection() as conn:
+        row = conn.execute("SELECT value FROM system_state WHERE key=?", (_KEY + robot,)).fetchone()
+        data = json.loads(row["value"]) if row else {"items": {}}
+        if data["items"].pop(entity_id, None) is None:
+            return
+        if data["items"]:
+            conn.execute("UPDATE system_state SET value=? WHERE key=?", (json.dumps(data), _KEY + robot))
+        else:
+            conn.execute("DELETE FROM system_state WHERE key=?", (_KEY + robot,))
+
+
 def check(ha: Any = None, now: datetime | None = None) -> int:
     """Wer fertig an der Station steht, bekommt seine Einstellungen zurück. Was inzwischen jemand anders gestellt hat, bleibt."""
     with get_connection() as conn:

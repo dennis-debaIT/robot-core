@@ -633,13 +633,26 @@ class RobotService:
             return True, True
 
     @staticmethod
-    def _remember(robot: str, entity_id: str, before: str, now: str, attr: str = "") -> None:
+    def _remember(robot: str, entity_id: str, before: str, now: str, attr: str = "", usual: str = "") -> None:
         """Für das Zurückstellen nach der Fahrt (robot_restore); darf den Start nie stören."""
         try:
             from app.modules.watches import robot_restore
-            robot_restore.remember(robot, entity_id, before, now, attr)
+            if usual and usual == now:
+                robot_restore.forget(robot, entity_id)        # Fahrt wie eingerichtet: nichts zurückzustellen
+            else:
+                robot_restore.remember(robot, entity_id, before, now, attr)
         except Exception:  # noqa: BLE001
             pass
+
+    def _usual_suction(self, entity_id: str, mode: str) -> str:
+        """Die im Admin eingerichtete Saugstufe für diese Betriebsart, sonst leer."""
+        try:
+            from app.services.integration_config_service import IntegrationConfigService
+            robots = (IntegrationConfigService().get_config() or {}).get("robots") or {}
+            modes = ((robots.get("vacuum_configs") or {}).get(entity_id) or {}).get("modes") or []
+            return next((self._SUCTION_OPTIONS[int(m["suction_level"])] for m in modes if mode and mode in (m.get("cleaning_mode_option"), m.get("key"))), "")
+        except Exception:  # noqa: BLE001
+            return ""
 
     def _unlock_settings(self, robot: str, slug: str, state_map: dict[str, Any]) -> None:
         """„Individuell je Raum“ aus der Dreame-App sperrt Betriebsart, Saugstufe und Wassermenge: Home Assistant
@@ -706,7 +719,9 @@ class RobotService:
             suction_entity = f"select.{slug}_suction_level"
             if suction_entity in state_map:
                 if mode_option != "mopping":
-                    self._remember(entity_id, suction_entity, str(state_map[suction_entity].get("state") or ""), self._SUCTION_OPTIONS[suction_idx])
+                    # Zurück geht es auf die eingerichtete Stufe, nicht auf den Rest einer früheren Turbo-Fahrt.
+                    usual = self._usual_suction(entity_id, mode_option)
+                    self._remember(entity_id, suction_entity, usual or str(state_map[suction_entity].get("state") or ""), self._SUCTION_OPTIONS[suction_idx], usual=usual)
                 self.ha.call_service(
                     "select",
                     "select_option",

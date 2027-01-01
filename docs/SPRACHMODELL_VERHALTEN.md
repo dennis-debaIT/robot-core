@@ -482,4 +482,6 @@ Gemessen an zehn nachgebauten Scheinen (quer, hochkant, schräg und blass) und e
 
 - **Saugstufe und Wassermenge** liest `app/services/robot_strength.py` aus dem Auftrag: leise, normal, stark, turbo (auch „mit voller Kraft“, „nicht so laut“, „Stufe 3“) und „leicht feucht“, „feucht“, „nass“. Geändert wird nur, was gesagt wurde, der Rest bleibt wie eingerichtet. Erika nennt die Stufe in der Antwort und sagt, wenn ein Gerät sie nicht kann.
 - Die Stufe gilt **für diesen einen Auftrag**: `watches/robot_restore.py` stellt das Gerät nach der Fahrt zurück. „Individuell je Raum“ (Dreame) sperrt Betriebsart und Stufe und wird dafür ebenso nur vorübergehend ausgeschaltet.
+- Zurück geht es auf die **im Admin eingerichtete** Saugstufe der Betriebsart. Eine Fahrt ohne Sonderwunsch stellt danach nichts um (sonst kam der Rest einer früheren Turbo-Fahrt wieder).
+- **„Erst saugen und dann wischen“** nimmt den Modus mit zwei Durchfahrten, und die Antwort sagt es auch so. Kann ein Gerät das nicht, sagt Erika, dass es beides in einem Zug macht. „Er soll erst saugen und dann wischen“ ohne Raum fragt nach dem Raum.
 - **„Ist Berta erreichbar?“, „noch offline?“, „seit wann weg?“** beantwortet `skills/016_reachable.py` aus Home Assistant. Vorher riet das Modell und lag falsch.

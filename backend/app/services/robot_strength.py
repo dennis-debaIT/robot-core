@@ -59,11 +59,11 @@ def words(suction: int | None, water: int | None) -> str:
     return " ".join(x for x in (SUCTION[suction] if suction is not None else "", WATER[water] if water else "") if x)
 
 
-def spoken(saug: bool, wisch: bool, suction: int | None = None, water: int | None = None) -> str:
+def spoken(saug: bool, wisch: bool, suction: int | None = None, water: int | None = None, in_turn: bool = False) -> str:
     """„im Turbo-Modus saugen und nass wischen“."""
     s = (f"{_SAY[suction]} " if suction is not None else "") + "saugen"
     w = (f"{WATER[water]} " if water else "") + "wischen"
-    return s if saug and not wisch else w if wisch and not saug else f"{s} und {w}"
+    return s if saug and not wisch else w if wisch and not saug else f"erst {s} und dann {w}" if in_turn else f"{s} und {w}"
 
 
 def fit(name: str, mode: str, can: tuple[bool, bool], suction: int | None, water: int | None) -> tuple[int | None, int | None, str]:
