@@ -88,6 +88,9 @@ def now_at(robot: dict[str, Any]) -> str:
 def line(svc: Any, robot: dict[str, Any]) -> str:
     """„Carsten saugt gerade (62 % Akku), bisher 14 m² gereinigt“ — ohne Punkt am Ende."""
     from app.services.summary_service import _translate_robot_state
+    if robot.get("winter"):
+        from app.modules.robots import winter
+        return winter.line(robot).rstrip(".")
     name, extras = robot["name"], robot.get("extras") or {}
     state = str(robot.get("state") or "unknown").lower()
     why = cause(svc, robot)
@@ -115,6 +118,9 @@ def line(svc: Any, robot: dict[str, Any]) -> str:
 
 def short(svc: Any, robot: dict[str, Any]) -> dict[str, str]:
     """Für App und Widget: ``status_text`` (kurz, deutsch), ``status_kind`` (error, note, active, ok, offline), ``status_detail``."""
+    if robot.get("winter"):
+        from app.modules.robots import winter
+        return {"status_text": "Macht Winterschlaf", "status_kind": "ok", "status_detail": winter.since(robot["winter"])}
     state = str(robot.get("state") or "unknown").lower()
     why = cause(svc, robot)
     base = str(robot.get("base_state") or "").lower()

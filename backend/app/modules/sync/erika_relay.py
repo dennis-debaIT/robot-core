@@ -33,7 +33,7 @@ _robots_active = False
 _map_digest: dict[str, tuple[str, float]] = {}
 ROBOT_ACTIVE_PUSH_S = 20.0
 MAP_IDLE_REFRESH_S = 1800.0
-_ROBOT_IDLE_STATES = {"docked", "charging", "charging_completed", "idle", "error", "unavailable", "unknown", "off"}
+_ROBOT_IDLE_STATES = {"winter_sleep", "docked", "charging", "charging_completed", "idle", "error", "unavailable", "unknown", "off"}
 _last_enabled: dict[str, bool] = {}
 _LAST_ENABLED_KEY = "erika_relay_last_enabled"
 # Bereits ausgeführte Befehle (ID → (Zeit, Ergebnis)): scheitert /erika/done,
@@ -127,7 +127,7 @@ def robots_snapshot(cfg: dict[str, Any]) -> dict[str, Any]:
         try:
             # Fertige Sätze für App und Widget, damit dort nichts Englisches steht und ein Hinweis kein Fehler ist
             item.update(robot_status.short(robot_service, r))
-            why = robot_status.cause(robot_service, r)      # auch ältere Apps zeigen „error“ unverändert an
+            why = None if r.get("winter") else robot_status.cause(robot_service, r)      # auch ältere Apps zeigen „error“ unverändert an
             if why and not why["care"]:
                 item["error"] = why["text"]
             item["care"] = robot_care.rows(robot_service, r, states)
@@ -135,7 +135,7 @@ def robots_snapshot(cfg: dict[str, Any]) -> dict[str, Any]:
             pass
         err = next((v.get("state") for k, v in extras.items()
                     if k in ("error", "fehler") and isinstance(v, dict)), None)
-        if err and "status_kind" not in item and str(err).lower() not in ("no_error", "kein fehler", "none", "ok", "unknown", "unavailable"):
+        if err and not r.get("winter") and "status_kind" not in item and str(err).lower() not in ("no_error", "kein fehler", "none", "ok", "unknown", "unavailable"):
             item["error"] = err
         vc = vacuum_cfgs.get(r.get("entity_id")) or {}
         if vc:

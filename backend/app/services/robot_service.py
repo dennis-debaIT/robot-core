@@ -405,6 +405,11 @@ class RobotService:
             if selected:
                 selected_set = set(selected)
                 result = [robot for robot in result if robot.get("entity_id") in selected_set]
+        try:
+            from app.modules.robots import winter
+            winter.apply(result)
+        except Exception:  # noqa: BLE001 — ohne Winterschlaf bleibt der normale Zustand
+            pass
         return result
 
     def get_error_log(self, entity_id: str, config: dict[str, Any] | None = None) -> list[dict[str, Any]]:

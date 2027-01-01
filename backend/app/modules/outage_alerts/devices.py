@@ -3,7 +3,7 @@
 * Eine Meldung nach ``device_minutes`` (Standard eine Stunde), eine Entwarnung. Kurze Aussetzer bleiben still.
 * Fallen mehrere zusammen aus (WLAN, Cloud des Herstellers), kommt eine gemeinsame Meldung.
 * Nur was Erika schon einmal erreichbar gesehen hat: Ein abgebautes Gerät ist kein Ausfall.
-* Mähroboter zählen von November bis Februar nicht, da stehen sie ausgeschaltet im Schuppen.
+* Mähroboter zählen von November bis Februar nicht, da stehen sie ausgeschaltet im Schuppen. Ebenso im eingestellten Winterschlaf (``robots/winter.py``).
 * Roboter melden sich nicht nachts, Kameras schon.
 * Autos, Drucker, Lampen und Steckdosen fehlen mit Absicht, die schalten sich ab oder werden ausgesteckt. Wer das
   trotzdem wissen will, sagt „Sag Bescheid, wenn … offline geht“ (``watches/online.py``)."""
@@ -25,7 +25,8 @@ def monitored(config: dict[str, Any]) -> list[dict[str, str]]:
     out = []
     for domain in ("vacuum", "lawn_mower"):
         try:
-            out += [{"id": r["entity_id"], "name": str(r.get("name") or r["entity_id"]), "kind": domain} for r in equipment.robots(config, domain)]
+            out += [{"id": r["entity_id"], "name": str(r.get("name") or r["entity_id"]), "kind": domain, **({"winter": "1"} if r.get("winter") else {})}
+                    for r in equipment.robots(config, domain)]
         except Exception:  # noqa: BLE001
             continue
     cams = (config.get("cameras") or {}).get("camera_configs") or {}
@@ -106,7 +107,7 @@ def check(config: dict[str, Any], send: Callable[[str, str], int] | None = None,
                 pass
             st = gone[eid] = {"since": since.isoformat()}
         st.pop("up", None)
-        if not st.get("alerted") and not quiet and not (d["kind"] == "lawn_mower" and now.astimezone().month in WINTER):
+        if not st.get("alerted") and not quiet and not d.get("winter") and not (d["kind"] == "lawn_mower" and now.astimezone().month in WINTER):
             age = (now - datetime.fromisoformat(st["since"])).total_seconds()
             if age >= limit - TOGETHER_S:
                 due.append((age, d, st))

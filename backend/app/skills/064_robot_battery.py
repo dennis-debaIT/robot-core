@@ -34,7 +34,7 @@ def _handle(ctx: SkillContext):
         except (TypeError, ValueError):
             level = None
         out.append(f"{r['name']} hat {level} Prozent Akku" + (" und steht in der Station." if str(r.get("base_state")) == "docked" else ".") if level is not None
-                   else f"{r['name']} meldet mir gerade keinen Akkustand.")
+                   else f"{r['name']} macht Winterschlaf und meldet mir solange keinen Akkustand." if r.get("winter") else f"{r['name']} meldet mir gerade keinen Akkustand.")
     return " ".join(out), None
 
 

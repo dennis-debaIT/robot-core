@@ -3578,6 +3578,8 @@ class RobotCore:
                         svc.command(mower["entity_id"], "pause")
                         return f"Okay, {mower['name']} ist pausiert."
                     elif (go := self._wants_mowing(query, bool(self._robots_named(query, [mower])))) == "now":
+                        if mower.get("winter") and str(mower.get("base_state") or "").lower() in ("unavailable", "unknown"):
+                            return f"{mower['name']} macht gerade Winterschlaf und ist ausgeschaltet. Schalte ihn ein, dann schicke ich ihn los."
                         if str(mower.get("base_state") or "").lower() in ("unavailable", "unknown"):
                             return f"{mower['name']} ist gerade nicht erreichbar, ich kann ihn nicht losschicken."
                         svc.command(mower["entity_id"], "start_mowing")

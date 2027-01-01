@@ -6655,7 +6655,7 @@
   let _robotsInterval = null;
   const _lastKnownBattery = {}; // { entity_id: { pct, ts } }
 
-  const _ROBOT_STATE_LABELS = { unavailable: 'Nicht erreichbar',
+  const _ROBOT_STATE_LABELS = { unavailable: 'Nicht erreichbar', winter_sleep: '❄️ Winterschlaf',
     mowing: 'Mäht', docked: 'In der Basis', paused: 'Pausiert',
     returning: 'Kehrt zurück', returning_to_charge: 'Kehrt zur Basis', returning_to_wash: 'Kehrt zum Waschen',
     error: 'Fehler', edgecut: 'Kantenschnitt', rain_delay: 'Regenverzögerung',
@@ -6668,7 +6668,7 @@
     drying: 'Pads trocknen', self_cleaning: 'Selbstreinigung',
     emptying: 'Entleert', sleeping: 'Standby', standby: 'Standby',
   };
-  const _ROBOT_STATE_COLORS = {
+  const _ROBOT_STATE_COLORS = { winter_sleep: 'var(--accent)',
     mowing: 'var(--success)', cleaning: 'var(--success)',
     docked: 'var(--muted)', idle: 'var(--muted)', sleeping: 'var(--muted)', standby: 'var(--muted)',
     paused: 'var(--warning)', returning: 'var(--accent)', returning_to_charge: 'var(--accent)', returning_to_wash: 'var(--accent)',
@@ -6753,6 +6753,7 @@
         <div class="robot-placeholder" style="margin-top:20px;">Detailansicht folgt</div>
       </div>`;
     }
+    if (robot.winter) return _winterHtml(robot);
     const extras = robot.extras || {};
     const chargingRaw = (extras.ladevorgang?.state || '').toLowerCase();
     const isCharging = ['an','true','1','charging','ja','yes','on'].includes(chargingRaw);
@@ -6798,12 +6799,34 @@
       <div class="robot-detail-name">${escapeHTML(robot.name)}</div>
       <span class="robot-status-badge" style="color:${stateColor};border-color:${stateColor};">${stateLabel}</span>
       ${battHtml}
-      <div class="robot-actions">${primaryBtn}${dockBtn}</div>
+      <div class="robot-actions">${primaryBtn}${dockBtn}${isActive ? '' : `<button class="robot-action-btn" onclick="setWinterSleep('${robot.entity_id}',true)">❄️ Winterschlaf</button>`}</div>
       <div>
         <div class="panel-label" style="margin-bottom:6px;">Statusprotokoll (letzte 20)</div>
         <div class="robot-error-list" id="robot-err-list">${errHtml}</div>
       </div>
     </div>`;
+  }
+
+  // Winterschlaf: Er ist ausgeschaltet, und das ist kein Fehler
+  function _winterHtml(robot) {
+    const d = new Date(robot.winter.since), name = escapeHTML(robot.name);
+    const since = Number.isNaN(d.getTime()) ? '' : ` seit dem ${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}`;
+    return `<div class="robot-detail-wrap">
+      <div class="robot-detail-name">${name}</div>
+      <span class="robot-status-badge" style="color:var(--accent);border-color:var(--accent);">❄️ Winterschlaf</span>
+      <div class="robot-winter"><div class="robot-winter-pic">😴</div>
+        <div>${name} macht${since} Winterschlaf. Wenn er im Frühling wieder mäht, wacht er von selbst auf.</div></div>
+      <div class="robot-actions"><button class="robot-action-btn" onclick="setWinterSleep('${robot.entity_id}',false)">☀️ Aufwecken</button></div>
+    </div>`;
+  }
+  async function setWinterSleep(entityId, on) {
+    let ok = false;
+    try {
+      ok = (await fetchWithTimeout(`/ha/robots/${encodeURIComponent(entityId)}/winter`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) })).ok;
+    } catch {}
+    if (ok) { _robotOverlayRobot = null; refreshRobotsView(); return; }
+    document.querySelector('.robot-actions')?.insertAdjacentHTML('afterend', '<div style="font-size:0.78rem;color:var(--warning);margin-top:6px;">Das hat nicht geklappt.</div>');
   }
 
   function _formatRuntime(hoursStr) {
@@ -7655,6 +7678,7 @@
     // Auch neu aufbauen, wenn jemand anderes die Mitte überschrieben hat
     // (sonst laufen die Teil-Updates ins Leere und der fremde Inhalt bleibt).
     const isFirstRender = _robotOverlayRobot !== robot.entity_id
+      || !!robot.winter !== !!overlay.querySelector('.robot-winter')
       || !overlay.querySelector('.robot-status-badge, [id^="vac-status-"]');
 
     if (isFirstRender) {

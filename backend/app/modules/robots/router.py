@@ -32,6 +32,18 @@ def robot_waiting_cancel(entity_id: str) -> dict[str, Any]:
     return {"ok": bool(robot_wait.drop(entity_id))}
 
 
+@router.post("/ha/robots/{entity_id}/winter")
+def robot_winter(entity_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Mähroboter in den Winterschlaf schicken oder wecken: ``{"on": true}``."""
+    from app.modules.robots import winter
+    from app.services import equipment
+    robot = next((r for r in equipment.robots(equipment.config(), "lawn_mower") if r.get("entity_id") == entity_id), None)
+    if robot is None:
+        raise HTTPException(status_code=404, detail="Mähroboter unbekannt")
+    winter.put(robot, bool(body.get("on")))
+    return {"ok": True, "on": bool(body.get("on"))}
+
+
 @router.get("/ha/robots/{entity_id}/errors")
 def robot_error_log(entity_id: str) -> dict[str, Any]:
     from app.services.integration_config_service import IntegrationConfigService

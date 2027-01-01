@@ -46,6 +46,11 @@ def _answer(eid: str, name: str, negative: bool, why: str, soft: bool) -> str | 
     gone, since = online._gone_state(eid)
     if gone is None:
         return "Home Assistant antwortet mir gerade nicht, deshalb weiß ich es im Moment nicht."
+    if gone and eid.startswith("lawn_mower."):
+        from app.modules.robots import winter
+        if nap := winter.asleep(eid):
+            lead = "" if why else "Ja, " if negative else "Nein, "
+            return f"{lead}{name} macht Winterschlaf{', ' + s.rstrip('.') if (s := winter.since(nap)) else ''}. Solange ist er nicht erreichbar, und das ist in Ordnung."
     if gone:
         out = f"{'' if why else 'Ja, ' if negative else 'Nein, '}{name} ist gerade nicht erreichbar, {_since(since)}".rstrip(" ,.") + "."
         if re.match(r"wa|wie?s|we", why, _I) and not why.lower().startswith("wie "):

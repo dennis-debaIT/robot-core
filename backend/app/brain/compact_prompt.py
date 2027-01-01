@@ -167,7 +167,7 @@ def _vacuums() -> str:
             "gereinigt haben, frag nach dem Raum. Treppen, Fenster und Möbel können sie nicht.") if lines else ""
 
 
-_TROUBLE = {"error": "meldet eine Störung", "unavailable": "ist gerade nicht erreichbar", "paused": "macht Pause", "docked": "steht an der Station",
+_TROUBLE = {"winter_sleep": "macht Winterschlaf (ausgeschaltet bis zum Frühling, das ist in Ordnung)", "error": "meldet eine Störung", "unavailable": "ist gerade nicht erreichbar", "paused": "macht Pause", "docked": "steht an der Station",
             "charging": "lädt", "cleaning": "saugt gerade", "mowing": "mäht gerade", "returning": "fährt zur Station"}
 
 

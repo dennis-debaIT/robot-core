@@ -1508,6 +1508,8 @@
       color: var(--text); font-size: 0.8rem; font-weight: 700;
       cursor: pointer; transition: background 0.15s, border-color 0.15s;
     }
+    .robot-winter { display: flex; align-items: center; gap: 16px; font-size: 0.9rem; line-height: 1.45; }
+    .robot-winter-pic { font-size: 2.6rem; }
     .robot-action-btn:hover { border-color: var(--accent); color: var(--accent); }
     .robot-action-btn:disabled { opacity: 0.35; cursor: default; }
     .robot-error-list { font-size: 0.75rem; color: var(--muted); }
