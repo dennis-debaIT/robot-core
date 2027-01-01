@@ -236,7 +236,7 @@ def view(name: str, person: str | None = None, args: dict[str, Any] | None = Non
         return forecast.report()
     if name == "power_check":
         from app.modules.plus import power_check
-        return power_check.report()
+        return power_check.full_report()
     if name == "report":
         from app.modules.plus import month_report
         return month_report.report(args.get("month"))

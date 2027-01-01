@@ -43,6 +43,11 @@ def _meter(cfg: dict[str, Any]) -> bool:
     return bool(equipment.meter(cfg))
 
 
+def _plugs(cfg: dict[str, Any]) -> bool:
+    from app.modules.plugs.service import known
+    return known()
+
+
 def _electric(cfg: dict[str, Any]) -> bool:
     from app.services import equipment
     return equipment.electric_cars(cfg)
@@ -103,6 +108,8 @@ THINGS: tuple[Thing, ...] = (
           ("eine Frage zu den Stromkosten beantwortet", "{n} Fragen zu den Stromkosten beantwortet"), _meter),
     Thing("power_check", "energy_costs", "Stromcheck", "Reicht der Abschlag, was läuft nachts dauernd, was kostet der Monat am Ende.", "Mach einen Stromcheck",
           ("einen Stromcheck gemacht", "{n} Stromchecks gemacht"), _meter),
+    Thing("device_power", "energy_costs", "Stromfresser-Detektiv", "Was jedes Gerät kostet, und eine Meldung, wenn eins plötzlich mehr braucht.", "Wer ist der größte Stromfresser?",
+          ("eine Frage zum Strom einzelner Geräte beantwortet", "{n} Fragen zum Strom einzelner Geräte beantwortet"), _plugs),
     Thing("forecast", "forecast", "Sonnenprognose", "Wann die Sonne für Auto, Waschmaschine und Trockner reicht.", "Wann soll ich die Waschmaschine anmachen?",
           ("eine Sonnenprognose gegeben", "{n} Sonnenprognosen gegeben"), _solar),
     Thing("fuel_forecast", "forecast", "Tipp zum Tanken", "Zu welcher Uhrzeit eure Tankstelle meist günstig ist.", "Wann soll ich tanken?",

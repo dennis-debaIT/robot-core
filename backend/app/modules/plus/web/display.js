@@ -177,13 +177,22 @@
   }
 
   function powerBody(d) {
-    if (d.missing) return `<p style="color:var(--muted);text-align:center;padding:40px 0;">${esc(d.missing)}</p>`;
     const tile = (label, value, hint, color = 'var(--text)') => `<div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 16px;">
       <div style="font-size:0.78rem;color:var(--muted);">${esc(label)}</div><div style="font-size:1.5rem;font-weight:800;color:${color};margin:2px 0;">${esc(value)}</div>
       <div style="font-size:0.78rem;color:var(--muted);line-height:1.45;">${esc(hint)}</div></div>`;
     const card = (title, inner) => `<div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-top:14px;">
       <div style="font-size:0.95rem;font-weight:800;color:var(--text);margin-bottom:8px;">${title}</div>${inner}</div>`;
     const para = (t, color = 'var(--text)') => `<div style="font-size:0.88rem;line-height:1.55;color:${color};margin:4px 0;">${esc(t)}</div>`;
+    const devs = d.devices || [];
+    const device = x => `<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--border);">
+      <div style="min-width:0;"><div style="font-size:0.9rem;font-weight:700;color:var(--text);">${esc(x.name)}</div>
+        <div style="font-size:0.78rem;color:var(--muted);">${x.on === false ? 'Steckdose aus' : x.watt === null ? 'kein Messwert' : `gerade ${num(x.watt)} W`}${x.standby ? ` · Standby ${num(x.standby)} W` : ''}${x.learning ? ' · lernt noch' : ''}</div></div>
+      <div style="text-align:right;white-space:nowrap;"><div style="font-size:0.9rem;font-weight:700;color:var(--text);">${x.cost_year !== null ? `${num(x.cost_year)} € im Jahr` : x.kwh_year !== null ? `${num(x.kwh_year)} kWh im Jahr` : ''}</div>
+        <div style="font-size:0.78rem;color:var(--muted);">${x.kwh_day !== null ? `${num(x.kwh_day, 1)} kWh am Tag` : ''}</div></div></div>`;
+    const alerts = devs.filter(x => x.alert).map(x => `<div style="background:var(--surface);border:2px solid var(--warning);border-radius:14px;padding:16px 18px;margin-top:14px;">
+      <div style="font-size:0.95rem;font-weight:800;color:var(--warning);margin-bottom:6px;">🔌 ${esc(x.name)}</div>${para(x.alert)}</div>`).join('');
+    const devices = alerts + (devs.length ? card('Einzeln gemessene Geräte', devs.map(device).join('')) : '');
+    if (d.missing) return `<p style="color:var(--muted);text-align:center;padding:${devs.length ? 12 : 40}px 0;">${esc(d.missing)}</p>${devices}`;
     const m = d.month, y = d.year, b = d.base, p = d.profile, eur = d.has_price;
     const tiles = [];
     if (y && y.balance !== null) tiles.push(tile(y.balance >= 0 ? 'Voraussichtlich zurück' : 'Voraussichtlich nachzahlen', `${num(Math.abs(y.balance))} €`, `bei ${num(y.advance)} € Abschlag im Monat`, y.level === 'bad' ? 'var(--danger)' : 'var(--success)'));
@@ -193,6 +202,7 @@
     let html = tiles.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;">${tiles.join('')}</div>` : '';
     if (d.fault) html += `<div style="background:var(--surface);border:2px solid var(--danger);border-radius:14px;padding:16px 18px;margin-top:14px;">
       <div style="font-size:0.95rem;font-weight:800;color:var(--danger);margin-bottom:6px;">☀️ Solaranlage prüfen</div>${para(d.fault.text)}</div>`;
+    html += devices;
     if (d.learning) html += card('Noch am Lernen', para(d.learning));
     if (y) {
       const range = eur ? para(`Wahrscheinlich zwischen ${num(y.low)} und ${num(y.high)} €. Gemessen sind ${y.measured} % des Jahres, der Rest ist aus eurem Verlauf und der Jahreszeit geschätzt.`, 'var(--muted)') : '';

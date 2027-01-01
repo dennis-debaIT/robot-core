@@ -14,6 +14,9 @@ FULL = {"lights": {"enabled": True, "selected_entities": ["light.a"]}, "pv": {"e
 
 @pytest.fixture()
 def house(monkeypatch, temp_db):
+    from app.database.db import get_connection, write_state
+    with get_connection() as conn:
+        write_state(conn, "plugs_watch", {"known": ["sensor.truhe_leistung"]})        # eine messende Steckdose gab es schon
     from app.services import equipment
     box = {"cfg": FULL}
     monkeypatch.setattr(equipment, "config", lambda: box["cfg"])
@@ -23,6 +26,9 @@ def house(monkeypatch, temp_db):
 def test_only_what_the_house_has(house):
     assert {r["key"] for r in d.for_house()} == {t.key for t in d.THINGS}
     assert next(r["example"] for r in d.for_house() if r["key"] == "vehicle_history") == "Wann hat die Zoe zuletzt geladen?"
+    from app.database.db import get_connection, write_state
+    with get_connection() as conn:
+        write_state(conn, "plugs_watch", {})
     assert {r["key"] for r in d.for_house({})} == {"day", "week", "month", "moderation", "stories", "character", "receipts", "meal_plan"}
 
 

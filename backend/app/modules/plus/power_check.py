@@ -307,6 +307,19 @@ def tips(cfg: dict[str, Any], data: dict[str, dict[str, float]], cash: dict[str,
     return out
 
 
+def full_report() -> dict[str, Any]:
+    """Für Display und App: dazu die einzeln gemessenen Geräte, auch wenn das Haus keinen Zähler hat."""
+    out = dict(report())
+    if out.get("licensed"):
+        try:
+            from app.modules.plugs.service import view
+            out["devices"] = view()
+        except Exception as exc:  # noqa: BLE001 — der Stromcheck geht auch ohne
+            from app.audit.service import AuditService
+            AuditService().log_warn(source="plugs", message=f"{type(exc).__name__}: {exc}")
+    return out
+
+
 def report(cfg: dict[str, Any] | None = None, now: datetime | None = None) -> dict[str, Any]:
     """Alles für Display, Admin und Sprache. Prüft die Lizenz selbst."""
     if not premium.has(FEATURE):

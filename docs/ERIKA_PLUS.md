@@ -20,6 +20,7 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Gutenachtgeschichte | kurz (mit Sprachmodell) | lang, mit Namen und Roboter aus dem Haus, mit Fortsetzung |
 | Freie Wünsche, Morgensendung, Charakter, Rückblick auf Tag und Woche | nein | ja |
 | Stromcheck: Abschlag, Monatsende, Dauerverbrauch, Tagesverlauf, auffällige Tage | nein | ja |
+| Strom je Gerät (Steckdosen mit Strommessung) | was es gerade zieht, Warnung bei ausgeschalteter Steckdose eines Kühlgeräts | Kosten, Verbrauch über Tage, Standby, Meldung bei Mehrverbrauch |
 | Anwesenheit über das Handy, Regeln fürs Gehen und Heimkommen | „Wer ist zu Hause?“ über Home Assistant | ja |
 | Monatsbericht in Euro (Display, Admin, App, Sprache) | nein | ja |
 | Brief oder Rechnung fotografieren: Termine und Fristen übernehmen (App, eigenes Modell auf dem PC nötig) | nein | ja |
@@ -159,6 +160,15 @@ Einträge und Push: Bei Kameras mit eigenen Aufnahmen (Ring) ist jede Aufnahme e
 - **Auffällige Tage:** ab dem 1,4-fachen des Üblichen und mindestens 5 kWh mehr. Hat das Auto geladen, steht es dabei. Kein Push, nur in der Ansicht und auf Nachfrage.
 - **Einstellungen:** Admin → Energie: Abschlag und Beginn des Abrechnungsjahrs. Für echte Werte dort auch den Zählerstand (kWh) eintragen, siehe `services/power_history.py`.
 - **Nur der Stromanbieter:** Die Rechnung zeigt, was an den Anbieter nachzuzahlen ist. Einspeisevergütung (zahlt der Netzbetreiber) und getrennt bezahlte Gebühren wie eine PV-Miete zählen nicht mit.
+
+## Strom je Gerät (`app/modules/plugs`, `skills/010_device_power.py`)
+
+- **Finden:** Ein Gerät in Home Assistant mit Schalter und Leistungssensor (W, kW) gilt als messende Steckdose. Zähler, Wechselrichter, Speicher, Wallbox und Balkonkraftwerk fallen über Einrichtung und Namen heraus. Einmalige Meldung, wenn eine neue auftaucht.
+- **Benennen:** „An der neuen Steckdose hängt der Gefrierschrank“ oder Admin → Strom je Gerät. Aus dem Namen ergibt sich die Art. Ein neuer Name lässt das Lernen von vorn beginnen. Waschmaschine und Co. kommen dabei gleich in „Geräte fertig“.
+- **Werte:** Stundenmittel, kleinster und größter Wert aus der Langzeitstatistik von Home Assistant, Erika speichert sie nicht selbst.
+- **Meldungen:** nur für Kühlgeräte und Dauerläufer, denn bei Waschmaschine oder Fernseher hängt der Verbrauch von der Nutzung ab. Mehrverbrauch ab 30 Prozent und 0,15 kWh, an drei vollen Tagen hintereinander, nach zehn Tagen Messung. Kühlgeräte zusätzlich: läuft mindestens sechs Stunden ohne Pause oder springt mindestens fünf Stunden nicht an, jeweils verglichen mit dem eigenen Verhalten. Jede Auffälligkeit einmal, nachts nie. Fehlen Werte, wird nichts behauptet.
+- **Kostenlos:** was ein Gerät gerade zieht, und die Warnung, wenn die Steckdose eines Kühlgeräts aus ist. Alles andere hängt an `energy_costs`.
+- **Ohne messende Steckdose** ändert sich nichts.
 
 ## Tagesrückblick und Pakete (`app/modules/cameras/story.py`)
 
