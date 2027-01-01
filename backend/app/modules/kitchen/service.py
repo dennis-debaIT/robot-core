@@ -180,7 +180,13 @@ def shopping(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     from app.services.sync_service import list_items
     have = [str(i.get("text") or "") for i in list_items() or [] if not i.get("checked")]
     rows = core.shopping([(r, servings_for(r, p.get("servings"))) for p in parts[:21] if (r := recipe(str(p.get("id") or "")))])
-    return [{k: r[k] for k in ("text", "staple", "there", "hint", "ask")} for r in core.against(rows, have)]
+    out = core.against(rows, have)
+    from . import freezer
+    frozen = freezer.rows()
+    for r in out:
+        if frozen and not r["there"] and not r["staple"] and not r["hint"] and (hint := freezer.stocked(r["name"], frozen)):
+            r.update(ask=True, hint=hint)
+    return [{k: r[k] for k in ("text", "staple", "there", "hint", "ask")} for r in out]
 
 
 def buy(texts: Any) -> int:
@@ -495,6 +501,14 @@ def action(name: str, a: dict[str, Any], person: str | None = None) -> dict[str,
         return {"id": save_recipe(a, person)}
     elif name == "delete":
         delete_recipe(rid)
+    elif name == "freezer_save":
+        from . import freezer
+        freezer.save(a, person)
+        return freezer.view()
+    elif name == "freezer_take":
+        from . import freezer
+        freezer.take(a.get("id"), 1.0 if a.get("one") is True else None)
+        return freezer.view()
     elif name == "buy":
         return {"count": buy(a.get("texts"))}
     elif name == "prefs":

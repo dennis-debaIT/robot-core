@@ -17,12 +17,12 @@ from datetime import datetime
 from typing import Any
 
 VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "cameras", "vehicle_details", "settings", "report", "forecast", "power_check",
-         "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search", "camera_log", "pv_stats", "receipts")
+         "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search", "camera_log", "pv_stats", "receipts", "freezer", "faults")
 CLOUD_VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "vehicle_details", "settings", "report", "forecast", "power_check",
-               "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search", "camera_log", "pv_stats", "receipts")
+               "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search", "camera_log", "pv_stats", "receipts", "freezer", "faults")
 ACTIONS = ("timer_set", "timer_cancel", "calendar_create", "calendar_save", "calendar_update", "calendar_delete", "setting_set",
            "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do", "camera_push",
-           "receipt_save", "receipt_delete", "car_answer", "car_km", "car_papers")
+           "receipt_save", "receipt_delete", "car_answer", "car_km", "car_papers", "freezer_save", "freezer_take", "fault_hide")
 # Ansichten und Aktionen, für die im Heimnetz nur der Geräteschlüssel zählt
 VERIFIED = ("settings", "setting_set", "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search",
             "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do", "camera_log", "camera_push", "receipts", "receipt_save", "receipt_delete", "car_answer", "car_km", "car_papers")
@@ -66,21 +66,11 @@ def _timers() -> dict[str, Any]:
 
 
 def _fuel() -> dict[str, Any]:
-    from app.modules.fuel.service import FuelService
-    from app.services import last_good
-    data = FuelService().get_display_data(_cfg()) or last_good.recall("fuel", max_age_s=6 * 3600)
+    from app.modules.fuel.details import details
+    data = details(_cfg())
     if not data:
         raise AppInfoError("Spritpreise sind gerade nicht verfügbar.")
-    cards = []
-    for c in data.get("cards") or []:
-        def _entry(e: dict[str, Any]) -> dict[str, Any]:
-            return {"entity_id": e.get("entity_id"), "station": e.get("_station_name") or e.get("name"),
-                    "price": e.get("price"),
-                    "unit": e.get("unit") or "€/L", "updated_at": e.get("last_changed")}
-        prim = c.get("primary") or {}
-        cards.append({"label": c.get("label"), **_entry(prim),
-                      "alternatives": [_entry(a) for a in (c.get("alternatives") or [])][:5]})
-    return {"station": data.get("station_name"), "updated_at": data.get("updated_at"), "cards": cards}
+    return data
 
 
 def _fuel_history(entity_id: str, days: Any, now: datetime | None = None) -> dict[str, Any]:
@@ -243,6 +233,12 @@ def view(name: str, person: str | None = None, args: dict[str, Any] | None = Non
     if name == "pv_stats":
         from app.modules.pv import app_view as pv_view
         return pv_view.report(str(args.get("period") or ""), str(args.get("month") or ""))
+    if name == "freezer":
+        from app.modules.kitchen import freezer
+        return freezer.view()
+    if name == "faults":
+        from app.modules.faults import service as faults
+        return faults.view()
     if name == "receipts":
         from app.modules.plus import receipts
         from app.services.app_settings import NO_PERSON
@@ -305,6 +301,15 @@ def action(name: str, person: str | None, args: dict[str, Any]) -> dict[str, Any
         return _calendar_create(person, args)
     if name in ("calendar_save", "calendar_update", "calendar_delete"):
         return _calendar_change(name, person, args)
+    if name in ("freezer_save", "freezer_take"):
+        from app.modules.kitchen import service as kitchen
+        try:
+            return kitchen.action(name, args, person)
+        except kitchen.KitchenError as exc:
+            raise AppInfoError(str(exc))
+    if name == "fault_hide":
+        from app.modules.faults import service as faults
+        return faults.hide(str(args.get("id") or ""))
     if name in ("receipt_save", "receipt_delete"):
         from app.modules.plus import receipts
         from app.services.app_settings import NO_PERSON

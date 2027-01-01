@@ -61,6 +61,12 @@ def state() -> dict[str, Any]:
     return service.state()
 
 
+@router.get("/kitchen/freezer")
+def freezer_list() -> dict[str, Any]:
+    from . import freezer
+    return freezer.view()
+
+
 @router.get("/kitchen/plan")
 def plan() -> dict[str, Any]:
     return _try(lambda: (service.need_plus(), service.week(10))[1])

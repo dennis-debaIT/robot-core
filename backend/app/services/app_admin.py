@@ -110,7 +110,7 @@ def _home_assistant_row() -> dict[str, str]:
 
 def status() -> dict[str, Any]:
     from app.api.routers import system as S
-    from app.services import last_good, premium
+    from app.services import premium
     rows: list[dict[str, str]] = []
 
     def add(label: str, make: Any) -> None:
@@ -138,8 +138,9 @@ def status() -> dict[str, Any]:
     hint = f"Update auf {back['version']} hat nicht geklappt, die vorherige Fassung läuft" if back else f"Neu verfügbar: {up.get('latest_version')}" if waiting else "Update wird eingespielt" if up.get("installing") \
         else f"Geprüft {_ago(up.get('checked_at'))[0]}" if up.get("checked_at") else ""
     rows.append(_row("Erika-Version", str(up.get("current_version") or "unbekannt"), "warn" if waiting or back else "ok", hint))
-    outages = [{"title": str(o.get("module") or k), "text": f"seit {_since(o.get('since'))} nicht erreichbar ({o.get('target') or 'unbekanntes Ziel'})"}
-               for k, o in last_good.open_outages().items()]
+    from app.modules.faults import service as faults
+    seen = faults.view()
+    outages = [{"title": f["title"], "text": f"{f['text']} {f['todo']}"} for f in seen["items"] + seen["hidden"]]
     return {"items": rows, "outages": outages, "log": _recent(), "actions": _actions(waiting, backup)}
 
 
@@ -148,14 +149,6 @@ def _newer(up: dict[str, Any]) -> bool:
     numbers = lambda v: [int(n) for n in re.findall(r"\d+", str(v or ""))]  # noqa: E731
     latest, current = numbers(up.get("latest_version")), numbers(up.get("current_version"))
     return bool(up.get("update_available")) and (not latest or not current or latest > current)
-
-
-def _since(iso: Any) -> str:
-    from app.services.situation_service import local_tz
-    try:
-        return datetime.fromisoformat(str(iso)).astimezone(local_tz()).strftime("%d.%m. %H:%M")
-    except (TypeError, ValueError):
-        return "unbekannt"
 
 
 def _recent(limit: int = 15) -> list[dict[str, str]]:

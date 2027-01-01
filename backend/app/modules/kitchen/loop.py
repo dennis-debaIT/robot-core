@@ -49,9 +49,9 @@ async def kitchen_loop() -> None:
     global _wake, _loop
     from app.audit.service import AuditService
     from app.modules.sync.loop import Backoff
-    from . import service
+    from . import freezer, service
     _wake, _loop = asyncio.Event(), asyncio.get_running_loop()
-    backoff, cleaned = Backoff(EVERY_S), 0.0
+    backoff, cleaned, looked = Backoff(EVERY_S), 0.0, -1e9
     await asyncio.sleep(15)
     while True:
         ok = True
@@ -60,6 +60,9 @@ async def kitchen_loop() -> None:
             if time.monotonic() - cleaned > 86400 or not cleaned:
                 cleaned = time.monotonic()
                 await asyncio.to_thread(service.clean_up)
+            if time.monotonic() - looked > 600:
+                looked = time.monotonic()
+                await asyncio.to_thread(freezer.tick)
         except Exception as exc:  # noqa: BLE001
             ok = False
             AuditService().log_warn(source="kitchen", message=f"Abgleich fehlgeschlagen: {type(exc).__name__}: {str(exc)[:160]}")

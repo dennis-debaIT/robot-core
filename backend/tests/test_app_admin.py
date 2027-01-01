@@ -59,7 +59,8 @@ def test_receipts_only_for_a_known_person(home):
 def test_lan_needs_the_key_for_every_admin_way():
     """Jede Verwaltungs-Ansicht muss in VERIFIED stehen, sonst öffnet im Heimnetz ein mitgeschickter Name."""
     free = {"today", "timers", "fuel", "fuel_history", "calendars", "cameras", "vehicle_details", "report", "forecast", "power_check", "pv_stats", "timer_set", "timer_cancel", "calendar_create",
-            "calendar_save", "calendar_update", "calendar_delete"}      # wie am Display: der Familienkalender ist kein Verwaltungsbereich
+            "calendar_save", "calendar_update", "calendar_delete",      # wie am Display: der Familienkalender ist kein Verwaltungsbereich
+            "freezer", "freezer_save", "freezer_take", "faults", "fault_hide"}      # steht am Display ebenso offen
     assert {*ai.VIEWS, *ai.ACTIONS} - free == set(ai.VERIFIED)
 
 

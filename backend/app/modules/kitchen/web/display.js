@@ -23,7 +23,7 @@
 
   function touch() {
     clearTimeout(idle);
-    if (S.view !== 'cook') idle = setTimeout(() => K.close(), S.view === 'edit' ? 20 * 60000 : 4 * 60000);
+    if (S.view !== 'cook') idle = setTimeout(() => K.close(), ['edit', 'iceForm'].includes(S.view) ? 20 * 60000 : 4 * 60000);
   }
 
   function frame() {
@@ -69,13 +69,14 @@
 
   async function load() {
     if (S.view === 'list' || S.view === 'drafts') S.list = await get('/kitchen/recipes');
+    if (S.view === 'freezer') S.ice = await get('/kitchen/freezer');
     if (S.view === 'plan') S.plan = await get('/kitchen/plan');
     if (S.view === 'recipe') { S.recipe = await get(`/kitchen/recipe/${encodeURIComponent(S.id)}${S.servings ? `?servings=${S.servings}` : ''}`); S.servings = S.recipe.servings; }
   }
 
   function draw(quiet) {
     const at = body().scrollTop;
-    ({ list, recipe, cook, plan, edit, shop, drafts, rule })[S.view]();
+    ({ list, recipe, cook, plan, edit, shop, drafts, rule, freezer, iceForm })[S.view]();
     body().scrollTop = quiet ? at : 0;
     clocks();
   }
@@ -114,7 +115,7 @@
   function list() {
     const d = S.list, pick = S.day;
     head(pick ? 'Was soll es geben?' : 'Rezepte', pick ? "ErikaKitchen.plan()" : '', pick ? '' : `${S.cook ? btn('Weiter kochen', 'ErikaKitchen.cook()', MAIN) : ''}
-      ${d.plus ? btn('Essensplan', 'ErikaKitchen.plan()') : ''}${d.plus ? btn('Neue Idee', 'ErikaKitchen.drafts()') : ''}${btn('Neues Rezept', 'ErikaKitchen.edit()')}`);
+      ${d.plus ? btn('Essensplan', 'ErikaKitchen.plan()') : ''}${d.plus ? btn('Neue Idee', 'ErikaKitchen.drafts()') : ''}${btn('Gefrierschrank', 'ErikaKitchen.freezer()')}${btn('Neues Rezept', 'ErikaKitchen.edit()')}`);
     const used = ['schnell', 'vegetarisch', 'vegan', 'eiweißreich', 'kinder', 'gäste', 'ofen', 'auflauf', 'suppe', 'salat', 'süß'].filter(t => d.recipes.some(r => r.tags.includes(t)));
     const chip = (id, label) => `<button onclick="ErikaKitchen.tag('${id}')" aria-pressed="${S.tag === id}" style="${BTN}min-height:44px;padding:6px 16px;font-size:0.92rem;border-radius:22px;${S.tag === id ? 'background:var(--accent);border-color:var(--accent);color:#fff;' : ''}">${label}</button>`;
     body().innerHTML = `<input id="kitchen-q" class="has-vkb" inputmode="none" type="search" style="${FIELD}" placeholder="Name, Zutat oder was weg muss: „Paprika, Hähnchen“" aria-label="Rezepte suchen" value="${esc(S.q)}">
@@ -224,6 +225,33 @@
       <div style="display:flex;gap:16px;flex-wrap:wrap;">${Object.keys(TAG).map(t => `<label style="display:flex;align-items:center;gap:8px;min-height:44px;"><input type="checkbox" data-tag="${t}" style="width:22px;height:22px;" ${tags.includes(t) ? 'checked' : ''}>${TAG[t]}</label>`).join('')}</div></div>`;
   }
 
+  // ── Gefrierschrank ────────────────────────────────────────────────────────
+  const shown = d => d.split('-').reverse().map(Number).join('.');
+  function freezer() {
+    const d = S.ice;
+    head('Gefrierschrank', 'ErikaKitchen.list()', btn('Eintragen', 'ErikaKitchen.iceEdit()', MAIN));
+    const color = { soon: 'var(--warning)', over: 'var(--danger)', ok: 'var(--muted)' };
+    const row = i => `<div style="${CARD}display:flex;align-items:center;gap:14px;margin-bottom:10px;flex-wrap:wrap;">
+      <div style="flex:1 1 240px;cursor:pointer;" onclick="ErikaKitchen.iceEdit(${+i.id})"><b style="font-size:1.1rem;overflow-wrap:anywhere;">${esc(i.label)}</b>
+        <div style="color:var(--muted);font-size:0.9rem;">${esc(i.age)}</div><div style="color:${color[i.state]};font-size:0.9rem;${i.state === 'ok' ? '' : 'font-weight:700;'}">${{ ok: 'am besten bis', soon: 'bald verbrauchen, am besten bis', over: 'jetzt verbrauchen, war am besten bis' }[i.state]} ${esc(shown(i.until))}</div>
+        ${i.recipe ? `<button onclick="event.stopPropagation();ErikaKitchen.recipe('${esc(i.recipe.id)}')" style="background:none;border:0;padding:10px 0;color:var(--accent);font:inherit;font-weight:700;cursor:pointer;text-align:left;">Passt dazu: ${esc(i.recipe.title)}</button>` : ''}</div>
+      ${i.one ? btn('1 raus', `ErikaKitchen.iceTake(${+i.id}, true)`) : ''}${btn('Alles raus', `ErikaKitchen.iceTake(${+i.id}, false, this)`)}</div>`;
+    const spots = d.places.filter(x => d.items.some(i => i.place === x));
+    body().innerHTML = `<div style="max-width:860px;margin:0 auto;">${spots.map(x => `${spots.length > 1 ? `<h3 style="margin:18px 0 10px;">${esc(x)}</h3>` : ''}${d.items.filter(i => i.place === x).map(row).join('')}`).join('')
+      || '<p style="text-align:center;padding:30px 0;line-height:1.7;">Hier steht noch nichts. Tippe auf „Eintragen“ oder sag einfach:<br><b>„Wir haben zwei Kilo Hack eingefroren.“</b></p>'}</div>`;
+  }
+
+  function iceForm() {
+    const i = S.iceItem || {}, d = S.ice;
+    head(i.id ? 'Eintrag ändern' : 'Was kommt hinein?', 'ErikaKitchen.freezer()', btn('Speichern', 'ErikaKitchen.iceSave()', MAIN));
+    const label = (t, x) => `<label style="display:block;margin-bottom:14px;"><span style="display:block;font-weight:700;margin-bottom:6px;">${t}</span>${x}</label>`;
+    const f = (id, v, hint) => `<input id="k-${id}" class="has-vkb" inputmode="none" type="text" style="${FIELD}" value="${esc(v)}" placeholder="${hint || ''}">`;
+    body().innerHTML = `<div style="max-width:760px;margin:0 auto;">${label('Was?', f('iname', i.name || '', 'Hack'))}${label('Wie viel?', f('iamount', i.amount || '', '500 g, 3 Portionen'))}
+      ${label('Wo?', f('iplace', i.place || d.places[0]))}${d.places.length > 1 ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:-4px 0 14px;">${d.places.map((x, n) => btn(esc(x), `ErikaKitchen.icePlace(${n})`)).join('')}</div>` : ''}
+      ${i.id ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">${label('Eingefroren am', f('ifrozen', shown(i.frozen)))}${label('Am besten bis', f('iuntil', shown(i.until)))}</div>` : ''}</div>`;
+  }
+  const isoDay = t => { const m = /^(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4}|\d{2})$/.exec(t.trim()); return m ? `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : t.trim(); };
+
   function drafts() {
     head('Neue Idee', 'ErikaKitchen.list()');
     const state = { wait: 'Erika schreibt gerade …', ready: '', failed: '' };
@@ -243,6 +271,21 @@
     recipe: (id, servings) => go('recipe', { id, servings: servings || (S.id === id && ['recipe', 'shop'].includes(S.view) ? S.servings : 0) }),
     plan: () => go('plan', { day: '' }),
     drafts: () => go('drafts'),
+    freezer: () => go('freezer'),
+    iceEdit(id) { S.iceItem = S.ice.items.find(i => i.id === id) || null; S.view = 'iceForm'; touch(); draw(); },
+    icePlace(n) { document.getElementById('k-iplace').value = S.ice.places[n]; touch(); },
+    iceSave: run(async () => {
+      const i = S.iceItem, a = { name: val('iname'), amount: val('iamount'), place: val('iplace') };
+      if (i) Object.assign(a, { id: i.id, frozen: isoDay(val('ifrozen')), until: isoDay(val('iuntil')) });
+      S.ice = await act('freezer_save', a);
+      S.view = 'freezer';
+      draw();
+    }),
+    iceTake: run(async (id, one, b) => {
+      if (!one && b && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Wirklich alles?'; b.style.color = 'var(--danger)'; return; }
+      S.ice = await act('freezer_take', { id, one });
+      draw(true);
+    }),
     cook: run(async () => { S.cook = (await get('/kitchen/state')).cook; return S.cook ? go('cook') : go('list'); }),
     edit: old => go('edit', { recipe: old ? S.recipe : null, draft: '' }),
     tag(t) { S.tag = t; draw(); },
@@ -301,6 +344,7 @@
     else if (s.view === 'recipe' && s.recipe) K.recipe(s.recipe);
     else if (s.view === 'cook') K.cook();
     else if (s.view === 'plan') K.plan();
+    else if (s.view === 'freezer') K.freezer();
     else K.list();
   };
 

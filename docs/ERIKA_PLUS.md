@@ -33,6 +33,8 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Auto-Akte: TÜV, Inspektion, Reifen, Versicherung | Auto ohne Verbindung anlegen | ja |
 | Belege aufheben, vor Ende der Garantie erinnern | vorhandene ansehen und löschen | ja |
 | Prognose: Sonne für Auto und Geräte, günstige Zeiten zum Tanken | nein | ja |
+| Gefrierschrank: eintragen, herausnehmen, fragen, was drin ist (Sprache, Display, App) | ja | dazu Erinnerung von allein und passendes Rezept |
+| Störungsübersicht | ja | ja |
 
 ## Wo gesperrt wird
 
@@ -157,7 +159,7 @@ Einträge und Push: Bei Kameras mit eigenen Aufnahmen (Ring) ist jede Aufnahme e
 - **Empfehlung:** bestes zusammenhängendes Zeitfenster in vier Tagen, bei fast gleichen das frühere. Annahmen: Waschmaschine 1 kWh, Trockner 1,8, Geschirrspüler 1, Auto bis 80 % mit 3,7 kW. Reicht die Sonne nicht, wird das gesagt. Es gibt keinen Push, nur auf Wunsch einen Satz in der Morgensendung.
 - **Eingerichtete Geräte:** Die Ansicht zeigt die Geräte aus „Geräte fertig“ und von Messsteckdosen, deren Zeitpunkt man wählen kann (Waschmaschine, Trockner, Spülmaschine, Backofen, 3D-Drucker). Nach drei gemessenen Läufen rechnet sie mit deren Verbrauch. Ist keins eingerichtet, stehen dort die drei üblichen mit den Annahmen oben.
 - **Ehrlichkeit:** Erika merkt sich abends die Prognose für morgen und zeigt nach fünf Tagen, wie weit sie im Schnitt danebenlag.
-- **Tanken:** Home Assistant behält Preisänderungen nur etwa zehn Tage. Erika sammelt sie selbst (`fuel_price_history`, 180 Tage, in jedem Haushalt). Der Tipp daraus ist Plus: ab 5 Tagen „vorläufig“, ab 21 ohne Zusatz. Vorhergesagt wird nur der Verlauf im Tag.
+- **Tanken:** Home Assistant behält Preisänderungen nur etwa zehn Tage. Erika sammelt sie selbst (`fuel_price_history`, 180 Tage, in jedem Haushalt). Der Tipp daraus ist Plus: ab 5 Tagen „vorläufig“, ab 21 ohne Zusatz. Vorhergesagt wird nur der Verlauf im Tag. Zu sehen ist er hinter dem Kraftstoffpreis (`fuel/details.py`, App „Spritpreise“), nicht in der Stromprognose.
 
 ## Stromcheck (`app/modules/plus/power_check.py`)
 
@@ -224,6 +226,21 @@ Einträge und Push: Bei Kameras mit eigenen Aufnahmen (Ring) ist jede Aufnahme e
 - **Einlesen** (nur App): maschinenlesbare Rezepte von Webseiten und kopierter Text, ohne Sprachmodell und ohne fremde Bilder. Gespeichert wird erst nach dem Prüfen im Formular.
 - **Sperre:** Feature `meal_plan` für Plan, Ideen und Foto. Schalter: Admin → Küche, Abgleich in Admin → Companion-App.
 - Unverträglichkeiten prüft fester Code an den Namen der Zutaten. Das ist eine Hilfe, keine Zusage bei Allergien, und so steht es auch in der App.
+
+## Gefrierschrank (`app/modules/kitchen/freezer.py`, `freezer_talk.py`)
+
+- **Bleibt im Haus:** Tabelle `freezer_items`, kein Abgleich mit dem Sync-Server, kein Sprachmodell. Kein Schalter, gehört zum Küchenmodul.
+- **Haltbarkeit** sind Richtwerte je Art von Lebensmittel, im Formular änderbar. „Bald“ heißt: noch höchstens 14 Tage.
+- **Orte:** Gefriergeräte an Messsteckdosen und schon benutzte Namen. Fällt so ein Gerät aus, nennt die Warnung, was darin liegt.
+- **Plus** (`meal_plan`): eine Erinnerung je Eintrag, tagsüber, und das Rezept dazu. Die Einkaufsliste weist auf Eingefrorenes hin.
+
+## Störungsübersicht (`app/modules/faults`)
+
+- **Für alle frei.** Sammelt nur, was Erika schon weiß, und verschickt nichts. Läuft alles, ist nichts davon zu sehen.
+- **Quellen** (`SOURCES`): Home Assistant, ausgefallene Roboter und Kameras, Roboterfehler, Messsteckdosen, Dienste, Kameras mit altem Bild, Batterien bis 10 Prozent, Speicherplatz, zurückgerolltes Update, alte Sicherung. Fällt eine beim Nachsehen aus, fehlen nur ihre Zeilen.
+- **Keine Störung:** Aussetzer unter 10 Minuten (Dienste 30), nie gesehene Geräte, Mäher im Winter, Akkus von Handy, Auto und Roboter.
+- **Internet:** Antworten drei verschiedene Ziele nicht, steht dort eine Zeile statt vieler.
+- **Ausblenden** gilt, bis der Eintrag von selbst verschwindet.
 
 ## Nächtliche Cloud-Sicherung (30.12.2026)
 

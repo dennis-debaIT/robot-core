@@ -27,3 +27,21 @@ def get_fuel_prices() -> dict[str, Any]:
     if stale:
         return stale
     raise HTTPException(status_code=503, detail="Kraftstoffpreise nicht verfügbar")
+
+
+@router.get("/fuel/details")
+def get_fuel_details() -> dict[str, Any]:
+    from .details import details
+    if data := details(IntegrationConfigService().get_config()):
+        return data
+    raise HTTPException(status_code=503, detail="Kraftstoffpreise nicht verfügbar")
+
+
+@router.get("/fuel/history")
+def get_fuel_history(entity_id: str, days: int = 7) -> dict[str, Any]:
+    """Preisverlauf einer eingerichteten Tankstelle, derselbe wie in der App."""
+    from app.services import app_info
+    try:
+        return app_info._fuel_history(entity_id, days)
+    except app_info.AppInfoError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc

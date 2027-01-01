@@ -5,6 +5,7 @@
 * ``service.py`` – was Display, Sprache und Admin benutzen
 * ``talk.py``    – Sprache („Was können wir heute kochen?“, „Weiter“, „Plane die Woche“)
 * ``ideas.py``   – neue Rezepte vom Sprachmodell oder vom Foto, immer erst als Vorschlag
+* ``freezer.py``, ``freezer_talk.py`` – was im Gefrierschrank liegt, nur auf dieser Erika
 * ``startrezepte.md`` – gemeinsame Rezepte für den ersten Start; danach pflegt sie die Redaktion auf dem Sync-Server
 
 Rezepte und Kochen sind frei, Wochenplan, Foto und Ideen gehören zu Erika Plus. Alles geht ohne Sprachmodell außer Foto und Ideen."""

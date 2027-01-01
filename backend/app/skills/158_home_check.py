@@ -76,6 +76,10 @@ def switched_on() -> str:
 
 
 _KNOWN = re.compile(r"\bwie\s+viele\s+geräte\b.*\b(?:verbunden|kennst|siehst|steuerst|eingerichtet)\b|\b(?:finde|zeig|such|nenn)\w*\s+(?:mir\s+)?(?:alle\s+)?(?:meine\s+|unsere\s+)?geräte\W*$|\bwelche\s+(?:geräte|module)\b.*\b(?:kennst|hast|siehst|steuerst|verbunden|eingerichtet)\b|\bwas\s+ist\s+(?:bei\s+dir\s+|hier\s+|alles\s+)*(?:eingerichtet|angeschlossen)\W*$", _I)
+_RUNS = re.compile(r"^\W*(?:erika\W+)?(?:und\s+)?(?:läuft|funktioniert|geht)\s+(?:(?:gerade|noch|denn|bei\s+uns|zu\s*hause|daheim|im\s+haus|eigentlich|hier)\s+)*alles(?:\s+(?:rund|normal|richtig|gut|noch|gerade|hier|glatt|wie\s+(?:es\s+)?soll\w*|so\s+wie\s+es\s+soll|zu\s*hause|daheim|im\s+haus|bei\s+uns))*\W*$"
+                   r"|\b(?:gibt\s+es|gibt['’]?s|haben\s+wir|hast\s+du|siehst\s+du|welche|zeig\w*|nenn\w*)\b(?:\s+(?:mir|uns|gerade|aktuell|im\s+moment|zurzeit|irgendwelche|irgendwo|die|alle|noch|eine|denn))*\s+(?:störungen|störung|ausfälle|störungsübersicht)(?:\s+(?:gerade|aktuell|zu\s*hause|im\s+haus|gibt\s+es|bei\s+uns|an|es|im\s+moment|hast\s+du))*\W*$"
+                   r"|^\W*(?:erika\W+)?was\s+(?:läuft|funktioniert|geht)\s+(?:(?:gerade|denn|alles|zurzeit|aktuell|im\s+moment|zu\s*hause|im\s+haus|bei\s+uns)\s+)*nicht\W*$"
+                   r"|^\W*(?:erika\W+)?ist\s+(?:(?:gerade|hier|bei\s+uns|zu\s*hause|im\s+haus)\s+)*(?:et|irgend)?was\s+(?:gestört|ausgefallen|kaputt|defekt)\W*$", _I)
 _BATTERIES = re.compile(r"\b(?:welche|sind|gibt\s+es)\b.*\bbatterien?\b.*\b(?:leer|schwach|wechseln|tauschen|fast\s+leer)\b|\bbatterien?\b.*\b(?:gewechselt|getauscht)\s+werden\b", _I)
 _HEATING = re.compile(r"\bist\s+die\s+heizung\s+(?:noch\s+|gerade\s+)?(?:an|aus)\b", _I)
 
@@ -155,6 +159,9 @@ def _handle(ctx: SkillContext):
             return batteries(), None
         if _HEATING.search(text):
             return heating(text), None
+        if _RUNS.search(text):
+            from app.modules.faults import service as faults
+            return faults.spoken(), None
         if _FINE.search(text):
             return fine(), None
         if _ON.search(text) or _ALL_OFF.match(text):       # „Ja, alles ist dunkel“, sagte das Modell bei brennendem Licht

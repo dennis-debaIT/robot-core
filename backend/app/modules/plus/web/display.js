@@ -102,7 +102,7 @@
     show(which || '');
   };
 
-  // ── Prognose: Sonne für Auto und Geräte, günstige Zeiten zum Tanken ──
+  // ── Prognose: Sonne für Auto und Geräte ──
   const LEVEL = { good: ['var(--success)', 'reicht'], some: ['var(--warning)', 'teilweise'], none: ['var(--muted)', 'reicht nicht'], full: ['var(--muted)', 'nicht nötig'],
                   now: ['var(--success)', 'jetzt'], wait: ['var(--warning)', 'warten'], learning: ['var(--muted)', 'lernt noch'] };
   const badge = l => `<span style="font-size:0.72rem;font-weight:700;color:${(LEVEL[l] || LEVEL.none)[0]};white-space:nowrap;">${(LEVEL[l] || LEVEL.none)[1]}</span>`;
@@ -143,13 +143,7 @@
       html += sunDays(d.solar) + `<div style="font-size:0.76rem;color:var(--muted);margin-top:8px;">Hell: erwarteter Sonnenstrom je Stunde. Grün: was davon voraussichtlich übrig bleibt.${d.solar.accuracy ? ' ' + esc(d.solar.accuracy.text) : ''}</div>`;
       html += head('Wann lohnt es sich?') + grid(d.solar.cards.map(t => card(t.name, t.level, t.text, t.saved >= 0.15 ? `<div style="font-size:0.78rem;color:var(--success);margin-top:4px;">spart etwa ${esc(t.saved.toFixed(2).replace('.', ','))} €</div>` : '')).join(''));
     }
-    if (d.fuel.length) html += head('Tanken') + grid(d.fuel.map(f => {
-      const top = Math.max(1, ...f.hours.map(h => Math.abs(h.cent)));
-      const bars = f.hours.map((h, i) => { const len = Math.abs(h.cent) / top * 30; return `<rect x="${i * 12 + 1}" y="${(h.cent > 0 ? 34 - len : 34).toFixed(1)}" width="10" height="${Math.max(1, len).toFixed(1)}" rx="1.5" style="fill:${h.cent > 0 ? 'var(--danger)' : 'var(--success)'}"/>${h.h % 6 === 0 ? `<text x="${i * 12 + 6}" y="80" text-anchor="middle" font-size="10" style="fill:var(--muted)">${h.h}</text>` : ''}`; }).join('');
-      return card(`${f.label}${f.station ? ' · ' + f.station : ''}`, f.level, f.text, f.hours.length ? `<svg viewBox="0 0 192 84" style="width:100%;max-width:420px;display:block;margin-top:10px;" role="img" aria-label="Üblicher Preis je Uhrzeit">${bars}</svg>
-        <div style="font-size:0.74rem;color:var(--muted);">Grün: um diese Uhrzeit meist günstiger als im Tagesmittel. Rot: teurer.</div>` : '');
-    }).join(''));
-    return html || '<p style="color:var(--muted);text-align:center;padding:40px 0;">Für eine Prognose braucht es eine Solaranlage oder eine ausgewählte Tankstelle.</p>';
+    return html || '<p style="color:var(--muted);text-align:center;padding:40px 0;">Für die Prognose braucht es eine Solaranlage. Wann Tanken günstig ist, steht hinter dem Kraftstoffpreis.</p>';
   }
 
   window.closeForecast = () => { clearTimeout(closeTimer); document.getElementById('plus-forecast')?.remove(); };
@@ -256,8 +250,7 @@
     module: 'plus',
     load: () => loadForecast().catch(() => null),
     render(d) {
-      const rows = d ? [...(d.solar?.days || []).filter(x => !x.rest).slice(0, 2).map(x => [x.name, String(x.kwh).replace('.', ',') + ' kWh Sonne']),
-                        ...d.fuel.filter(f => f.when).slice(0, 1).map(f => [f.label, f.when]), ...d.fuel.filter(f => f.level === 'now').slice(0, 1).map(f => [f.label, 'jetzt günstig'])] : [];
+      const rows = d ? [...(d.solar?.days || []).filter(x => !x.rest).slice(0, 2).map(x => [x.name, String(x.kwh).replace('.', ',') + ' kWh Sonne'])] : [];
       if (!rows.length) return '<div style="color:var(--muted);font-size:0.8rem;">Noch keine Prognose</div>';
       return `<div onclick="openForecast()" style="cursor:pointer;">${rows.map(([a, b]) => `<div style="display:flex;justify-content:space-between;gap:10px;margin:4px 0;">
         <span style="font-size:0.8rem;color:var(--muted);">${esc(a)}</span><strong style="font-size:0.84rem;color:var(--text);text-align:right;">${esc(b)}</strong></div>`).join('')}</div>`;

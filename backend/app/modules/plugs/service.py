@@ -175,6 +175,15 @@ def text(hit: dict[str, Any], name: str, ct: float = 0.0) -> str:
 TITLE = {"more": "⚡ {} braucht mehr Strom", "running": "❄️ {} läuft ohne Pause", "silent": "❄️ {} springt nicht an", "off": "❄️ {} hat keinen Strom", "left": "🔥 {} ist noch an", "lost": "🔌 {}: Steckdose antwortet nicht"}
 
 
+def _inside(name: str) -> str:
+    """Was laut Gefrierschrank-Liste auf dem Spiel steht."""
+    try:
+        from app.modules.kitchen import freezer
+        return freezer.contents(name)
+    except Exception:  # noqa: BLE001 — die Warnung selbst ist wichtiger
+        return ""
+
+
 def _off(row: dict[str, Any], now: datetime) -> dict[str, Any] | None:
     if row["kind"] != "cool" or row["on"] is not False:
         return None
@@ -232,7 +241,7 @@ def rows(cfg: dict[str, Any] | None = None, now: datetime | None = None, ha: Any
             r["hit"] = {"code": "left", "span": span(r["run"], now), "hours": (now - r["run"]).total_seconds() / 3600}
         if r["hit"]:
             r["hit"]["kind"] = r["kind"]
-            r["hit"]["text"] = text(r["hit"], r["name"], ct)
+            r["hit"]["text"] = text(r["hit"], r["name"], ct) + (_inside(r["name"]) if r["kind"] == "cool" and r["hit"]["code"] in ("off", "lost", "silent") else "")
     return out
 
 

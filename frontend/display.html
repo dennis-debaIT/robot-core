@@ -929,7 +929,8 @@
   function renderFuelPrice(fuel) {
     const html = _renderFuelPriceInner(fuel);
     // Kein extra "Stand": die Zeile "Letzte Preisänderung" sagt das schon (Wunsch Nutzer)
-    return html;
+    // Antippen: alle Tankstellen und günstige Uhrzeiten (modules/fuel/web/display.js)
+    return html && `<div onclick="window.openFuel && openFuel()" style="cursor:pointer;">${html}</div>`;
   }
   function _renderFuelPriceInner(fuel) {
     const cards = fuel?.cards || [];
