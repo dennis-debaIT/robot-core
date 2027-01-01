@@ -161,21 +161,24 @@ html.style-clean .pv-divider { background: transparent; }
 /* ── Navigation als schwebendes Dock ──────────────────────────────────── */
 html.style-clean .nav-bar {
   display: flex; justify-content: center; align-items: center;
-  width: fit-content; height: 58px; margin: 0 auto 14px; padding: 0 12px;
-  background: var(--surface); border-radius: 29px;
+  width: fit-content; height: 66px; margin: 0 auto 12px; padding: 0 14px;
+  background: var(--surface); border-radius: 33px;
   box-shadow: 0 10px 30px -12px rgba(60,50,30,0.22), 0 0 0 1px rgba(60,50,30,0.04);
 }
 html.style-clean .nav-left-group,
 html.style-clean .nav-right-group { display: flex; border: none; }
-html.style-clean .nav-btn { flex: none; width: 60px; border: none; background: none; border-radius: 22px; }
+html.style-clean .nav-left-group .nav-btn,
+html.style-clean .nav-right-group .nav-btn { flex: none; min-width: 78px; border: none; }
+html.style-clean .nav-btn { height: 58px; background: none; border: none; border-radius: 22px; }
+html.style-clean .nav-pop { bottom: calc(100% + 18px); border: none; border-radius: 26px; }
+html.style-clean .nav-left-group .nav-pop,
+html.style-clean .nav-right-group .nav-pop { left: 50%; right: auto; transform: translateX(-50%); }
 html.style-clean .nav-btn.active { background: none; }
-html.style-clean .nav-label { display: none; }
+html.style-clean .nav-label { font-size: 0.7rem; font-weight: 600; color: var(--muted); }
+html.style-clean .nav-btn.active .nav-label { color: var(--accent); }
+html.style-clean .nav-mic .nav-label { display: none; }
 html.style-clean .nav-icon { font-size: 1.35rem; filter: grayscale(1); opacity: 0.45; transition: opacity 0.15s, filter 0.15s; }
 html.style-clean .nav-btn.active .nav-icon { filter: none; opacity: 1; }
-html.style-clean .nav-btn.active::after {
-  content: ''; position: absolute; bottom: 7px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px;
-  border-radius: 50%; background: var(--accent);
-}
 /* Mikrofon als runder Hauptknopf in der Mitte des Docks */
 html.style-clean .nav-mic { width: 74px; margin: 0 10px; }
 html.style-clean .nav-mic .nav-icon {

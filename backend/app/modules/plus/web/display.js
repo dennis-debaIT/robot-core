@@ -87,17 +87,14 @@
     window.closeMonthReport();
     const el = document.createElement('div');
     el.id = 'month-report';
-    el.style.cssText = 'position:fixed;inset:0;z-index:8000;background:var(--bg);display:flex;flex-direction:column;';
-    const button = 'background:none;border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:0.9rem;font-weight:700;cursor:pointer;min-width:46px;min-height:44px;padding:8px 14px;';
-    el.innerHTML = `
-      <div style="display:flex;align-items:center;gap:12px;padding:18px 26px;border-bottom:1px solid var(--border);">
-        <button id="month-report-prev" style="${button}" aria-label="Monat davor">‹</button>
-        <button id="month-report-next" style="${button}" aria-label="Monat danach">›</button>
-        <div style="flex:1;"><div style="font-size:0.74rem;color:var(--muted);">Monatsbericht</div>
-          <div id="month-report-title" style="font-size:1.25rem;font-weight:800;color:var(--text);">&nbsp;</div></div>
-        <button style="${button}" onclick="closeMonthReport()">Schließen</button>
+    el.style.cssText = window.POWER_VIEW_STYLE;
+    el.innerHTML = `${window.powerHead('month')}
+      <div class="power-ranges" style="align-items:center;">
+        <button id="month-report-prev" class="power-range power-step" aria-label="Monat davor">‹</button>
+        <div id="month-report-title" style="min-width:210px;text-align:center;font-size:1.05rem;font-weight:800;color:var(--text);">&nbsp;</div>
+        <button id="month-report-next" class="power-range power-step" aria-label="Monat danach">›</button>
       </div>
-      <div id="month-report-body" style="flex:1;overflow-y:auto;padding:20px 26px 32px;max-width:980px;width:100%;margin:0 auto;box-sizing:border-box;"></div>`;
+      <div id="month-report-body" class="power-body"></div>`;
     document.body.appendChild(el);
     show(which || '');
   };
@@ -151,11 +148,8 @@
     window.closeForecast();
     const el = document.createElement('div');
     el.id = 'plus-forecast';
-    el.style.cssText = 'position:fixed;inset:0;z-index:8000;background:var(--bg);display:flex;flex-direction:column;';
-    el.innerHTML = `<div style="display:flex;align-items:center;padding:18px 26px;border-bottom:1px solid var(--border);">
-        <div style="flex:1;font-size:1.25rem;font-weight:800;color:var(--text);">Prognose</div>
-        <button onclick="closeForecast()" style="background:none;border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:0.9rem;font-weight:700;cursor:pointer;min-height:44px;padding:8px 14px;">Schließen</button></div>
-      <div id="plus-forecast-body" style="flex:1;overflow-y:auto;padding:20px 26px 32px;max-width:980px;width:100%;margin:0 auto;box-sizing:border-box;color:var(--muted);">Lade…</div>`;
+    el.style.cssText = window.POWER_VIEW_STYLE;
+    el.innerHTML = `${window.powerHead('forecast')}<div id="plus-forecast-body" class="power-body" style="color:var(--muted);">Lade…</div>`;
     document.body.appendChild(el);
     closeTimer = setTimeout(window.closeForecast, 5 * 60 * 1000);
     try { const d = await loadForecast(); const b = document.getElementById('plus-forecast-body'); if (b) b.innerHTML = forecastBody(d); }
@@ -221,11 +215,8 @@
     window.closePowerCheck();
     const el = document.createElement('div');
     el.id = 'plus-power';
-    el.style.cssText = 'position:fixed;inset:0;z-index:8000;background:var(--bg);display:flex;flex-direction:column;';
-    el.innerHTML = `<div style="display:flex;align-items:center;padding:18px 26px;border-bottom:1px solid var(--border);">
-        <div style="flex:1;font-size:1.25rem;font-weight:800;color:var(--text);">Stromcheck</div>
-        <button onclick="closePowerCheck()" style="background:none;border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:0.9rem;font-weight:700;cursor:pointer;min-height:44px;padding:8px 14px;">Schließen</button></div>
-      <div id="plus-power-body" style="flex:1;overflow-y:auto;padding:20px 26px 32px;max-width:980px;width:100%;margin:0 auto;box-sizing:border-box;color:var(--muted);">Rechne…</div>`;
+    el.style.cssText = window.POWER_VIEW_STYLE;
+    el.innerHTML = `${window.powerHead('check')}<div id="plus-power-body" class="power-body" style="color:var(--muted);">Rechne…</div>`;
     document.body.appendChild(el);
     closeTimer = setTimeout(window.closePowerCheck, 5 * 60 * 1000);
     const put = h => { const x = document.getElementById('plus-power-body'); if (x) x.innerHTML = h; };

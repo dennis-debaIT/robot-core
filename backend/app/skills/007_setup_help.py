@@ -14,7 +14,7 @@ _THINGS = (
     (r"kameras?\b|\w*kamera\b", "die Kamera", "Kameras"), (r"\w*klingel\b", "die Klingel", ""),
     (r"\w*mäher\b|mähroboter\b", "den Mähroboter", "Roboter"), (r"\w*sauger\b|saugroboter\b|wischroboter\b", "den Saugroboter", "Roboter"),
     (r"solaranlage\b|pv(?:-?anlage)?\b|photovoltaik\w*|balkonkraftwerk\b", "die Solaranlage", "Energie"), (r"\w*speicher\b|hausakku\b|hausbatterie\b", "den Speicher", "Energie"),
-    (r"stromzähler\b", "den Stromzähler", "Energie"), (r"(?:e-?)?autos?\b|wagen\b|elektroauto\b|fahrzeug\b", "das Auto", "Fahrzeuge und Tanken"), (r"wallbox\b", "die Wallbox", "Fahrzeuge und Tanken"),
+    (r"stromzähler\b", "den Stromzähler", "Energie"), (r"(?:e-?)?autos?\b|wagen\b|elektroauto\b|fahrzeug\b", "das Auto", "Fahrzeuge"), (r"wallbox\b", "die Wallbox", "Fahrzeuge"),
     (r"licht(?:er)?\b|lampen?\b|steckdosen?\b", "die Lampe", "Lichter"), (r"(?:3d-?\s?)drucker\b", "den 3D-Drucker", "3D-Drucker"), (r"müllkalender\b|abfuhrkalender\b|abfallkalender\b|müllabfuhr\b", "den Abfuhrkalender", "Abfall"),
     (r"kalender\b", "den Kalender", "Kalender"))
 _OWN = {"3D-Drucker"}                       # wird direkt verbunden, nicht über Home Assistant

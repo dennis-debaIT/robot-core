@@ -319,9 +319,7 @@
     ['flow','today','7days','month','year'].forEach(v => {
       const btn = document.getElementById(`pvtab-${v}`);
       if (!btn) return;
-      btn.style.background   = v === view ? 'rgba(0,200,255,0.12)' : 'transparent';
-      btn.style.color        = v === view ? 'var(--accent)' : 'var(--muted)';
-      btn.style.borderColor  = v === view ? 'rgba(0,200,255,0.3)' : 'var(--border)';
+      btn.classList.toggle('active', v === view);
     });
     const content = document.getElementById('pv-stats-content');
     if (!content) return;
@@ -539,45 +537,28 @@
     }
   }
 
+  let _pvCloseTimer = null;
   function openPvStats() {
-    const cp = document.getElementById('center-panel');
-    if (!cp) return;
-    let box = document.getElementById('pv-stats-box');
-    if (!box) {
-      box = document.createElement('div');
-      box.id = 'pv-stats-box';
-      box.style.cssText = 'position:absolute;inset:0;z-index:200;background:var(--bg);display:flex;flex-direction:column;border-radius:inherit;overflow:hidden;';
-      cp.style.position = 'relative';
-      cp.appendChild(box);
-    }
-    box.style.display = 'flex';
-    box.innerHTML = `<div style="width:100%;height:100%;display:flex;flex-direction:column;padding:0;">
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:20px 24px 12px;">
-        <div style="font-size:0.65rem;font-weight:800;letter-spacing:0.14em;color:var(--accent);text-transform:uppercase;">PV-Statistik</div>
-        <button onclick="closePvStats()" style="background:none;border:1px solid var(--border);border-radius:8px;color:var(--muted);font-size:0.78rem;font-weight:700;cursor:pointer;padding:6px 14px;letter-spacing:0.05em;">SCHLIESSEN</button>
+    window.closePower();
+    const box = document.createElement('div');
+    box.id = 'pv-stats-box';
+    box.style.cssText = window.POWER_VIEW_STYLE;
+    box.innerHTML = `${window.powerHead('solar')}
+      <div class="power-ranges">
+        ${['flow','today','7days','month','year'].map(v => `<button onclick="loadPvStatsView('${v}')" id="pvtab-${v}" class="power-range">
+            ${v==='flow'?'Live':v==='today'?'Heute':v==='7days'?'7 Tage':v==='month'?'Monat':'Jahr'}</button>`).join('')}
       </div>
-      <div style="display:flex;gap:8px;padding:0 24px 16px;">
-        ${['flow','today','7days','month','year'].map(v =>
-          `<button onclick="loadPvStatsView('${v}')" id="pvtab-${v}"
-            style="flex:1;padding:10px 6px;border-radius:10px;border:1px solid var(--border);background:${v===_pvStatsView?'rgba(0,200,255,0.12)':'transparent'};
-            color:${v===_pvStatsView?'var(--accent)':'var(--muted)'};font-size:0.78rem;font-weight:700;cursor:pointer;transition:all 0.2s;">
-            ${v==='flow'?'Live':v==='today'?'Heute':v==='7days'?'7 Tage':v==='month'?'Monat':'Jahr'}
-          </button>`
-        ).join('')}
-      </div>
-      <div id="pv-stats-content" style="flex:1;overflow-y:auto;padding:0 24px 24px;min-height:260px;">
+      <div id="pv-stats-content" class="power-body power-narrow">
         <div style="color:var(--muted);font-size:0.85rem;text-align:center;padding:40px 0;">Lade…</div>
-      </div>
-    </div>`;
+      </div>`;
+    document.body.appendChild(box);
+    _pvCloseTimer = setTimeout(closePvStats, 5 * 60 * 1000);
     loadPvStatsView(_pvStatsView);
-    clearInterval(_pvStatsRefreshInterval);
-    _pvStatsRefreshInterval = setInterval(() => loadPvStatsView(_pvStatsView),
-      _pvStatsView === 'flow' ? 5000 : 60000);
   }
 
   function closePvStats() {
-    const box = document.getElementById('pv-stats-box');
-    if (box) box.style.display = 'none';
+    document.getElementById('pv-stats-box')?.remove();
+    clearTimeout(_pvCloseTimer);
     clearInterval(_pvStatsRefreshInterval);
     _pvStatsRefreshInterval = null;
   }

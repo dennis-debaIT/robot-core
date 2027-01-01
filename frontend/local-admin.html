@@ -379,7 +379,8 @@
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-robots" data-keywords="Saugroboter Dreame Mähroboter"><span class="si-icon"><svg><use href="#i-bot"/></svg></span><span>Roboter</span></button>
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-cameras" data-keywords="Ring Türklingel"><span class="si-icon"><svg><use href="#i-camera"/></svg></span><span>Kameras</span></button>
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-pv" data-keywords="PV Solar Strom Tarif"><span class="si-icon"><svg><use href="#i-zap"/></svg></span><span>Energie</span></button>
-          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-vehicles" data-keywords="Auto Akku Kraftstoff Tankstelle Spritpreis"><span class="si-icon"><svg><use href="#i-car"/></svg></span><span>Fahrzeuge und Tanken</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-vehicles" data-keywords="Auto Akku Wallbox TÜV Reifen Inspektion Autotür"><span class="si-icon"><svg><use href="#i-car"/></svg></span><span>Fahrzeuge</span></button>
+          <button type="button" class="tab-button sidebar-item" data-tab-target="tab-fuel" data-keywords="Kraftstoff Tankstelle Spritpreis Diesel Benzin Super E10"><span class="si-icon"><svg><use href="#i-car"/></svg></span><span>Tanken</span></button>
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-printer" data-keywords="Anycubic MQTT"><span class="si-icon"><svg><use href="#i-printer"/></svg></span><span>3D-Drucker</span></button>
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-calendar" data-keywords="Termine"><span class="si-icon"><svg><use href="#i-calendar"/></svg></span><span>Kalender</span></button>
           <button type="button" class="tab-button sidebar-item" data-tab-target="tab-waste" data-keywords="Müll Tonne"><span class="si-icon"><svg><use href="#i-trash"/></svg></span><span>Abfall</span></button>
@@ -1603,12 +1604,12 @@
           </div>
         </article>
 
-        <!-- ── Home Assistant → Fahrzeuge und Tanken ────────────────────────── -->
+        <!-- ── Energie und Auto → Fahrzeuge ─────────────────────────────────── -->
         <article id="tab-vehicles" class="panel-card tab-panel">
           <header class="panel-header">
             <div>
               <div class="panel-kicker">Home Assistant</div>
-              <h2>Fahrzeuge und Tanken</h2>
+              <h2>Fahrzeuge</h2>
             </div>
             <label class="switch-card">
               <input id="ev-enabled" type="checkbox">
@@ -1654,9 +1655,14 @@
             <span id="vehicles-status" style="font-size:0.8rem;color:var(--muted);margin-left:10px;"></span>
           </div>
 
-          <header class="panel-header panel-subheader">
+        </article>
+
+        <!-- ── Energie und Auto → Tanken ────────────────────────────────────── -->
+        <article id="tab-fuel" class="panel-card tab-panel">
+          <header class="panel-header">
             <div>
-              <h3>Kraftstoffpreise</h3>
+              <div class="panel-kicker">Home Assistant</div>
+              <h2>Tanken</h2>
             </div>
             <label class="switch-card">
               <input id="fuel-enabled" type="checkbox">
@@ -3292,8 +3298,6 @@
       statusEl.classList.toggle('error', Boolean(isError));
     }
 
-    // Menüpunkte, die es seit der Neuordnung (12/2026) nicht mehr gibt
-    const _TAB_REDIRECTS = { 'tab-fuel': 'tab-vehicles' };
     // Bereiche, deren Abschnitte aus anderen Menüpunkten stammen: beim Öffnen
     // auch deren Lade-Funktionen ausführen.
     const _TAB_LOAD_ALIASES = {
@@ -3323,7 +3327,6 @@
     }
 
     function activateTab(tabId) {
-      tabId = _TAB_REDIRECTS[tabId] || tabId;
       if (!document.getElementById(tabId)) tabId = 'tab-overview';
       document.querySelectorAll('.tab-button').forEach((button) => {
         button.classList.toggle('active', button.dataset.tabTarget === tabId);
@@ -3351,12 +3354,12 @@
       ['family', 'Personen und Familie', 'i-users', [['tab-persons', 'Personen'], ['tab-members', 'Mitglieder'], ['tab-sync', 'Companion-App'], ['tab-messages', 'Nachrichten']]],
       ['ha', 'Home Assistant', 'i-plug', [['tab-ha', 'Verbindung'], ['tab-integrations', 'Integrationen'], ['tab-addon-ha_watchdog', 'HA-Wächter']]],
       ['devices', 'Geräte', 'i-bulb', [['tab-lights', 'Lichter'], ['tab-robots', 'Roboter'], ['tab-addon-floors', 'Etagen'], ['tab-cameras', 'Kameras'], ['tab-printer', '3D-Drucker']]],
-      ['energy', 'Energie und Auto', 'i-zap', [['tab-pv', 'Energie'], ['tab-vehicles', 'Fahrzeuge und Tanken']]],
-      ['daily', 'Alltag', 'i-calendar', [['tab-calendar', 'Kalender'], ['tab-waste', 'Abfall'], ['tab-addon-kitchen', 'Küche'], ['tab-chores', 'Hausaufgaben'], ['tab-schedules', 'Zeitpläne']]],
+      ['energy', 'Energie und Auto', 'i-zap', [['tab-pv', 'Energie'], ['tab-addon-plugs', 'Strom je Gerät'], ['tab-vehicles', 'Fahrzeuge'], ['tab-fuel', 'Tanken']]],
+      ['daily', 'Alltag', 'i-calendar', [['tab-calendar', 'Kalender'], ['tab-waste', 'Abfall'], ['tab-addon-kitchen', 'Küche'], ['tab-chores', 'Hausaufgaben'], ['tab-schedules', 'Zeitpläne'], ['tab-addon-radio', 'Radio']]],
       ['notify', 'Benachrichtigungen', 'i-bell', [['tab-notifications', 'Benachrichtigungen']]],
       ['infos', 'Infos', 'i-news', [['tab-news', 'News'], ['tab-weather', 'Wetter'], ['tab-liga', 'Fußball']]],
       ['display', 'Display', 'i-grid', [['tab-tiles', 'Kacheln'], ['tab-design', 'Design']]],
-      ['system', 'System', 'i-pin', [['tab-system', 'Gerät und Standort'], ['tab-account', 'Konto und Edition'], ['tab-updates', 'Updates und Backup'], ['tab-security', 'Sicherheit']]],
+      ['system', 'System', 'i-pin', [['tab-system', 'Gerät und Standort'], ['tab-account', 'Konto und Edition'], ['tab-addon-plus', 'Erika Plus'], ['tab-updates', 'Updates und Backup'], ['tab-security', 'Sicherheit']]],
       ['diag', 'Diagnose', 'i-activity', [['tab-auditlog', 'Diagnose und Protokoll']]],
     ];
     let _currentSection = 'overview';
@@ -4274,7 +4277,7 @@
         { name: 'Lichter', area: 'Button unten', tab: 'tab-lights', ...moduleStatus(lightsEnabledEl.checked, `${selectedLights} Entitäten`) },
         { name: 'Roboter', area: 'Button unten', tab: 'tab-robots', ...moduleStatus(robotsEnabledEl.checked, `${selectedRobots} aktiv`) },
         { name: 'Kameras', area: 'Button unten', tab: 'tab-cameras', ...moduleStatus(camerasEnabledEl.checked, `${selectedCameras} aktiv`) },
-        { name: 'Kraftstoff', area: 'Startseite links', tab: 'tab-vehicles', ...moduleStatus(fuelEnabledEl.checked, selectedStation ? `${selectedStation.label} ${String.fromCharCode(183)} ${selectedFuelTypes} Sorten` : `${selectedFuelTypes} Sorten`) },
+        { name: 'Kraftstoff', area: 'Startseite links', tab: 'tab-fuel', ...moduleStatus(fuelEnabledEl.checked, selectedStation ? `${selectedStation.label} ${String.fromCharCode(183)} ${selectedFuelTypes} Sorten` : `${selectedFuelTypes} Sorten`) },
         { name: 'Home Assistant', area: 'Grundkonfiguration', tab: 'tab-ha', ...moduleStatus(true, (haHostEl.value || '').trim() || 'HA nicht gesetzt') },
       ];
       const activeCount = modules.filter((module) => module.enabled).length;

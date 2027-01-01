@@ -90,7 +90,7 @@ def _create(args: dict[str, Any], ctx: ToolContext) -> str:
             return "FEHLER: preis in Euro pro Liter angeben, z. B. 1.99."
         prices = ws.fuel_prices(config)
         if not prices:
-            return "FEHLER: Es sind keine Spritpreise eingerichtet (Admin → Fahrzeuge und Tanken)."
+            return "FEHLER: Es sind keine Spritpreise eingerichtet (Admin → Tanken)."
         hit = ws.match_fuel(str(args.get("sorte") or ""), prices)
         if not hit:
             return "FEHLER: Sorte unbekannt. Verfügbar: " + ", ".join(p["label"] for p in prices)
