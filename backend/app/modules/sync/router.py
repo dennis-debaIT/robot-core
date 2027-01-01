@@ -393,9 +393,12 @@ def app_photo(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.get("/app/camera/pictures")
-def app_camera_pictures(ids: str = "", small: bool = False) -> dict[str, Any]:
-    """Bilder zum Kameraprotokoll. Von unterwegs kommen sie über den Sync-Server (erika_relay, ``camera_pictures``)."""
-    from app.modules.cameras import pictures
+def app_camera_pictures(ids: str = "", small: bool = False, live: str = "") -> dict[str, Any]:
+    """Bilder zum Kameraprotokoll. Von unterwegs kommen sie über den Sync-Server (erika_relay, ``camera_pictures``).
+    ``live``: stattdessen das aktuelle Bild dieser Kameras."""
+    from app.modules.cameras import pictures, still
+    if live:
+        return still.bundle(live, small)
     return pictures.bundle(ids, small)
 
 

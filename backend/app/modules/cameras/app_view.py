@@ -30,7 +30,7 @@ def view(person: str | None, camera: str = "", days: Any = 7) -> dict[str, Any]:
     if camera and not any(c["entity_id"] == camera for c in cams):
         raise CameraError("Diese Kamera gibt es nicht mehr.")
     if not premium.has(E.FEATURE):
-        return {"locked": True, "message": "Das Protokoll und Meldungen aufs Handy gehören zu Erika Plus.",
+        return {"locked": True, "live": True, "message": "Das Protokoll und Meldungen aufs Handy gehören zu Erika Plus.",
                 "cameras": [{"entity_id": c["entity_id"], "name": c["name"]} for c in cams], "events": []}
     tz = local_tz()
     now = datetime.now(timezone.utc)
@@ -54,7 +54,7 @@ def view(person: str | None, camera: str = "", days: Any = 7) -> dict[str, Any]:
     if see_pictures := pictures.wanted(cfg):
         pictures.attach(events, tz)
     first = now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
-    return {"locked": False, "cameras": out, "events": events, "pictures": see_pictures, "keep_days": E.KEEP_DAYS,
+    return {"locked": False, "live": True, "cameras": out, "events": events, "pictures": see_pictures, "keep_days": E.KEEP_DAYS,
             "recap": story.for_app(cfg, cams, first) if not camera else None,
             "recap_yesterday": story.for_app(cfg, cams, first - timedelta(days=1)) if not camera else None, "recap_push": wish["recap"],
             "away": wish["away"] if presence.available() and presence.consented(who) else None}

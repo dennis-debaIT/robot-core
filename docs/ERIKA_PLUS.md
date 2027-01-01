@@ -12,7 +12,7 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Solaranlage | gerade und heute | jeder Zeitraum, Ersparnis, Autarkie, Statistik (Display und App) |
 | Strom | Verbrauch und Netzbezug in kWh | dazu Kosten |
 | Auto | aktueller Stand, Verbrauch, Befehle, Bescheid bei Akkustand oder Ankunft, Meldung bei offener Autotür | Lade- und Standortverlauf, gefahrene Kilometer, Ladekosten |
-| Klingel, Kameras und Bewegung | Bilder und was gerade ist | Protokoll je Kamera (Bewegung, Person, Fahrzeug, Tier, 14 Tage), auf Wunsch mit Bildern, Push aufs Handy |
+| Klingel, Kameras und Bewegung | aktuelle Bilder (App ab 1.18.0 auch unterwegs) und was gerade ist | Protokoll je Kamera (Bewegung, Person, Fahrzeug, Tier, 14 Tage), auf Wunsch mit Bildern, Push aufs Handy |
 | Müll | feste Erinnerung zu einer Uhrzeit | Abfuhrkalender, Fragen, Push |
 | Hausaufgaben mit Punkten | nein | ja |
 | Fußball | Spielplan, Ergebnisse, Kader | Marktwerte, Transfers, Profile |
@@ -20,7 +20,7 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Gutenachtgeschichte | kurz (mit Sprachmodell) | lang, mit Namen und Roboter aus dem Haus, mit Fortsetzung |
 | Freie Wünsche, Morgensendung, Charakter, Rückblick auf Tag und Woche | nein | ja |
 | Stromcheck: Abschlag, Monatsende, Dauerverbrauch, Tagesverlauf, auffällige Tage | nein | ja |
-| Strom je Gerät (Steckdosen mit Strommessung) | was es gerade zieht, Warnung bei ausgeschalteter Steckdose eines Kühlgeräts und bei vergessenem Backofen | Kosten, Verbrauch über Tage, Standby, Meldung bei Mehrverbrauch |
+| Strom je Gerät (Steckdosen mit Strommessung) | was es gerade zieht, Warnung bei ausgeschalteter oder verschwundener Steckdose eines Kühlgeräts und bei vergessenem Backofen | Kosten, Verbrauch über Tage, Standby, Meldung bei Mehrverbrauch |
 | Anwesenheit über das Handy, Regeln fürs Gehen und Heimkommen | „Wer ist zu Hause?“ über Home Assistant | ja |
 | Monatsbericht in Euro (Display, Admin, App, Sprache) | nein | ja |
 | Brief oder Rechnung fotografieren: Termine und Fristen übernehmen (App, eigenes Modell auf dem PC nötig) | nein | ja |
@@ -80,6 +80,12 @@ Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladev
 - Eingetragen wird erst, wenn jemand in der App den Termin gesehen und bestätigt hat.
 - Im Gespräch (`photo_talk.py`, App ab 1.10.0): Kamera neben dem Textfeld, mitgeschickt wird `talk`. Erika nennt, was sie gelesen hat, schlägt Einträge vor und fragt nach. Antworten wie „Ja“, „nur den ersten“, „alles außer dem Ausflug“, „der Elternabend ist um 18 Uhr“ oder „als Notiz“ versteht `003_photo_offer.py` ohne Modell. Was schon im Kalender steht oder vorbei ist, lässt sie weg. An Fristen erinnert sie am Tag vorher.
 - Der offene Vorschlag liegt 20 Minuten im Arbeitsspeicher. Im Verlauf steht der Text 30 Tage nur für die eine Person und geht nie in das Gesprächsgedächtnis fürs Sprachmodell.
+
+## Aktuelles Kamerabild (`app/modules/cameras/still.py`)
+
+- Gezeigt wird das neuere aus letzter Aufnahme und laufendem Standbild (ring-mqtt). Ist es älter als 45 Sekunden und schaut jemand hin, bestellt Erika ein neues; bei Akkukameras nach zehn Minuten Zusehen nur noch alle zehn Minuten.
+- Die angezeigte Zeit ist die, seit der es genau dieses Bild gibt: Ring gibt nach einer Bewegung manchmal minutenlang dasselbe mit neuem Zeitstempel heraus.
+- Von unterwegs: Befehl `camera_pictures` mit `live` statt `ids`, sonst derselbe Weg wie die Bilder zum Protokoll (nur Arbeitsspeicher, einmal abholbar, nur Hauptnutzer, Bereich „Gespräch“). Nur ausgewählte Kameras. Kostenlos und unabhängig vom Schalter `cameras.pictures`, denn gespeichert wird nichts.
 
 ## Bilder zum Kameraprotokoll (`app/modules/cameras/pictures.py`)
 
@@ -169,7 +175,7 @@ Einträge und Push: Bei Kameras mit eigenen Aufnahmen (Ring) ist jede Aufnahme e
 - **Werte:** Stundenmittel, kleinster und größter Wert aus der Langzeitstatistik von Home Assistant, Erika speichert sie nicht selbst.
 - **Meldungen:** nur für Kühlgeräte und Dauerläufer, denn bei Waschmaschine oder Fernseher hängt der Verbrauch von der Nutzung ab. Mehrverbrauch ab 30 Prozent und 0,15 kWh, an drei vollen Tagen hintereinander, nach zehn Tagen Messung. Kühlgeräte zusätzlich: läuft mindestens sechs Stunden ohne Pause oder springt mindestens fünf Stunden nicht an, jeweils verglichen mit dem eigenen Verhalten. Jede Auffälligkeit einmal, nachts nie. Fehlen Werte, wird nichts behauptet.
 - **Vergessener Backofen:** Backofen, Bügeleisen, Heizlüfter und Ähnliches: Nachfrage nach drei Stunden (Bügeleisen und Co. eine), im Admin je Gerät einstellbar. Höchstens zweimal je Lauf, auch nachts aufs Handy, dann ohne Ansage, danach „ist aus“. Heizpausen bis 20 Minuten gelten als Betrieb. Dazu „Ist der Backofen aus?“.
-- **Kostenlos:** was ein Gerät gerade zieht, die Warnung, wenn die Steckdose eines Kühlgeräts aus ist, und die zum vergessenen Backofen. Alles andere hängt an `energy_costs`.
+- **Kostenlos:** was ein Gerät gerade zieht, die Warnung, wenn die Steckdose eines Kühlgeräts aus ist oder 30 Minuten nicht antwortet (auch bei Routern, Aquarien und Ähnlichem; andere Stecker zieht man auch einfach heraus), und die zum vergessenen Backofen. Alles andere hängt an `energy_costs`.
 - **Ohne messende Steckdose** ändert sich nichts.
 
 ## Tagesrückblick und Pakete (`app/modules/cameras/story.py`)

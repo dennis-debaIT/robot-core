@@ -686,12 +686,13 @@ def _send_pictures(cid: str, allowed: bool, payload: dict[str, Any]) -> None:
     import json
     result: dict[str, Any] = {"ok": False, "error": "Die Bilder sind nicht angekommen. Versuch es gleich noch einmal."}
     try:
-        from app.modules.cameras import pictures
+        from app.modules.cameras import pictures, still
         from app.services import sync_service as _sync
         if not allowed:
             result = {"ok": False, "error": "Bereich aus"}
         else:
-            got = pictures.bundle(payload.get("ids"), bool(payload.get("small")))
+            small = bool(payload.get("small"))
+            got = still.bundle(payload["live"], small) if payload.get("live") else pictures.bundle(payload.get("ids"), small)
             if not got["pictures"]:
                 result = {"ok": True, "count": 0}
             elif _sync._sync_request_bytes("PUT", f"/erika/pictures/{cid}", json.dumps(got).encode(), "application/json") is not None:

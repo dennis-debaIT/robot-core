@@ -129,6 +129,8 @@ def plugs(cfg: dict[str, Any], states: list[dict[str, Any]], ha: Any) -> list[di
             "limit": d.get("hours") or limit_of(name), "changed": by_id[entity].get("last_changed"),
             "named": bool(d.get("name") or machines.get(entity)) or kind_of(raw) != "other" or len(re.sub(r"[\W_]+", "", _GENERIC.sub("", raw))) >= 3,
             "watt": watt(by_id[entity]), "on": {"on": True, "off": False}.get(str((by_id.get(switch) or {}).get("state"))), "off_since": (by_id.get(switch) or {}).get("last_changed"),
+            # Sensor und Schalter weg: die Steckdose selbst antwortet nicht mehr
+            "lost": str(by_id[entity].get("state")) == "unavailable" and str((by_id.get(switch) or {"state": "unavailable"}).get("state")) == "unavailable",
             "chosen": chosen})
     out = []
     for rows in found.values():

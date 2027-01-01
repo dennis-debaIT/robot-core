@@ -76,7 +76,7 @@ def one(text: str, r: dict[str, Any], cfg: dict[str, Any], plus: bool) -> str:
             return r["hit"]["text"]
         return f"{now} {premium.refusal(FEATURE) if wants_cost else 'Zurückschauen und vergleichen kann ich mit Erika Plus.'}"
     if r["hit"] and (_FINE.search(text) or not (asked or heute)):
-        return f"{now} {r['hit']['text']}" if not _FINE.search(text) and r["hit"]["code"] != "off" else r["hit"]["text"]
+        return f"{now} {r['hit']['text']}" if not _FINE.search(text) and r["hit"]["code"] not in ("off", "lost") else r["hit"]["text"]
     if asked or heute:
         first, last, label = (today, today, "Heute") if heute else (asked.first, asked.last, asked.label)
         hours = {at: h for at, h in (r.get("hours") or {}).items() if first <= at.date() <= last}

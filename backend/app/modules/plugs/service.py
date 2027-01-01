@@ -1,6 +1,6 @@
 """Stundenwerte holen, Auffälliges einmal melden, Zeilen für Display, Admin und Sprache.
 
-Kostenlos: was ein Gerät gerade zieht, die Warnung bei ausgeschalteter Steckdose eines Kühlgeräts und die bei vergessenem Backofen. Verbrauch über Tage, Kosten und
+Kostenlos: was ein Gerät gerade zieht, die Warnung bei ausgeschalteter oder verschwundener Steckdose eines Kühlgeräts und die bei vergessenem Backofen. Verbrauch über Tage, Kosten und
 das Erkennen von Veränderungen gehören zu Erika Plus (``energy_costs``). Die Stundenwerte hebt Home Assistant dauerhaft auf,
 Erika speichert nur, was sie schon gemeldet hat."""
 from __future__ import annotations
@@ -24,7 +24,8 @@ FEATURE = "energy_costs"
 SPAN_DAYS = 45
 STATS_S = 30 * 60
 OFF_MIN = 15
-AGAIN = {"more": timedelta(days=14), "running": timedelta(hours=24), "silent": timedelta(hours=24), "off": timedelta(hours=24)}
+LOST_MIN = 30                    # ein Neustart von Router oder Home Assistant ist bis dahin vorbei
+AGAIN = {"more": timedelta(days=14), "running": timedelta(hours=24), "silent": timedelta(hours=24), "off": timedelta(hours=24), "lost": timedelta(hours=24)}
 DAY = (7, 22)                    # nachts wird niemand geweckt, ein geschlossenes Gefriergerät hält das aus
 _stats: dict[str, Any] = {"at": -1e9, "key": None, "data": {}}
 _lock = threading.Lock()
@@ -146,6 +147,10 @@ def span(since: datetime, now: datetime) -> str:
     return "etwa einer Stunde" if halves == 2 else f"etwa {_n(halves / 2, 1 if halves % 2 else 0)} Stunden"
 
 
+def _acc(name: str) -> str:
+    return the(name, False).replace("der ", "den ", 1) if the(name, False).startswith("der ") else the(name, False)
+
+
 def text(hit: dict[str, Any], name: str, ct: float = 0.0) -> str:
     who, pron = the(name), it(name)
     if hit["code"] == "left":
@@ -161,10 +166,13 @@ def text(hit: dict[str, Any], name: str, ct: float = 0.0) -> str:
         return f"{who} kühlt seit etwa {hit['hours']} Stunden ohne Pause, das macht {pron} sonst nicht. Schau bitte, ob die Tür richtig zu ist. Habt ihr gerade viel eingeräumt, ist es normal."
     if hit["code"] == "silent":
         return f"{who} ist seit etwa {hit['hours']} Stunden nicht angesprungen. Schau bitte nach, ob {pron} noch kühlt."
-    return f"Die Steckdose für {the(name, False).replace('der ', 'den ', 1)} ist seit {hit['since']} aus, {pron} kühlt also nicht. Ist das Absicht?"
+    if hit["code"] == "lost":
+        check = f"Schau bitte nach, ob {pron} noch {'kühlt' if hit.get('kind', 'cool' if cool else '') == 'cool' else 'läuft'}."
+        return f"Die Steckdose für {_acc(name)} antwortet seit {hit['since']} nicht mehr. Vielleicht ist nur das WLAN weg, vielleicht hat sie keinen Strom. {check}"
+    return f"Die Steckdose für {_acc(name)} ist seit {hit['since']} aus, {pron} kühlt also nicht. Ist das Absicht?"
 
 
-TITLE = {"more": "⚡ {} braucht mehr Strom", "running": "❄️ {} läuft ohne Pause", "silent": "❄️ {} springt nicht an", "off": "❄️ {} hat keinen Strom", "left": "🔥 {} ist noch an"}
+TITLE = {"more": "⚡ {} braucht mehr Strom", "running": "❄️ {} läuft ohne Pause", "silent": "❄️ {} springt nicht an", "off": "❄️ {} hat keinen Strom", "left": "🔥 {} ist noch an", "lost": "🔌 {}: Steckdose antwortet nicht"}
 
 
 def _off(row: dict[str, Any], now: datetime) -> dict[str, Any] | None:
@@ -173,9 +181,21 @@ def _off(row: dict[str, Any], now: datetime) -> dict[str, Any] | None:
     since = ph.at(row.get("off_since")) or now
     if now - since < timedelta(minutes=OFF_MIN):
         return None
+    return {"code": "off", "since": _when(since, now)}
+
+
+def _when(since: datetime, now: datetime) -> str:
     here, today = since.astimezone(ph.TZ), now.astimezone(ph.TZ).date()
     days = (today - here.date()).days
-    return {"code": "off", "since": f"{here:%H:%M} Uhr" if not days else f"gestern {here:%H:%M} Uhr" if days == 1 else f"dem {here.day}.{here.month}."}
+    return f"{here:%H:%M} Uhr" if not days else f"gestern {here:%H:%M} Uhr" if days == 1 else f"dem {here.day}.{here.month}."
+
+
+def _lost(row: dict[str, Any], now: datetime) -> dict[str, Any] | None:
+    """Nur wo es zählt: Kühlgeräte und was immer laufen soll. Andere Stecker zieht man auch einfach mal heraus."""
+    since = ph.at(row.get("changed"))
+    if row["kind"] not in ("cool", "always") or not row.get("lost") or since is None or now - since < timedelta(minutes=LOST_MIN):
+        return None
+    return {"code": "lost", "since": _when(since, now)}
 
 
 def rows(cfg: dict[str, Any] | None = None, now: datetime | None = None, ha: Any = None, states: list[dict[str, Any]] | None = None, fresh: bool = False) -> list[dict[str, Any]]:
@@ -193,7 +213,7 @@ def rows(cfg: dict[str, Any] | None = None, now: datetime | None = None, ha: Any
     here = now.astimezone(ph.TZ)
     for r in out:
         run = since_on(r, now, ha)
-        r.update(hit=_off(r, now), run=run, days=None, kwh=None, year_kwh=None, year_cost=None, standby=None, known=r["id"] in data)
+        r.update(hit=_off(r, now) or _lost(r, now), run=run, days=None, kwh=None, year_kwh=None, year_cost=None, standby=None, known=r["id"] in data)
         mine = data.get(r["id"])
         if plus and mine is not None:
             daily = learn.days(mine)
@@ -220,7 +240,7 @@ def view(cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Für Display, App und Admin: nur einfache Werte, das Teuerste zuerst."""
     data = rows(cfg)
     data.sort(key=lambda r: (not r["hit"], -(r["year_kwh"] or 0), -(r["watt"] or 0)))
-    keep = ("id", "name", "kind", "named", "watch", "on", "days", "limit")
+    keep = ("id", "name", "kind", "named", "watch", "on", "days", "limit", "lost")
     return [{**{k: r[k] for k in keep}, "watt": None if r["watt"] is None else round(r["watt"], 1), "kwh_day": None if r["kwh"] is None else round(r["kwh"], 2),
              "kwh_year": None if r["year_kwh"] is None else round(r["year_kwh"]), "cost_year": None if r["year_cost"] is None else round(r["year_cost"]), "standby": r["standby"],
              "learning": bool(r["known"] and r["kind"] in ("cool", "always") and (r["days"] or 0) < learn.MIN_DAYS + learn.RECENT), "alert": (r["hit"] or {}).get("text")} for r in data]
@@ -301,9 +321,13 @@ def check(cfg: dict[str, Any], now: datetime | None = None, ha: Any = None, stat
                 mine[code] = {"at": now.isoformat(timespec="seconds"), "open": True}
         for k, v in list(mine.items()):
             # „off“ ist ein Live-Wert; alles andere darf nur mit echten Stundenwerten als erledigt gelten
-            if k == code or not v.get("open") or (k == "off" and r["on"] is not True) or (k != "off" and (not r["known"] or code == "off")):
+            # Wer nicht antwortet, von dem weiß auch niemand, ob wieder alles gut ist
+            if k == code or not v.get("open") or r["lost"] or (k == "off" and r["on"] is not True) or (k not in ("off", "lost") and (not r["known"] or code == "off")):
                 continue
-            if k != "more" and awake and r["watch"] and section.get("alerts", True):
+            if k == "lost" and awake and r["watch"] and section.get("alerts", True):
+                if r["on"] is not False:        # ist sie aus, kommt dafür eine eigene Meldung
+                    push(f"✅ {r['name']}: Steckdose antwortet wieder", f"Die Steckdose für {_acc(r['name'])} ist wieder da.", r["id"])
+            elif k != "more" and awake and r["watch"] and section.get("alerts", True):
                 push(f"✅ {r['name']} läuft wieder normal", f"{the(r['name'])} läuft wieder wie sonst.", r["id"])
             elif k != "more" and not awake:
                 continue

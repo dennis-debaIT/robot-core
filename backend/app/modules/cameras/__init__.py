@@ -1,6 +1,7 @@
 """Kamera-Modul: Home-Assistant-Kameras, Live-Streams (go2rtc) und Klingel.
 
 * ``router.py`` – ``/ha/cameras*`` (Liste, Snapshot, MJPEG, Streams)
+* ``still.py`` – das aktuellste Vorschaubild, auch für die App von unterwegs
 * ``stream.py`` – ``CameraStreamService`` (go2rtc-Prozess)
 * ``events.py``, ``watch.py`` – Protokoll (Bewegung, Person, Fahrzeug, Klingeln), ``vision.py`` – Bilderkennung (eigener PC oder geteiltes Modell),
   ``pictures.py`` – Bilder zum Protokoll, ``story.py`` – was darauf passiert, Pakete, Tagesrückblick, ``push.py`` – Meldungen je Person, ``app_view.py`` – Ansicht für die App
@@ -15,6 +16,7 @@ from typing import Any
 from app.modules import ModuleSpec
 
 from .router import router
+from .still import still_loop
 from .watch import camera_events_loop
 
 
@@ -61,7 +63,7 @@ MODULE = ModuleSpec(
     id="cameras",
     name="Kameras",
     routers=(router,),
-    loops=(camera_events_loop,),
+    loops=(camera_events_loop, still_loop),
     config_defaults={"enabled": True, "selected_entities": [], "camera_configs": {}, "vision": True, "pictures": False},
     normalize_config=normalize_config,
     display_enabled=lambda cfg: bool((cfg.get("cameras") or {}).get("enabled", True))

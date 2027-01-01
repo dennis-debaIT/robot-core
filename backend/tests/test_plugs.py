@@ -412,3 +412,47 @@ def test_machines_for_the_forecast(full):
     full.hours[w] = {at: (450.0, 2.0, 2100.0) if at.hour in (10, 11) else (1.0, 1.0, 1.0) for at in fridge()}
     got = {m["name"]: m["size"] for m in service.machines(_cfg())}
     assert set(got) == {"Waschmaschine", "3D-Drucker"} and got["Waschmaschine"] == (0.9, 2)          # Gefrierschrank und Fernseher kann man nicht verschieben
+
+
+def _gone(home, slug, minutes, back=None):
+    for s in home.states:
+        if s["entity_id"] in (f"sensor.{slug}_leistung", f"switch.{slug}"):
+            s.update(state=back[s["entity_id"].split(".")[0]] if back else "unavailable", last_changed=(NOW - timedelta(minutes=minutes)).astimezone(timezone.utc).isoformat())
+
+
+def test_lost_plug_of_the_freezer_is_reported_once(home):
+    e = home.plug("tk", "Alte TK")
+    home.plug("drucker", "3D-Drucker")
+    home.hours[e] = fridge()
+    _check()
+    _gone(home, "tk", 10)
+    _gone(home, "drucker", 600)                          # Stecker gezogen: kein Fehler
+    assert _check() == []
+    _gone(home, "tk", 45)
+    hit = _check()
+    assert len(hit) == 1 and "Die Steckdose für die alte TK antwortet seit 11:35 Uhr nicht mehr" in hit[0][1] and "ob sie noch kühlt" in hit[0][1]
+    assert _check() == [] and _check(NOW.replace(hour=23)) == []
+    assert "antwortet seit 11:35 Uhr nicht" in _ask("Wie viel Strom braucht die alte TK?")
+    assert {r["name"]: r["lost"] for r in service.view(_cfg())} == {"Alte TK": True, "3D-Drucker": True}
+    _gone(home, "tk", 1, {"sensor": "80", "switch": "on"})
+    back = _check()
+    assert len(back) == 1 and back[0][0].startswith("✅") and "ist wieder da" in back[0][1] and _check() == []
+
+
+def test_lost_plug_without_plus_and_back_but_off(home, monkeypatch):
+    from app.services import premium
+    monkeypatch.setattr(premium, "has", lambda f: False)
+    home.plug("truhe", "Gefriertruhe")
+    _check()
+    _gone(home, "truhe", 31)
+    assert "antwortet" in _check()[0][1]
+    _gone(home, "truhe", 20, {"sensor": "0", "switch": "off"})
+    said = _check()
+    assert len(said) == 1 and "sie kühlt also nicht" in said[0][1]
+
+
+def test_only_the_sensor_missing_is_no_outage(home):
+    home.plug("truhe", "Gefriertruhe")
+    _check()
+    home.states[0].update(state="unavailable", last_changed=(NOW - timedelta(hours=3)).isoformat())
+    assert _check() == []

@@ -186,7 +186,7 @@
     const devs = d.devices || [];
     const device = x => `<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--border);">
       <div style="min-width:0;"><div style="font-size:0.9rem;font-weight:700;color:var(--text);">${esc(x.name)}</div>
-        <div style="font-size:0.78rem;color:var(--muted);">${x.on === false ? 'Steckdose aus' : x.watt === null ? 'kein Messwert' : `gerade ${num(x.watt)} W`}${x.standby ? ` · Standby ${num(x.standby)} W` : ''}${x.learning ? ' · lernt noch' : ''}</div></div>
+        <div style="font-size:0.78rem;color:var(--muted);">${x.on === false ? 'Steckdose aus' : x.lost ? 'Steckdose antwortet nicht' : x.watt === null ? 'kein Messwert' : `gerade ${num(x.watt)} W`}${x.standby ? ` · Standby ${num(x.standby)} W` : ''}${x.learning ? ' · lernt noch' : ''}</div></div>
       <div style="text-align:right;white-space:nowrap;"><div style="font-size:0.9rem;font-weight:700;color:var(--text);">${x.cost_year !== null ? `${num(x.cost_year)} € im Jahr` : x.kwh_year !== null ? `${num(x.kwh_year)} kWh im Jahr` : ''}</div>
         <div style="font-size:0.78rem;color:var(--muted);">${x.kwh_day !== null ? `${num(x.kwh_day, 1)} kWh am Tag` : ''}</div></div></div>`;
     const alerts = devs.filter(x => x.alert).map(x => `<div style="background:var(--surface);border:2px solid var(--warning);border-radius:14px;padding:16px 18px;margin-top:14px;">
