@@ -44,17 +44,17 @@ def test_one_message_and_one_all_clear(home):
     assert home.at(60) == ["⚠️ Berta nicht erreichbar"] and "1 Std" in home.sent[0][1]
     assert home.at(61) == home.at(600 - 120) == []
     home.states["vacuum.berta"] = "docked"
-    assert home.at(481) == []
-    assert home.at(482) == ["✅ Berta wieder erreichbar"] and "8 Std" in home.sent[1][1]
-    assert home.at(483) == [] and len(home.sent) == 2
+    assert home.at(481) == home.at(490) == []
+    assert home.at(491) == ["✅ Berta wieder erreichbar"] and "8 Std" in home.sent[1][1]
+    assert home.at(492) == [] and len(home.sent) == 2
 
 
 def test_short_gaps_stay_silent(home):
-    for start in range(0, 200, 10):
+    for start in range(0, 600, 30):
         home.off("vacuum.berta", "camera.hof")
         home.at(start)
         home.states.update({"vacuum.berta": "docked", "camera.hof": "idle"})
-        home.at(start + 5), home.at(start + 6)
+        home.at(start + 5), home.at(start + 16)
     assert home.sent == []
 
 
@@ -67,6 +67,19 @@ def test_a_flicker_does_not_restart_the_clock(home):
     assert home.at(51) == [] and home.at(61) == ["⚠️ Berta nicht erreichbar"]
 
 
+def test_three_minutes_back_is_no_all_clear(home):
+    home.off("vacuum.berta")
+    home.at(0), home.at(60)
+    home.states["vacuum.berta"] = "idle"
+    for m in (94, 95, 96):
+        assert home.at(m) == []
+    home.off("vacuum.berta")
+    assert home.at(97) == home.at(200) == [] and len(home.sent) == 1
+    home.states["vacuum.berta"] = "docked"
+    home.at(210)
+    assert home.at(220) == ["✅ Berta wieder erreichbar"] and "3 Std 30 Min" in home.sent[1][1]
+
+
 def test_together_in_one_message(home):
     home.off("vacuum.berta")
     home.at(0)
@@ -75,7 +88,7 @@ def test_together_in_one_message(home):
     assert home.at(61) == ["⚠️ Berta, Putzi und Kamera Hof nicht erreichbar"] and "zusammen" in home.sent[0][1]
     home.states.update({"vacuum.berta": "docked", "vacuum.putzi": "docked", "camera.hof": "idle"})
     home.at(70)
-    assert home.at(71) == ["✅ Berta, Putzi und Kamera Hof wieder erreichbar"]
+    assert home.at(80) == ["✅ Berta, Putzi und Kamera Hof wieder erreichbar"]
 
 
 def test_robots_wait_for_the_morning_cameras_do_not(home):
@@ -113,7 +126,7 @@ def test_failed_push_is_repeated_and_switches(home):
     assert home.at(61) == ["⚠️ Berta nicht erreichbar"]
     home.cfg["outage_alerts"] = normalize_config({"devices": False})
     home.states["vacuum.berta"] = "docked"
-    assert home.at(70) == home.at(71) == []
+    assert home.at(70) == home.at(90) == []
     assert normalize_config({"device_minutes": "1"})["device_minutes"] == 15 and normalize_config({"device_minutes": "x"})["device_minutes"] == 60
 
 
@@ -123,7 +136,7 @@ def test_own_task_replaces_the_all_clear(home):
     home.at(0), home.at(60)
     ws.create("device_online", {"entity_id": "vacuum.berta", "name": "Berta"}, "Berta ist wieder erreichbar", "Tobias")
     home.states["vacuum.berta"] = "docked"
-    assert home.at(90) == home.at(91) == [] and len(home.sent) == 1
+    assert home.at(90) == home.at(101) == [] and len(home.sent) == 1
 
 
 def test_household_without_devices(temp_db, monkeypatch):

@@ -15,7 +15,6 @@ from typing import Any, Callable
 from app.database.db import get_connection, read_state, write_state
 
 STATE_KEY = "device_outages"
-SEEN = 2                     # so oft in Folge erreichbar, dann gilt es als zurück
 TOGETHER_S = 10 * 60
 NIGHT = (22, 7)
 WINTER = (11, 12, 1, 2)
@@ -61,6 +60,8 @@ def check(config: dict[str, Any], send: Callable[[str, str], int] | None = None,
     section = config.get("outage_alerts") or {}
     if not section.get("devices", True):
         return []
+    from app.modules.watches.online import STEADY_S
+
     from .service import _fmt_minutes, _push
     send = send or _push
     now = now or datetime.now(timezone.utc)
@@ -91,9 +92,8 @@ def check(config: dict[str, Any], send: Callable[[str, str], int] | None = None,
         if str(raw.get("state") or "").lower() != "unavailable":
             known.add(eid)
             if st:
-                st["seen"] = int(st.get("seen") or 0) + 1
-                st.setdefault("up", now.isoformat())
-                if st["seen"] >= SEEN and not (st.get("alerted") and quiet):
+                up = datetime.fromisoformat(st.setdefault("up", now.isoformat()))
+                if (now - up).total_seconds() >= STEADY_S and not (st.get("alerted") and quiet):
                     back.append((d, gone.pop(eid)))
             continue
         if eid not in known:
@@ -105,7 +105,6 @@ def check(config: dict[str, Any], send: Callable[[str, str], int] | None = None,
             except (TypeError, ValueError):
                 pass
             st = gone[eid] = {"since": since.isoformat()}
-        st["seen"] = 0
         st.pop("up", None)
         if not st.get("alerted") and not quiet and not (d["kind"] == "lawn_mower" and now.astimezone().month in WINTER):
             age = (now - datetime.fromisoformat(st["since"])).total_seconds()

@@ -1,7 +1,7 @@
 """„Sag Bescheid, wenn Berta wieder online ist / offline geht“: nur melden, nichts losschicken.
 
-Ein Gerät gilt erst als zurück, wenn es zweimal nacheinander erreichbar war. Bei Störungen in der Cloud
-des Herstellers flackern Geräte oft kurz auf. Mit ``repeat`` meldet sich Erika nach jedem Ausfall."""
+Ein Gerät gilt erst als zurück, wenn es ``STEADY_S`` durchgehend erreichbar war. Bei Störungen in der Cloud
+des Herstellers flackern Geräte auf (01.01.2027: nach anderthalb Stunden für knapp drei Minuten wieder da). Mit ``repeat`` meldet sich Erika nach jedem Ausfall."""
 from __future__ import annotations
 
 import re
@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 KIND, KIND_GONE = "device_online", "device_offline"
-SEEN = 2
+STEADY_S = 10 * 60
 DAYS, DAYS_GONE, DAYS_REPEAT = 14, 30, 365
 MINUTES, MINUTES_LONG = 5, 60
 _I = re.IGNORECASE
@@ -86,19 +86,20 @@ def add(entity_id: str, name: str, person: str | None, *, repeat: bool = False, 
     return "new"
 
 
-def check(w: dict[str, Any]) -> bool:
+def check(w: dict[str, Any], now: datetime | None = None) -> bool:
     """Ein Durchlauf → gemeldet?"""
     from . import service as ws
     p, st = w["params"], w.get("state") or {}
+    now = now or datetime.now(timezone.utc)
     if ws._robot_offline(p["entity_id"]):
-        ws._note(w, "noch nicht erreichbar", rearm=bool(w.get("repeat")), state={**st, "seen": 0})
+        ws._note(w, "noch nicht erreichbar", rearm=bool(w.get("repeat")), state={})
         return False
     if not int(w.get("armed", 1)):
-        ws._note(w, "erreichbar", state={**st, "seen": 0})
+        ws._note(w, "erreichbar", state={})
         return False
-    seen = int(st.get("seen") or 0) + 1
-    ws._note(w, "erreichbar", state={**st, "seen": seen})
-    if seen < SEEN:
+    up = st.get("up") or now.isoformat()
+    ws._note(w, "erreichbar, ich warte noch kurz ab", state={"up": up})
+    if (now - datetime.fromisoformat(up)).total_seconds() < STEADY_S:
         return False
     said = re.search(r"\b(?:erreichbar|online)\b", str(w["text"]), _I)
     return ws._fire(w, "" if said else f"{p.get('name')} ist wieder erreichbar")

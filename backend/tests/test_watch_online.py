@@ -75,27 +75,38 @@ def test_other_sentences_make_no_online_task(home, text):
     assert not [w for w in ws.active() if w["kind"] == "device_online"]
 
 
-def test_reports_after_two_sightings_and_starts_nothing(home):
+def tick(monkeypatch, minutes):
+    """Ein Durchlauf, so viele Minuten später."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.modules.watches import online
+    now, real = datetime.now(timezone.utc) + timedelta(minutes=minutes), online.check
+    with monkeypatch.context() as m:
+        m.setattr(online, "check", lambda w: real(w, now))
+        return ws.check_all({})
+
+
+def test_reports_when_steady_and_starts_nothing(home, monkeypatch):
     ask(home, "Sag Bescheid, wenn Berta wieder online ist")
     assert "schon auf dem Zettel" in ask(home, "Sag Bescheid, wenn Berta wieder online ist") and len(ws.active()) == 1
     assert ws.check_all({}) == 0
     home.states["vacuum.berta"] = "docked"
-    assert ws.check_all({}) == 0
-    home.states["vacuum.berta"] = "unavailable"             # kurz aufgeflackert
-    assert ws.check_all({}) == 0
+    assert tick(monkeypatch, 0) == tick(monkeypatch, 3) == 0
+    home.states["vacuum.berta"] = "unavailable"             # drei Minuten aufgeflackert
+    assert tick(monkeypatch, 4) == 0
     home.states["vacuum.berta"] = "docked"
-    assert ws.check_all({}) == 0 and ws.check_all({}) == 1 and ws.check_all({}) == 0
+    assert tick(monkeypatch, 20) == tick(monkeypatch, 29) == 0 and tick(monkeypatch, 31) == 1 and tick(monkeypatch, 32) == 0
     assert reminders() == ["Berta ist wieder erreichbar"] and home.calls == [] and len(home.sent) == 1
 
 
-def test_every_time(home):
+def test_every_time(home, monkeypatch):
     assert "jedes Mal, wenn Putzi" in ask(home, "Sag mir immer Bescheid, wenn Putzi wieder online ist")
     assert ws.check_all({}) == ws.check_all({}) == ws.check_all({}) == 0       # war nie weg
-    for _ in range(2):
+    for start in (0, 100):
         home.states["vacuum.putzi"] = "unavailable"
-        ws.check_all({})
+        tick(monkeypatch, start)
         home.states["vacuum.putzi"] = "docked"
-        assert [ws.check_all({}) for _ in range(4)] == [0, 1, 0, 0]
+        assert [tick(monkeypatch, start + m) for m in (1, 12, 13, 30)] == [0, 1, 0, 0]
 
 
 def test_reachable_mower_and_other_devices(home):
@@ -119,7 +130,7 @@ def test_household_without_robots(home):
     assert ws.active() == []
 
 
-def test_model_tool_uses_the_same_task(home):
+def test_model_tool_uses_the_same_task(home, monkeypatch):
     run = next(t for t in wt.tools({}) if t.name == "erinnern_wenn").run
     ctx = ToolContext(core=None, person_name="Tobias")
     args = {"text": "Flur saugen", "bedingung": "zustand", "vergleich": "ist"}
@@ -129,8 +140,8 @@ def test_model_tool_uses_the_same_task(home):
     [w] = ws.active()
     assert w["kind"] == "device_online" and w["params"]["entity_id"] == "vacuum.berta"
     home.states["vacuum.berta"] = "docked"
-    ws.check_all({})
-    assert ws.check_all({}) == 1 and reminders() == ["Flur saugen — Berta ist wieder erreichbar"]
+    tick(monkeypatch, 0)
+    assert tick(monkeypatch, 11) == 1 and reminders() == ["Flur saugen — Berta ist wieder erreichbar"]
 
 
 @pytest.mark.parametrize("text,minutes", [
