@@ -226,6 +226,12 @@ def push_robots(cfg: dict[str, Any] | None = None) -> None:
     push_robot_maps(snap)
 
 
+def _storm_alerts() -> list[dict[str, Any]]:
+    """Amtliche Warnungen, dieselben wie auf der Wetterkarte am Display."""
+    from importlib import import_module
+    return import_module("app.modules.weather.router")._alerts()
+
+
 def weather_snapshot() -> dict[str, Any] | None:
     """Kurzes Wetter für die Startmeldung der App (jetzt, heute, morgen)."""
     from app.search.providers.weather import get_weather_display_data
@@ -241,6 +247,7 @@ def weather_snapshot() -> dict[str, Any] | None:
     return {
         "location": data.get("location"),
         "current": {k: cur.get(k) for k in ("temperature", "feels_like", "description", "weathercode")},
+        "alerts": _storm_alerts(),
         "today": {k: (data.get("today") or {}).get(k) for k in day_keys},
         "tomorrow": {k: (data.get("tomorrow") or {}).get(k) for k in day_keys},
     }

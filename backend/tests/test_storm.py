@@ -47,6 +47,16 @@ def test_reads_plain_words():
     assert [alerts.read([raw(e)], NOW)[0].kind for e in ("GLÄTTE", "STARKREGEN", "STRENGER FROST", "STARKE HITZE", "SCHNEEVERWEHUNG", "WINDBÖEN", "TAUWETTER")] == ["ice", "rain", "frost", "heat", "snow", "storm", "rain"]
 
 
+def test_app_gets_the_warnings_at_home_and_away(house, monkeypatch):
+    """Die App liest /app/weather und unterwegs den hochgeladenen Stand, beides kommt von hier."""
+    from importlib import import_module
+    from app.modules.sync import erika_relay
+    from app.search.providers import weather
+    monkeypatch.setattr(weather, "get_weather_display_data", lambda c, l: {"current": {"temperature": 4}, "forecast_days": []})
+    monkeypatch.setattr(import_module("app.modules.weather.router"), "_alerts", lambda: [{"title": "Sturmböen"}])
+    assert erika_relay.weather_snapshot()["alerts"] == [{"title": "Sturmböen"}]
+
+
 def test_official_advice_without_form_headings():
     a = raw()
     a["instruction_de"] = "Hinweis auf: Rutschgefahr. Handlungsempfehlungen: Verhalten im Straßenverkehr anpassen"
