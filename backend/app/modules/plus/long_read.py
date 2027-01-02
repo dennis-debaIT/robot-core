@@ -47,6 +47,12 @@ def talked() -> None:
     _talk["at"] = time.monotonic()
 
 
+def give_way(stop: Any = None) -> None:
+    """Warten, bis ein paar Sekunden niemand mehr mit Erika spricht."""
+    while time.monotonic() - _talk["at"] < REST_S and not (stop and stop()):
+        time.sleep(0.3)
+
+
 def read_part(piece: Any, today: date) -> dict[str, Any]:
     """Ein Stück, kurz gefasst: Zeilen statt JSON brauchen ein Drittel der Zeit, und eine abgerissene Antwort verliert nur ihr Ende."""
     days = photo_note._DAYS
@@ -73,26 +79,30 @@ def start(pieces: list[Any], person: str, pages: int = 0) -> dict[str, Any]:
     """Merken, sofort antworten, im Hintergrund lesen."""
     from app.brain import home_llm
     from app.database.db import get_connection
-    from app.services import chat_feed_service
+    from app.services import chat_feed_service, premium
     from app.services.person_resolve import resolve_person_name
 
-    from . import photo_talk
+    from . import documents, photo_talk
     if why := photo_note.available():
         raise photo_note.PhotoError(why)
     if not home_llm.status()[0]:
         raise photo_note.PhotoError("Der PC mit dem Sprachmodell antwortet gerade nicht. Ist er an und das Modell geladen?")
     name = resolve_person_name(person) or person
     o: dict[str, Any] = {"at": time.monotonic(), "ttl": TTL_S, "title": "Datei", "note": "", "amount": "", "all": [], "entries": [], "left": [], "entity": "", "aside": False, "file": True, "qa": [],
-                         "pieces": pieces, "parts": [None] * len(pieces), "words": [""] * len(pieces), "reading": True, "asking": 0, "done": 0}
+                         "pieces": pieces, "parts": [None] * len(pieces), "words": [""] * len(pieces), "reading": True, "asking": 0, "done": 0,
+                         "pages": [p[0] for p in pieces] if pages else None}
     before = False
     with photo_talk._lock:
         if (old := photo_talk._open.get(photo_talk._key(name))) is not None:
             before, old["reading"] = bool(old.get("reading")), False     # nur die neueste Datei wird gelesen
+        o["prev"] = photo_talk.before(old)
         photo_talk._open[photo_talk._key(name)] = o
-    size = f"{pages} eingescannte Seiten" if pages else "eine lange Datei"
+    size = f"{pages} {'eingescannte Seiten' if pages > document.MANY else 'Seiten'}" if pages else "eine lange Datei"
     text = (f"Das {'sind' if pages else 'ist'} {size}. Ich lese alles durch, das dauert {_takes(len(pieces) * (PAGE_S if pages else TEXT_S))}, und melde mich dann hier. "
             "Fragen dazu kannst du mir schon jetzt stellen." + (" Die vorige Datei lese ich dafür nicht weiter." if before else ""))
     actions = [{"type": "say", "label": "Nicht weiterlesen", "say": photo_talk.STOP}]
+    if premium.has(documents.FEATURE):
+        actions.insert(0, {"type": "say", "label": "In die Mappe", "say": documents.KEEP})
     with get_connection() as conn:
         chat_feed_service.add(conn, "📄 Datei", kind="photo_sent", person=name)
         chat_feed_service.add(conn, text, title="Deine Datei", kind="photo", actions=actions, person=name)
@@ -165,6 +175,13 @@ def _tell(name: str, text: str) -> None:
     with get_connection() as conn:
         chat_feed_service.add(conn, text, title="Deine Datei", kind="photo", person=name)
     _nudge()
+
+
+def tell(name: str, text: str, push: str) -> None:
+    """Ein spätes Ergebnis ins Gespräch. Der Push nennt keinen Inhalt, er geht über Google."""
+    from app.services.push_service import send_notification
+    _tell(name, text)
+    send_notification("Deine Datei", push, person=name, only_own=True, data={"open": "chat"})
 
 
 def _nudge() -> None:

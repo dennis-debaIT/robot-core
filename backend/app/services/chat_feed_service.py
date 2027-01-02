@@ -24,7 +24,7 @@ from app.database.db import get_connection
 
 KEEP_DAYS = 30
 KEEP_ROWS = 1000
-MAX_ACTIONS = 3
+MAX_ACTIONS = 4
 
 
 def _now() -> datetime:

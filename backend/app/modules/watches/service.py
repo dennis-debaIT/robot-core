@@ -234,7 +234,7 @@ def list_for_app(days_done: int = 7) -> list[dict[str, Any]]:
     out = []
     for r in rows:
         w = _row(r)
-        running = w["expires_at"] > now.isoformat() and (not w["fired_at"] or w["repeat"])
+        running = bool(w["expires_at"] > now.isoformat() and (not w["fired_at"] or w["repeat"]))      # die App liest nur true und false
         status = "active" if running else ("done" if w["fired_at"] else "expired")
         out.append({
             "id": w["id"], "text": w["text"], "condition": describe(w["kind"], w["params"]),

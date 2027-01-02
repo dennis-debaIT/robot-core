@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from app.api.admin_auth import require_admin
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from app.services import sync_service as svc
 
@@ -414,6 +414,34 @@ async def app_document(request: Request, person_name: str = "") -> dict[str, Any
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.post("/app/documents/{number}/original")
+async def app_document_original(number: int, request: Request) -> dict[str, Any]:
+    """Das Original zu einem Dokument in der Mappe (PDF, Word, Excel …)."""
+    from app.modules.plus import document, documents, long_read
+    from app.services.app_keys import verified_person
+    person, data = verified_person(), bytearray()
+    async for part in request.stream():
+        data += part
+        if len(data) > document.MAX_BYTES:
+            raise HTTPException(status_code=413, detail=long_read.TOO_BIG)
+    try:
+        return await asyncio.to_thread(documents.attach, number, person, bytes(data), request.headers.get("content-type") or "")
+    except documents.DocumentError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/app/documents/{number}/file")
+def app_document_file(number: int) -> Response:
+    """Ein Dokument aus der Mappe öffnen. Von unterwegs kommt es über den Sync-Server (erika_relay, ``document_file``)."""
+    from app.modules.plus import documents
+    from app.services.app_keys import verified_person
+    try:
+        data, mime, _name = documents.file(number, verified_person())
+    except documents.DocumentError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return Response(content=data, media_type=mime, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/app/camera/pictures")
 def app_camera_pictures(ids: str = "", small: bool = False, live: str = "") -> dict[str, Any]:
     """Bilder zum Kameraprotokoll. Von unterwegs kommen sie über den Sync-Server (erika_relay, ``camera_pictures``).
@@ -459,7 +487,6 @@ def app_memory_action(body: dict[str, Any]) -> dict[str, Any]:
 @router.post("/app/tts")
 def app_tts(body: dict[str, Any]):
     """Antwort mit Erikas Display-Stimme vorlesen (MP3 bei Edge-TTS)."""
-    from fastapi import Response
     from app.modules.sync import erika_relay
     try:
         audio, fmt = erika_relay.synthesize_for_app(str(body.get("text") or ""))

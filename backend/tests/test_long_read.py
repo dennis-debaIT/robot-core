@@ -45,7 +45,7 @@ def _pack(pages):
 def test_answers_at_once_and_reports_later(book):
     from app.services import chat_feed_service as C
     out = F.read_text(BOOK, "Tobias")
-    assert "lese alles durch" in out["reply"] and "Minuten" in out["reply"] and out["actions"][0]["say"] == F.STOP
+    assert "lese alles durch" in out["reply"] and "Minuten" in out["reply"] and out["actions"][-1]["say"] == F.STOP
     _wait()
     assert "".join(book["read"]) == BOOK.strip() and len(book["read"]) > 20
     last = C.history("Tobias")["items"][-1]

@@ -509,3 +509,10 @@ Gemessen an zehn nachgebauten Scheinen (quer, hochkant, schräg und blass) und e
 | In einer Datei mit 260 Seiten jedes Stück zu befragen dauert Minuten | Das Modell nennt erst zwölf Wörter, die an der Stelle stehen könnten („Hund“ → „Tierhaltung“), fester Code ordnet danach die Stücke, gefragt wird nur bei den besten. Scanseiten bekommen beim Lesen 25 Stichwörter | `plus/document.py`, `rank` |
 | Zu viele Termine in einem Stück: Die JSON-Antwort riss nach 900 Token ab, das Stück ging verloren | das Stück wird halbiert und noch einmal gelesen | `plus/photo_note.py`, `read_piece` |
 | „Wie weit bist du mit der Datei?“ beantwortete das Modell mit einer erfundenen Seitenzahl | fester Satz mit dem echten Stand | `plus/photo_talk.py`, `_FAR` |
+
+## Dokumentenmappe und Vergleich (02.01.2027)
+
+- **Unterschiede zwischen zwei Fassungen** sucht nicht das Modell, sondern fester Code Satz für Satz (`plus/compare.py`). Das Modell fasst jede gefundene Stelle nur in „Thema | vorher | jetzt“. Nennt es eine Zahl, die dort nicht steht, oder passt die Form nicht, kommt der Wortlaut. In einem erfundenen Vertrag über 12 Seiten standen alle sechs Änderungen nach 2,5 Sekunden richtig da.
+- Ohne festes Schema schrieb das Modell das Wort „Thema“ ab und machte aus „Katzen erlaubt, Hunde nach Absprache“ → „beide nach Absprache“ ein missverständliches „Hunde nun zusätzlich“.
+- **Scans** schreibt das Modell vorher ab (rund 10 Sekunden je Seite) und verliest sich dabei in Wörtern („Rauchmelder“ statt „Rauchwarnmelder“). Deshalb zählen dort nur Abweichungen mit anderer Zahl, anderer Verneinung oder deutlich anderem Text, und Erika rät, die Zahlen zu vergleichen.
+- **Kündigungstermin**: Das Modell liest nur Beginn, Ende, Laufzeit und Frist ab, gerechnet wird in `cancel_day`.

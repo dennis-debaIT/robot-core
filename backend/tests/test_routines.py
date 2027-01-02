@@ -244,6 +244,16 @@ def test_pause_and_skip(house):
     assert item["can_pause"] and not item["paused"]
 
 
+def test_list_for_the_app_has_only_true_and_false(house):
+    """Ein erledigter Auftrag lieferte 0 statt false, daran brach in der App die ganze Liste ab."""
+    house.say("Schalte morgen um 7 Uhr die Klimaanlage vom Auto an")
+    house.say("Schalte werktags um 7 Uhr die Klimaanlage vom Auto an")
+    with ws._conn() as conn:
+        conn.execute("UPDATE watches SET fired_at=? WHERE id=(SELECT min(id) FROM watches)", (datetime.now(ZoneInfo("UTC")).isoformat(),))
+    items = ws.list_for_app()
+    assert items and all(type(i[k]) is bool for i in items for k in ("can_pause", "paused", "no_end", "repeat"))
+
+
 def test_sun_every_day_once(house):
     assert "jeden Tag bei Sonnenuntergang" in house.say("Schalte jeden Tag bei Sonnenuntergang das Licht im Flur ein")
     house.sun_attr = {"next_setting": "2027-01-05T15:30:00+00:00"}

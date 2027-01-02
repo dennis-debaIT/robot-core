@@ -47,6 +47,7 @@ FEATURES: dict[str, str] = {
     "presence":        "plus",   # Anwesenheit über das Handy im Heimnetz und Regeln dazu
     "photo_notes":     "plus",   # Brief oder Rechnung fotografieren, Termine und Fristen übernehmen
     "receipts":        "plus",   # Belege aufheben, vor Ende der Garantie erinnern
+    "documents":       "plus",   # Dokumentenmappe: Unterlagen behalten, dazu fragen, an Kündigungen erinnern
     "car_file":        "plus",   # Auto-Akte: TÜV, Inspektion, Reifen und Versicherung, auch für alte Autos
     "why":             "plus",   # „Warum ging das Licht an?“
     "routines":        "plus",   # Abläufe mit Bedingung, die sich wiederholen

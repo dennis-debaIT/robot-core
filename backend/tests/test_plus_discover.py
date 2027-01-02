@@ -29,7 +29,7 @@ def test_only_what_the_house_has(house):
     from app.database.db import get_connection, write_state
     with get_connection() as conn:
         write_state(conn, "plugs_watch", {})
-    assert {r["key"] for r in d.for_house({})} == {"day", "week", "month", "moderation", "stories", "character", "receipts", "meal_plan"}
+    assert {r["key"] for r in d.for_house({})} == {"day", "week", "month", "moderation", "stories", "character", "receipts", "documents", "meal_plan"}
 
 
 def test_every_example_really_leads_to_that_feature(house):

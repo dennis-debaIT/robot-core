@@ -55,6 +55,7 @@ TEXT: dict[str, tuple[str, ...]] = {
     "routines": ("Regelmäßige Abläufe mit Bedingung gibt es mit Erika Plus. Einmal mache ich das gern auch so.",),
     "habits": ("Eure Gewohnheiten erkenne und übernehme ich mit Erika Plus. Das Licht schalte ich dir gern auch so, zum Beispiel zu einer Uhrzeit.",),
     "receipts": ("Belege hebe ich mit Erika Plus auf und erinnere, bevor die Garantie endet.",),
+    "documents": ("Unterlagen hebe ich mit Erika Plus in der Mappe auf und beantworte Fragen dazu.",),
     "car_file": ("An TÜV, Inspektion und Reifenwechsel denke ich mit Erika Plus.",),
     "why": ("Warum Licht oder Roboter angesprungen sind, erkläre ich mit Erika Plus. Was gerade an ist, sage ich dir gern.",),
     "holiday": ("Den Urlaubsmodus gibt es mit Erika Plus. Einzelne Lichter schalte ich dir gern auch so zu einer Uhrzeit.",),

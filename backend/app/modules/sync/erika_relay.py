@@ -725,6 +725,47 @@ def _send_pictures(cid: str, allowed: bool, payload: dict[str, Any]) -> None:
         _reading.discard(cid)
 
 
+def _document_original(cid: str, allowed: bool, number: Any, user_id: Any) -> None:
+    """Von unterwegs: das Original zu einem Dokument in der Mappe. Der Sync-Server hält es nur, bis es abgeholt ist."""
+    result: dict[str, Any] = {"ok": False, "error": "Die Datei ist nicht bei mir angekommen."}
+    try:
+        from app.modules.plus import documents
+        from app.services import sync_service as _sync
+        from app.services.person_resolve import person_for_sync_user
+        got = _sync._sync_request_bytes("GET", f"/erika/photo/{cid}", timeout=60)
+        try:
+            if not allowed:
+                result = {"ok": False, "error": "Bereich aus"}
+            elif got is not None:
+                result = documents.attach(number, person_for_sync_user(user_id), got[0], got[1])
+        except documents.DocumentError as exc:
+            result = {"ok": False, "error": str(exc)}
+    finally:
+        _executed[cid] = (time.monotonic(), result)
+        _reading.discard(cid)
+
+
+def _document_file(cid: str, allowed: bool, payload: dict[str, Any], user_id: Any) -> None:
+    """Ein Dokument aus der Mappe nach unterwegs, auf demselben Weg wie die Kamerabilder: einmal abgeholt, dann weg."""
+    result: dict[str, Any] = {"ok": False, "error": "Das Dokument ist nicht angekommen. Versuch es gleich noch einmal."}
+    try:
+        from app.modules.plus import documents
+        from app.services import sync_service as _sync
+        from app.services.person_resolve import person_for_sync_user
+        try:
+            if not allowed:
+                result = {"ok": False, "error": "Bereich aus"}
+            else:
+                data, mime, name = documents.file(payload.get("id"), person_for_sync_user(user_id))
+                if _sync._sync_request_bytes("PUT", f"/erika/pictures/{cid}", data, "application/octet-stream", timeout=90) is not None:
+                    result = {"ok": True, "mime": mime, "name": name}
+        except documents.DocumentError as exc:
+            result = {"ok": False, "error": str(exc)}
+    finally:
+        _executed[cid] = (time.monotonic(), result)
+        _reading.discard(cid)
+
+
 def _camera_live(cid: str, allowed: bool, payload: dict[str, Any]) -> None:
     """Live-Video von unterwegs anbahnen. Über den Sync-Server geht nur dieser Verbindungsaufbau, nie ein Bild."""
     result: dict[str, Any] = {"ok": False, "error": "Das Live-Bild kommt gerade nicht. Versuch es gleich noch einmal."}
@@ -768,6 +809,14 @@ def poll(cfg: dict[str, Any] | None = None) -> int:
     for cmd in result.get("commands") or []:
         cid = cmd["id"]
         if cid in _reading:
+            continue
+        if cmd.get("type") == "photo_read" and cid not in _executed and (cmd.get("payload") or {}).get("original"):
+            _reading.add(cid)
+            threading.Thread(target=_document_original, args=(cid, "chat" in active, cmd["payload"]["original"], cmd.get("user_id")), name="erika-relay-original", daemon=True).start()
+            continue
+        if cmd.get("type") == "document_file" and cid not in _executed:
+            _reading.add(cid)
+            threading.Thread(target=_document_file, args=(cid, "chat" in active, cmd.get("payload") or {}, cmd.get("user_id")), name="erika-relay-document", daemon=True).start()
             continue
         if cmd.get("type") == "photo_read" and cid not in _executed:
             _reading.add(cid)

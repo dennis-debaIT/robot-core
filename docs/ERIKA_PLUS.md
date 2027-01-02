@@ -33,6 +33,7 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Essensplan mit Vorgaben und Wünschen der Familie, Erinnerung am Vorabend | nein | ja |
 | Neue Rezeptideen, Rezept abfotografieren (eigenes Modell auf dem PC nötig) | nein | ja |
 | Auto-Akte: TÜV, Inspektion, Reifen, Versicherung | Auto ohne Verbindung anlegen | ja |
+| Dokumentenmappe: behalten, fragen, an Kündigungen erinnern, Fassungen vergleichen | vorhandene ansehen, öffnen und löschen | ja |
 | Belege aufheben, vor Ende der Garantie erinnern | vorhandene ansehen und löschen | ja |
 | Prognose: Sonne für Auto und Geräte, günstige Zeiten zum Tanken | nein | ja |
 | Gefrierschrank: eintragen, herausnehmen, fragen, was drin ist (Sprache, Display, App) | ja | dazu Erinnerung von allein und passendes Rezept |
@@ -259,6 +260,16 @@ Einträge und Push: Bei Kameras mit eigenen Aufnahmen (Ring) ist jede Aufnahme e
 - Modell, Baujahr, Erstzulassung und FIN sind freiwillig. Die Marke liest Erika ohne Internet aus der FIN, das Modell nur beim VW-Konzern, Opel Astra J, Zafira Tourer und Dacia Spring. Der Rest wird nicht geraten. Sprachmodelle bekommen weder FIN noch Kennzeichen. Ein neues Auto bekommt seinen ersten TÜV aus der Erstzulassung (36 Monate).
 - Fahrzeugschein-Foto (`vehicles/registration.py`, App → Fahrzeuge, Admin → Auto-Akte): liest nur das Modell auf dem eigenen PC, nie Groq oder das geteilte. Das Foto wird nicht gespeichert, Name und Anschrift werden nicht übernommen. Gespeichert wird erst nach dem Prüfen (`car_papers`). Ein neues Auto legen in der App nur Personen aus `sync.settings_persons` an.
 - Spritkosten fehlen bewusst: Das trägt auf Dauer niemand ein.
+
+## Dokumentenmappe (`app/modules/plus/documents.py`, `compare.py`, `003_documents.py`, App ab 1.26.0)
+
+- Hinein: im Gespräch „In die Mappe“ antippen oder sagen, App → Dokumente → Hinzufügen, oder aus einer anderen App teilen.
+- Ein Dokument sieht nur, wer es hineingelegt hat. „Für alle“ gibt es frei. Ohne bekannte Person (Display) zählen nur freigegebene.
+- Der Text liegt gepackt in der Datenbank und ist im Backup. Original und Scanseiten liegen in `/data/documents`, nicht im Backup; die App sagt das. Bei weniger als 1,5 GB freiem Platz nimmt Erika nichts mehr an.
+- Scans werden im Hintergrund abgeschrieben, Vertragsdaten gesucht. Zahlen zählen nur, wenn sie im Text stehen. Den letzten Kündigungstag rechnet fester Code aus; erinnert wird 28 und 7 Tage vorher, bei privaten Dokumenten nur am Handy der Person.
+- Vergleichen: zwei aus der Mappe, eine neue Datei gegen die Mappe oder zwei Dateien hintereinander. Dauert es länger, kommt das Ergebnis ins Gespräch.
+- Von unterwegs laufen Original und Abruf durch den Arbeitsspeicher des Sync-Servers (`/erika/photo?original=`, Befehl `document_file`), einmal abgeholt sind sie weg.
+- Lesbar: PDF, Word, Excel, PowerPoint, LibreOffice, Text, HTML, Bilder. Den Text holt das Handy selbst heraus. Alte Formate (doc, xls, rtf) lehnt die App mit einem Hinweis ab. Mehrere Fotos werden ein Dokument.
 
 ## Belege und Garantien (`app/modules/plus/receipts.py`)
 
