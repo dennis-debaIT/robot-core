@@ -82,7 +82,15 @@ def _model(user: str) -> str:
 
 
 def read_photo(data: Any) -> dict[str, Any]:
-    """Foto (Base64) → Vorschlag. Wirft ``PhotoError`` mit einem Satz für die App."""
+    """Foto (Base64) → Vorschlag, der liegen bleibt, bis ihn jemand übernimmt oder verwirft."""
+    r = from_photo(data)
+    rid = "d-" + secrets.token_hex(6)
+    store.save("draft", rid, {"state": "ready", "wish": "Foto", "recipe": r, "asked": store.now_ms()})
+    return {"draft": rid, "recipe": r}
+
+
+def from_photo(data: Any) -> dict[str, Any]:
+    """Foto (Base64) → Rezept, ohne etwas zu speichern. Wirft ``PhotoError`` mit einem Satz für die App."""
     from app.brain import home_llm
     from app.modules.plus import photo_note
     from app.services import premium
@@ -100,9 +108,7 @@ def read_photo(data: Any) -> dict[str, Any]:
         raise photo_note.PhotoError("Das Lesen hat nicht geklappt. Versuch es gleich noch einmal.") from exc
     if not r:
         raise photo_note.PhotoError("Darauf erkenne ich kein Rezept. Fotografiere die Seite am besten gerade und bei gutem Licht.")
-    rid = "d-" + secrets.token_hex(6)
-    store.save("draft", rid, {"state": "ready", "wish": "Foto", "recipe": r, "asked": store.now_ms()})
-    return {"draft": rid, "recipe": r}
+    return r
 
 
 def keep(rid: str) -> str:

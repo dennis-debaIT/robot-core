@@ -84,6 +84,8 @@ THINGS: tuple[Thing, ...] = (
           ("einmal den Monatsbericht gezeigt", "{n}-mal den Monatsbericht gezeigt")),
     Thing("presence", "presence", "Regeln fürs Gehen und Heimkommen", "Erika erkennt am Handy, ob du zu Hause bist. Einschalten in der App unter Einstellungen, Für dich.",
           "Wenn ich nicht zu Hause bin, schalte alle Lichter aus", ("eine Regel angelegt", "{n} Regeln angelegt"), _lights),
+    Thing("routines", "routines", "Abläufe", "Licht, Roboter und Auto zu einer Uhrzeit, nur wenn eine Bedingung stimmt. Einmal, werktags oder jeden Tag.",
+          "Wenn es dunkel ist, schalte jeden Tag um 18 Uhr das Licht im Flur an", ("einen Ablauf angelegt", "{n} Abläufe angelegt"), _lights),
     Thing("habits", "habits", "Gewohnheiten", "Erika merkt, welches Licht ihr jeden Tag zur selben Zeit schaltet, und bietet an, das zu übernehmen.",
           "Welche Gewohnheiten hast du bemerkt?", ("eine Gewohnheit übernommen", "{n} Gewohnheiten übernommen"), _lights),
     Thing("receipts", "receipts", "Belege und Garantien", "Kassenbon in der App fotografieren. Erika hebt ihn auf und erinnert, bevor die Garantie endet.",

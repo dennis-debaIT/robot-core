@@ -374,6 +374,11 @@ def app_photo(body: dict[str, Any]) -> dict[str, Any]:
     from app.modules.plus import photo_note, photo_talk
     from app.services.app_keys import bound_person
     try:
+        if body.get("share"):                   # aus einer anderen App geteilt: Erika erkennt selbst, was es ist
+            from app.modules.plus import share
+            if body.get("text"):
+                return share.read_text(body["text"])
+            return share.read(body.get("image"), bound_person(str(body.get("person_name") or "") or None))
         if body.get("recipe"):                  # Rezept abfotografieren: kommt als Vorschlag zurück
             from app.modules.kitchen import ideas, loop
             got = ideas.read_photo(body.get("image"))
@@ -460,6 +465,13 @@ def app_tasks() -> dict[str, Any]:
 def app_task_cancel(task_id: int) -> dict[str, Any]:
     from app.modules.watches import service as ws
     return {"ok": ws.cancel_id(task_id)}
+
+
+@router.post("/app/tasks/{task_id}/pause")
+def app_task_pause(task_id: int, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Regelmäßigen Ablauf ruhen lassen (``on``) oder fortsetzen."""
+    from app.modules.watches import routine
+    return {"ok": routine.pause(task_id, bool((body or {}).get("on", True)))}
 
 
 @router.get("/app/weather")

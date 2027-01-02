@@ -10,6 +10,7 @@ Arten:
 * ``presence``       – jemand geht oder kommt heim, siehe ``presence_rule.py`` (Erika Plus)
 * ``car_charge``     – Auto laden, sobald das Kabel steckt, siehe ``car_charge.py``
 * ``robot_after``    – {entity_id, name, action}: Roboter losschicken, sobald ein anderer Lauf fertig ist, siehe ``robot_after.py``
+* ``routine``        – Ablauf mit Uhrzeit, Bedingung und Wiederholung, siehe ``routine.py``
 * ``habit``          – übernommene Gewohnheit beim Licht, siehe ``plus/habits.py`` (Erika Plus)
 * ``device_online``  – {entity_id, name, action}: Gerät war offline; alle
                        ONLINE_CHECK_S prüfen, dann die Aktion ausführen und
@@ -116,6 +117,9 @@ def describe(kind: str, p: dict[str, Any]) -> str:
         return said(p)
     if kind == "robot_after":
         from .robot_after import describe as said
+        return said(p)
+    if kind == "routine":
+        from .routine import describe as said
         return said(p)
     if kind == "appliance_done":
         return f"{p.get('name')} ist fertig"
@@ -237,6 +241,7 @@ def list_for_app(days_done: int = 7) -> list[dict[str, Any]]:
             "kind": w["kind"], "person_name": w.get("person_name"), "repeat": bool(w["repeat"]),
             "status": status, "created_at": w["created_at"], "expires_at": w["expires_at"],
             "fired_at": w["fired_at"], "fire_count": int(w.get("fire_count") or (1 if w["fired_at"] else 0)),
+            "can_pause": running and w["kind"] == "routine" and bool(w["repeat"]), "paused": bool(w["params"].get("paused")), "no_end": running and w["kind"] == "routine" and bool(w["repeat"]) and not w["params"].get("until"),
             "last_value": w.get("last_value"), "checked_at": w.get("checked_at"),
         })
     out.sort(key=lambda i: (i["status"] != "active", -i["id"]))
@@ -335,6 +340,9 @@ def _run_action(action: dict[str, Any]) -> str:
                                         "suction_level", "water_volume") if k in action}
         text, _started = run_robot_clean(action, defer_if_offline=True)
         return text
+    if action.get("type") == "car_charge":
+        from .routine import charge
+        return charge(action)
     if action.get("type") == "radio":
         from importlib import import_module
         import_module("app.skills.029_later_and_regular").run_radio(str(action.get("command") or ""))
@@ -390,6 +398,7 @@ def _fire(w: dict[str, Any], reason: str) -> bool:
         text = f"{reason} – {result}." if light and reason else f"{text}. {result}"
         # Eine feste Regel meldet sich nur, wenn etwas nicht geklappt hat
         calm = w.get("kind") == "presence" and result.startswith("ich habe") or w.get("kind") == "presence" and result.endswith("losgefahren")
+        calm = calm or w.get("kind") == "routine" and bool(w.get("repeat")) and (result.startswith("ich habe") or result.endswith(("losgefahren", ": erledigt")))
         from app.audit.service import AuditService
         AuditService().log_info(source="watches", message=f"Auftrag {w['id']} Aktion: {result}",
                                 details={"entity_id": action.get("entity_id")})
@@ -530,7 +539,7 @@ def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any
         robot_restore.check()
     except Exception:  # noqa: BLE001 — beim nächsten Durchlauf wieder
         pass
-    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time", "device_online", "device_offline", "presence", "car_charge", "habit", "robot_after")]
+    ws = [w for w in active() if w["kind"] in ("fuel_below", "entity", "weather", "time", "device_online", "device_offline", "presence", "car_charge", "habit", "robot_after", "routine")]
     if not ws:
         return 0
     if config is None:
@@ -548,6 +557,9 @@ def check_all(config: dict[str, Any] | None = None, ha: Any = None, weather: Any
             if w["kind"] == "presence":
                 from .presence_rule import check
                 fired += check(w, local)
+            elif w["kind"] == "routine":
+                from .routine import check as routine
+                fired += routine(w, local)
             elif w["kind"] == "habit":
                 from app.modules.plus.habits import check as habit
                 fired += habit(w, local)

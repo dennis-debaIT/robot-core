@@ -49,6 +49,7 @@ FEATURES: dict[str, str] = {
     "receipts":        "plus",   # Belege aufheben, vor Ende der Garantie erinnern
     "car_file":        "plus",   # Auto-Akte: TÜV, Inspektion, Reifen und Versicherung, auch für alte Autos
     "why":             "plus",   # „Warum ging das Licht an?“
+    "routines":        "plus",   # Abläufe mit Bedingung, die sich wiederholen
     "habits":          "plus",   # Gewohnheiten beim Licht erkennen und übernehmen
     "holiday":         "plus",   # Urlaubsmodus: Licht wie sonst, aufpassen und melden
     "meal_plan":       "plus",   # Wochenplan fürs Essen, Rezept vom Foto, neue Ideen (Rezepte und Kochen bleiben frei)

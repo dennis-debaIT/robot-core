@@ -294,6 +294,7 @@ class WeatherProvider:
             "coat_of_arms_url": coat,
             "current": {
                 "temperature": round(current.get("temperature_2m", 0)),
+                "exact": current.get("temperature_2m"),
                 "feels_like": round(current.get("apparent_temperature", 0)),
                 "humidity": round(current.get("relative_humidity_2m", 0)),
                 "windspeed": round(current.get("windspeed_10m", 0)),
@@ -780,6 +781,7 @@ class YrNoWeatherProvider:
                 temp = float(det.get("air_temperature", 0))
                 current_entry = {
                     "temperature": round(temp),
+                    "exact": temp,
                     "feels_like": round(self._wind_chill(temp, float(det.get("wind_speed", 0)) * 3.6)),
                     "humidity": round(float(det.get("relative_humidity", 0))),
                     "windspeed": wind_kmh,
@@ -894,6 +896,7 @@ class OpenWeatherMapProvider:
 
         current_entry = {
             "temperature": round(float(main.get("temp", 0))),
+            "exact": main.get("temp"),
             "feels_like": round(float(main.get("feels_like", 0))),
             "humidity": round(float(main.get("humidity", 0))),
             "windspeed": round(float(wind.get("speed", 0)) * 3.6),

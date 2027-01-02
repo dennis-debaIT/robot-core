@@ -113,6 +113,9 @@ async def _take(setup: dict[str, Any], entity_id: str, state: str, changed: date
             event_id, new, more = await asyncio.to_thread(E.add, cam["entity_id"], what, at, cam["near"], late)
             if what != "person":
                 _spawn(pictures.collect(setup, cam, event_id, at))
+            if new and what == "ring":
+                from app.modules.watches import routine
+                _spawn(asyncio.to_thread(routine.ring))
             if new:
                 _spawn(_follow(setup, cam, event_id, at, what == "ring"))
             elif more:

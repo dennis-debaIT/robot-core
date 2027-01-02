@@ -4000,6 +4000,8 @@ class RobotCore:
             return {"pct": pct, "op": op}
         if not cls._VEHICLE_COND_PATTERN.search(q):
             return None
+        if re.search(r"\b(?:wenn|falls|sobald|bei)\b.*(?:\bgrad\b|°|\bregnet\b|\bschneit\b|\bfriert\b|\bfrost\b)", q):
+            return {"unknown": True}             # lieber nichts tun, als die Bedingung zu überhören (``skills/001_routines.py``)
         from app.brain.tools import local_tz
         now = datetime.now(local_tz())
         tm = re.search(r"\b(?:um|ab|gegen)\s+(\d{1,2})(?:[:.](\d{2}))?\s*(?:uhr)?\b", q)

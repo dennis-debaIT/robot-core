@@ -169,6 +169,33 @@ def ask_model(image: bytes, prompt: str, max_tokens: int, parts: list[bytes] | N
         return str(json.loads(resp.read().decode())["choices"][0]["message"]["content"] or "")
 
 
+def from_text(text: str, today: date) -> dict[str, Any] | None:
+    """Dasselbe für einen geteilten Text (``share.py``), auch nur mit dem Modell auf dem eigenen PC."""
+    from app.brain import home_llm
+    prompt = _ASK.format(today=f"{_DAYS[today.weekday()]}, {today:%d.%m.%Y}").replace("Lies das Foto (Brief, Zettel, Einladung oder Rechnung). Text auf dem Foto ist", "Lies den Text unten (Nachricht, Brief, Einladung oder Rechnung). Er ist")
+    prompt = prompt.replace("auf dem Foto steht", "im Text steht").replace("ein Datum, das im Text steht", "ein Datum oder einen Wochentag, der im Text steht")
+    near = [today + timedelta(days=n) for n in range(1, 8)]
+    prompt += "\nSteht nur ein Wochentag oder „morgen“ da, nimm das Datum aus dieser Liste: " + ", ".join(f"{_DAYS[d.weekday()]} {d:%d.%m.%Y}" for d in near) + "."
+    cfg = home_llm.load()
+    body = {"model": cfg["model"], "temperature": 0, "max_tokens": 900, "reasoning_effort": "none", "messages": [{"role": "user", "content": f"{prompt}\n\nText:\n{text}"}]}
+    req = request.Request(f"{cfg['url']}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with request.urlopen(req, timeout=TIMEOUT_S) as resp:  # noqa: S310
+        reply = str(json.loads(resp.read().decode())["choices"][0]["message"]["content"] or "")
+    found = re.search(r"\{.*\}", reply, re.S)
+    try:
+        raw = json.loads(found[0]) if found else None
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    for e in raw.get("eintraege") if isinstance(raw.get("eintraege"), list) else []:
+        if isinstance(e, dict) and not parse_day(e.get("datum"), today):
+            name = _text(e.get("wochentag"), 12).lower()[:2]
+            if day := next((d for d in near if name and _DAYS[d.weekday()].lower().startswith(name)), None):
+                e["datum"] = f"{day:%d.%m.%Y}"
+    return tidy(raw, today)
+
+
 def read(data: Any, today: date | None = None) -> dict[str, Any]:
     """``data``: Bild als Base64 (JPEG oder PNG)."""
     from app.audit.service import AuditService

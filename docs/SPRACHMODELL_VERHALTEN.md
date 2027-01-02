@@ -492,3 +492,9 @@ Gemessen an zehn nachgebauten Scheinen (quer, hochkant, schräg und blass) und e
 - **Wetterwarnungen** formuliert kein Modell mehr: `modules/storm` baut den Satz aus der amtlichen Warnung. `skills/166_weather.py` beantwortet „Gibt es Unwetterwarnungen?“ und „Wird es glatt?“. Im Lagebild steht die Warnung, damit auch freie Gespräche sie kennen.
 - **„Was hat der Trockner gerade gekostet?“, „Was kostet eine Ladung Wäsche?“, „Was kostet ein Heizlüfter mit 2000 Watt?“** beantwortet `skills/009_what_costs.py`. Das Modell kennt weder Messwerte noch Läufe. Übliche Werte nennt Erika ausdrücklich als solche.
 - Die Kosten in „Der Trockner ist fertig“ hängt fester Code an den Satz des Modells an.
+
+## Abläufe und Teilen (02.01.2027)
+
+- **„Wenn es kälter ist als 3 Grad, schalte um 7 Uhr die Klimaanlage vom Auto an“** versteht `skills/001_routines.py` ohne Modell. Vorher blieb nur „um 7 Uhr“ übrig, Bedingung und „werktags“ gingen still verloren. Unbekannte Bedingungen lehnt Erika jetzt ab.
+- **Geteilte Bilder** (`modules/plus/share.py`): eine kurze Frage mit 60 Token entscheidet Rezept, Beleg oder anderes, danach die bekannten Anweisungen. Rechnungen von Handwerkern, Ärzten und Ämtern zählen ausdrücklich nicht als Beleg.
+- **Geteilter Text** (`photo_note.from_text`): Gemma ließ bei „am Freitag ab 18 Uhr“ das Datum leer. Seitdem steht eine Liste der nächsten sieben Tage in der Anweisung, und fester Code ergänzt das Datum aus dem Wochentag, falls es trotzdem fehlt. Die Notiz ist immer der geteilte Text, nie eine Nacherzählung.

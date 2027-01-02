@@ -25,6 +25,8 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Monatsbericht in Euro (Display, Admin, App, Sprache) | nein | ja |
 | Brief oder Rechnung fotografieren: Termine und Fristen übernehmen (App, eigenes Modell auf dem PC nötig) | nein | ja |
 | Gewohnheiten beim Licht erkennen und übernehmen | nein | ja |
+| Abläufe mit Bedingung („um 7 Uhr das Auto vorheizen, wenn es unter 3 Grad ist“) | einmalig | auch werktags, täglich, bis zu einem Datum, mit Sonnenstand und Klingel |
+| Aus anderen Apps an Erika teilen | Text als Notiz oder Termin, Rezepte von Webseiten | Bilder und PDF lesen (eigenes Modell auf dem PC nötig) |
 | Tagesrückblick der Kameras und Pakete erkennen (eigenes oder geteiltes Modell nötig, der Rückblick geht auch ohne) | nein | ja |
 | Warum ging das Licht an, warum fährt der Roboter? | nein | ja |
 | Rezepte suchen, eigene anlegen, Schritt für Schritt kochen, Bilder und Notizen ansehen, Reste verwerten, fehlende Mengen auf die Einkaufsliste (Sprache und Display) | alles | dazu in der App, auch ohne Netz, mit Fotografieren und Einlesen von Webseiten |
@@ -140,6 +142,23 @@ Einträge und Push: Bei Kameras mit eigenen Aufnahmen (Ring) ist jede Aufnahme e
 - Ansicht `pv_stats` mit `period` (`today`, `7days`, `month`) und `month`. Zahlen, Texte und die Nachbarmonate kommen fertig von Erika, die App zeichnet nur. Ohne Lizenz kommt nur `licensed: false`.
 - Strom je Stunde (`app/services/energy_hours.py`) kommt aus dem Zählerstand, sonst aus der Leistung. Am Display steht er unter Strom → Heute, frei wie die Tageswerte.
 - Manche Hybrid-Wechselrichter zählen den Ertrag hinter dem Hausakku. `pv_after_battery` erkennt das daran, dass zwischen Leistung und Zähler genau die Akkuladung fehlt. Dann wird der Akku beim Hausverbrauch nicht noch einmal abgezogen.
+
+## Abläufe (`app/skills/001_routines.py`, `app/modules/watches/routine.py`)
+
+- Ein Satz wird in Auslöser (Uhrzeit, Sonnenstand, Klingel oder Eintreten der Bedingung), Bedingungen (Temperatur, Regen, Schnee, Dunkelheit, jemand zu Hause) und Aktion (Licht, Auto, Saugroboter, Radio aus) zerlegt. Ganz ohne Sprachmodell.
+- Fehlt bei Licht und Auto die Angabe, wie oft, fragt Erika: nur einmal, werktags oder jeden Tag. Auch „drei Tage lang“, „diese Woche“ oder „bis März“ gehen. Saugroboter fahren ohne „jeden“ oder „immer“ nur einmal, da wird nicht gefragt.
+- Geprüft wird die Bedingung erst zur Uhrzeit. Fehlt der Messwert, versucht Erika es zehn Minuten lang, schaltet dann nicht und sagt es. War Erika zur Uhrzeit aus, wird nichts nachgeholt (Grenze 30 Minuten).
+- Ein einmaliger Auftrag meldet sich auch, wenn nicht geschaltet wurde. Regelmäßige melden nur Fehler, der letzte Stand steht in der App unter Aufträge.
+- Kennt Erika eine Bedingung nicht, sagt sie das. Früher hörte der Auto-Befehl nur die Uhrzeit und überging „wenn es unter 3 Grad ist“.
+- Aussetzen per Sprache („Lass die Klimaanlage morgen aus“, „Diese Woche nicht“) oder mit „Pause“ in der App. Ohne Lizenz ruhen regelmäßige Abläufe.
+- Die Klingel zählt nur bei Kameras, deren Melder im Admin ausgewählt sind: Nur sie kommen sofort an.
+
+## Aus anderen Apps teilen (`app/modules/plus/share.py`, App ab 1.24.0)
+
+- App-Eintrag „An Erika“ für Text, Bilder und PDF (höchstens vier Seiten, die App macht daraus ein Bild). Im Heimnetz `POST /app/photo` mit `share`, von unterwegs `POST /erika/photo?share=1`, auch dort nur im Arbeitsspeicher.
+- Das Modell auf dem eigenen PC entscheidet erst zwischen Rezept, Beleg und allem übrigen, danach liest der passende Leser. Lag es falsch, wählt man in der App „Es ist ein Beleg“ oder „Es ist ein Rezept“.
+- Gespeichert wird auf Erika nichts, bevor jemand in der App zustimmt. Nie Groq, nie das geteilte Modell.
+- Text geht auch ohne Modell: Fester Code sucht Datum und Uhrzeit. Rezepte aus Text und Links erkennt das Handy selbst.
 
 ## Gewohnheiten (`app/modules/plus/habits.py`)
 
