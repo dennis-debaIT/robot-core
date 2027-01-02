@@ -132,8 +132,8 @@ def decode(data: Any) -> tuple[bytes, str]:
     return image, mime
 
 
-def _ask(image: bytes, mime: str, today: date) -> str:
-    return ask_model(image, _ASK.format(today=f"{_DAYS[today.weekday()]}, {today:%d.%m.%Y}"), 900)
+def _ask(image: bytes, mime: str, today: date, parts: list[bytes] | None = None) -> str:
+    return ask_model(image, _ASK.format(today=f"{_DAYS[today.weekday()]}, {today:%d.%m.%Y}"), 900, parts)
 
 
 def slices(image: bytes) -> list[bytes]:
@@ -170,7 +170,13 @@ def ask_model(image: bytes, prompt: str, max_tokens: int, parts: list[bytes] | N
 
 
 def from_text(text: str, today: date) -> dict[str, Any] | None:
-    """Dasselbe für einen geteilten Text (``share.py``), auch nur mit dem Modell auf dem eigenen PC."""
+    """Dasselbe für einen Text oder ein PDF mit Text, auch nur mit dem Modell auf dem eigenen PC. Langes wird in Stücken gelesen."""
+    from . import document
+    outs = [o for p in document.text_pieces(text) if (o := _from_text(p, today))]
+    return document.merge(outs) if outs else None
+
+
+def _from_text(text: str, today: date) -> dict[str, Any] | None:
     from app.brain import home_llm
     prompt = _ASK.format(today=f"{_DAYS[today.weekday()]}, {today:%d.%m.%Y}").replace("Lies das Foto (Brief, Zettel, Einladung oder Rechnung). Text auf dem Foto ist", "Lies den Text unten (Nachricht, Brief, Einladung oder Rechnung). Er ist")
     prompt = prompt.replace("auf dem Foto steht", "im Text steht").replace("ein Datum, das im Text steht", "ein Datum oder einen Wochentag, der im Text steht")
@@ -196,8 +202,8 @@ def from_text(text: str, today: date) -> dict[str, Any] | None:
     return tidy(raw, today)
 
 
-def read(data: Any, today: date | None = None) -> dict[str, Any]:
-    """``data``: Bild als Base64 (JPEG oder PNG)."""
+def read(data: Any, today: date | None = None, pieces: list[Any] | None = None) -> dict[str, Any]:
+    """``data``: Bild als Base64 (JPEG oder PNG). Mehrere Seiten werden einzeln gelesen (``document.py``)."""
     from app.audit.service import AuditService
     from app.brain import home_llm
     if why := available():
@@ -208,15 +214,21 @@ def read(data: Any, today: date | None = None) -> dict[str, Any]:
     if today is None:
         from app.services.situation_service import now_local
         today = now_local().date()
+    from . import document
+    outs = []
     try:
-        found = re.search(r"\{.*\}", _ask(image, mime, today), re.S)
-        raw = json.loads(found[0]) if found else None
-    except json.JSONDecodeError:
-        raw = None
+        for parts in pieces or document.image_pieces(image):
+            found = re.search(r"\{.*\}", _ask(image, mime, today, parts), re.S)
+            try:
+                raw = json.loads(found[0]) if found else None
+            except json.JSONDecodeError:
+                raw = None
+            if isinstance(raw, dict):
+                outs.append(tidy(raw, today))
     except Exception as exc:  # noqa: BLE001
         AuditService().log_warn(source="photo_note", message=f"Foto lesen ging nicht: {type(exc).__name__}: {str(exc)[:120]}")
         raise PhotoError("Das Lesen hat nicht geklappt. Versuch es gleich noch einmal.") from exc
-    out = tidy(raw, today) if isinstance(raw, dict) else None
+    out = document.merge(outs) if outs else None
     if not out or not out["entries"] and not out["note"]:
         raise PhotoError("Darauf konnte ich nichts Brauchbares lesen. Fotografiere das Blatt am besten gerade und bei gutem Licht.")
     AuditService().log_info(source="photo_note", message=f"Foto gelesen, {len(out['entries'])} Termine oder Fristen gefunden")

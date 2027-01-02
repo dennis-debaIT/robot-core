@@ -391,7 +391,8 @@ def app_photo(body: dict[str, Any]) -> dict[str, Any]:
             from app.modules.vehicles import registration
             return registration.read(body.get("image"), bound_person(str(body.get("person_name") or "") or None))
         if body.get("talk"):                    # aus dem Gespräch: Erika schlägt vor und fragt nach
-            return photo_talk.read(body.get("image"), bound_person(str(body.get("person_name") or "") or None))
+            file, who = bool(body.get("doc")), bound_person(str(body.get("person_name") or "") or None)
+            return photo_talk.read_text(body["text"], who, file) if body.get("text") else photo_talk.read(body.get("image"), who, file)
         return photo_note.read(body.get("image"))
     except photo_note.PhotoError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

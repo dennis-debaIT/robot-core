@@ -498,3 +498,11 @@ Gemessen an zehn nachgebauten Scheinen (quer, hochkant, schräg und blass) und e
 - **„Wenn es kälter ist als 3 Grad, schalte um 7 Uhr die Klimaanlage vom Auto an“** versteht `skills/001_routines.py` ohne Modell. Vorher blieb nur „um 7 Uhr“ übrig, Bedingung und „werktags“ gingen still verloren. Unbekannte Bedingungen lehnt Erika jetzt ab.
 - **Geteilte Bilder** (`modules/plus/share.py`): eine kurze Frage mit 60 Token entscheidet Rezept, Beleg oder anderes, danach die bekannten Anweisungen. Rechnungen von Handwerkern, Ärzten und Ämtern zählen ausdrücklich nicht als Beleg.
 - **Geteilter Text** (`photo_note.from_text`): Gemma ließ bei „am Freitag ab 18 Uhr“ das Datum leer. Seitdem steht eine Liste der nächsten sieben Tage in der Anweisung, und fester Code ergänzt das Datum aus dem Wochentag, falls es trotzdem fehlt. Die Notiz ist immer der geteilte Text, nie eine Nacherzählung.
+
+## Lange Dateien und Fragen dazu (02.01.2027)
+
+| Beobachtung | Lösung | Datei |
+|---|---|---|
+| Zwölf Seiten als Bild auf einmal: 790 statt 780 € Miete und ein erfundenes „Vertragsende“. Schon bei vier Seiten war die Kaution falsch | echter Text aus dem PDF; Scans in halben Seiten, eine Seite je Anfrage. Gilt auch für fotografierte Briefe im Hochformat | `plus/document.py` |
+| Auf eine Doppelfrage („Kündigungsfrist und Kaution?“) ließ ein Teil weg, was im anderen stand, und behauptete, es fehle | „Nenne nur diesen Teil und erwähne nicht, was fehlt“, danach werden die Fundstellen zusammengefasst | `plus/document.py` |
+| „Wie hoch ist der Eiffelturm?“ kurz nach einem Vertrag | Vorfrage mit höchstens fünf Token: Geht es um dieses Dokument? | `plus/document.py` |

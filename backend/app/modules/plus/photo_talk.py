@@ -35,6 +35,11 @@ _AGAIN = re.compile(r"\b(?:trotzdem|nochmal|noch\s+(?:ein)?mal|zusätzlich|zweit
 _ORDINAL = (r"erste\w*", r"zweite\w*", r"dritte\w*", r"vierte\w*", r"fünfte\w*", r"sechste\w*")
 _WHICH = "Welchen Eintrag meinst du? Sag zum Beispiel: nur den ersten."
 _GONE = "Dieses Foto habe ich nicht mehr im Kopf. Schick es mir bitte noch einmal."
+RECIPE, ASK_RECIPE = "Speichere das Rezept aus der Datei", "Soll ich es zu euren Rezepten nehmen?"
+ASK_MORE = "Du kannst mich auch etwas dazu fragen."
+_DOC = re.compile(r"\b(?:dokument\w*|pdf\w*|datei|unterlage\w*|vertrag\w*|brief|schreiben|zettel|blatt|foto|darin|drin|dadrin|da\s+drauf|darauf|seite\s+\d+|paragraf\w*)\b|§", _I)
+_ASKS = re.compile(r"\?\s*$|^\W*(?:erika\W+)?(?:und\s+|ab\s+|bis\s+|seit\s+|mit\s+|für\s+|an\s+|von\s+|in\s+)?(?:wer|wie|was|wann|wo|warum|wieso|welche\w*|wem|wen|muss|darf|kann|gilt|gibt|steht|ist|sind|hat|fass\w*|erklär\w*|nenn\w*|zähl\w*|worum|wofür|womit|woran)\b", _I)
+_HOUSE = re.compile(r"\b(?:lichts?|lampen?|radio|musik|timer|wetter|einkaufsliste|liste|kalender\w*|eintr[aä]g\w*|uhr\s+ist\s+es|wie\s+spät|roboter|sauger|erinner\w*)\b", _I)
 
 
 def _key(person: str | None) -> str:
@@ -106,8 +111,8 @@ def _remind(e: dict[str, Any]) -> bool:
     return bool(e["deadline"]) and date.fromisoformat(e["date"]) > now_local().date() + timedelta(days=1)
 
 
-def offer(result: dict[str, Any], person: str, image: bytes | None = None) -> dict[str, Any]:
-    """Vorschlag merken, in den Verlauf der Person schreiben und an die App geben."""
+def offer(result: dict[str, Any], person: str, image: bytes | None = None, pieces: list[Any] | None = None, file: bool = False, recipe: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Vorschlag merken, in den Verlauf der Person schreiben und an die App geben. ``pieces``: das Gelesene selbst, für Fragen dazu."""
     from app.database.db import get_connection
     from app.modules.calendar.service import CalendarWriteService
     from app.services import chat_feed_service
@@ -123,6 +128,16 @@ def offer(result: dict[str, Any], person: str, image: bytes | None = None) -> di
         text = "\n".join([f"Gelesen: {o['title']}.", *(line(e) for e in entries if not e["past"]), "Eintragen kann ich das nicht, es ist kein Kalender eingerichtet.", ASK_NOTE])
     actions = [{"type": "say", "label": "Eintragen" if len(o["entries"]) == 1 else "Alles eintragen", "say": ALL}] if o["entries"] else []
     actions += [{"type": "say", "label": "Als Notiz", "say": NOTE}, {"type": "say", "label": "Nein", "say": NONE}]
+    o.update(pieces=pieces, file=file, qa=[])
+    if recipe:
+        o["recipe"] = recipe
+        n = len(recipe.get("ingredients") or [])
+        text = f"Das ist ein Rezept: {recipe.get('title')}, mit {n} Zutaten. {ASK_RECIPE}"
+        actions = [{"type": "say", "label": "Zu den Rezepten", "say": RECIPE}, {"type": "say", "label": "Als Notiz", "say": NOTE}, {"type": "say", "label": "Nein", "say": NONE}]
+    elif pieces and file:
+        head, _, last = text.rpartition("\n")
+        scan = " Die Seiten sind nur Bilder, vergleiche wichtige Zahlen bitte mit dem Original." if len(pieces) > 1 and isinstance(pieces[0], list) else ""
+        text = f"{head}\n{ASK_MORE}{scan} {last}".strip()
     from app.services import premium
     from . import receipts
     if image and premium.has(receipts.FEATURE) and result.get("kind") in ("beleg", "rechnung"):
@@ -137,18 +152,103 @@ def offer(result: dict[str, Any], person: str, image: bytes | None = None) -> di
             _open.pop(k)
         _open[_key(name)] = o
     with get_connection() as conn:
-        chat_feed_service.add(conn, "📷 Foto", kind="photo_sent", person=name)
-        chat_feed_service.add(conn, text, title="Dein Foto", kind="photo", actions=actions, person=name)
+        chat_feed_service.add(conn, "📄 Datei" if file else "📷 Foto", kind="photo_sent", person=name)
+        chat_feed_service.add(conn, text, title="Deine Datei" if file else "Dein Foto", kind="photo", actions=actions, person=name)
     return {**result, "reply": text, "actions": actions}
 
 
-def read(data: Any, person: str | None) -> dict[str, Any]:
+def _known(person: str | None) -> str:
     from . import photo_note
     if not (person or "").strip():
         raise photo_note.PhotoError("Dafür muss ich wissen, wer du bist. Ordne dein Konto in der Verwaltung einer Person zu.")
-    result = photo_note.read(data)
-    keep = result.get("kind") in ("beleg", "rechnung")
-    return offer(result, person or "", photo_note.decode(data)[0] if keep else None)
+    return person or ""
+
+
+def read(data: Any, person: str | None, file: bool = False) -> dict[str, Any]:
+    from . import document, photo_note, share
+    name = _known(person)
+    if why := photo_note.available():
+        raise photo_note.PhotoError(why)
+    image = photo_note.decode(data)[0]
+    pieces = document.image_pieces(image)
+    try:
+        result = photo_note.read(data, pieces=pieces)
+    except photo_note.PhotoError:
+        result = None
+        if not (recipe := _recipe_photo(data, image, share)):
+            raise
+    else:
+        recipe = _recipe_photo(data, image, share) if result.get("kind") in ("zettel", "anderes") and not result["entries"] else None
+    keep = result and result.get("kind") in ("beleg", "rechnung")
+    return offer(result or {"kind": "zettel", "title": str((recipe or {}).get("title") or ""), "amount": "", "note": "", "entries": []}, name, image if keep else None, pieces, file, recipe)
+
+
+def _recipe_photo(data: Any, image: bytes, share: Any) -> dict[str, Any] | None:
+    from app.modules.kitchen import ideas
+    from . import photo_note
+    try:
+        return ideas.from_photo(data) if share.kind_of(image) == "recipe" else None
+    except photo_note.PhotoError:
+        return None
+
+
+def read_text(text: Any, person: str | None, pictures: bool = False) -> dict[str, Any]:
+    """PDF mit Text oder Textdatei. ``pictures``: Die App kann die Seiten auch als Bild schicken, das braucht ein Kaufbeleg zum Aufheben."""
+    from app.services import premium
+    from . import document, photo_note, receipts, share
+    name = _known(person)
+    got = share.read_text(text)
+    if pictures and got.get("kind") == "beleg" and premium.has(receipts.FEATURE):
+        return {"need": "image"}
+    recipe = got.get("recipe")
+    if recipe:
+        got = {"kind": "zettel", "title": str(recipe.get("title") or ""), "amount": "", "note": "", "entries": []}
+    body = str(text or "").strip()[:document.MAX_TEXT]
+    if got.get("whole") and len(body) > 600:                    # im Gespräch nicht das ganze Blatt wiederholen
+        got["note"] = f"{body[:300].rsplit(' ', 1)[0]} …"
+    return offer({k: v for k, v in got.items() if k not in ("type", "whole")}, name, None, document.text_pieces(body) if not photo_note.available() else None, True, recipe)
+
+
+def question(text: str, person: str | None) -> str | None:
+    """Frage zum zuletzt geschickten Foto oder Dokument; None, wenn sie etwas anderes meint."""
+    from app.brain import home_llm
+    from . import document, photo_note
+    said, key = " ".join((text or "").split()), _key(person)
+    with _lock:
+        o = _open.get(key)
+    if not o or not o.get("pieces") or time.monotonic() - o["at"] > TTL_S or not 6 <= len(said) <= 300 or not _ASKS.search(said):
+        return None
+    clear = bool(_DOC.search(said))
+    if _HOUSE.search(said) and not clear or _refers(said, o) is not None or _NOTE.search(said) or photo_note.available():
+        return None
+    if not clear and o["aside"] and not o["qa"]:                # es ging schon um etwas anderes
+        return None
+    if not home_llm.status()[0]:
+        return "Dafür brauche ich das Sprachmodell auf eurem PC, und der antwortet gerade nicht." if clear else None
+    if not clear and not document.about(said, o["title"], o["note"] or " ".join(e["title"] for e in o["all"])):
+        return None
+    try:
+        got = document.answer(said, o["pieces"], o["qa"])
+    except Exception as exc:  # noqa: BLE001
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="photo_talk", message=f"Frage zur Datei ging nicht: {type(exc).__name__}: {str(exc)[:120]}")
+        return "Das Nachlesen hat nicht geklappt. Frag mich bitte gleich noch einmal." if clear else None
+    o["at"] = time.monotonic()
+    if got:
+        o["qa"] = [*o["qa"], (said, got)][-3:]
+        return got
+    return f"Dazu finde ich {'in der Datei' if o['file'] else 'auf dem Foto'} nichts."
+
+
+def remember(asked: str, reply: str, person: str | None) -> None:
+    """Frage und Antwort nur in den Verlauf dieser Person, nicht ins Gesprächsgedächtnis (siehe oben)."""
+    from app.database.db import get_connection
+    from app.services import chat_feed_service
+    from app.services.person_resolve import resolve_person_name
+    name = resolve_person_name(person) or person
+    with get_connection() as conn:
+        chat_feed_service.add(conn, asked, kind="photo_sent", person=name)
+        chat_feed_service.add(conn, reply, kind="photo_answer", person=name)
 
 
 def _pick(text: str, entries: list[dict[str, Any]]) -> set[int]:
@@ -273,9 +373,23 @@ def _undo(entity: str, done: list[tuple[dict[str, Any], str]], person: str | Non
     return f"Okay, wieder aus dem Kalender genommen: {'; '.join(gone)}." if gone else "Ich finde die Einträge nicht mehr im Kalender."
 
 
+def _save_recipe(o: dict[str, Any], person: str | None) -> str:
+    from app.modules.kitchen import loop, service
+    r = o.pop("recipe")
+    try:
+        service.save_recipe({**r, "id": ""}, person)
+    except service.KitchenError as exc:
+        return str(exc)
+    loop.nudge()
+    o.update(aside=True, at=time.monotonic())
+    return f"{r.get('title') or 'Das Rezept'} steht jetzt bei euren Rezepten."
+
+
 def _save_note(o: dict[str, Any], person: str | None) -> str:
     from app.database.db import get_connection
     from app.services.note_service import NoteService
+    if r := o.get("recipe"):
+        o = {**o, "note": "\n".join([*(r.get("ingredients") or []), "", *(r.get("steps") or [])])}
     text = "\n".join([*([o["note"]] if o["note"] else []), *([f"Betrag: {o['amount']}"] if o["amount"] and o["amount"] not in o["note"] else []), *(f"• {line(e)}" for e in o["all"])])
     title = o["title"] or "Notiz vom Foto"
     with get_connection() as conn:
@@ -331,8 +445,10 @@ def handle(text: str, person: str | None) -> str | None:
             _open.pop(key, None)
             o = None
     if not o:
-        return _GONE if said.rstrip(" .!") in (ALL, NOTE, "Beleg aufheben") else None
+        return _GONE if said.rstrip(" .!") in (ALL, NOTE, RECIPE, "Beleg aufheben") else None
     from . import receipts
+    if o.get("recipe") and (said.rstrip(" .!") == RECIPE or not o["aside"] and {*re.findall(r"[a-zäöüß]+", said.lower())} <= _SMALL - {"nicht", "nein", "nee", "falsch"} and _YES & {*re.findall(r"[a-zäöüß]+", said.lower())}):
+        return _save_recipe(o, person)
     if len(said) <= 160 and not said.endswith("?") and (reply := receipts.answer(said, o, person, not o["aside"])):
         o.update(at=time.monotonic(), aside=False)
         if not o.get("image") and o["entries"]:

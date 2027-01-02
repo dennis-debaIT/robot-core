@@ -662,7 +662,7 @@ def _recipe_photo(image: str) -> dict[str, Any]:
     return got
 
 
-def _read_photo(cid: str, allowed: bool, talk: bool = False, user_id: Any = None, receipt: bool = False, recipe: bool = False, car: bool = False, share: bool = False) -> None:
+def _read_photo(cid: str, allowed: bool, talk: bool = False, user_id: Any = None, receipt: bool = False, recipe: bool = False, car: bool = False, share: bool = False, doc: bool = False) -> None:
     """Foto von unterwegs: einmal vom Sync-Server holen (dort ist es dann weg), lesen lassen, nichts speichern."""
     import base64
     result: dict[str, Any] = {"ok": False, "error": "Das Lesen hat nicht geklappt. Versuch es gleich noch einmal."}
@@ -682,7 +682,11 @@ def _read_photo(cid: str, allowed: bool, talk: bool = False, user_id: Any = None
                 from app.modules.plus import share as shared
                 result = {"ok": True, **(shared.read(image, person_for_sync_user(user_id)) if photo_note._mime(got[0]) else shared.read_text(got[0].decode("utf-8", "replace")))}
                 return
-            result = {"ok": True, **(registration.read(image, person_for_sync_user(user_id)) if car else _recipe_photo(image) if recipe else receipts.draft(image, person_for_sync_user(user_id)) if receipt else photo_talk.read(image, person_for_sync_user(user_id)) if talk else photo_note.read(image))}
+            if talk:                                 # aus dem Gespräch: Bild, Textdatei oder der Text eines PDF
+                who = person_for_sync_user(user_id)
+                result = {"ok": True, **(photo_talk.read_text(got[0].decode("utf-8", "replace"), who, doc) if got[1].startswith("text/") else photo_talk.read(image, who, doc))}
+                return
+            result = {"ok": True, **(registration.read(image, person_for_sync_user(user_id)) if car else _recipe_photo(image) if recipe else receipts.draft(image, person_for_sync_user(user_id)) if receipt else photo_note.read(image))}
     except Exception as exc:  # noqa: BLE001
         from app.modules.plus.photo_note import PhotoError
         if isinstance(exc, PhotoError):
@@ -767,7 +771,7 @@ def poll(cfg: dict[str, Any] | None = None) -> int:
             _reading.add(cid)
             threading.Thread(target=_read_photo, args=(cid, "chat" in active, bool((cmd.get("payload") or {}).get("talk")), cmd.get("user_id"),
                                                                bool((cmd.get("payload") or {}).get("receipt")), bool((cmd.get("payload") or {}).get("recipe")), bool((cmd.get("payload") or {}).get("car")),
-                                                               bool((cmd.get("payload") or {}).get("share"))), name="erika-relay-photo", daemon=True).start()
+                                                               bool((cmd.get("payload") or {}).get("share")), bool((cmd.get("payload") or {}).get("doc"))), name="erika-relay-photo", daemon=True).start()
             continue                 # das Ergebnis meldet ein späterer Abruf
         if cmd.get("type") == "camera_pictures" and cid not in _executed:
             _reading.add(cid)

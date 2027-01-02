@@ -85,7 +85,7 @@ Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladev
 - Gelesen wird nur mit dem Modell auf dem eigenen PC, nie bei Groq oder über das geteilte Modell. Das Bild wird nicht gespeichert. Ohne eigenes Modell sagt Erika das.
 - Das Modell schlägt vor, fester Code prüft Datum und Uhrzeit: ohne Jahr gilt das nächste Mal, „Dezember 2027“ wird kein Termin, passt der Wochentag nicht zum Datum, kommt ein Hinweis.
 - Eingetragen wird erst, wenn jemand in der App den Termin gesehen und bestätigt hat.
-- Im Gespräch (`photo_talk.py`, App ab 1.10.0): Kamera neben dem Textfeld, mitgeschickt wird `talk`. Erika nennt, was sie gelesen hat, schlägt Einträge vor und fragt nach. Antworten wie „Ja“, „nur den ersten“, „alles außer dem Ausflug“, „der Elternabend ist um 18 Uhr“ oder „als Notiz“ versteht `003_photo_offer.py` ohne Modell. Was schon im Kalender steht oder vorbei ist, lässt sie weg. An Fristen erinnert sie am Tag vorher.
+- Im Gespräch (`photo_talk.py`, App ab 1.10.0): Büroklammer neben dem Textfeld (bis 1.24.0 eine Kamera), mitgeschickt wird `talk`. Erika nennt, was sie gelesen hat, schlägt Einträge vor und fragt nach. Antworten wie „Ja“, „nur den ersten“, „alles außer dem Ausflug“, „der Elternabend ist um 18 Uhr“ oder „als Notiz“ versteht `003_photo_offer.py` ohne Modell. Was schon im Kalender steht oder vorbei ist, lässt sie weg. An Fristen erinnert sie am Tag vorher.
 - Der offene Vorschlag liegt 20 Minuten im Arbeitsspeicher. Im Verlauf steht der Text 30 Tage nur für die eine Person und geht nie in das Gesprächsgedächtnis fürs Sprachmodell.
 
 ## Aktuelles Kamerabild (`app/modules/cameras/still.py`)
@@ -155,10 +155,19 @@ Einträge und Push: Bei Kameras mit eigenen Aufnahmen (Ring) ist jede Aufnahme e
 
 ## Aus anderen Apps teilen (`app/modules/plus/share.py`, App ab 1.24.0)
 
-- App-Eintrag „An Erika“ für Text, Bilder und PDF (höchstens vier Seiten, die App macht daraus ein Bild). Im Heimnetz `POST /app/photo` mit `share`, von unterwegs `POST /erika/photo?share=1`, auch dort nur im Arbeitsspeicher.
+- App-Eintrag „An Erika“ für Text, Bilder und PDF (siehe „Dateien lesen“). Im Heimnetz `POST /app/photo` mit `share`, von unterwegs `POST /erika/photo?share=1`, auch dort nur im Arbeitsspeicher.
 - Das Modell auf dem eigenen PC entscheidet erst zwischen Rezept, Beleg und allem übrigen, danach liest der passende Leser. Lag es falsch, wählt man in der App „Es ist ein Beleg“ oder „Es ist ein Rezept“.
 - Gespeichert wird auf Erika nichts, bevor jemand in der App zustimmt. Nie Groq, nie das geteilte Modell.
 - Text geht auch ohne Modell: Fester Code sucht Datum und Uhrzeit. Rezepte aus Text und Links erkennt das Handy selbst.
+
+## Dateien lesen und im Gespräch fragen (`app/modules/plus/document.py`, `003_photo_ask.py`, App ab 1.25.0)
+
+- App → Erika → Büroklammer → „PDF oder andere Datei“. Was schon im Textfeld steht, geht als Frage dazu hinterher.
+- Aus einem PDF holt das Handy den Text selbst heraus (Android 15, oder ab Android 11 mit aktuellen Systemmodulen): rund 30 Seiten, 90.000 Zeichen. Eingescannte PDFs und ältere Handys schicken bis zu acht Seiten als Bild, Erika weist dann darauf hin, Zahlen zu vergleichen.
+- Gelesen wird in Stücken: Text zu 14.000 Zeichen, Bilder in halben Seiten, eine Seite je Anfrage. Gemessen: Vier Seiten auf einmal ergaben schon eine falsche Kaution, in Stücken stimmte alles.
+- Zwanzig Minuten lang beantwortet Erika Fragen dazu. Steht es nicht darin, sagt sie das. Ohne „im Vertrag“ oder „in der Datei“ entscheidet eine kurze Ja-Nein-Frage ans Modell, ob überhaupt die Datei gemeint ist.
+- Frage und Antwort stehen nur im Verlauf dieser Person (`photo_answer`), nie im Gesprächsgedächtnis. Sonst ginge der Inhalt mit der nächsten Frage an ein fremdes Modell.
+- Ein Rezept bietet sie für die Rezepte an, einen Kaufbeleg zum Aufheben. Dafür schickt die App das Bild nach.
 
 ## Gewohnheiten (`app/modules/plus/habits.py`)
 

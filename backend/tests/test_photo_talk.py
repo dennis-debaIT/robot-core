@@ -159,7 +159,9 @@ def test_both_ways_from_the_app_lead_to_the_offer(cal, monkeypatch):
     from app.modules.sync import erika_relay as R
     router = import_module("app.modules.sync.router")
     from app.services import person_resolve, sync_service
-    monkeypatch.setattr(photo_note, "read", lambda data: ONE)
+    monkeypatch.setattr(photo_note, "read", lambda data, pieces=None: ONE)
+    monkeypatch.setattr(photo_note, "available", lambda: "")
+    monkeypatch.setattr(photo_note, "decode", lambda data: (b"\xff\xd8\xffx", "image/jpeg"))
     monkeypatch.setattr(sync_service, "_sync_request_bytes", lambda *a, **k: (b"x", "image/jpeg"))
     monkeypatch.setattr(person_resolve, "person_for_sync_user", lambda uid: {"7": "Tobias"}.get(uid))
     assert router.app_photo({"image": "x", "talk": True, "person_name": "Tobias"})["reply"].endswith(F.ASK_ONE)

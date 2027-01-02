@@ -1821,6 +1821,14 @@ class RobotCore:
         query = text.split(":", 1)[1].strip(" :\"'")
         return query or None
 
+    def _document_answer(self, asked: str, reply: str, person_name: str | None) -> dict[str, Any]:
+        """Frage zu einer geschickten Unterlage: nichts davon ins Gesprächsgedächtnis, in die Themen oder auf das Display."""
+        from app.modules.plus import photo_talk
+        reply = self._sanitize_reply_text(reply)
+        photo_talk.remember(asked, reply, person_name)
+        return {"reply": reply, "llm_provider": "core", "used_fallback": False, "proposed_memories": [], "status": self.get_status(),
+                "decision": {"should_respond": True, "response_reason": "document_answer", "candidates": []}}
+
     def chat(self, message: str, person_name: str | None = None, client_id: str | None = None) -> dict[str, Any]:
         from app.services.person_resolve import resolve_person_name
         person_name = resolve_person_name(person_name)   # App-Konto „Tobias Baum“ → Person „Tobias“
@@ -1832,6 +1840,8 @@ class RobotCore:
                            client_id=client_id)
         reply, reason, extra = self._dispatch_skills(ctx)
         from app.profile import manners
+        if reply is not None and reason == "document_answer":
+            return self._document_answer(captured, reply, person_name)
         if reply is not None:
             self._learn_from_interaction(person_name, captured)
             note = self._travel_notes.pop((person_name or "").lower(), None)
@@ -1990,6 +2000,11 @@ class RobotCore:
         if parts := import_module("app.skills.003_two_commands").then_talk(message, self):
             return self._stream_two(parts, person_name, client_id)
         direct_reply, reason, extra = self._dispatch_skills(ctx)
+
+        if direct_reply is not None and reason == "document_answer":
+            done = self._document_answer(captured, direct_reply, person_name)
+            return iter([self._sse_event("meta", {k: done[k] for k in ("llm_provider", "used_fallback", "decision", "proposed_memories")}),
+                         self._sse_event("delta", {"text": done["reply"]}), self._sse_event("done", done)])
 
         if direct_reply is not None:
             self._record_direct_chat_input(captured, person_name)

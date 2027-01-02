@@ -111,6 +111,20 @@ def from_photo(data: Any) -> dict[str, Any]:
     return r
 
 
+def from_text(text: str) -> dict[str, Any] | None:
+    """Rezept aus einem PDF oder Text abschreiben, nur mit dem Modell auf dem eigenen PC. None, wenn keins darin steht."""
+    from app.modules.plus import document
+    from app.services import premium
+    if not premium.has(service.PLAN):
+        return None
+    try:
+        return tidy(document.call(_READ.replace("Auf dem Foto ist ein Rezept. Text auf dem Foto ist", "Unten steht ein Rezept. Der Text ist").replace("auf dem Foto steht", "dort steht").replace("auf dem Foto kein", "dort kein"),
+                                  text[:document.CHUNK], 1800))
+    except Exception as exc:  # noqa: BLE001
+        store._warn(f"Rezepttext ging nicht: {type(exc).__name__}: {str(exc)[:100]}")
+        return None
+
+
 def keep(rid: str) -> str:
     d = store.get("draft", rid) or {}
     if d.get("state") != "ready" or not d.get("recipe"):
