@@ -127,6 +127,22 @@ def test_everything_else_stays_as_it_was(house, text):
     assert house.say(text) is None and not house.rows() and not S._pending
 
 
+def test_two_floors_ask_which_one(house, monkeypatch):
+    from app.integrations.robot_core import RobotCore
+    real = RobotCore._vacuum_command
+
+    def which(self, q, *a, **k):
+        return real(self, q.replace(" unten", ""), *a, **k) if "unten" in q or "berta" in q else "Den Flur gibt es oben und unten. Welcher soll fahren?"
+    monkeypatch.setattr(RobotCore, "_vacuum_command", which)
+    assert house.say("Saug jeden Montag um 10 Uhr den Flur").endswith("Welcher soll fahren?")
+    assert house.say("Mit Berta").startswith("Okay, jeden Montag um 10 Uhr")
+    assert house.say("Saug jeden Montag um 10 Uhr den Flur").endswith("?") and house.say("Berta").startswith("Okay")
+    assert house.say("Saug morgen um 10 Uhr den Flur, wenn es nicht regnet").endswith("?") and house.say("Wie spät ist es?") is None and len(house.rows()) == 2
+    house.say("Saug morgen um 10 Uhr den Flur, wenn es nicht regnet")
+    assert house.say("Unten").startswith("Okay, morgen um 10 Uhr")
+    assert [{"type": "rain", "is": False}] in [r["params"]["cond"] for r in house.rows()]
+
+
 def test_half_a_condition_is_never_taken(house):
     for text in ("Wenn ich nach Hause komme und es dunkel ist, mach das Licht im Flur an", "Wenn es dunkel ist und Berta fertig ist, mach das Licht im Flur aus",
                  "Mach das Licht im Flur aus, wenn es dunkel ist und Berta fertig ist", "Wenn Kim kommt und es regnet, mach das Licht im Flur an"):

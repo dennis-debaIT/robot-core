@@ -81,9 +81,11 @@ def _robot_jobs(ctx: SkillContext, rest: str) -> tuple[list[dict[str, Any]], str
         return [], "Ein Saugroboter ist bei mir nicht eingerichtet."
     dry, choice, started = _DryRun(), dict(core._robot_choice), {k: list(v) for k, v in core._just_started.items()}
     try:
-        core._vacuum_command(rest.lower(), vacuums, (cfg.get("robots") or {}).get("vacuum_configs") or {}, dry, ctx.person_name)
+        said = core._vacuum_command(rest.lower(), vacuums, (cfg.get("robots") or {}).get("vacuum_configs") or {}, dry, ctx.person_name)
     finally:
         core._robot_choice, core._just_started = choice, started
+    if not dry.other and not dry.jobs and str(said or "").rstrip().endswith("?"):
+        return [], str(said)                      # „Den Flur gibt es oben und unten. Welcher soll fahren?“
     if dry.other or not dry.jobs or any(not j.get("segments") for j in dry.jobs):
         return [], "Sag mir dazu bitte genau, was geputzt werden soll, zum Beispiel: Wenn niemand zu Hause ist, saug die Küche."
     names = {r["entity_id"]: r["name"] for r in vacuums}

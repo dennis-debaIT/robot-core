@@ -376,6 +376,8 @@ def make(ctx: SkillContext, text: str, answer: Often | None = None) -> str | Non
         return problem
     jobs, label, problem = action(ctx, command)
     if problem:
+        if problem.endswith("?") and not car and answer is None:     # welcher Flur, welcher Roboter
+            _pending[(me or "").lower()] = (text, time.monotonic(), "where", False)
         return problem
     if p.event:
         if not _bell():
@@ -474,6 +476,16 @@ def _answered(ctx: SkillContext, text: str, asked: str, what: str, again: bool) 
     if len(text) > 80 or text.rstrip().endswith("?"):
         return None
     now = now_local()
+    if what == "where":
+        if _ORDER.search(text) or _ASKING.search(text):
+            return None
+        from app.services import equipment
+        said = re.sub(r"^\W*(?:(?:der|die|das|den|im|ganz|bitte|nur)\s+)+", "", text.strip(" .!"), flags=_I)
+        named = any(said.lower() in str(r["name"]).lower() for r in equipment.robots(equipment.config())) if len(said) > 2 else False
+        said, asked = f" {'mit ' if named else ''}{said}", asked.rstrip(" .!?")
+        tail = re.search(r",?\s+(?:aber\s+)?(?:nur\s+)?(?:wenn|falls|sofern)\b", asked, _I)
+        cut = tail.start() if tail and _ORDER.search(asked[:tail.start()]) else len(asked)      # vor die Bedingung, nicht hinein
+        return make(ctx, asked[:cut] + said + asked[cut:])
     if what == "time":
         o = often(text, now.date())
         text, extra = o.rest or text, text
