@@ -172,8 +172,28 @@ def ask_model(image: bytes, prompt: str, max_tokens: int, parts: list[bytes] | N
 def from_text(text: str, today: date) -> dict[str, Any] | None:
     """Dasselbe für einen Text oder ein PDF mit Text, auch nur mit dem Modell auf dem eigenen PC. Langes wird in Stücken gelesen."""
     from . import document
-    outs = [o for p in document.text_pieces(text) if (o := _from_text(p, today))]
+    outs = [o for p in document.text_pieces(text) if (o := read_piece(p, today))]
     return document.merge(outs) if outs else None
+
+
+def read_piece(piece: Any, today: date) -> dict[str, Any] | None:
+    """Ein Stück Text oder ein paar Bilder. Stehen zu viele Termine darin, reißt die Antwort ab: dann in zwei Hälften."""
+    from . import document
+    if isinstance(piece, str):
+        got = _from_text(piece, today)
+        cut = piece.rfind("\n", 0, len(piece) // 2 + 200)
+        both = (piece[:cut], piece[cut:]) if got is None and cut > 400 else ()
+    else:
+        found = re.search(r"\{.*\}", _ask(piece[0], "", today, piece), re.S)
+        try:
+            raw = json.loads(found[0]) if found else None
+        except json.JSONDecodeError:
+            raw = None
+        got = tidy(raw, today) if isinstance(raw, dict) else None
+        both = ([piece[0]], [piece[1]]) if got is None and len(piece) == 2 else ()
+    if outs := [o for p in both if (o := read_piece(p, today))]:
+        return document.merge(outs)
+    return got
 
 
 def _from_text(text: str, today: date) -> dict[str, Any] | None:
@@ -208,7 +228,7 @@ def read(data: Any, today: date | None = None, pieces: list[Any] | None = None) 
     from app.brain import home_llm
     if why := available():
         raise PhotoError(why)
-    image, mime = decode(data)
+    image, _mime_type = decode(data)
     if not home_llm.status()[0]:
         raise PhotoError("Der PC mit dem Sprachmodell antwortet gerade nicht. Ist er an und das Modell geladen?")
     if today is None:
@@ -218,13 +238,8 @@ def read(data: Any, today: date | None = None, pieces: list[Any] | None = None) 
     outs = []
     try:
         for parts in pieces or document.image_pieces(image):
-            found = re.search(r"\{.*\}", _ask(image, mime, today, parts), re.S)
-            try:
-                raw = json.loads(found[0]) if found else None
-            except json.JSONDecodeError:
-                raw = None
-            if isinstance(raw, dict):
-                outs.append(tidy(raw, today))
+            if got := read_piece(parts, today):
+                outs.append(got)
     except Exception as exc:  # noqa: BLE001
         AuditService().log_warn(source="photo_note", message=f"Foto lesen ging nicht: {type(exc).__name__}: {str(exc)[:120]}")
         raise PhotoError("Das Lesen hat nicht geklappt. Versuch es gleich noch einmal.") from exc

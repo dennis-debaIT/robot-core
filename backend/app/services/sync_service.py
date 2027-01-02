@@ -594,7 +594,7 @@ def _acked(status: int | None) -> bool | None:
 
 
 def _sync_request_bytes(
-    method: str, path: str, body: bytes | None = None, content_type: str | None = None
+    method: str, path: str, body: bytes | None = None, content_type: str | None = None, timeout: float = 8
 ) -> tuple[bytes, str] | None:
     """Wie _sync_request, aber für rohe Binärdaten (z.B. Foto-Nachrichten) —
     liefert (bytes, content_type) statt geparstem JSON."""
@@ -605,7 +605,7 @@ def _sync_request_bytes(
     if content_type:
         headers["Content-Type"] = content_type
     try:
-        _, resp_headers, raw = _http_request(method, f"{url_base}{path}", body, headers, timeout=8)
+        _, resp_headers, raw = _http_request(method, f"{url_base}{path}", body, headers, timeout=timeout)
         _net_ok()
         return raw, resp_headers.get("Content-Type", "image/jpeg")
     except Exception as exc:

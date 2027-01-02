@@ -41,7 +41,7 @@ def test_pieces_lose_nothing_and_stay_small():
     got = D.text_pieces(LONG)
     assert "".join(got) == LONG and len(got) == 3 and all(len(p) <= D.CHUNK for p in got) and got[1].startswith("\nAbsatz")
     assert "".join(D.text_pieces("x" * 30_000)) == "x" * 30_000 and D.text_pieces("kurz") == ["kurz"]
-    assert sum(map(len, D.text_pieces("x" * 200_000))) == D.MAX_TEXT
+    assert sum(map(len, D.text_pieces("x" * 2_000_000))) == 2_000_000          # keine Grenze bei den Seiten
 
 
 def test_pages_are_cut_in_halves(tmp_path):

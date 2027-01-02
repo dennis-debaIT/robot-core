@@ -178,7 +178,7 @@ def relay(monkeypatch, temp_db):
             box["cmds"].clear()
         return {"ok": True}
 
-    def fetch(method, path, body=None, content_type=None):
+    def fetch(method, path, body=None, content_type=None, **_):
         box["fetched"] += 1
         return box["pic"]
 

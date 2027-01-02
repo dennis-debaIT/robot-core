@@ -9,7 +9,8 @@ from app.skills.base import Skill, SkillContext
 
 def _handle(ctx: SkillContext):
     try:
-        from app.modules.plus import photo_talk
+        from app.modules.plus import long_read, photo_talk
+        long_read.talked()
         return photo_talk.question(ctx.message or "", ctx.person_name), None
     except Exception as exc:  # noqa: BLE001 — dann antwortet der normale Weg
         from app.audit.service import AuditService

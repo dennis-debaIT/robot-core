@@ -36,9 +36,10 @@ _ORDINAL = (r"erste\w*", r"zweite\w*", r"dritte\w*", r"vierte\w*", r"fünfte\w*"
 _WHICH = "Welchen Eintrag meinst du? Sag zum Beispiel: nur den ersten."
 _GONE = "Dieses Foto habe ich nicht mehr im Kopf. Schick es mir bitte noch einmal."
 RECIPE, ASK_RECIPE = "Speichere das Rezept aus der Datei", "Soll ich es zu euren Rezepten nehmen?"
-ASK_MORE = "Du kannst mich auch etwas dazu fragen."
+STOP, ASK_MORE = "Lies die Datei nicht weiter", "Du kannst mich auch etwas dazu fragen."
 _DOC = re.compile(r"\b(?:dokument\w*|pdf\w*|datei|unterlage\w*|vertrag\w*|brief|schreiben|zettel|blatt|foto|darin|drin|dadrin|da\s+drauf|darauf|seite\s+\d+|paragraf\w*)\b|§", _I)
 _ASKS = re.compile(r"\?\s*$|^\W*(?:erika\W+)?(?:und\s+|ab\s+|bis\s+|seit\s+|mit\s+|für\s+|an\s+|von\s+|in\s+)?(?:wer|wie|was|wann|wo|warum|wieso|welche\w*|wem|wen|muss|darf|kann|gilt|gibt|steht|ist|sind|hat|fass\w*|erklär\w*|nenn\w*|zähl\w*|worum|wofür|womit|woran)\b", _I)
+_FAR = re.compile(r"\bwie\s+weit\s+(?:bist|hast)\b|\bwie\s+lange\s+(?:brauchst|dauert\s+(?:es|das))\b|\b(?:bist|hast)\s+du\b.*\b(?:fertig|durch|(?:ganz|alles|schon)\s+gelesen)\b", _I)
 _HOUSE = re.compile(r"\b(?:lichts?|lampen?|radio|musik|timer|wetter|einkaufsliste|liste|kalender\w*|eintr[aä]g\w*|uhr\s+ist\s+es|wie\s+spät|roboter|sauger|erinner\w*)\b", _I)
 
 
@@ -84,6 +85,10 @@ def _iso(e: dict[str, Any], end: bool = False) -> str:
     return f"{e['date']}T{e['end']}:00" if e["end"] else (begin + timedelta(hours=1)).isoformat()
 
 
+def _old(o: dict[str, Any]) -> bool:
+    return time.monotonic() - o["at"] > o.get("ttl", TTL_S)
+
+
 def _proposal(o: dict[str, Any], again: bool = False) -> str:
     out, entries = [], o["entries"]
     if not again:
@@ -92,8 +97,11 @@ def _proposal(o: dict[str, Any], again: bool = False) -> str:
             out.append(o["note"])
         if o["amount"] and o["amount"] not in o["note"] and not any(o["amount"] in e["title"] for e in entries):
             out.append(f"Betrag: {o['amount']}.")
-        for e in o["left"]:
+        many = len(o["left"]) > 6
+        for e in o["left"] if not many else [e for e in o["left"] if e.get("known")]:
             out.append(f"{line(e)}: {'steht schon im Kalender, als ' + e['known'] if e.get('known') else 'ist schon vorbei'}.")
+        if many and (n := sum(1 for e in o["left"] if not e.get("known"))):
+            out.append(f"{n} {'Datum ist' if n == 1 else 'Daten sind'} schon vorbei.")
     if not entries:
         return "\n".join([*out, *([] if o["left"] else ["Einen Termin habe ich darauf nicht gefunden."]), ASK_NOTE])
     if len(entries) > 1:
@@ -111,8 +119,9 @@ def _remind(e: dict[str, Any]) -> bool:
     return bool(e["deadline"]) and date.fromisoformat(e["date"]) > now_local().date() + timedelta(days=1)
 
 
-def offer(result: dict[str, Any], person: str, image: bytes | None = None, pieces: list[Any] | None = None, file: bool = False, recipe: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Vorschlag merken, in den Verlauf der Person schreiben und an die App geben. ``pieces``: das Gelesene selbst, für Fragen dazu."""
+def offer(result: dict[str, Any], person: str, image: bytes | None = None, pieces: list[Any] | None = None, file: bool = False, recipe: dict[str, Any] | None = None,
+          long: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Vorschlag merken, in den Verlauf der Person schreiben und an die App geben. ``pieces``: das Gelesene selbst, für Fragen dazu. ``long``: im Hintergrund gelesen (long_read.py)."""
     from app.database.db import get_connection
     from app.modules.calendar.service import CalendarWriteService
     from app.services import chat_feed_service
@@ -129,6 +138,8 @@ def offer(result: dict[str, Any], person: str, image: bytes | None = None, piece
     actions = [{"type": "say", "label": "Eintragen" if len(o["entries"]) == 1 else "Alles eintragen", "say": ALL}] if o["entries"] else []
     actions += [{"type": "say", "label": "Als Notiz", "say": NOTE}, {"type": "say", "label": "Nein", "say": NONE}]
     o.update(pieces=pieces, file=file, qa=[])
+    if long:
+        o.update({k: long[k] for k in ("ttl", "qa", "parts", "words")})
     if recipe:
         o["recipe"] = recipe
         n = len(recipe.get("ingredients") or [])
@@ -148,11 +159,12 @@ def offer(result: dict[str, Any], person: str, image: bytes | None = None, piece
         else:
             actions[-1:-1] = receipts.buttons(False)
     with _lock:
-        for k in [k for k, v in _open.items() if time.monotonic() - v["at"] > TTL_S]:
+        for k in [k for k, v in _open.items() if _old(v)]:
             _open.pop(k)
         _open[_key(name)] = o
     with get_connection() as conn:
-        chat_feed_service.add(conn, "📄 Datei" if file else "📷 Foto", kind="photo_sent", person=name)
+        if not long:
+            chat_feed_service.add(conn, "📄 Datei" if file else "📷 Foto", kind="photo_sent", person=name)
         chat_feed_service.add(conn, text, title="Deine Datei" if file else "Dein Foto", kind="photo", actions=actions, person=name)
     return {**result, "reply": text, "actions": actions}
 
@@ -195,15 +207,18 @@ def _recipe_photo(data: Any, image: bytes, share: Any) -> dict[str, Any] | None:
 def read_text(text: Any, person: str | None, pictures: bool = False) -> dict[str, Any]:
     """PDF mit Text oder Textdatei. ``pictures``: Die App kann die Seiten auch als Bild schicken, das braucht ein Kaufbeleg zum Aufheben."""
     from app.services import premium
-    from . import document, photo_note, receipts, share
-    name = _known(person)
+    from . import document, long_read, photo_note, receipts, share
+    name, body = _known(person), str(text or "").strip()
+    if len(body) > long_read.SHORT_TEXT:
+        if len(body.encode()) > document.MAX_BYTES:
+            raise photo_note.PhotoError(long_read.TOO_BIG)
+        return long_read.start(document.text_pieces(body), name)
     got = share.read_text(text)
     if pictures and got.get("kind") == "beleg" and premium.has(receipts.FEATURE):
         return {"need": "image"}
     recipe = got.get("recipe")
     if recipe:
         got = {"kind": "zettel", "title": str(recipe.get("title") or ""), "amount": "", "note": "", "entries": []}
-    body = str(text or "").strip()[:document.MAX_TEXT]
     if got.get("whole") and len(body) > 600:                    # im Gespräch nicht das ganze Blatt wiederholen
         got["note"] = f"{body[:300].rsplit(' ', 1)[0]} …"
     return offer({k: v for k, v in got.items() if k not in ("type", "whole")}, name, None, document.text_pieces(body) if not photo_note.available() else None, True, recipe)
@@ -216,8 +231,10 @@ def question(text: str, person: str | None) -> str | None:
     said, key = " ".join((text or "").split()), _key(person)
     with _lock:
         o = _open.get(key)
-    if not o or not o.get("pieces") or time.monotonic() - o["at"] > TTL_S or not 6 <= len(said) <= 300 or not _ASKS.search(said):
+    if not o or not o.get("pieces") or _old(o) or not 6 <= len(said) <= 300 or not _ASKS.search(said):
         return None
+    if o.get("reading") and _FAR.search(said):
+        return None                                             # sagt handle()
     clear = bool(_DOC.search(said))
     if _HOUSE.search(said) and not clear or _refers(said, o) is not None or _NOTE.search(said) or photo_note.available():
         return None
@@ -225,17 +242,22 @@ def question(text: str, person: str | None) -> str | None:
         return None
     if not home_llm.status()[0]:
         return "Dafür brauche ich das Sprachmodell auf eurem PC, und der antwortet gerade nicht." if clear else None
-    if not clear and not document.about(said, o["title"], o["note"] or " ".join(e["title"] for e in o["all"])):
+    if not clear and not document.mentions(said, o["pieces"], o.get("words")) and not document.about(said, o["title"], o["note"] or " ".join(e["title"] for e in o["all"])):
         return None
+    o["asking"] = o.get("asking", 0) + 1                        # das Lesen im Hintergrund wartet so lange
     try:
-        got = document.answer(said, o["pieces"], o["qa"])
+        got = document.answer(said, o["pieces"], o["qa"], o.get("words"), [p["note"] for p in o.get("parts") or [] if p and p["note"]])
     except Exception as exc:  # noqa: BLE001
         from app.audit.service import AuditService
         AuditService().log_warn(source="photo_talk", message=f"Frage zur Datei ging nicht: {type(exc).__name__}: {str(exc)[:120]}")
         return "Das Nachlesen hat nicht geklappt. Frag mich bitte gleich noch einmal." if clear else None
+    finally:
+        o["asking"] -= 1
     o["at"] = time.monotonic()
-    if got:
+    if got and got != document.NOT_YET:
         o["qa"] = [*o["qa"], (said, got)][-3:]
+        return got
+    if got:
         return got
     return f"Dazu finde ich {'in der Datei' if o['file'] else 'auf dem Foto'} nichts."
 
@@ -441,11 +463,23 @@ def handle(text: str, person: str | None) -> str | None:
     said, key = " ".join((text or "").split()), _key(person)
     with _lock:
         o = _open.get(key)
-        if o and time.monotonic() - o["at"] > TTL_S:
+        if o and _old(o):
             _open.pop(key, None)
             o = None
     if not o:
-        return _GONE if said.rstrip(" .!") in (ALL, NOTE, RECIPE, "Beleg aufheben") else None
+        return _GONE if said.rstrip(" .!") in (ALL, NOTE, RECIPE, STOP, "Beleg aufheben") else None
+    if said.rstrip(" .!") == STOP or o.get("reading") and re.match(r"^\W*(?:hör\s+auf|stopp?|abbrechen|brich\s+ab)\b(?:\s+(?:zu\s+lesen|bitte|das|lesen|mit|dem))*\W*$", said, _I):
+        if not o.get("reading"):
+            return "Ich lese gerade keine Datei."
+        o["reading"] = False
+        return "Okay, ich lese nicht weiter. Fragen zur Datei kannst du mir trotzdem stellen."
+    if o.get("reading"):                                        # noch gibt es nichts einzutragen
+        if _NOTE.search(said) and re.search(r"\b(?:datei|dokument|foto|das)\b", said, _I):
+            return f"Ich lese die Datei noch, {o['done'] * 100 // len(o['pieces'])} Prozent habe ich. Ich melde mich, wenn ich fertig bin."
+        if _FAR.search(said):
+            return f"{o['done'] * 100 // len(o['pieces'])} Prozent der Datei habe ich gelesen."
+        o["aside"] = True
+        return None
     from . import receipts
     if o.get("recipe") and (said.rstrip(" .!") == RECIPE or not o["aside"] and {*re.findall(r"[a-zäöüß]+", said.lower())} <= _SMALL - {"nicht", "nein", "nee", "falsch"} and _YES & {*re.findall(r"[a-zäöüß]+", said.lower())}):
         return _save_recipe(o, person)

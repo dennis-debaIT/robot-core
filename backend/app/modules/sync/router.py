@@ -398,6 +398,22 @@ def app_photo(body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.post("/app/document")
+async def app_document(request: Request, person_name: str = "") -> dict[str, Any]:
+    """Lange Datei im Gespräch: der ganze Text (``text/plain``) oder die Seiten eines Scans. Höchstens 20 MB, gelesen wird im Hintergrund."""
+    from app.modules.plus import document, long_read, photo_note
+    from app.services.app_keys import bound_person
+    data, limit = bytearray(), document.MAX_BYTES if (request.headers.get("content-type") or "").startswith("text/") else document.MAX_SCAN
+    async for part in request.stream():
+        data += part
+        if len(data) > limit:
+            raise HTTPException(status_code=413, detail=long_read.TOO_BIG)
+    try:
+        return await asyncio.to_thread(long_read.read_file, bytes(data), request.headers.get("content-type") or "", bound_person(person_name or None))
+    except photo_note.PhotoError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @router.get("/app/camera/pictures")
 def app_camera_pictures(ids: str = "", small: bool = False, live: str = "") -> dict[str, Any]:
     """Bilder zum Kameraprotokoll. Von unterwegs kommen sie über den Sync-Server (erika_relay, ``camera_pictures``).

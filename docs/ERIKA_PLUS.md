@@ -163,9 +163,10 @@ Einträge und Push: Bei Kameras mit eigenen Aufnahmen (Ring) ist jede Aufnahme e
 ## Dateien lesen und im Gespräch fragen (`app/modules/plus/document.py`, `003_photo_ask.py`, App ab 1.25.0)
 
 - App → Erika → Büroklammer → „PDF oder andere Datei“. Was schon im Textfeld steht, geht als Frage dazu hinterher.
-- Aus einem PDF holt das Handy den Text selbst heraus (Android 15, oder ab Android 11 mit aktuellen Systemmodulen): rund 30 Seiten, 90.000 Zeichen. Eingescannte PDFs und ältere Handys schicken bis zu acht Seiten als Bild, Erika weist dann darauf hin, Zahlen zu vergleichen.
+- Aus einem PDF holt das Handy den Text selbst heraus (Android 15, oder ab Android 11 mit aktuellen Systemmodulen). Eingescannte PDFs und ältere Handys schicken die Seiten als Bilder, Erika weist dann darauf hin, Zahlen zu vergleichen.
+- Begrenzt ist nur die Datei: 20 MB. Ab 90.000 Zeichen oder mehr als acht Scanseiten (App ab 1.25.1) antwortet Erika sofort, liest im Hintergrund zu Ende und meldet sich mit Push (`long_read.py`). Im Push steht kein Inhalt. Fragen gehen schon währenddessen, solange macht das Lesen Pause. Wege: `POST /app/document`, von unterwegs `POST /erika/photo?talk=1&doc=1`.
 - Gelesen wird in Stücken: Text zu 14.000 Zeichen, Bilder in halben Seiten, eine Seite je Anfrage. Gemessen: Vier Seiten auf einmal ergaben schon eine falsche Kaution, in Stücken stimmte alles.
-- Zwanzig Minuten lang beantwortet Erika Fragen dazu. Steht es nicht darin, sagt sie das. Ohne „im Vertrag“ oder „in der Datei“ entscheidet eine kurze Ja-Nein-Frage ans Modell, ob überhaupt die Datei gemeint ist.
+- Zwanzig Minuten lang, bei langen Dateien zwei Stunden, beantwortet Erika Fragen dazu. Steht es nicht darin, sagt sie das. Ohne „im Vertrag“ oder „in der Datei“ entscheidet eine kurze Ja-Nein-Frage ans Modell, ob überhaupt die Datei gemeint ist.
 - Frage und Antwort stehen nur im Verlauf dieser Person (`photo_answer`), nie im Gesprächsgedächtnis. Sonst ginge der Inhalt mit der nächsten Frage an ein fremdes Modell.
 - Ein Rezept bietet sie für die Rezepte an, einen Kaufbeleg zum Aufheben. Dafür schickt die App das Bild nach.
 

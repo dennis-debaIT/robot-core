@@ -667,15 +667,17 @@ def _read_photo(cid: str, allowed: bool, talk: bool = False, user_id: Any = None
     import base64
     result: dict[str, Any] = {"ok": False, "error": "Das Lesen hat nicht geklappt. Versuch es gleich noch einmal."}
     try:
-        from app.modules.plus import photo_note, photo_talk, receipts
+        from app.modules.plus import long_read, photo_note, photo_talk, receipts
         from app.modules.vehicles import registration
         from app.services import sync_service as _sync
         from app.services.person_resolve import person_for_sync_user
-        got = _sync._sync_request_bytes("GET", f"/erika/photo/{cid}")
+        got = _sync._sync_request_bytes("GET", f"/erika/photo/{cid}", timeout=30)
         if not allowed:
             result = {"ok": False, "error": "Bereich aus"}
         elif got is None:
             result = {"ok": False, "error": "Das Foto ist nicht bei mir angekommen. Versuch es gleich noch einmal."}
+        elif talk and got[1].startswith("application/"):        # Seiten eines langen Scans
+            result = {"ok": True, **long_read.read_file(got[0], got[1], person_for_sync_user(user_id))}
         else:
             image = base64.b64encode(got[0]).decode()
             if share:
