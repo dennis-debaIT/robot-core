@@ -47,6 +47,12 @@ def test_reads_plain_words():
     assert [alerts.read([raw(e)], NOW)[0].kind for e in ("GLÄTTE", "STARKREGEN", "STRENGER FROST", "STARKE HITZE", "SCHNEEVERWEHUNG", "WINDBÖEN", "TAUWETTER")] == ["ice", "rain", "frost", "heat", "snow", "storm", "rain"]
 
 
+def test_official_advice_without_form_headings():
+    a = raw()
+    a["instruction_de"] = "Hinweis auf: Rutschgefahr. Handlungsempfehlungen: Verhalten im Straßenverkehr anpassen"
+    assert alerts.read([a], NOW)[0].advice == "Rutschgefahr. Verhalten im Straßenverkehr anpassen"
+
+
 def test_mountain_warnings_do_not_reach_the_valley(house, monkeypatch):
     house += [raw("STARKER SCHNEEFALL", "severe", text="Es tritt oberhalb 600 m starker Schneefall auf."), raw(text="Es treten Sturmböen auf. In Hochlagen oberhalb 800 m bis 110 km/h.")]
     monkeypatch.setattr(alerts, "elevation", lambda *a: 120.0)

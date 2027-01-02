@@ -119,7 +119,7 @@ def _tip(ident: str, cfg: dict[str, Any]) -> str:
     if not equipment.solar(cfg) or not premium.has(forecast.FEATURE):
         return ""
     tip = next((t for t in (forecast.solar(cfg, now_local()) or {}).get("tips") or [] if t["id"] == ident), None)
-    return f" Günstiger wird es {tip['when']}, dann deckt die Sonne etwa {tip['share']} Prozent." if tip and tip["level"] in ("good", "some") and tip.get("when") else ""
+    return f" Günstiger wird es {tip['when']}, dann {'kommt fast alles von der Sonne' if tip['share'] >= 95 else f"deckt die Sonne etwa {tip['share']} Prozent"}." if tip and tip["level"] in ("good", "some") and tip.get("when") else ""
 
 
 def _when(run: dict[str, Any]) -> str:
@@ -151,6 +151,7 @@ def last_run(row: dict[str, Any], cfg: dict[str, Any], ha: Any) -> str:
 def one_load(thing: tuple[Any, ...], row: dict[str, Any] | None, cfg: dict[str, Any], ct: float) -> str | None:
     """Ein üblicher Lauf: gemessen, sonst geschätzt."""
     from app.modules.plugs import learn
+    from app.modules.plugs.find import the
     ident, _ask, _rx, name, usual, head = thing
     size = learn.run_size(row.get("hours") or {}) if row else None
     if size:
@@ -162,7 +163,7 @@ def one_load(thing: tuple[Any, ...], row: dict[str, Any] | None, cfg: dict[str, 
     if not ct:
         return f"{what}. {NO_PRICE}"
     cost = f"{what}, das sind etwa {_ct((size[0] if size else usual) * ct / 100)} mit Strom aus dem Netz."
-    how = "" if size else " Genau weiß ich es nach ein paar Läufen." if row else f" Genau sagen kann ich es, wenn {name} an einer Steckdose mit Strommessung hängt."
+    how = "" if size else " Genau weiß ich es nach ein paar Läufen." if row else f" Genau sagen kann ich es, wenn {the(name)[:1].lower() + the(name)[1:]} an einer Steckdose mit Strommessung hängt."
     return f"{cost}{_tip(ident, cfg)}{how}"
 
 
@@ -191,6 +192,9 @@ def answer(text: str) -> str | None:
         plus = premium.has(service.FEATURE)
         rows = {r["id"]: r for r in service.rows(cfg)} if row and plus else {}
         return one_load(thing, rows.get(row["id"]) if row else None, cfg, ct)
+    if row is None and past and thing and thing[3]:
+        from app.modules.plugs.find import the
+        return f"{the(thing[3])} wird bei mir nicht einzeln gemessen, deshalb kenne ich die Kosten vom letzten Lauf nicht. Dafür braucht es eine Steckdose mit Strommessung."
     if row is None or not (past or now):
         return None
     if not premium.has(service.FEATURE):

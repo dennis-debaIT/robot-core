@@ -84,7 +84,7 @@ def read(rows: list[dict[str, Any]], now: datetime) -> list[Alert]:
         high = _HIGH.search(re.split(r"(?<=[a-zäöüß\)])\.\s", str(a.get("description_de") or ""))[0])
         head = re.search(r"\bvor\s+(.+)$", str(a.get("headline_de") or ""), re.I)
         out.append(Alert(kind, RANK.get(str(a.get("severity") or "").lower(), 1), words(head[1].strip(" .!")) if head else words(event), start, end,
-                         detail(kind, str(a.get("description_de") or "")), " ".join(str(a.get("instruction_de") or "").split()), int(high[1]) if high else 0))
+                         detail(kind, str(a.get("description_de") or "")), re.sub(r"\b(?:Hinweis auf|(?:Mögliche )?Handlungsempfehlungen)\s*:\s*", "", " ".join(str(a.get("instruction_de") or "").split())), int(high[1]) if high else 0))
     out.sort(key=lambda x: (x.start, -x.rank))
 
     def covers(o: Alert, x: Alert) -> bool:

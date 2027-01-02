@@ -128,7 +128,8 @@ def test_last_run_by_voice(home):
 
 def test_load_is_estimated_or_measured(home, monkeypatch):
     said = skill.answer("Was kostet eine Ladung Wäsche?")
-    assert said.startswith("Eine Ladung Wäsche braucht üblicherweise etwa 0,9 Kilowattstunden, das sind etwa 27 Cent mit Strom aus dem Netz.") and "Strommessung hängt" in said
+    assert said.startswith("Eine Ladung Wäsche braucht üblicherweise etwa 0,9 Kilowattstunden, das sind etwa 27 Cent mit Strom aus dem Netz.") and said.endswith("wenn die Waschmaschine an einer Steckdose mit Strommessung hängt.")
+    assert skill.answer("Was hat die letzte Wäsche gekostet?").startswith("Die Waschmaschine wird bei mir nicht einzeln gemessen")
     hours = {NOW.astimezone(ph.TZ) - timedelta(hours=24 * i): (1500.0, 0.0, 2200.0) for i in range(1, 6)}
     monkeypatch.setattr(service, "rows", lambda cfg=None: [{**home[0], "hours": hours}])
     assert skill.answer("Was kostet einmal trocknen?") == "Ein Trocknergang braucht bei euch etwa 1,5 Kilowattstunden, das sind etwa 45 Cent mit Strom aus dem Netz."
