@@ -78,6 +78,13 @@ def test_button_for_every_lamp_that_can_change_its_color(home):
     assert warm_of("light.flur")["active"]
 
 
+def test_lamp_that_mixes_warm_white_from_colors(home):
+    home["states"][2] = state("light.flur", "Flur", modes=("hs",), rgb_color=(255, 173, 89))
+    assert warm_of("light.flur")["active"]
+    home["states"][2] = state("light.flur", "Flur", modes=("hs",), rgb_color=(255, 0, 0))
+    assert not warm_of("light.flur")["active"]
+
+
 def test_all_lights_do_not_take_over_one_lamp(home):
     W.keep("light.stehlampe_2")
     HomeAssistantProvider().execute_light_command("alle Lichter warmweiß an")

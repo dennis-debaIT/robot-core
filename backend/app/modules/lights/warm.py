@@ -103,6 +103,8 @@ def button(entity_id: str) -> dict[str, Any] | None:
 def _active(light: dict[str, Any], want: dict[str, Any]) -> bool:
     if str(light.get("state")).lower() != "on" or "brightness_pct" in want and abs(int(light.get("brightness_pct") or 0) - want["brightness_pct"]) > 2:
         return False
+    if "brightness_pct" not in want and light.get("color_mode") in COLORS:       # Farblampen mischen das übliche Warmweiß aus Farben
+        return all(abs(a - b) <= 20 for a, b in zip(light.get("rgb_color") or (999,) * 3, (255, 169, 88)))
     if k := want.get("color_temp_kelvin"):
         return light.get("color_mode") == "color_temp" and abs(int(light.get("color_temp_kelvin") or 0) - k) < 120
     if rgb := want.get("rgb_color"):
