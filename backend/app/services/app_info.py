@@ -17,15 +17,15 @@ from datetime import datetime
 from typing import Any
 
 VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "cameras", "vehicle_details", "settings", "report", "forecast", "power_check",
-         "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search", "camera_log", "pv_stats", "receipts", "documents", "freezer", "faults")
+         "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search", "camera_log", "pv_stats", "receipts", "documents", "search", "freezer", "faults")
 CLOUD_VIEWS = ("today", "timers", "fuel", "fuel_history", "calendars", "vehicle_details", "settings", "report", "forecast", "power_check",
-               "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search", "camera_log", "pv_stats", "receipts", "documents", "freezer", "faults")
+               "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search", "camera_log", "pv_stats", "receipts", "documents", "search", "freezer", "faults")
 ACTIONS = ("timer_set", "timer_cancel", "calendar_create", "calendar_save", "calendar_update", "calendar_delete", "setting_set",
            "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do", "camera_push",
            "receipt_save", "receipt_delete", "document_save", "document_delete", "document_keep", "document_last", "document_compare", "car_answer", "car_km", "car_papers", "freezer_save", "freezer_take", "fault_hide")
 # Ansichten und Aktionen, für die im Heimnetz nur der Geräteschlüssel zählt
 VERIFIED = ("settings", "setting_set", "admin_status", "rules", "rule_devices", "rule_device", "radio", "radio_search",
-            "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do", "camera_log", "camera_push", "receipts", "documents", "receipt_save", "receipt_delete", "document_save", "document_delete", "document_keep", "document_last", "document_compare", "car_answer", "car_km", "car_papers")
+            "rule_save", "rule_delete", "rule_test", "radio_add", "radio_remove", "admin_do", "camera_log", "camera_push", "receipts", "documents", "search", "receipt_save", "receipt_delete", "document_save", "document_delete", "document_keep", "document_last", "document_compare", "car_answer", "car_km", "car_papers")
 _SKIP_CALENDARS = ("feiertag", "holiday", "germany", "deutschland", "waste", "abfall", "müll", "mull")
 _SKIP_DETAIL_DOMAINS = ("button.", "device_tracker.", "camera.", "image.", "update.")
 
@@ -251,6 +251,9 @@ def view(name: str, person: str | None = None, args: dict[str, Any] | None = Non
         if not person:
             raise AppInfoError(NO_PERSON)
         return documents.view(person)
+    if name == "search":
+        from app.services import find_all
+        return find_all.view(str(args.get("query") or "")[:120], person)
     if name == "camera_log":
         from app.modules.cameras import app_view
         try:

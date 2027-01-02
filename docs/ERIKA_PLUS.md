@@ -37,6 +37,7 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Belege aufheben, vor Ende der Garantie erinnern | vorhandene ansehen und löschen | ja |
 | Prognose: Sonne für Auto und Geräte, günstige Zeiten zum Tanken | nein | ja |
 | Gefrierschrank: eintragen, herausnehmen, fragen, was drin ist (Sprache, Display, App) | ja | dazu Erinnerung von allein und passendes Rezept |
+| Alles durchsuchen (App, Sprache) | ja, Dokumente nach Name und Kurztext | dazu der Inhalt der Dokumente und die Auto-Akte |
 | Störungsübersicht | ja | ja |
 | Unwetter-Wächter (amtliche Warnungen, offene Fenster, Mäher) | ja | dazu die Mülltonnen bei Wind |
 | Was kostet das Gerät? | Rechnen mit Watt und Stunden, übliche Werte je Ladung | gemessene Kosten je Lauf, in der Fertig-Meldung und auf Nachfrage |
@@ -270,6 +271,14 @@ Einträge und Push: Bei Kameras mit eigenen Aufnahmen (Ring) ist jede Aufnahme e
 - Vergleichen: zwei aus der Mappe, eine neue Datei gegen die Mappe oder zwei Dateien hintereinander. Dauert es länger, kommt das Ergebnis ins Gespräch.
 - Von unterwegs laufen Original und Abruf durch den Arbeitsspeicher des Sync-Servers (`/erika/photo?original=`, Befehl `document_file`), einmal abgeholt sind sie weg.
 - Lesbar: PDF, Word, Excel, PowerPoint, LibreOffice, Text, HTML, Bilder. Den Text holt das Handy selbst heraus. Alte Formate (doc, xls, rtf) lehnt die App mit einem Hinweis ab. Mehrere Fotos werden ein Dokument.
+
+## Alles durchsuchen (`app/services/find_all.py`, `003_find_all.py`, App ab 1.27.0)
+
+- App: Lupe oben neben der Glocke. Ein Tippen öffnet den Bereich, Dokumente und Rezepte direkt; „Zurück“ führt wieder zur Trefferliste. Sprache: „Was hast du alles zur Waschmaschine?“, auch am Display. Im Admin bewusst nicht, dort stünden sonst private Unterlagen.
+- Zehn Bereiche: Dokumente, Belege, Notizen, Termine (ein Jahr zurück und voraus), Erinnerungen, Auto-Akte, Gefrierschrank, Einkaufsliste, Aufgaben, Rezepte. Ein neuer Bereich ist eine Zeile in `SOURCES`.
+- Fester Code, kein Sprachmodell. Alle Wörter müssen vorkommen. „Beleg Waschmaschine“ sucht nur in den Belegen. Umlaute, ae/oe/ue, ss/ß und einige Synonyme (Auto/Kfz, Handy/Mobilfunk) gelten als gleich. Wörter unter fünf Buchstaben zählen nur am Wortanfang oder als Wortende.
+- Private Dokumente, Notizen und Erinnerungen sieht nur die eigene Person. Im Heimnetz zählt allein der Geräteschlüssel (`VERIFIED`). Ohne erkannte Person gibt es nur, was niemandem allein gehört.
+- Antwortet ein Bereich nicht, kommen die anderen trotzdem, und der fehlende wird genannt.
 
 ## Belege und Garantien (`app/modules/plus/receipts.py`)
 

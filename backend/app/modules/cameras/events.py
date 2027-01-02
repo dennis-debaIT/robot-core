@@ -154,7 +154,7 @@ def read(entity_id: str, kind: str, state: str, changed: datetime | None, attrs:
 # ── Speicher ────────────────────────────────────────────────────────────────
 
 def _table(conn: Any) -> None:
-    conn.execute("CREATE TABLE IF NOT EXISTS camera_events (id INTEGER PRIMARY KEY AUTOINCREMENT, camera TEXT NOT NULL, kinds TEXT NOT NULL, at TEXT NOT NULL, last_at TEXT NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS camera_events (id INTEGER PRIMARY KEY AUTOINCREMENT, camera TEXT NOT NULL, kinds TEXT NOT NULL, at TEXT NOT NULL, last_at TEXT NOT NULL, note TEXT)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_camera_events ON camera_events(camera, at)")
     if not any(r[1] == "note" for r in conn.execute("PRAGMA table_info(camera_events)")):
         conn.execute("ALTER TABLE camera_events ADD COLUMN note TEXT")      # None: noch nicht angesehen, leer: nichts zu sagen

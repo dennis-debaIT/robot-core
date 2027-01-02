@@ -516,3 +516,7 @@ Gemessen an zehn nachgebauten Scheinen (quer, hochkant, schräg und blass) und e
 - Ohne festes Schema schrieb das Modell das Wort „Thema“ ab und machte aus „Katzen erlaubt, Hunde nach Absprache“ → „beide nach Absprache“ ein missverständliches „Hunde nun zusätzlich“.
 - **Scans** schreibt das Modell vorher ab (rund 10 Sekunden je Seite) und verliest sich dabei in Wörtern („Rauchmelder“ statt „Rauchwarnmelder“). Deshalb zählen dort nur Abweichungen mit anderer Zahl, anderer Verneinung oder deutlich anderem Text, und Erika rät, die Zahlen zu vergleichen.
 - **Kündigungstermin**: Das Modell liest nur Beginn, Ende, Laufzeit und Frist ab, gerechnet wird in `cancel_day`.
+
+## Alles durchsuchen (02.01.2027, fester Code)
+
+- **„Was hast du alles zur Waschmaschine?“, „Such überall nach dem Klempner“** beantwortet `skills/003_find_all.py`. Das Modell kannte immer nur einen Teil davon und hätte den Rest erfunden. Bei „Was hast du über den Eiffelturm?“ antwortet weiter das Modell, solange im Haus nichts dazu liegt.
