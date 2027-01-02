@@ -37,12 +37,14 @@ _WINTER = re.compile(r"\b(?:den|diesen|über\s+den)\s+(?:ganzen\s+)?winter(?:\s+
 _MON = r"januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember"
 _WD = r"montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag"
 _UNTIL = re.compile(rf"\bbis\s+(?:einschließlich\s+|zum\s+|ende\s+(?P<e>der\s+woche|des\s+monats|{_MON})|(?:nächsten\s+|kommenden\s+)?(?P<wd>{_WD})\b|(?P<mon>{_MON})\b)?(?:(?P<d>\d{{1,2}})\.\s*(?:(?P<dm>{_MON})|(?P<dn>\d{{1,2}})\.?)?)?", _I)
-_ORDER = re.compile(r"\b(?:\w*schalten|(?:an|aus|warm|kalt|sauber)machen|\w*heizen|\w*wärmen|\w*klimatisieren|laden|stopp\w*|beende\w*|spiel\w*|schalt\w*|mach\w*|stell\w*|dreh\w*|dimm\w*|heiz\w*|wärm\w*|kühl\w*|start\w*|lad|lade|lass|saug\w*|wisch\w*|putz\w*|reinig\w*|staubsaug\w*|schick\w*|soll\w*|fahr\w*|öffne|schließ\w*)\b", _I)
+_ORDER = re.compile(r"\b(?:\w*schalten|(?:an|aus|warm|kalt|sauber)machen|\w*heizen|\w*wärmen|\w*klimatisieren|laden|stopp\w*|beende\w*|spiel\w*|schalt\w*|mach\w*|stell\w*|dreh\w*|dimm\w*|heiz\w*|wärm\w*|kühl\w*|start\w*|lad|lade|lass|\w*blink\w*|flacker\w*|saug\w*|wisch\w*|putz\w*|reinig\w*|staubsaug\w*|schick\w*|soll\w*|fahr\w*|öffne|schließ\w*)\b", _I)
+_PCT = (r"(?:(?P<op>unter|weniger\s+als|über|mehr\s+als|mindestens|bei|auf|zu|wieder|schon)\s+)*(?:(?P<n>\d{1,3})\s*(?:%|prozent\b)|(?P<full>voll|vollgeladen|fertig\s+geladen))"
+        r"(?P<t>(?:\s+(?:akku\w*|batterie|ladung|voll|geladen|aufgeladen|erreicht|hat|ist|steht|liegt|fällt|sinkt|gefallen|gesunken|kommt|anzeigt)\b)*)")
 _ELSE = re.compile(r"\b(?:erinner\w*|weck\w*|bescheid|benachrichtig\w*|meld\w*|sag|sagst|termin\w*|kalender|notier\w*|merk\w*|einkaufsliste|liste|timer|stell\s+dir\s+vor)\b", _I)
 _DAY = re.compile(rf"\b(?:(?:über)?morgen|am\s+(?:{_WD})|(?:{_WD}))\b", _I)
 _IN = re.compile(r"\bin\s+(?P<n>\d{1,3}|ein(?:er|em)?|zwei|drei|vier|fünf|sechs|zehn|fünfzehn|zwanzig|dreißig)\s+(?P<u>minuten?|stunden?)\b", _I)
 _ASKING = re.compile(r"^\W*(?:erika\W+)?(?:wer|was|wie|wo|wann|warum|wieso|weshalb|welche\w*|ist|sind|war|hat|haben|gibt|geht|muss|soll\s+ich|lohnt)\b", _I)
-_POLITE = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:(?:kannst|könntest|würdest|magst)\s+du\s+(?:bitte\s+|mal\s+)*)?", _I)
+_POLITE = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?:(?:kannst|könntest|würdest|magst)\s+du\s+(?:bitte\s+|mal\s+)*|(?:kann|könnte|darf)\s+ich\s+(?:dir\s+|auch\s+|eigentlich\s+)*(?:sagen|einstellen|festlegen),?\s+dass?\s+)?", _I)
 _LIGHT = re.compile(r"\b(?:\w*licht\w*|\w*lampen?|\w*leuchten?|beleuchtung)\b", _I)
 _RADIO = re.compile(r"\b(?:radio|musik)\b", _I)
 _OFF, _ON = re.compile(r"\b(?:aus|ab)(?:schalten|machen)?\b", _I), re.compile(r"\b(?:an|ein)(?:schalten|machen)?\b|\b\d+\s*(?:%|prozent)", _I)
@@ -53,8 +55,8 @@ _NOT_THEN = re.compile(r"^\W*(?:erika\W+)?(?:bitte\s+)?(?P<x>.*?)\b(?P<w>heute|m
 _FILLER = {"den", "die", "das", "der", "dem", "auftrag", "ablauf", "bitte", "mit", "vom", "von", "im", "am", "für", "und", "mal", "aus", "ein", "an", "einschalten", "schalte", "schalt", "mach", "ruhen", "ausfallen", "wieder", "automatisch", "regel"}
 _VAGUE = re.compile(rf"\b{_IF}\s+(?:es\s+)?{_FILL}(?:(?:sehr|so|zu)\s+)?(?P<w>kalt|warm|heiß|kühl|eisig)\s+{_BE}\b", _I)
 _UNKNOWN = re.compile(r"\b(?:wenn|falls|sofern)\b(?!.*\b(?:kabel|\w*steck\w*|prozent|akku|fertig|voll|sonne|sonnen\w*|strom\w*|überschuss|solar\w*|pv|preis|günstig\w*|tank\w*)\b)", _I)
-NOT_KNOWN = "Diese Bedingung verstehe ich noch nicht. Ich kann auf die Temperatur draußen, Regen, Schnee, Dunkelheit und die Klingel achten und darauf, ob jemand zu Hause ist."
-HELP = "Das geht in so einem Ablauf noch nicht. Ich kann dann Licht schalten, Saugroboter losschicken, das Radio ausschalten und beim Auto laden oder die Klimaanlage einschalten."
+NOT_KNOWN = "Diese Bedingung verstehe ich noch nicht. Ich kann auf die Temperatur draußen, Regen, Schnee, Dunkelheit, den Akkustand vom Auto und die Klingel achten und darauf, ob jemand zu Hause ist."
+HELP = "Das geht in so einem Ablauf noch nicht. Ich kann dann Licht schalten oder blinken lassen, Saugroboter losschicken, das Radio ausschalten und beim Auto laden oder die Klimaanlage einschalten."
 _pending: dict[str, tuple[str, float, str, bool]] = {}         # Person → (Satz, Zeit, worauf gewartet wird, schon einmal nachgefragt)
 
 
@@ -146,6 +148,34 @@ def often(text: str, today: date) -> Often:
     return o
 
 
+def _car_level(text: str) -> tuple[re.Match[str], dict[str, Any] | None, str] | None:
+    """„wenn der Akku vom Auto 80 Prozent hat“ → (Fund, Bedingung, Ablehnung)"""
+    if not re.search(r"\d\s*(?:%|prozent)|\bvoll|\bgeladen\b", text, _I):
+        return None
+    from app.services import equipment
+    items = equipment.cars(equipment.config())
+    labels = [str(v.get("label") or "") for v in items if v.get("label")]
+    own = "|".join(re.escape(w) for w in sorted({*labels, *(w for x in labels for w in x.split() if len(w) >= 3)}, key=len, reverse=True))
+    rx = re.compile(rf"\b{_IF}\s+(?:(?:der|die|das|mein\w*|unser\w*)\s+)?(?:(?:auto-?\s?)?(?:akku(?:stand)?|batterie|ladestand)\s+(?:vom|von|des|im|beim|bei)\s+(?:(?:dem|der|meinem|unserem)\s+)?)?"
+                    rf"(?P<car>(?:e-?|elektro)?autos?|wagens?|autoakku|auto-akku{'|' + own if own else ''})\s+(?:(?:der|den|einen|akku(?:stand)?|von)\s+)*{_FILL}{_PCT}", _I)
+    if not (m := rx.search(text)):
+        return None
+    if not items:
+        return m, None, "Ein Auto ist bei mir nicht eingerichtet."
+    said = m["car"].lower()
+    named = [v for v in items if said == str(v.get("label") or "").lower()] or [v for v in items if said in str(v.get("label") or "").lower().split()]
+    pick = [v for v in named or items if v.get("battery_entity")]
+    if not pick:
+        return m, None, f"Beim {(named or items)[0].get('label') or 'Auto'} kenne ich den Akkustand nicht."
+    if len(pick) > 1:
+        return m, None, f"Welches Auto meinst du: {' oder '.join(str(v.get('label')) for v in pick)}? Sag den Satz bitte noch einmal mit dem Namen."
+    value = 99 if m["full"] else int(m["n"])
+    if not 1 <= value <= 100:
+        return m, None, "Der Akkustand geht nur von 1 bis 100 Prozent."
+    low = re.search(r"\b(?:unter|weniger)\b", m[0], _I) or re.search(r"\b(?:fällt|sinkt|gefallen|gesunken)\b", m[0], _I)
+    return m, {"type": "car", "op": "lt" if low else "ge", "value": value, "entity_id": v["battery_entity"], "label": str(v.get("label") or "Auto")} if (v := pick[0]) else None, ""
+
+
 def parse(text: str, names: dict[str, str], me: str | None, today: date) -> Parsed:
     """Bedingungen und Auslöser herauslösen; in ``often.rest`` bleibt Uhrzeit und Befehl."""
     text = re.sub(r"\b(wenn|falls|sobald)['’`]?s\b", r"\1 es", text, flags=_I)
@@ -156,6 +186,10 @@ def parse(text: str, names: dict[str, str], me: str | None, today: date) -> Pars
     if re.search(rf"\b{_IF}\b.*\b(?:immer|jedes\s+mal)\b|\b(?:immer|jedes\s+mal),?\s+(?:wenn|sobald)\b", rest, _I):
         p.often.always = True
     always = p.often.always
+    if got := _car_level(rest):
+        if got[1]:
+            p.cond.append(got[1])
+        p.problem, rest = got[2], _cut(rest, got[0])
     if m := _RING.search(rest):
         p.event, rest = {"type": "ring"}, _cut(rest, m)
     while m := _TEMP.search(rest):
@@ -234,9 +268,16 @@ def _car(ctx: SkillContext, rest: str) -> tuple[dict[str, Any] | None, str, str]
 
 def action(ctx: SkillContext, rest: str) -> tuple[list[dict[str, Any]], str, str]:
     """(Aktionen, Kurztext, Ablehnung)."""
+    from app.modules.lights import blink
     rules = import_module("app.skills.002_presence_rules")
     if re.search(r"\bnicht\b|\bkein\w*\b", rest, _I):
         return [], "", "Sag mir bitte, was ich tun soll, nicht was ich lassen soll."
+    if blink.wanted(rest):
+        lamps, problem = blink.find(rest)
+        if problem:
+            return [], "", problem
+        name = blink.names(lamps)
+        return [{"type": "blink", "label": "Blinken", "object": name, "entities": [x["entity_id"] for x in lamps], "times": blink.count(rest), "said": f"lasse ich {name} blinken"}], f"{name} blinkt", ""
     if got := _car(ctx, rest):
         return ([got[0]] if got[0] else []), got[1], got[2]
     if _RADIO.search(rest):
@@ -316,7 +357,9 @@ def make(ctx: SkillContext, text: str, answer: Often | None = None) -> str | Non
     from app.services import equipment, premium
     from app.services.repeating import first
     from app.services.time_parse_de import now_local
+    from app.modules.lights import blink
     now, me = now_local(), ctx.person_name
+    text = blink.words(text)
     plain = _POLITE.sub("", text, count=1)
     if (_ASKING.search(text) and plain == text) or _ELSE.search(text) or not _ORDER.search(plain):
         return None
@@ -329,6 +372,8 @@ def make(ctx: SkillContext, text: str, answer: Often | None = None) -> str | Non
     if m := sun_rx.search(plain):
         sun, plain = m, _cut(plain, m)
     p = parse(plain.rstrip("?! "), names, me, now.date())
+    if p.problem and not p.cond and not p.event and _ORDER.search(p.often.rest):
+        return p.problem                          # Auto nicht eingerichtet oder nicht eindeutig
     o = answer or p.often
     rest = p.often.rest
     at = _at(rest, now)
@@ -364,7 +409,7 @@ def make(ctx: SkillContext, text: str, answer: Often | None = None) -> str | Non
         climate = bool(car and car[0] and car[0].get("climate"))
         from app.services import robot_speech
         robot = not car and not _LIGHT.search(command) and not _RADIO.search(command) and robot_speech.wants_cleaning(command)
-        if not (sun and repeated or repeated and (car or robot) or at and climate and not o.once):
+        if not (at and blink.wanted(command) or sun and repeated or repeated and (car or robot) or at and climate and not o.once):
             return None
         if repeated and not at and not sun and not car and not robot:
             return None
@@ -386,7 +431,8 @@ def make(ctx: SkillContext, text: str, answer: Often | None = None) -> str | Non
     # Auto: eine Uhrzeit gehört dazu, sonst liefe die Klimaanlage, sobald es nachts kalt wird
     robot = jobs[0]["type"] == "robot_clean"
     day = not at and not sun and not p.event and (bool(o.rule) and not p.cond or bool(_DAY.search(rest)))
-    if not at and not sun and (jobs[0]["type"] in ("button", "car_charge") and not p.event or day):
+    level = any(c["type"] == "car" for c in p.cond)
+    if not at and not sun and (jobs[0]["type"] in ("button", "car_charge") and not p.event and not level or day):
         _pending[key] = (text, time.monotonic(), "time", False)
         return "Um wie viel Uhr soll ich das machen?"
     plus = premium.has("routines")

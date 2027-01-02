@@ -40,6 +40,17 @@ class LightService:
         if service not in ("turn_on", "turn_off", "toggle"):
             raise ValueError("Invalid service")
 
+        # Knopf „Warmweiß“ in App und Display: einstellen, merken oder vergessen (warm.py)
+        if step := str(payload.get("warm") or ""):
+            from . import warm
+            if step == "keep":
+                return {"success": True, "entity_id": entity_id, "warm": warm.keep(entity_id)}
+            if step == "forget":
+                return {"success": warm.forget(entity_id), "entity_id": entity_id}
+            if step != "set" or not (mine := warm.button(entity_id)):
+                raise ValueError("Diese Lampe kann ihre Lichtfarbe nicht ändern.")
+            return {"success": self.ha.call_service("light", "turn_on", {"entity_id": entity_id, **mine}), "entity_id": entity_id, "service": "turn_on"}
+
         data: dict[str, Any] = {"entity_id": entity_id}
         if domain == "light":
             if payload.get("brightness_pct") is not None:

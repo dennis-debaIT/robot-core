@@ -130,7 +130,8 @@ class HomeAssistantProvider:
             })
         # Gruppen zuerst, dann Einzellampen alphabetisch
         lights.sort(key=lambda x: (not x["is_group"], x["name"].lower()))
-        return lights
+        from app.modules.lights import warm
+        return warm.decorate(lights)
 
     _LIGHT_CMD = re.compile(
         r"\b(?:schalte?|mach[e]?|dreh[e]?|tu[e]?|dimm[e]?|stell[e]?)\b.{0,60}\b(?:licht(?:er)?|lampe[n]?|aus|ein|an)\b"
@@ -263,6 +264,11 @@ class HomeAssistantProvider:
         if is_on and brightness_pct and domain == "light" and target.get("supports_brightness"):
             data["brightness_pct"] = brightness_pct
             action_parts.append(f"{brightness_pct}%")
+        if is_on and color_name in ("warm", "warmweiß") and domain == "light" and not s.get("every"):
+            from app.modules.lights import warm
+            if mine := warm.data_for(target["entity_id"]):      # so hat der Haushalt Warmweiß für diese Lampe eingestellt
+                mine["brightness_pct"] = brightness_pct or mine["brightness_pct"]
+                return service, mine, f"auf warmweiß, {mine['brightness_pct']}%"
         if color_name == "weiß" and not target.get("supports_color"):
             color_value = "neutral"
         white = isinstance(color_value, str) and target.get("supports_color_temp")      # Lampen, die nur warm und kalt können
@@ -414,7 +420,7 @@ class HomeAssistantProvider:
                 settings = self._extract_light_settings(head + " " + F.strip(tail))
                 if not (settings["is_on"] or settings["is_off"]) or not others:
                     return None
-                service, data, label = self._build_svc_data(settings, others[0])
+                service, data, label = self._build_svc_data({**settings, "every": True}, others[0])
                 from app.services import light_memory
                 light_memory.remember(others, lights)
                 failed = self._send_lights([(t["entity_id"].split(".")[0], service, {
@@ -442,7 +448,7 @@ class HomeAssistantProvider:
             keep_names = [str(k["name"]).lower() for k in keep]
             targets = [t for t in targets if t not in keep
                        and not any(self._word_hits_name(n, t["name"]) for n in keep_names)]
-            service, data, label = self._build_svc_data(s, targets[0] if targets else {})
+            service, data, label = self._build_svc_data({**s, "every": True}, targets[0] if targets else {})
             from app.services import light_memory
             light_memory.remember(targets, lights)
             failed = self._send_lights([(t["entity_id"].split(".")[0], service, {"entity_id": t["entity_id"], **data}) for t in targets], lights)

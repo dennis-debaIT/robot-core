@@ -38,6 +38,10 @@ def said_cond(c: dict[str, Any]) -> str:
     if kind == "home":
         from .presence_rule import describe as said
         return {"any_home": "jemand zu Hause ist"}.get(c["event"]) or (f"{c['name']} zu Hause ist" if c["event"] == "home" else said(c))
+    if kind == "car":
+        from app.services.equipment import car_grammar
+        value = "voll ist" if c["value"] >= 99 else f"{'unter' if c['op'] == 'lt' else 'mindestens'} {num(float(c['value']))} Prozent hat"
+        return car_grammar(f"der {c['label']} {value}", [c["label"]])
     if kind == "dark":
         return "es dunkel ist" if yes else "es hell ist"
     word = "regnet" if kind == "rain" else "schneit"
@@ -128,6 +132,13 @@ def _state(c: dict[str, Any], fresh: bool) -> tuple[bool | None, str]:
         if now and c.get("who") == "*" and c.get("event") == "away" and someone_else_home():
             now = False
         return now, ""
+    if kind == "car":
+        from app.services.homeassistant_service import HomeAssistantService
+        try:
+            level = float((HomeAssistantService().get_state(c["entity_id"]) or {})["state"])
+        except (KeyError, TypeError, ValueError):
+            return None, ""                 # Cloud weg: abwarten, nicht raten
+        return (level < c["value"] if c["op"] == "lt" else level >= c["value"]), f"{round(level)} Prozent"
     data = weather(fresh)
     if not data:
         return None, ""

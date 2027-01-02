@@ -4308,6 +4308,8 @@ class RobotCore:
 
     def _try_vehicle_query(self, captured: str) -> str | None:
         from app.services import equipment
+        if re.search(r"\bbescheid\b|\bmeld\w*\s+dich\b|\bbenachrichtig\w*|\berinner\w*", captured, re.IGNORECASE) and re.search(r"\b(?:wenn|sobald|falls)\b", captured, re.IGNORECASE):
+            return None               # „Sag Bescheid, wenn das Auto 80 Prozent hat“ ist ein Auftrag (107_tell_me_when), keine Frage
         labels = equipment.car_names(equipment.config())
         said = captured
         for label in labels:                     # „Wie voll ist der Golf?“: eigene Namen zählen wie „Auto“

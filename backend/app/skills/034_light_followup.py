@@ -27,7 +27,9 @@ def _color(where: str, color: str) -> str | None:
     if not hits:
         return None
     white = color.lower() in ("weiß", "warmweiß", "kaltweiß")
-    if not any(x.get("supports_color") or white and x.get("supports_color_temp") for x in hits):
+    from app.modules.lights.warm import saved
+    warm = color.lower() == "warmweiß" and any(x["entity_id"] in saved() for x in hits)
+    if not warm and not any(x.get("supports_color") or white and x.get("supports_color_temp") for x in hits):
         return f"Das Licht {' und '.join(str(x['name']).strip() for x in hits)} kann {'nur eine Lichtfarbe' if white else 'keine Farben'}."
     return ha.execute_light_command(f"Licht {where} {color} an")
 

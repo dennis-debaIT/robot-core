@@ -25,7 +25,7 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Monatsbericht in Euro (Display, Admin, App, Sprache) | nein | ja |
 | Brief oder Rechnung fotografieren: Termine und Fristen übernehmen (App, eigenes Modell auf dem PC nötig) | nein | ja |
 | Gewohnheiten beim Licht erkennen und übernehmen | nein | ja |
-| Abläufe mit Bedingung („um 7 Uhr das Auto vorheizen, wenn es unter 3 Grad ist“) | einmalig | auch werktags, täglich, bis zu einem Datum, mit Sonnenstand und Klingel |
+| Abläufe mit Bedingung („um 7 Uhr das Auto vorheizen, wenn es unter 3 Grad ist“) | einmalig | auch werktags, täglich, bis zu einem Datum, mit Sonnenstand, Klingel und Akkustand vom Auto |
 | Aus anderen Apps an Erika teilen | Text als Notiz oder Termin, Rezepte von Webseiten | Bilder und PDF lesen (eigenes Modell auf dem PC nötig) |
 | Tagesrückblick der Kameras und Pakete erkennen (eigenes oder geteiltes Modell nötig, der Rückblick geht auch ohne) | nein | ja |
 | Warum ging das Licht an, warum fährt der Roboter? | nein | ja |

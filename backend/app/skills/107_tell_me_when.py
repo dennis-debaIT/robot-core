@@ -32,6 +32,8 @@ def car_watch(cond: str, cfg: dict, who: str | None) -> str | None:
     items = [v for v in svc._vehicle_configs(cfg) if v.get("enabled", True)]
     named = [v for v in items if re.search(rf"\b{re.escape(str(v['label']))}\b", cond, _I)]
     cable = re.search(r"\b(?:lade)?(?:kabel|stecker)\b|\b(?:an|ein)gesteckt\b", cond, _I)
+    if not named and (cable or _CAR_PCT.search(cond)):
+        items = [v for v in items if v.get("battery_entity")]         # der Benziner daneben hat weder Kabel noch Prozent
     if not named and not re.search(r"\b(?:auto|wagen|ladekabel)\b", cond, _I) or len(named or items) != 1:
         return None
     v = (named or items)[0]

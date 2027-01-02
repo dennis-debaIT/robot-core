@@ -347,6 +347,10 @@ def _run_action(action: dict[str, Any]) -> str:
         from importlib import import_module
         import_module("app.skills.029_later_and_regular").run_radio(str(action.get("command") or ""))
         return "ich habe das Radio ausgeschaltet"
+    if action.get("type") == "blink":
+        from app.modules.lights import blink
+        obj = str(action.get("object") or "das Licht")
+        return f"ich habe {obj} blinken lassen" if blink.run(list(action.get("entities") or []), int(action.get("times") or blink.TIMES)) else f"{obj} konnte ich nicht schalten"
     if action.get("type") == "light":
         # Lichtbefehl wie gesprochen („schalte das Licht im Arbeitszimmer aus“) — nur über
         # die normale Lichtsteuerung, also nur Lichter, die Erika ohnehin schalten darf
@@ -367,7 +371,7 @@ def _fire(w: dict[str, Any], reason: str) -> bool:
     now = datetime.now(timezone.utc).isoformat()
     text = f"{w['text']} — {reason}" if reason else w["text"]
     action = (w.get("params") or {}).get("action")
-    light = isinstance(action, dict) and action.get("type") in ("light", "radio")
+    light = isinstance(action, dict) and action.get("type") in ("light", "radio", "blink")
     calm = False
     # Aufträge lösen zu beliebiger Zeit aus: außerhalb des Ansage-Zeitfensters
     # zeigt das Display sie still an (kein Piepen, kein Vorlesen)

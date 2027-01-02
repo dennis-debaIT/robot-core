@@ -8251,6 +8251,38 @@
     } catch {}
   }
 
+  // Warmweiß, wie es für diese Lampe gemerkt ist: einstellen, merken, vergessen
+  async function lightWarm(entity_id, step) {
+    try {
+      const r = await fetchWithTimeout('/ha/lights/control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entity_id, service: 'turn_on', warm: step }),
+      });
+      if (!r.ok) throw new Error();
+    } catch {
+      const el = document.getElementById('light-warm-note');
+      if (el) el.textContent = 'Das hat nicht geklappt.';
+      return;
+    }
+    setTimeout(() => refreshLightsView(), step === 'set' ? 600 : 50);
+  }
+
+  function _renderLightWarm(light) {
+    const w = light.warm;
+    if (!w) return '';
+    const on = light.state === 'on';
+    const eid = light.entity_id;
+    const quiet = 'background:none;border:none;color:var(--muted);font-size:0.78rem;text-decoration:underline;cursor:pointer;padding:10px 12px;';
+    const main = '<button onclick="lightWarm(\'' + eid + '\',\'set\')" style="padding:12px 22px;border-radius:22px;cursor:pointer;font-size:0.9rem;font-weight:700;'
+        + 'color:#3a2500;background:#ffc27a;border:3px solid ' + (w.active ? 'var(--text)' : 'transparent') + ';">'
+        + (w.active ? '✓ ' : '') + 'Warmweiß' + (w.saved ? ' · ' + w.brightness_pct + '%' : '') + '</button>';
+    const keep = on && !(w.saved && w.active)
+      ? '<button onclick="lightWarm(\'' + eid + '\',\'keep\')" style="' + quiet + '">' + (w.saved ? 'Jetzige Einstellung als Warmweiß merken' : 'Jetzige Einstellung ist mein Warmweiß') + '</button>' : '';
+    return '<div style="margin-top:18px;display:flex;flex-direction:column;align-items:center;gap:4px;">' + main + keep
+         + '<div id="light-warm-note" style="font-size:0.74rem;color:var(--muted);"></div></div>';
+  }
+
   // Lampen-Icon mit optionaler Farbe aus rgb_color / color_temp_kelvin
   function _lightColor(light) {
     // Gibt Hex-Farbe (#rrggbb) zurück — kompatibel mit Hex-Alpha-Suffix (#rrggbbaa)
@@ -8571,6 +8603,7 @@
                  oninput="document.getElementById('slider-label').textContent=this.value>0?this.value+'%':'Aus'"
                  onchange="onSliderChange('${light.entity_id}',parseInt(this.value))">
         </div>` : ''}
+        ${_renderLightWarm(light)}
         ${_renderLightColors(light)}
       </div>`;
   }
@@ -8639,7 +8672,7 @@
   // abbricht und das ganze Panel sichtbar aufflackern lässt) wird übersprungen.
   function _lightsFingerprint(lights, selectedId, showScenes) {
     const dataFp = (lights || []).map(l =>
-      `${l.entity_id}:${l.state}:${l.brightness_pct||0}:${l.color_mode||''}:${l.color_temp_kelvin||''}:${(l.hs_color||[]).join(',')}:${(l.rgb_color||[]).join(',')}`
+      `${l.entity_id}:${l.state}:${l.brightness_pct||0}:${l.color_mode||''}:${l.warm?'w'+(l.warm.brightness_pct||'')+(l.warm.active?'a':''):''}:${l.color_temp_kelvin||''}:${(l.hs_color||[]).join(',')}:${(l.rgb_color||[]).join(',')}`
     ).join('|');
     return `${showScenes?'S':''}${selectedId||''}::${dataFp}`;
   }

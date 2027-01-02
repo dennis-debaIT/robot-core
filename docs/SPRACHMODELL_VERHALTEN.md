@@ -520,3 +520,8 @@ Gemessen an zehn nachgebauten Scheinen (quer, hochkant, schräg und blass) und e
 ## Alles durchsuchen (02.01.2027, fester Code)
 
 - **„Was hast du alles zur Waschmaschine?“, „Such überall nach dem Klempner“** beantwortet `skills/003_find_all.py`. Das Modell kannte immer nur einen Teil davon und hätte den Rest erfunden. Bei „Was hast du über den Eiffelturm?“ antwortet weiter das Modell, solange im Haus nichts dazu liegt.
+
+## Warmweiß und Blinken (02.01.2027, fester Code)
+
+- **„Mach die Stehlampe warmweiß“** ohne das Wort „Licht“ landete beim Modell. Jetzt `skills/033_light_warm.py`; was Warmweiß bei einer Lampe heißt, merkt sich `modules/lights/warm.py`.
+- **„Lass die Stehlampe blinken, wenn das Auto 80 Prozent hat“** beantwortete der Auto-Skill mit dem Akkustand. Jetzt Bedingung `car` und Aktion `blink` in `skills/001_routines.py`; sofort blinken in `skills/033_light_blink.py`.
