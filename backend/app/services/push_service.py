@@ -143,6 +143,28 @@ def own_tokens(person: str | None) -> list[str]:
     return _of(person, _get_device_targets())
 
 
+def send_progress(data: dict[str, str], urgent: bool = False) -> int:
+    """Stille Daten-Nachricht für den Balken auf dem Sperrbildschirm, an alle Handys. Die App baut die Meldung selbst."""
+    try:
+        _get_firebase_app()
+        from datetime import timedelta
+        from firebase_admin import messaging
+        # Ein alter Stand nützt nichts mehr, das Ende aber schon: sonst bliebe der Balken stehen
+        android = messaging.AndroidConfig(priority="high" if urgent else "normal", ttl=timedelta(hours=6) if data.get("end") or data.get("done") else timedelta(minutes=10))
+        sent = 0
+        for token in _get_device_tokens():
+            try:
+                messaging.send(messaging.Message(data=data, android=android, token=token))
+                sent += 1
+            except Exception:
+                pass
+        return sent
+    except Exception as exc:
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="push", message=f"Fortschritt konnte nicht gesendet werden: {type(exc).__name__}: {exc}")
+        return 0
+
+
 def send_notification(title: str, body: str, channel: str = "reminders",
                       data: dict[str, str] | None = None, person: str | None = None,
                       only_own: bool = False) -> int:

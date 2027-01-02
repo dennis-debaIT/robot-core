@@ -2025,6 +2025,7 @@
                 <input class="field-input" type="time" id="he-waste-time" style="width:110px;padding:3px 6px;" onchange="saveHouseEvents()">
               </div>
               <label class="mini-check" style="margin:0;"><input type="checkbox" id="he-football" onchange="saveHouseEvents()"><span>Tore und Abpfiff des Lieblingsvereins</span></label>
+              <label class="mini-check" style="margin:0;"><input type="checkbox" id="he-progress" onchange="saveHouseEvents()"><span>Fortschritt von Roboter, Timer und ladendem Auto auf dem Sperrbildschirm</span></label>
               <span id="he-status" style="color:var(--muted);font-size:0.75rem;"></span>
             </div>
           </section>
@@ -7650,6 +7651,7 @@
         set('he-waste', 'checked', he.waste_evening !== false);
         set('he-waste-time', 'value', he.waste_time || '19:00');
         set('he-football', 'checked', he.football_goals !== false);
+        set('he-progress', 'checked', he.progress !== false);
       } catch {}
     }
     async function saveHouseEvents() {
@@ -7660,6 +7662,7 @@
         waste_evening: val('he-waste').checked,
         waste_time: val('he-waste-time').value || '19:00',
         football_goals: val('he-football').checked,
+        progress: val('he-progress').checked,
       } };
       try {
         const r = await fetch('/local-admin/integrations/config', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

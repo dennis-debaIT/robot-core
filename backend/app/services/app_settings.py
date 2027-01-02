@@ -209,6 +209,10 @@ def _catalog(cfg: dict[str, Any]) -> list[tuple[str, list[Item]]]:
     if (cfg.get("liga") or {}).get("enabled"):
         news.append(Item("house_events.football_goals", "Tore eurer Mannschaft"))
 
+    news.append(Item("house_events.progress", "Fortschritt auf dem Sperrbildschirm",
+                     hint="Roboter, Timer und ladendes Auto als stiller Balken mit Restzeit. Gilt für alle Handys. Nur für deins: in den Android-Einstellungen "
+                          "der App die Benachrichtigung „Fortschritt“ ausschalten."))
+
     from app.services.notification_service import NotificationService
     rules = [Item(f"rule.{r['id']}", str(r["label"]), read=lambda _c, on=bool(r["enabled"]): on, write=_set_rule(int(r["id"])))
              for r in NotificationService().list_rules()]

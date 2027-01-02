@@ -275,3 +275,10 @@ Einträge und Push: Bei Kameras mit eigenen Aufnahmen (Ring) ist jede Aufnahme e
 - Ohne Entscheidung im Admin: an, wenn der Haushalt die Cloud-Sicherung schon benutzt, sonst aus. Ein frisch aufgestelltes Gerät überschreibt die Sicherung des alten nie von allein.
 - Nicht enthalten: Kamerabilder (14 Tage), Home Assistant, Zertifikat. Rezeptbilder kommen vom Sync-Server zurück.
 - Nach dem Zurückspielen beendet sich der Prozess selbst (`restart_self`), damit die Datenbank auf den neuen Stand gebracht wird.
+
+## Fortschritt auf dem Sperrbildschirm (02.01.2027, App ab 1.23.0)
+
+- **Für alle frei:** Es sind nur Werte von jetzt. `modules/house_events/progress.py`, Schalter `house_events.progress`.
+- Stille Daten-Nachricht (`kind=progress`) bei Beginn, Ende, anderem Text, mindestens zwei Minuten verschobenem Ende oder fünf Prozentpunkten mehr. Die Restzeit zählt das Handy.
+- Ohne `title`, damit ältere Apps die Nachricht übergehen.
+- Roboter ohne gelernte Restzeit stehen ohne Balken da. Mähroboter sind nicht dabei.
