@@ -35,3 +35,15 @@ def test_question_is_sent_without_system_notification(monkeypatch):
     push_service.send_notification("A", "B", data={"open": "chat"})
     assert got[0]["notification"] is None and got[0]["data"]["title"] == "A" and got[0]["data"]["body"] == "B"
     assert got[1]["notification"] == {"title": "A", "body": "B"} and "title" not in got[1]["data"]
+
+
+def test_list_behind_the_bell_knows_the_area(temp_db):
+    """Auch unterwegs: Der hochgeladene Stand trägt den Bereich mit."""
+    from app.modules.sync import erika_relay
+    from app.services.notification_service import NotificationService
+    svc = NotificationService()
+    for eid in ("waste", "camera.hof", "vehicle_doors", None):
+        svc.create_quiet_note("Text", entity_id=eid)
+    want = {"waste": "waste", "camera.hof": "cameras", "vehicle_doors": "vehicles", None: ""}
+    assert {n["entity_id"]: n["area"] for n in svc.list_notifications()} == want
+    assert {n["entity_id"]: n["area"] for n in erika_relay._notifications_snapshot()["notifications"]} == want

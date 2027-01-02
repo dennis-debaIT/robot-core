@@ -78,7 +78,7 @@ def _notifications_snapshot() -> dict[str, Any]:
     from app.services.notification_service import NotificationService
     svc = NotificationService()
     items = svc.list_notifications(False)[:50]
-    keep = ("id", "rule_id", "message", "entity_id", "read", "created_at", "silent")
+    keep = ("id", "rule_id", "message", "entity_id", "read", "created_at", "silent", "area")
     return {"notifications": [{k: n.get(k) for k in keep} for n in items], "unread": svc.unread_count()}
 
 

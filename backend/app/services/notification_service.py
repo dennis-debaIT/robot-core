@@ -119,7 +119,9 @@ class NotificationService:
                 ).fetchall()
         from app.services.chat_feed_service import buttons_for
         buttons = buttons_for([r["id"] for r in rows])
-        return [{**dict(r), **({"buttons": buttons[r["id"]]} if buttons.get(r["id"]) else {})} for r in rows]
+        from app.services.push_target import area
+        where = {e: area(e) for e in {r["entity_id"] for r in rows}}     # dahin springt die App ab 1.22.0 beim Tippen
+        return [{**dict(r), "area": where[r["entity_id"]], **({"buttons": buttons[r["id"]]} if buttons.get(r["id"]) else {})} for r in rows]
 
     def unread_count(self) -> int:
         with get_connection() as conn:
