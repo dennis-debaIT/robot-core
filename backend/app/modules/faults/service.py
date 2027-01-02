@@ -164,6 +164,16 @@ def _batteries(cfg: dict[str, Any], states: list[dict[str, Any]], now: datetime)
     return [_row("battery:" + "|".join(sorted(names)), "Batterie fast leer" if len(said) == 1 else f"{len(said)} Batterien fast leer", ", ".join(said[:8]) + ".", "Batterie wechseln oder Akku laden.")]
 
 
+def _backup(cfg: dict[str, Any], states: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
+    """Nur, wenn es nach drei Wochen noch immer nicht geklappt hat; ein einzelner Fehlversuch ist keine Störung."""
+    from app.services import ha_backup, premium
+    st = ha_backup._state()
+    last = _at(st.get("last"))
+    if not st.get("error") or st.get("on") is False or not premium.has("backup") or last is None or now - last < timedelta(days=21):
+        return []
+    return [_row("ha_backup", "Home Assistant wird nicht mehr gesichert", f"Die letzte Sicherung ist vom {last.day}.{last.month}. {st['error']}", "Im Admin unter System, Updates und Backup auf „Jetzt sichern“ tippen.", "warn", last)]
+
+
 def _services(cfg: dict[str, Any], states: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
     from app.services import last_good
     open_now = [(k, o, at) for k, o in last_good.open_outages().items() if (at := _at(o.get("since"))) and now - at >= timedelta(minutes=SERVICE_MIN)]
@@ -198,7 +208,7 @@ def _self(cfg: dict[str, Any], states: list[dict[str, Any]], now: datetime) -> l
     return out
 
 
-SOURCES: tuple[Callable[..., list[dict[str, Any]]], ...] = (_home, _devices, _robots, _plugs, _services, _pictures, _batteries, _self)
+SOURCES: tuple[Callable[..., list[dict[str, Any]]], ...] = (_home, _devices, _robots, _plugs, _backup, _services, _pictures, _batteries, _self)
 
 
 def collect(cfg: dict[str, Any] | None = None, states: list[dict[str, Any]] | None = None, now: datetime | None = None) -> list[dict[str, Any]]:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from typing import Any
 
 from . import events as E
@@ -52,6 +53,11 @@ def text(kinds: set[str]) -> str:
     return {"Geklingelt": "Es hat geklingelt.", "Bewegung": "Bewegung erkannt."}.get(t := E.title(kinds)) or f"{t} erkannt."
 
 
+def _target(camera: str, event_id: int) -> dict[str, str]:
+    """``at``: Gleich nach der Meldung zeigt die App ab 1.21.0 die Kamera live, später das Bild zum Eintrag."""
+    return {"open": "cameras", "camera": camera, "event": str(event_id), "at": str(int(time.time()))}
+
+
 def _holiday(kinds: set[str], camera: str) -> set[str]:
     try:
         from app.modules.plus import holiday
@@ -84,7 +90,7 @@ def notify(event_id: int, camera: str, name: str, said: str = "") -> int:
         return 0
     sent, extra, people = 0, _holiday(kinds, camera), _load()
     if extra and not any((who.get("cameras") or {}) for who in people.values()):
-        return send_notification(name, text(extra), channel="notifications", data={"open": "cameras", "camera": camera, "event": str(event_id)}) if _due("*", event_id, extra, extra) else 0
+        return send_notification(name, text(extra), channel="notifications", data=_target(camera, event_id)) if _due("*", event_id, extra, extra) else 0
     for key, who in people.items():
         # Im Urlaub bekommt alles Wichtige, wer sich überhaupt für Kameras interessiert
         hit = kinds & set((who.get("cameras") or {}).get(camera) or []) | (extra if who.get("cameras") else set())
@@ -93,5 +99,5 @@ def notify(event_id: int, camera: str, name: str, said: str = "") -> int:
         if not _due(key, event_id, hit, kinds):
             continue
         sent += send_notification(name, said or text(kinds), channel="notifications", person=who.get("name"), only_own=True,
-                                  data={"open": "cameras", "camera": camera, "event": str(event_id)})
+                                  data=_target(camera, event_id))
     return sent

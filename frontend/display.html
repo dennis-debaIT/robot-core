@@ -862,6 +862,7 @@
         })()}
         ${coatHtml}
       </div>
+      ${_weatherAlerts(w)}
       ${stats.length ? `<div class="weather-grid">
         ${stats.map(([label, value]) => `
           <div class="weather-stat">
@@ -897,6 +898,18 @@
       </div>` : ''}
       </div>
     `;
+  }
+
+  // Amtliche Warnungen: kurz auf der Karte, ausführlich im Wetterbericht
+  function _weatherAlerts(w, full) {
+    return (w.alerts || []).slice(0, full ? 5 : 2).map(a => {
+      const color = a.level >= 3 ? 'var(--danger)' : 'var(--warning)';
+      return `<div class="weather-alert" style="margin-top:10px;padding:${full ? '12px 16px' : '8px 12px'};border:1px solid ${color};border-left-width:5px;border-radius:12px;color:var(--text);text-align:left;">
+        <div style="font-weight:800;font-size:${full ? '1.05' : '0.92'}rem;">${a.icon} ${escapeHTML(a.title)}</div>
+        <div style="font-size:${full ? '0.95' : '0.82'}rem;line-height:1.4;">${escapeHTML(a.when.charAt(0).toUpperCase() + a.when.slice(1))}${a.detail ? ', ' + escapeHTML(a.detail) : ''}</div>
+        ${full && a.advice ? `<div style="font-size:0.88rem;line-height:1.45;color:var(--muted);margin-top:6px;">${escapeHTML(a.advice)}</div>` : ''}
+      </div>`;
+    }).join('');
   }
 
   let _lastWeatherData = null;
@@ -3134,6 +3147,7 @@
           </div>
           <button class="weather-overview-close" onclick="closeWeatherOverview()">Schliessen</button>
         </div>
+        ${(w.alerts || []).length ? `<div style="margin-bottom:12px;">${_weatherAlerts(w, true)}<div style="font-size:0.72rem;color:var(--muted);margin-top:6px;">Quelle: Deutscher Wetterdienst</div></div>` : ''}
         <div class="weather-days-grid">
           ${days.map((day, index) => `
             <section class="weather-day-card ${index === safeIndex ? 'active' : ''}" onclick="selectWeatherOverviewDay(${index})">

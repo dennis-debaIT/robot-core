@@ -170,8 +170,8 @@ def _catalog(cfg: dict[str, Any]) -> list[tuple[str, list[Item]]]:
         Item("insights.anomalies_enabled", "Auffälligkeiten", hint="Zum Beispiel ein Tor, das lange offen steht."),
         Item("outage_alerts.enabled", "Ausfälle", hint="Wenn ein Dienst länger nicht erreichbar ist."),
     ]
-    if (cfg.get("insights") or {}).get("severe_weather_entity_id"):
-        news.insert(3, Item("insights.severe_weather_enabled", "Unwetterwarnung"))
+    news[3:3] = [Item("storm.enabled", "Wetterwarnung", hint="Amtliche Warnungen für euren Ort, mit dem, was bei euch zu tun ist."),
+                 Item("storm.ice", "Auch vor Glätte warnen", needs="storm.enabled")]
     if equipment.fuel(cfg):
         news.append(Item("insights.fuel_price_enabled", "Spritpreise", hint="Wenn der Preis auffällig hoch oder niedrig ist."))
     if (cfg.get("pv") or {}).get("enabled"):

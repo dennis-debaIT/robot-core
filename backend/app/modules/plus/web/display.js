@@ -172,9 +172,10 @@
       <div style="font-size:0.95rem;font-weight:800;color:var(--text);margin-bottom:8px;">${title}</div>${inner}</div>`;
     const para = (t, color = 'var(--text)') => `<div style="font-size:0.88rem;line-height:1.55;color:${color};margin:4px 0;">${esc(t)}</div>`;
     const devs = d.devices || [];
+    const lastRun = r => `Letzter Lauf: ${r.cost === null ? `${num(r.kwh, 1)} kWh` : `${num(r.cost, 2)} € · ${num(r.kwh, 1)} kWh`}${r.sun === null || r.sun < 10 ? '' : ` · ${num(r.sun)} % Sonne`}`;
     const device = x => `<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--border);">
       <div style="min-width:0;"><div style="font-size:0.9rem;font-weight:700;color:var(--text);">${esc(x.name)}</div>
-        <div style="font-size:0.78rem;color:var(--muted);">${x.on === false ? 'Steckdose aus' : x.lost ? 'Steckdose antwortet nicht' : x.watt === null ? 'kein Messwert' : `gerade ${num(x.watt)} W`}${x.standby ? ` · Standby ${num(x.standby)} W` : ''}${x.learning ? ' · lernt noch' : ''}</div></div>
+        <div style="font-size:0.78rem;color:var(--muted);">${x.on === false ? 'Steckdose aus' : x.lost ? 'Steckdose antwortet nicht' : x.watt === null ? 'kein Messwert' : `gerade ${num(x.watt)} W`}${x.standby ? ` · Standby ${num(x.standby)} W` : ''}${x.learning ? ' · lernt noch' : ''}</div>${x.last ? `<div style="font-size:0.78rem;color:var(--muted);">${esc(lastRun(x.last))}</div>` : ''}</div>
       <div style="text-align:right;white-space:nowrap;"><div style="font-size:0.9rem;font-weight:700;color:var(--text);">${x.cost_year !== null ? `${num(x.cost_year)} € im Jahr` : x.kwh_year !== null ? `${num(x.kwh_year)} kWh im Jahr` : ''}</div>
         <div style="font-size:0.78rem;color:var(--muted);">${x.kwh_day !== null ? `${num(x.kwh_day, 1)} kWh am Tag` : ''}</div></div></div>`;
     const alerts = devs.filter(x => x.alert).map(x => `<div style="background:var(--surface);border:2px solid var(--warning);border-radius:14px;padding:16px 18px;margin-top:14px;">

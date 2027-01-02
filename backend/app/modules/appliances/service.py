@@ -16,7 +16,7 @@ Der Zustand je Gerät liegt in ``system_state`` (``appliance_state:<id>``) und
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.database.db import get_connection, read_state, write_state
@@ -172,7 +172,7 @@ def step(dev: dict[str, Any], st: dict[str, Any], watts: float | None, status: s
     return st, finished
 
 
-def announce(dev: dict[str, Any], seconds: float | None) -> str:
+def announce(dev: dict[str, Any], seconds: float | None, extra: str = "") -> str:
     from app.services import narration
     from app.services.notification_service import NotificationService
 
@@ -193,9 +193,25 @@ def announce(dev: dict[str, Any], seconds: float | None) -> str:
     from app.services import fixed_lines
     text = narration.generate(system, prompt, avoid=narration.recent(key)) or fixed_lines.say("appliance", str(dev["id"]), name=dev["name"], dur=f" (Laufzeit {dur})" if dur else "")
     narration.record(key, text)
+    if extra:                           # Zahlen formuliert kein Sprachmodell
+        text = f"{text.rstrip()} {extra}"
     NotificationService().create_manual_notification(
         text, entity_id=dev.get("power_entity") or dev.get("status_entity"), title=f"✅ {dev['name']}")
     return text
+
+
+def _cost(config: dict[str, Any], ha: Any, dev: dict[str, Any], since: Any, seconds: float) -> str:
+    """Was der Lauf gekostet hat, wenn die Steckdose mitgemessen hat (Erika Plus)."""
+    if not dev.get("power_entity") or not since:
+        return ""
+    try:
+        from app.modules.plugs import runs
+        start = datetime.fromisoformat(str(since))
+        return runs.finished(config, ha, dev["power_entity"], start, start + timedelta(seconds=seconds))
+    except Exception as exc:  # noqa: BLE001 — die Ansage kommt auch ohne Kosten
+        from app.audit.service import AuditService
+        AuditService().log_warn(source="appliances", message=f"Kosten nicht berechnet: {type(exc).__name__}: {exc}")
+        return ""
 
 
 def check(config: dict[str, Any], ha: Any = None, now: datetime | None = None) -> list[dict[str, Any]]:
@@ -216,10 +232,12 @@ def check(config: dict[str, Any], ha: Any = None, now: datetime | None = None) -
         if dev.get("status_entity"):
             s = ha.get_state(dev["status_entity"])
             status = str(s.get("state")) if s else None
-        st, finished = step(dev, _load(dev["id"]), watts, status, now)
+        before = _load(dev["id"])
+        st, finished = step(dev, before, watts, status, now)
         _save(dev["id"], st)
         if finished is not None:
-            text = announce(dev, finished)
+            extra = _cost(config, ha, dev, before.get("since"), finished)
+            text = announce(dev, finished, *([extra] if extra else []))
             from app.audit.service import AuditService
             AuditService().log_info(source="appliances",
                                     message=f"{dev['name']} fertig (Laufzeit {fmt_duration(finished)}): {text[:120]}")

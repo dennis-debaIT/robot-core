@@ -486,3 +486,9 @@ Gemessen an zehn nachgebauten Scheinen (quer, hochkant, schräg und blass) und e
 - **„Erst saugen und dann wischen“** nimmt den Modus mit zwei Durchfahrten, und die Antwort sagt es auch so. Kann ein Gerät das nicht, sagt Erika, dass es beides in einem Zug macht. „Er soll erst saugen und dann wischen“ ohne Raum fragt nach dem Raum.
 - **Winterschlaf für Mähroboter** (`robots/winter.py`, `016_winter_sleep.py`): am Display oder mit „Der Mäher macht Winterschlaf“. Überall steht dann „Macht Winterschlaf“ statt „Nicht erreichbar“, Ausfallmeldungen schweigen. Das Modell erfährt, dass das in Ordnung ist. Er wacht auf, wenn er mäht, von März bis Oktober auch, wenn er nach mindestens einem Tag wieder erreichbar ist.
 - **„Ist Berta erreichbar?“, „noch offline?“, „seit wann weg?“** beantwortet `skills/016_reachable.py` aus Home Assistant. Vorher riet das Modell und lag falsch.
+
+## Unwetter, Gerätekosten (02.01.2027, fester Code)
+
+- **Wetterwarnungen** formuliert kein Modell mehr: `modules/storm` baut den Satz aus der amtlichen Warnung. `skills/166_weather.py` beantwortet „Gibt es Unwetterwarnungen?“ und „Wird es glatt?“. Im Lagebild steht die Warnung, damit auch freie Gespräche sie kennen.
+- **„Was hat der Trockner gerade gekostet?“, „Was kostet eine Ladung Wäsche?“, „Was kostet ein Heizlüfter mit 2000 Watt?“** beantwortet `skills/009_what_costs.py`. Das Modell kennt weder Messwerte noch Läufe. Übliche Werte nennt Erika ausdrücklich als solche.
+- Die Kosten in „Der Trockner ist fertig“ hängt fester Code an den Satz des Modells an.

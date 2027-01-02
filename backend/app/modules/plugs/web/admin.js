@@ -11,7 +11,8 @@ ErikaAdmin.registerPage({
     const kinds = { cool: 'Kühlgerät', program: 'Waschmaschine, Trockner, Spülmaschine', always: 'Läuft dauernd (Router, Aquarium …)', heat: 'Backofen, Bügeleisen, Heizlüfter', other: 'Anderes Gerät' };
     const facts = x => [x.on === false ? 'Steckdose aus' : x.lost ? 'Steckdose antwortet nicht' : x.watt === null ? 'kein Messwert' : `gerade ${num(x.watt, x.watt < 10 ? 1 : 0)} W`,
       x.kwh_day !== null ? `${num(x.kwh_day, 2)} kWh am Tag` : null, x.cost_year !== null ? `etwa ${num(x.cost_year)} € im Jahr` : x.kwh_year !== null ? `etwa ${num(x.kwh_year)} kWh im Jahr` : null,
-      x.standby ? `Standby ${num(x.standby)} W` : null, x.learning ? 'lernt noch' : null].filter(Boolean).join(' · ');
+      x.standby ? `Standby ${num(x.standby)} W` : null,
+      x.last ? `letzter Lauf ${x.last.cost === null ? `${num(x.last.kwh, 1)} kWh` : `${num(x.last.cost, 2)} €`}` : null, x.learning ? 'lernt noch' : null].filter(Boolean).join(' · ');
     const check = (cls, on, label) => `<label style="display:flex;gap:8px;align-items:center;margin:0;"><input type="checkbox" class="${cls}" style="width:auto;" ${on ? 'checked' : ''}> ${label}</label>`;
     const watched = k => k !== 'program' && k !== 'other';
     const row = x => `<section class="module-card p-row" data-id="${esc(x.id)}">

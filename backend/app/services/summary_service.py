@@ -233,6 +233,19 @@ def _evening_reminders(cfg: dict, ha: Any, now: datetime, tz: Any) -> str | None
     return "Für morgen früh gibt es eine Erinnerung: " + ", ".join(r["text"] for r in rows[:3]) + "."
 
 
+def _storm(cfg: dict, ahead: int) -> str:
+    """Amtliche Warnung für heute oder morgen, mit Leerzeichen davor."""
+    try:
+        from datetime import timedelta
+        from app.modules.storm import service
+        from app.services.situation_service import now_local
+        day = now_local().date() + timedelta(days=ahead)
+        text = service.brief(cfg, day, day)
+        return f" {text}" if text else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _evening_weather(cfg: dict, ha: Any, now: datetime, tz: Any) -> str | None:
     from app.modules.weather.context import _day
     from app.modules.weather.router import get_weather_display
@@ -240,7 +253,7 @@ def _evening_weather(cfg: dict, ha: Any, now: datetime, tz: Any) -> str | None:
     if not isinstance(data, dict) or data.get("error") or data.get("enabled") is False:
         return None
     line = _day(data.get("tomorrow"), "morgen")
-    return f"Wetter {line}." if line else None
+    return f"Wetter {line}.{_storm(cfg, 1)}" if line else None
 
 
 def _tz() -> Any:
@@ -502,7 +515,7 @@ def _module_weather(int_cfg: dict) -> str | None:
         today = data.get("today") or {}
         hi = today.get("temp_max")
         if temp is not None:
-            return f"Das Wetter: {desc}, {round(temp)} Grad" + (f", höchstens {round(hi)} Grad." if hi is not None else ".")
+            return f"Das Wetter: {desc}, {round(temp)} Grad" + (f", höchstens {round(hi)} Grad." if hi is not None else ".") + _storm(int_cfg, 0)
         return f"Das Wetter: {desc}." if desc else None
     except Exception as exc:
         from app.audit.service import AuditService

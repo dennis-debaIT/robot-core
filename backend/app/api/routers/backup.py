@@ -60,3 +60,66 @@ def restore_backup() -> dict:
         print(f"[BACKUP] restore fehlgeschlagen: {exc}")
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+# ── Home Assistant ──────────────────────────────────────────────────────────
+
+def _ha(call, *args):
+    from app.services.ha_backup import BackupError
+    _require_backup()
+    try:
+        return call(*args)
+    except BackupError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+
+
+@router.get("/ha")
+def ha_backup_info() -> dict:
+    from app.services import ha_backup
+    return _ha(ha_backup.info)
+
+
+@router.get("/ha/job")
+def ha_backup_job() -> dict:
+    """Stand des laufenden Auftrags, ohne den Server zu fragen."""
+    from app.services import ha_backup
+    return _ha(lambda: dict(ha_backup._job))
+
+
+@router.post("/ha/create")
+def ha_backup_create() -> dict:
+    from app.services import ha_backup
+    _ha(ha_backup.start, "create")
+    return {"ok": True}
+
+
+@router.post("/ha/restore")
+def ha_backup_restore() -> dict:
+    from app.services import ha_backup
+    _ha(ha_backup.start, "restore")
+    return {"ok": True}
+
+
+@router.post("/ha/auto")
+def ha_backup_auto(body: dict) -> dict:
+    from app.services import ha_backup
+    _ha(ha_backup.set_auto, bool(body.get("on")))
+    return {"ok": True}
+
+
+@router.get("/ha/key")
+def ha_backup_key() -> dict:
+    """Schlüssel für die Ersteinrichtung eines neuen Home Assistant."""
+    from app.services import ha_backup
+    return {"key": _ha(ha_backup.password)}
+
+
+@router.get("/ha/file")
+def ha_backup_file():
+    """Die Sicherung als Datei, so wie Home Assistant sie beim Einrichten hochladen lässt."""
+    from fastapi.responses import FileResponse
+    from starlette.background import BackgroundTask
+    from app.services import ha_backup
+    path = ha_backup._tmp().with_name("ha_backup.download")
+    _ha(ha_backup.fetch, path)
+    return FileResponse(path, media_type="application/x-tar", filename="erika-home-assistant.tar", background=BackgroundTask(path.unlink, missing_ok=True))

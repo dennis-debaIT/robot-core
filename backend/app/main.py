@@ -344,6 +344,11 @@ async def _backup_loop() -> None:
             await asyncio.to_thread(auto_backup)
         except Exception as exc:  # noqa: BLE001
             AuditService().log_warn(source="backup", message=f"Nächtliche Sicherung fehlgeschlagen: {type(exc).__name__}: {exc}")
+        try:
+            from app.services import ha_backup
+            await asyncio.to_thread(ha_backup.auto)
+        except Exception as exc:  # noqa: BLE001
+            AuditService().log_warn(source="backup", message=f"Sicherung von Home Assistant nicht möglich: {type(exc).__name__}: {exc}")
         await asyncio.sleep(1800)
 
 

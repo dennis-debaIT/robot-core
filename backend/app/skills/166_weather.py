@@ -25,7 +25,8 @@ _PAST = _rx(r"\b(?:gestern|vorgestern|letzte\w*|vorige\w*|damals|war\s+(?:das|es
 _KNOW = _rx(r"^\W*was\s+(?:ist|sind)\s+(?:ein|eine|der|die|das)\s+(?!wetter|vorhersage|temperatur|wärmste|kälteste|schönste|beste)")
 
 _UV = _rx(r"\buv\b|\buv-?index\b|\bsonnenbrand\b|\bsonnencreme\b")
-_WARNING = _rx(r"\bunwetter\w*|\bwetterwarnung\w*|\bsturmwarnung\w*")
+_WARNING = _rx(r"\bunwetter\w*|\b(?:wetter|sturm|orkan|glätte|hitze|schnee|regen|gewitter|hochwasser)-?warnung\w*|\bwetterdienst\b.*\bwarn\w*|\bwarn\w*\b.*\bwetterdienst\b|\bwarnung\w*\b.*\bwetter\b|\bwarnung\w*\s+(?:für\s+(?:heute|morgen)|vor\s+(?:sturm|glätte|schnee|gewitter|regen|hitze))\b")
+_ICE = _rx(r"\b(?:glatt|glätte|glatteis|eisglatt|spiegelglatt|blitzeis)\b|\bstreuen\b")
 _BEST = _rx(r"\b(?:welcher|welchem|was\s+ist|wann\s+ist)\b.*\b(?:wärmste|kälteste|schönste|beste)\w*\b.*\btag\b|\b(?:welcher|an\s+welchem)\s+tag\b.*\b(?:am\s+)?(?:wärmsten|kältesten|schönsten|besten|wetter)\b|\bwann\b.*\b(?:beste|schönste)\w*\s+wetter\b")
 _COMPARE = _rx(r"\b(?:wärmer|kälter|kühler)\b|\bwann\b.*\b(?:wieder|endlich|mal)\b.*\b(?:warm|kalt|milder)\b")
 _PEAK = _rx(r"\bwann\b.*\b(?:wärmsten|kältesten|heißesten)\b")
@@ -44,7 +45,7 @@ _WARM = _rx(r"\bwie\s+(?:warm|kalt|heiß|frisch|kühl|viel\s+grad|hoch\s+ist\s+d
 _GENERAL = _rx(r"\bwetter\w*|\bvorhersage\b|\bwie\s+(?:ist|sieht)\s+es\s+(?:gerade\s+)?draußen\b|\bwie\s+sieht\s+(?:es|der\s+himmel)\s+draußen\b")
 _TWO = _rx(r"\b(?:in\s+)?(?P<a>[A-ZÄÖÜ][\wäöüß-]+)\s+(?:oder|und|als(?:\s+in)?)\s+(?:in\s+)?(?P<b>[A-ZÄÖÜ][\wäöüß-]+)")
 
-_KINDS = (("uv", _UV), ("warning", _WARNING), ("best", _BEST), ("peak", _PEAK), ("compare", _COMPARE), ("umbrella", _UMBRELLA), ("jacket", _JACKET), ("out", _OUT), ("snow", _SNOW), ("rain", _RAIN),
+_KINDS = (("uv", _UV), ("warning", _WARNING), ("ice", _ICE), ("best", _BEST), ("peak", _PEAK), ("compare", _COMPARE), ("umbrella", _UMBRELLA), ("jacket", _JACKET), ("out", _OUT), ("snow", _SNOW), ("rain", _RAIN),
           ("frost", _FROST), ("wind", _WIND), ("fog", _FOG), ("sun", _SUN), ("humid", _HUMID), ("warm", _WARM), ("general", _GENERAL))
 
 
@@ -97,15 +98,58 @@ def say(kind: str, a: Any) -> str | None:
             "wind": a.wind, "sun": a.sun, "warm": a.warm, "general": a.general}[kind]()
 
 
-def _warning(a: Any) -> str:
-    """Amtliche Warnungen gibt es nur mit eingerichtetem Sensor; sonst zählt die Vorhersage."""
+def _official(place: str | None) -> list[Any] | None:
+    """Amtliche Warnungen für den gefragten Ort. ``None``: ausgeschaltet, unbekannter Ort oder keine Auskunft."""
+    from app.modules.storm import alerts, service
+    from app.services import equipment
+    if not place:
+        return service.current(equipment.config())
+    from app.search.providers.weather import WeatherProvider
+    at = WeatherProvider()._geocode(place)
+    return alerts.fetch(at[0], at[1]) if at else None
+
+
+def _in_time(a: Any, rows: list[Any]) -> list[Any]:
+    """„Gibt es morgen eine Warnung?“ meint morgen."""
+    if not a.w.asked:
+        return rows
+    tz = a.now.tzinfo
+    return [x for x in rows if x.start.astimezone(tz).date() <= a.w.last and (x.end is None or x.end.astimezone(tz).date() >= a.w.first)]
+
+
+def _ice(a: Any, rows: list[Any] | None) -> str | None:
+    from app.modules.storm import service
+    from app.services.weather_answers import RAIN, SNOW, When, grad
+    hit = [x for x in _in_time(a, rows or []) if x.kind == "ice" or x.kind == "snow"]
+    if hit:
+        return f"Ja. {service.sentence(hit[0], a.now, a.now.tzinfo, a.at)}"
+    w = a.w if a.w.asked else When(a.today, a.today + timedelta(days=1), "bis morgen")
+    span = a.span(w)
+    if not span:
+        return None
+    low = min(h.temp for h in span)
+    wet = any(h.code in RAIN or h.code in SNOW for h in span)
+    lead = "Amtlich gewarnt wird nicht. " if rows is not None else ""
+    if low > 3:
+        return f"Nein, {w.label} bleibt es{a.at} bei mindestens {grad(low)} Grad, da wird es nicht glatt."
+    return f"{lead}Möglich ist es trotzdem: {w.label} sind es{a.at} bis {grad(low)} Grad{', und es kann nass werden' if wet else ''}. Auf Brücken und im Schatten wird es zuerst glatt."
+
+
+def _warning(a: Any, rows: list[Any] | None = None) -> str:
+    """Was der Wetterdienst meldet. Ohne Auskunft zählt die Vorhersage, und das sagt Erika dazu."""
+    if rows is not None:
+        from app.modules.storm import service
+        hit = _in_time(a, rows)
+        if hit or not a.w.asked:
+            return service.spoken(hit, a.now, a.at)
+        return f"Nein, {a.w.label} gilt{a.at or ' bei euch'} bisher keine amtliche Warnung."
     from app.services.weather_answers import STORM_KMH, day_word
     until = a.now + timedelta(days=3)
     rows = [h for h in a.all if a.now - timedelta(hours=1) < h.at < until]
     storm, thunder = next((h for h in rows if h.wind >= STORM_KMH), None), next((h for h in rows if h.code in (95, 96, 99)), None)
     hits = [f"{name} {day_word(h.at.date(), a.today)} gegen {h.at.hour} Uhr" for name, h in (("Sturm", storm), ("Gewitter", thunder)) if h]
     found = f"In der Vorhersage steht {' und '.join(hits)}." if hits else "In der Vorhersage für die nächsten Tage steht weder Sturm noch Gewitter."
-    return f"{found} Amtliche Warnungen siehst du beim Deutschen Wetterdienst."
+    return f"{found} Die amtlichen Warnungen bekomme ich gerade nicht, die stehen beim Deutschen Wetterdienst."
 
 
 def answer(ctx: SkillContext) -> str | None:
@@ -145,7 +189,7 @@ def answer(ctx: SkillContext) -> str | None:
         return ("Der Wetterdienst antwortet gerade nicht. Frag mich gern in ein paar Minuten noch einmal." if down
                 else f"Einen Ort namens {place} finde ich nicht." if place else None)
     a = Ask(text, data, now, str(data.get("location") or place) if place else "")
-    reply = a.missing() or (_warning(a) if kind == "warning" else say(kind, a))
+    reply = a.missing() or (_warning(a, _official(place)) if kind == "warning" else _ice(a, _official(place)) if kind == "ice" else say(kind, a))
     if not reply:
         return None
     reply = reply.replace("..", ".").replace(".:", ":")

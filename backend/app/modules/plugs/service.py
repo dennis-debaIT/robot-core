@@ -249,10 +249,12 @@ def view(cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Für Display, App und Admin: nur einfache Werte, das Teuerste zuerst."""
     data = rows(cfg)
     data.sort(key=lambda r: (not r["hit"], -(r["year_kwh"] or 0), -(r["watt"] or 0)))
+    from . import runs
+    done = runs.kept() if data and premium.has(FEATURE) else {}
     keep = ("id", "name", "kind", "named", "watch", "on", "days", "limit", "lost")
     return [{**{k: r[k] for k in keep}, "watt": None if r["watt"] is None else round(r["watt"], 1), "kwh_day": None if r["kwh"] is None else round(r["kwh"], 2),
              "kwh_year": None if r["year_kwh"] is None else round(r["year_kwh"]), "cost_year": None if r["year_cost"] is None else round(r["year_cost"]), "standby": r["standby"],
-             "learning": bool(r["known"] and r["kind"] in ("cool", "always") and (r["days"] or 0) < learn.MIN_DAYS + learn.RECENT), "alert": (r["hit"] or {}).get("text")} for r in data]
+             "learning": bool(r["known"] and r["kind"] in ("cool", "always") and (r["days"] or 0) < learn.MIN_DAYS + learn.RECENT), "alert": (r["hit"] or {}).get("text"), "last": done.get(r["id"])} for r in data]
 
 
 def socket(name: str) -> str:

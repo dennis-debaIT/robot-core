@@ -967,17 +967,16 @@
               <div class="field-hint" style="grid-column:1/-1;">Tür/Tor über 30 Min. oder Fenster über 2 Std. offen, Schloss nach 23 Uhr offen, eingebundene Geräte über 3 Std. nicht erreichbar — je Vorfall einmal.</div>
 
               <label class="field-block checkbox-block">
-                <span class="field-label">Unwetterwarnung</span>
-                <label class="mini-check">
-                  <input type="checkbox" id="insights-severe-weather-enabled">
-                  <span>Aktiv (LLM-formuliert)</span>
-                </label>
+                <span class="field-label">Unwetter-Wächter</span>
+                <label class="mini-check"><input type="checkbox" id="storm-enabled"><span>Vor Unwetter warnen</span></label>
+                <label class="mini-check"><input type="checkbox" id="storm-ice"><span>Auch vor Glätte</span></label>
+                <label class="mini-check"><input type="checkbox" id="storm-minor"><span>Auch leichte Warnungen (Windböen, Nebel, leichter Frost)</span></label>
               </label>
-              <label class="field-block">
-                <span class="field-label">Unwetter-Sensor (Entity-ID)</span>
-                <input class="field-input" id="insights-severe-weather-entity" type="text" placeholder="sensor.melsungen_current_warning_level">
-              </label>
-              <div class="field-hint" style="grid-column:1/-1;">Braucht die HA-Integration "DWD Weather Warnings" (Einstellungen → Geräte & Dienste → hinzufügen, Warncell auswählen) — trage unten den dabei entstehenden Sensor ein.</div>
+              <div class="field-hint" style="grid-column:1/-1;">Amtliche Warnungen des Deutschen Wetterdienstes für euren Standort (System → Gerät und Standort), ohne weitere Einrichtung. Erika sagt dazu, was bei euch zu tun ist: offene Fenster, Tonnen, Mähroboter, Termine. Abgefragt wird nur der auf einen Kilometer gerundete Ort.</div>
+              <details style="grid-column:1/-1;"><summary class="field-hint" style="cursor:pointer;">Außerhalb Deutschlands: eigener Warnsensor aus Home Assistant</summary>
+                <label class="mini-check" style="margin-top:8px;"><input type="checkbox" id="insights-severe-weather-enabled"><span>Sensor verwenden</span></label>
+                <input class="field-input" id="insights-severe-weather-entity" type="text" placeholder="sensor.warnstufe" style="margin-top:8px;">
+              </details>
             </div>
 
             <div style="font-size:0.72rem;font-weight:800;letter-spacing:0.1em;color:var(--accent);margin:18px 0 8px;text-transform:uppercase;">Spracherkennung (STT)</div>
@@ -2919,7 +2918,7 @@
           <section class="module-card" id="backup-card">
             <div class="section-copy">
               <div class="section-title">Cloud-Backup <span style="font-size:0.6rem;background:rgba(0,200,255,0.15);color:var(--accent);padding:2px 8px;border-radius:999px;margin-left:6px;">PLUS</span></div>
-              <p>Speichert Datenbank und Einstellungen von Erika verschlüsselt auf unserem Server. Geht das Gerät kaputt, wählst du beim Einrichten des neuen „Backup wiederherstellen“. Dafür brauchst du den Lizenzschlüssel und das Erika-Konto. Nicht enthalten sind Kamerabilder und Home Assistant.</p>
+              <p>Speichert Datenbank und Einstellungen von Erika verschlüsselt auf unserem Server. Geht das Gerät kaputt, wählst du beim Einrichten des neuen „Backup wiederherstellen“. Dafür brauchst du den Lizenzschlüssel und das Erika-Konto. Nicht enthalten sind Kamerabilder. Home Assistant wird darunter extra gesichert.</p>
             </div>
             <div id="backup-info-box" style="margin-bottom:14px;padding:10px 14px;border-radius:10px;background:var(--surface-2);font-size:0.84rem;color:var(--muted);">
               Lade Backup-Status…
@@ -2936,6 +2935,34 @@
             </div>
             <label class="mini-check" style="margin-top:12px;"><input type="checkbox" id="backup-auto" onchange="setBackupAuto(this.checked)"><span>Jede Nacht automatisch sichern</span></label>
             <div id="backup-status" style="margin-top:10px;font-size:0.82rem;color:var(--muted);"></div>
+          </section>
+
+          <section class="module-card" id="ha-backup-card">
+            <div class="section-copy">
+              <div class="section-title">Home Assistant sichern <span style="font-size:0.6rem;background:rgba(0,200,255,0.15);color:var(--accent);padding:2px 8px;border-radius:999px;margin-left:6px;">PLUS</span></div>
+              <p>Geräte, Integrationen, Automationen, Add-ons und Zugänge von Home Assistant, verschlüsselt auf unserem Server. Die Verlaufsdaten der Sensoren fehlen darin, sonst wäre die Datei zu groß.</p>
+            </div>
+            <div id="ha-backup-info" style="margin-bottom:14px;padding:10px 14px;border-radius:10px;background:var(--surface-2);font-size:0.84rem;color:var(--muted);">Lade…</div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+              <button type="button" class="secondary" id="ha-backup-create" onclick="haBackupCreate()">Jetzt sichern</button>
+              <button type="button" class="secondary" id="ha-backup-restore" onclick="haBackupRestore()" hidden>Zurückspielen</button>
+            </div>
+            <label class="mini-check" style="margin-top:12px;"><input type="checkbox" id="ha-backup-auto" onchange="haBackupAuto(this.checked)"><span>Jede Woche automatisch sichern</span></label>
+            <div id="ha-backup-status" role="status" style="margin-top:10px;font-size:0.86rem;color:var(--muted);"></div>
+            <details id="ha-backup-new" style="margin-top:12px;" hidden>
+              <summary style="cursor:pointer;">Neues Gerät einrichten</summary>
+              <ol style="margin:10px 0 12px 18px;line-height:1.6;font-size:0.88rem;">
+                <li>Datei und Schlüssel hier holen.</li>
+                <li>Beim ersten Start vom neuen Home Assistant „Aus Sicherung wiederherstellen“ wählen, die Datei hochladen und den Schlüssel eingeben.</li>
+                <li>Erst wenn Home Assistant wieder läuft, in Erika das Cloud-Backup wiederherstellen. Dann passt auch der Zugang wieder.</li>
+              </ol>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+                <button type="button" class="secondary" id="ha-backup-file" onclick="haBackupFile()">Datei herunterladen</button>
+                <button type="button" class="secondary" onclick="haBackupKey()">Schlüssel zeigen</button>
+                <code id="ha-backup-key" style="user-select:all;"></code>
+              </div>
+              <p style="margin-top:10px;font-size:0.82rem;color:var(--muted);">Bewahre den Schlüssel getrennt auf, am besten auf Papier. Ohne ihn und ohne den Lizenzschlüssel lässt sich die Sicherung nicht öffnen.</p>
+            </details>
           </section>
         </article>
 
@@ -5243,6 +5270,8 @@
         if (scheduleCard) scheduleCard.style.display = feats.theme_schedule ? '' : 'none';
         const backupCard = document.getElementById('backup-card');
         if (backupCard) backupCard.style.display = feats.backup ? '' : 'none';
+        const haBackupCard = document.getElementById('ha-backup-card');
+        if (haBackupCard) haBackupCard.style.display = feats.backup ? '' : 'none';
       } catch {}
       refreshSections();
     }
@@ -8078,6 +8107,8 @@
         if (robotStatusInsightEl) robotStatusInsightEl.checked = !!insights.robot_status_enabled;
         if (vehicleInsightEl) vehicleInsightEl.checked = !!insights.vehicle_status_enabled;
         if (vehicleThresholdEl) vehicleThresholdEl.value = insights.vehicle_battery_low_threshold_pct ?? 20;
+        const storm = (cfg.config || cfg).storm || {};
+        for (const [id, on] of [['storm-enabled', storm.enabled !== false], ['storm-ice', storm.ice !== false], ['storm-minor', !!storm.minor]]) { const el = document.getElementById(id); if (el) el.checked = on; }
         if (severeWeatherInsightEl) severeWeatherInsightEl.checked = !!insights.severe_weather_enabled;
         if (severeWeatherEntityEl) severeWeatherEntityEl.value = insights.severe_weather_entity_id || '';
         const gLlmEl   = document.getElementById('attention-greeting-use-llm');
@@ -8338,6 +8369,7 @@
               anomalies_enabled: document.getElementById('insights-anomalies-enabled')?.checked ?? true,
               severe_weather_entity_id: document.getElementById('insights-severe-weather-entity')?.value.trim() || '',
             },
+            storm: { enabled: document.getElementById('storm-enabled')?.checked ?? true, ice: document.getElementById('storm-ice')?.checked ?? true, minor: document.getElementById('storm-minor')?.checked ?? false },
           }),
         });
         if (btn) { btn.textContent = r.ok ? '✓ Gespeichert' : '✗ Fehler'; }
@@ -8918,7 +8950,74 @@
     _sysresInterval = setInterval(refreshSysRes, 5000);
 
     // ── Cloud-Backup-Funktionen ────────────────────────────────
+    // ── Home Assistant sichern ──
+    let haBackupOther = false, haBackupTimer = null;
+    const haBackupEl = id => document.getElementById('ha-backup-' + id);
+    async function loadHaBackup() {
+      const box = haBackupEl('info');
+      if (!box) return;
+      try {
+        const d = await fetchJson('/admin/backup/ha', { timeout: 20000 });
+        haBackupOther = !!d.other;
+        haBackupEl('auto').checked = !!d.auto;
+        haBackupEl('restore').hidden = haBackupEl('new').hidden = !d.exists;
+        box.textContent = !d.exists ? 'Home Assistant ist noch nicht gesichert.'
+          : `Zuletzt gesichert: ${new Date(d.created_at).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}, ${Math.max(1, Math.round(d.size_bytes / 1048576))} MB`
+            + `${d.version ? `, Home Assistant ${d.version}` : ''}${d.other ? '. Diese Sicherung stammt von einem anderen Gerät.' : ''}`;
+        if (d.job && d.job.running) haBackupWatch();
+        else if (d.last_error) haBackupSay(d.last_error, true);
+      } catch (e) { box.textContent = 'Der Stand ist gerade nicht abrufbar: ' + e.message; }
+    }
+    function haBackupSay(text, bad = false) {
+      const s = haBackupEl('status');
+      s.textContent = text; s.style.color = bad ? 'var(--danger)' : 'var(--muted)';
+    }
+    function haBackupBusy(on) { haBackupEl('create').disabled = haBackupEl('restore').disabled = on; }
+    function haBackupWatch() {
+      clearTimeout(haBackupTimer); haBackupBusy(true);
+      const look = async () => {
+        let j;
+        try { j = await fetchJson('/admin/backup/ha/job', { timeout: 10000 }); } catch { haBackupTimer = setTimeout(look, 5000); return; }
+        if (j.running) { haBackupSay(j.step + '…'); haBackupTimer = setTimeout(look, 2000); return; }
+        haBackupBusy(false);
+        await loadHaBackup();
+        haBackupSay(j.error || j.done, !!j.error);
+      };
+      look();
+    }
+    async function haBackupStart(what) {
+      try { await fetchJson('/admin/backup/ha/' + what, { method: 'POST' }); haBackupWatch(); }
+      catch (e) { haBackupSay(e.message, true); }
+    }
+    async function haBackupCreate() {
+      if (haBackupOther && !await showConfirm('Die gespeicherte Sicherung stammt von einem anderen Gerät. Sie wird durch den Stand von diesem Home Assistant ersetzt und ist danach weg.', 'Ersetzen')) return;
+      haBackupStart('create');
+    }
+    async function haBackupRestore() {
+      if (await showConfirm('Home Assistant wird auf den Stand der Sicherung zurückgesetzt. Alles, was danach eingerichtet wurde, geht verloren, auch die Verlaufsdaten der Sensoren. Home Assistant startet dabei neu.', 'Zurückspielen')) haBackupStart('restore');
+    }
+    async function haBackupAuto(on) {
+      try { await fetchJson('/admin/backup/ha/auto', { method: 'POST', body: JSON.stringify({ on }) }); haBackupSay(on ? 'Erika sichert Home Assistant ab jetzt jede Woche.' : 'Erika sichert Home Assistant nicht mehr von allein.'); }
+      catch (e) { haBackupSay(e.message, true); loadHaBackup(); }
+    }
+    async function haBackupFile() {
+      const btn = haBackupEl('file');
+      btn.disabled = true; haBackupSay('Die Datei wird geholt…');
+      try {
+        const r = await fetch('/admin/backup/ha/file');
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(await r.blob()); a.download = 'erika-home-assistant.tar'; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        haBackupSay('Die Datei liegt in deinen Downloads.');
+      } catch (e) { haBackupSay(e.message, true); } finally { btn.disabled = false; }
+    }
+    async function haBackupKey() {
+      try { haBackupEl('key').textContent = (await fetchJson('/admin/backup/ha/key')).key; } catch (e) { haBackupSay(e.message, true); }
+    }
+
     async function loadBackupInfo() {
+      loadHaBackup();
       const box = document.getElementById('backup-info-box');
       const restoreBtn = document.getElementById('backup-restore-btn');
       if (!box) return;

@@ -35,6 +35,9 @@ Maßgeblich ist nur die eingetragene, gültige Lizenz (`FeatureService.has_featu
 | Prognose: Sonne für Auto und Geräte, günstige Zeiten zum Tanken | nein | ja |
 | Gefrierschrank: eintragen, herausnehmen, fragen, was drin ist (Sprache, Display, App) | ja | dazu Erinnerung von allein und passendes Rezept |
 | Störungsübersicht | ja | ja |
+| Unwetter-Wächter (amtliche Warnungen, offene Fenster, Mäher) | ja | dazu die Mülltonnen bei Wind |
+| Was kostet das Gerät? | Rechnen mit Watt und Stunden, übliche Werte je Ladung | gemessene Kosten je Lauf, in der Fertig-Meldung und auf Nachfrage |
+| Sicherung von Home Assistant | nein | wöchentlich und per Knopf |
 
 ## Wo gesperrt wird
 
@@ -96,6 +99,22 @@ Beim Durchgehen aller Lese-Endpunkte ohne Lizenz gefunden: Einspeisung und Ladev
 - Kommt kein Video zustande (Kamera ohne Strom, unbekanntes Format, kein Weg), zeigen App und Display laufend neue Bilder. Bei Ring nicht, weil dort das Standbild nicht laufend neu entsteht.
 - Die Verbindung zu Home Assistant bleibt offen, solange jemand zusieht; 75 Sekunden ohne Lebenszeichen beenden das Video.
 - Display: Ring läuft wie bisher über HLS, alle anderen über `POST /ha/cameras/{id}/webrtc`.
+
+## Unwetter-Wächter (`app/modules/storm`)
+
+- Quelle sind die amtlichen Warnungen des Deutschen Wetterdienstes über Bright Sky, alle zehn Minuten, mit auf zwei Nachkommastellen gerundetem Ort. Nur Deutschland. Kostenlos, denn eine Warnung verkauft man nicht.
+- Warnungen nur für Lagen „oberhalb … m“ zählen erst ab dieser Höhe; die Höhe des Wohnorts kommt einmalig von Open-Meteo.
+- Stufe 1 und 2 warten bis zum Morgen, ab Stufe 3 (Unwetter) kommt die Meldung auch nachts. Ein zweites Mal meldet sich Erika kurz vorher, aber nur, wenn noch etwas offen oder der Mäher draußen ist.
+
+## Kosten je Lauf (`app/modules/plugs/runs.py`)
+
+- Gerät und Netzzähler werden Schritt für Schritt verglichen. Aus dem Netz kommt höchstens, was das Haus gerade bezogen hat, der Rest ist eigener Strom und zählt mit null Euro. Fehlen Werte vom Netzzähler, gilt der volle Preis und Erika sagt „bis zu“.
+
+## Sicherung von Home Assistant (`app/services/ha_backup.py`)
+
+- Home Assistant erstellt und verschlüsselt sie selbst, ohne Verlaufsdaten. Der Schlüssel entsteht aus dem Lizenzschlüssel und verlässt das Gerät nicht. Ablage auf dem Sync-Server, eine je Haushalt, höchstens 400 MB. Danach nimmt Erika ihre Sicherung wieder aus Home Assistant heraus; fremde rührt sie nicht an.
+- Jede Woche nachts um 2 Uhr oder per Knopf. Stammt die gespeicherte von einem anderen Gerät, ersetzt Erika sie nie von allein: Ein frisch aufgestelltes Home Assistant würde sonst die gute Sicherung überschreiben.
+- Neues Gerät: erst Home Assistant (Datei und Schlüssel bei dessen Ersteinrichtung), dann Erika. So passt der alte Zugang wieder.
 
 ## Bilder zum Kameraprotokoll (`app/modules/cameras/pictures.py`)
 

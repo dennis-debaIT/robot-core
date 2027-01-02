@@ -211,7 +211,8 @@ def test_app_display_and_push_know_the_pictures(house, monkeypatch):
     push._sent.clear()
     push.change("Tobias", HOF, "person", True)
     push.notify(eid, HOF, "Hof")
-    assert sent == [{"open": "cameras", "camera": HOF, "event": str(eid)}]
+    at = sent[0].pop("at")                                     # die App öffnet damit bei frischen Meldungen das Live-Bild
+    assert sent == [{"open": "cameras", "camera": HOF, "event": str(eid)}] and abs(int(at) - datetime.now().timestamp()) < 60
 
 
 def test_no_picture_without_plus(house, free_tier):

@@ -818,6 +818,12 @@ class InsightService:
 
     # ── Unwetterwarnung (fester Sensor, z.B. DWD Weather Warnings) ──
 
+    @staticmethod
+    def _storm_watches() -> bool:
+        """Der Unwetter-Wächter hat Auskunft für diesen Ort: Dann meldet er, der Sensor von früher wäre doppelt."""
+        from app.modules.storm import service
+        return service.current(IntegrationConfigService().get_config()) is not None
+
     def _check_severe_weather(self, insights_cfg: dict[str, Any]) -> str | None:
         """Liest einen vom Nutzer konfigurierten HA-Sensor (z.B. aus der
         offiziellen "DWD Weather Warnings"-Integration) aus — kein eigener
@@ -825,7 +831,7 @@ class InsightService:
         HA-Sensor. Meldet nur ab Stufe 3 (Unwetterwarnung/Extreme
         Unwetterwarnung)."""
         entity_id = str(insights_cfg.get("severe_weather_entity_id") or "").strip()
-        if not entity_id:
+        if not entity_id or self._storm_watches():
             return None
         state = self.ha.get_state(entity_id)
         attrs = (state or {}).get("attributes") or {}
